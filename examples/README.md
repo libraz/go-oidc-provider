@@ -114,6 +114,7 @@ it boots with
 | protect an API with access tokens (`op/rs`) and mount the OP under your own router | [`36-resource-server`](36-resource-server/main.go) |
 | drive a TV / IoT / CLI tool via RFC 8628 device authorization | [`31-device-code-cli`](31-device-code-cli/main.go) |
 | sign in a native / CLI app with a public client and a loopback redirect (RFC 8252) | [`38-native-app`](38-native-app/main.go) |
+| sign users in through an upstream OpenID Connect provider (Google) with `op.StepRedirect` | [`39-upstream-oidc`](39-upstream-oidc/main.go) |
 | issue tokens via Client-Initiated Backchannel Authentication (CIBA) | [`32-ciba-pos`](32-ciba-pos/main.go) |
 | exchange a service token for an audience-narrowed token (RFC 8693) | [`33-token-exchange-delegation`](33-token-exchange-delegation/main.go) |
 | issue distinct `sub` per RP sector for the same end-user (pairwise) | [`34-pairwise-saas`](34-pairwise-saas/main.go) |
