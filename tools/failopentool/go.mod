@@ -7,7 +7,7 @@ module github.com/libraz/go-oidc-provider/tools/failopentool
 
 go 1.25.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require github.com/libraz/go-oidc-provider/tools/internal/gatekit v0.0.0
 
