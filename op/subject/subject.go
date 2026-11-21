@@ -61,10 +61,10 @@ type Generator interface {
 // the audit chain.
 //
 // There is no separate field for an identity minted by an upstream IdP.
-// The library has no federation surface of its own: an embedder
-// federates by wrapping its own authenticator in an external step,
-// which reports the authenticated user as a single opaque string, and
-// that string arrives here as InternalUserID. An embedder whose users
+// The library does not model federation: an embedder federates through
+// op.StepRedirect (or an ExternalStep), whose Redirector's Callback
+// reports the authenticated user as a single opaque string, and that
+// string arrives here as InternalUserID. An embedder whose users
 // can come from more than one upstream must therefore make the string
 // distinguish them — "provider:external-id" is the conventional
 // shape — because two upstreams returning the same opaque identifier

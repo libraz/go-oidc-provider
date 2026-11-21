@@ -53,7 +53,35 @@ var (
 	//
 	// Stable since v1.5.
 	ErrFactorAbort = authn.ErrFactorAbort
+
+	// ErrFactorDenied is the sentinel an [Authenticator] or [Redirector]
+	// returns to report that the user declined; the authorization ends with
+	// error=access_denied at the relying party. It wraps [ErrFactorAbort].
+	//
+	// Stable since v1.6.
+	ErrFactorDenied = authn.ErrFactorDenied
 )
+
+// Redirector is an alias for [authn.Redirector], the protocol side of a
+// [StepRedirect].
+//
+// Stable since v1.6.
+type Redirector = authn.Redirector
+
+// RedirectInput is an alias for [authn.RedirectInput].
+//
+// Stable since v1.6.
+type RedirectInput = authn.RedirectInput
+
+// RedirectTarget is an alias for [authn.RedirectTarget].
+//
+// Stable since v1.6.
+type RedirectTarget = authn.RedirectTarget
+
+// CallbackInput is an alias for [authn.CallbackInput].
+//
+// Stable since v1.6.
+type CallbackInput = authn.CallbackInput
 
 // EnrollmentChecker is the optional interface an [Authenticator] wrapped
 // in an [ExternalStep] implements to tell a [StepOneOf] whether a subject

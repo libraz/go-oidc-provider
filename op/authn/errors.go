@@ -1,6 +1,9 @@
 package authn
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Sentinel errors an [Authenticator] wraps to steer the login flow. The
 // built-in factors wrap the same values, so [errors.Is] matches across the
@@ -29,4 +32,13 @@ var (
 	// sentinels with it so internal/authorizeendpoint can dispatch on the
 	// authn-level class without importing each factor's sentinels.
 	ErrFactorAbort = errors.New("authn: factor aborted")
+
+	// ErrFactorDenied reports that the user declined to authenticate.
+	// The authorization ends with error=access_denied at the relying
+	// party's redirect_uri. It wraps [ErrFactorAbort], so
+	// errors.Is(err, ErrFactorAbort) also holds. It applies to every
+	// factor, not only a redirect step.
+	//
+	// Stable since v1.6.
+	ErrFactorDenied = fmt.Errorf("authn: factor denied: %w", ErrFactorAbort)
 )

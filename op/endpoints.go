@@ -111,6 +111,13 @@ type Endpoints struct {
 	//
 	// Stable since v1.5.
 	SSFPoll string
+
+	// Callback overrides the path prefix of the upstream-return callback.
+	// The library appends /{kind} for each [StepRedirect]. Default:
+	// "/callback". Only mounted when a [StepRedirect] is configured.
+	//
+	// Stable since v1.6.
+	Callback string
 }
 
 // defaultEndpoints returns the endpoint paths the [Provider] uses when the
@@ -136,6 +143,7 @@ func defaultEndpoints() Endpoints {
 		SSFStatus:           "/ssf/status",
 		SSFVerify:           "/ssf/verify",
 		SSFPoll:             "/ssf/poll",
+		Callback:            "/callback",
 	}
 }
 
@@ -161,6 +169,7 @@ func (e Endpoints) merge(override Endpoints) Endpoints {
 		SSFStatus:           pickEndpoint(override.SSFStatus, e.SSFStatus),
 		SSFVerify:           pickEndpoint(override.SSFVerify, e.SSFVerify),
 		SSFPoll:             pickEndpoint(override.SSFPoll, e.SSFPoll),
+		Callback:            pickEndpoint(override.Callback, e.Callback),
 	}
 }
 
@@ -191,6 +200,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"SSFStatus", &e.SSFStatus},
 		{"SSFVerify", &e.SSFVerify},
 		{"SSFPoll", &e.SSFPoll},
+		{"Callback", &e.Callback},
 	}
 }
 
