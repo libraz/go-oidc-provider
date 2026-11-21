@@ -1,0 +1,156 @@
+# yaml-language-server: $schema=./schema.json
+feature: redirect_step
+prefix: RDR
+title: External redirect step (upstream login through op.StepRedirect)
+specs:
+  - RFC 9700 §4.5 (code injection, PKCE), §4.7 (login CSRF), §4.4 (mix-up), §4.11 (open redirector)
+  - RFC 6749 §10.12 (CSRF on the redirect endpoint), §4.1.2.1 (access_denied)
+  - RFC 7636 §4.6 (code_verifier check)
+  - RFC 9207 (issuer identification)
+  - OIDC Core 1.0 §3.1.2.1 (prompt=login, max_age)
+
+description: |
+  A downstream OP sends the browser to an upstream OP through a
+  StepRedirect and resumes the login when the browser returns to the
+  OP-mounted callback. Rows are proved end to end by two real OPs under
+  distinct hostnames (op/redirect_step_e2e_test.go); the callback
+  rejections that happen before the browser binding is established all
+  answer 400.
+
+rows:
+  - id: RDR-001
+    severity: P0
+    spec: RFC 9700 §4.7
+    shape: identity
+    behaviour: |
+      After a successful upstream login the downstream ID Token `sub`
+      MUST be the subject the Redirector returned ("up:" plus the upstream
+      `sub`), and the Redirector's Callback MUST run exactly once.
+    status: active
+    covered_by: op.TestRedirectStep_HappyPath
+
+  - id: RDR-002
+    severity: P0
+    spec: RFC 9700 §4.7 / RFC 6749 §10.12
+    shape: identity
+    behaviour: |
+      A callback URL minted for one browser's interaction MUST be rejected
+      with 400 when a different browser presents it, whether that browser
+      carries its own interaction cookie or none, and the Redirector's
+      Callback MUST NOT run. The rejection MUST NOT consume the owner's
+      pending login, which still completes afterwards.
+    status: active
+    covered_by: op.TestRedirectStep_LoginCSRF
+
+  - id: RDR-003
+    severity: P0
+    spec: RFC 9700 §4.4
+    shape: identity
+    behaviour: |
+      A state issued for one redirect kind and sent to the callback path of
+      another kind MUST be rejected with 400 and run neither Redirector.
+      The state's own kind still completes afterwards.
+    status: active
+    covered_by: op.TestRedirectStep_KindMixUp
+
+  - id: RDR-004
+    severity: P0
+    spec: RFC 6749 §10.12
+    shape: order
+    behaviour: |
+      A state is single-use: replaying the URL of a callback that already
+      succeeded MUST be rejected with 400 and MUST NOT run the Redirector
+      again.
+    status: active
+    covered_by: op.TestRedirectStep_ReplayAndConcurrency
+
+  - id: RDR-005
+    severity: P0
+    spec: RFC 6749 §10.12
+    shape: order
+    behaviour: |
+      Two concurrent callbacks carrying the same state MUST run the
+      Redirector's Callback exactly once; one request proceeds with a 303
+      and the other is rejected with a 4xx status.
+    status: active
+    covered_by: op.TestRedirectStep_ReplayAndConcurrency
+
+  - id: RDR-006
+    severity: P0
+    spec: RFC 9700 §4.5 / RFC 7636 §4.6
+    shape: value
+    behaviour: |
+      An authorization code obtained in another login, presented with the
+      victim's state, MUST fail at the upstream token endpoint because the
+      OP-held code_verifier does not match the code's challenge; the login
+      MUST end in a 4xx response without redirecting to the RP.
+    status: active
+    covered_by: op.TestRedirectStep_LoginCSRF
+
+  - id: RDR-007
+    severity: P0
+    spec: OIDC Core §3.1.2.1
+    shape: value
+    behaviour: |
+      When the downstream request forces re-authentication (prompt=login),
+      a Result whose AuthTime is more than 60 seconds older than the
+      outbound redirect, is zero, or lies more than 60 seconds in the
+      future MUST fail the login with a 4xx response and no redirect to the
+      RP. A Redirector that forwards prompt=login and obtains a fresh
+      upstream authentication MUST succeed.
+    status: active
+    covered_by: op.TestRedirectStep_AuthTimeLaundering
+
+  - id: RDR-008
+    severity: P0
+    spec: RFC 6749 §4.1.2.1
+    shape: value
+    behaviour: |
+      An upstream `error=access_denied` returned as op.ErrFactorDenied MUST
+      make the OP redirect to the RP's redirect_uri with `error=access_denied`
+      and the RP's original `state`, and without a `code`.
+    status: active
+    covered_by: op.TestRedirectStep_UpstreamAccessDenied
+
+  - id: RDR-009
+    severity: P0
+    spec: RFC 9700 §4.11 / RFC 7636 §4.3
+    shape: value
+    behaviour: |
+      An outbound URL whose host is outside StepRedirect.AllowedHosts, or
+      that lacks the OP-issued code_challenge, MUST be refused with a 5xx
+      response and MUST NOT produce a Location header.
+    status: active
+    covered_by: op.TestRedirectStep_OutboundURLRejected
+
+  - id: RDR-010
+    severity: P1
+    spec: RFC 9700 §4.2.2 (referrer and cache leakage)
+    shape: value
+    behaviour: |
+      The outbound 303 and the callback response MUST carry
+      `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+    status: active
+    covered_by: op.TestRedirectStep_HappyPath
+
+  - id: RDR-011
+    severity: P1
+    spec: RFC 9110 §15.5.6
+    shape: order
+    behaviour: |
+      HEAD and POST on the callback MUST answer 405 with `Allow: GET`, MUST
+      NOT run the Redirector, and MUST NOT consume the pending login, which
+      still completes with a later GET.
+    status: active
+    covered_by: op.TestRedirectStep_NonGETCallbackDoesNotConsume
+
+  - id: RDR-012
+    severity: P1
+    spec: RFC 6749 §3.1.2
+    shape: identity
+    behaviour: |
+      The CallbackURL handed to the Redirector MUST equal issuer plus mount
+      prefix plus callback endpoint plus kind, including an issuer path,
+      and the browser returned to that URL MUST reach the callback handler.
+    status: active
+    covered_by: op.TestRedirectStep_HappyPath
