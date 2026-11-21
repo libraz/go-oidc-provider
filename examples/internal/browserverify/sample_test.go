@@ -155,21 +155,23 @@ func driveSampleArc(chrome, email string) (string, error) {
 // signUp creates the account and returns the opaque subject the application
 // minted for it, read off the account page it lands on.
 func signUp(ctx context.Context, email string) (string, error) {
-	var subject string
-	err := chromedp.Run(ctx,
+	err := chromedp.Do(ctx,
 		chromedp.Navigate(sampleOPBase+"/"),
-		chromedp.Click(`a[href="/signup"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="email"]`, email, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="display_name"]`, "Reference Member", chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, samplePassword, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/signup"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="display_name"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="email"]`), email),
+		chromedp.SendKeys(chromedp.CSS(`input[name="display_name"]`), "Reference Member"),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), samplePassword),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 		// The enrolment link is on the account page only, so waiting for it
 		// rather than for the subject cell cannot read the previous
 		// document's markup mid-navigation.
-		chromedp.WaitVisible(`a[href="/account/totp"]`, chromedp.ByQuery),
-		chromedp.Text(`dl.spec dd.mono-wrap`, &subject, chromedp.ByQuery, chromedp.NodeVisible),
+		chromedp.WaitVisible(chromedp.CSS(`a[href="/account/totp"]`)),
 	)
+	var subject string
+	if err == nil {
+		subject, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`dl.spec dd.mono-wrap`), chromedp.NodeVisible))
+	}
 	if err != nil {
 		return "", fmt.Errorf("signup: %w", err)
 	}
@@ -189,12 +191,15 @@ func signUp(ctx context.Context, email string) (string, error) {
 // enrolTOTP walks the enrolment pages and returns the shared secret together
 // with the instant whose window the confirming code consumed.
 func enrolTOTP(ctx context.Context) (string, time.Time, error) {
+	err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS(`a[href="/account/totp"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="code"]`)),
+	)
 	var secret string
-	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href="/account/totp"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
-		chromedp.Text(`dl.spec dd.mono-wrap`, &secret, chromedp.ByQuery, chromedp.NodeVisible),
-	); err != nil {
+	if err == nil {
+		secret, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`dl.spec dd.mono-wrap`), chromedp.NodeVisible))
+	}
+	if err != nil {
 		return "", time.Time{}, fmt.Errorf("enrolment page: %w", err)
 	}
 	secret = strings.TrimSpace(secret)
@@ -208,11 +213,11 @@ func enrolTOTP(ctx context.Context) (string, time.Time, error) {
 	// had, so the application asks for the current password alongside the
 	// code. Typing it here is what makes this a test of the flow a member
 	// actually walks rather than of a form that no longer exists.
-	if err := chromedp.Run(ctx,
-		chromedp.SendKeys(`input[name="current_password"]`, samplePassword, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="code"]`, code, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.flag-ok`, chromedp.ByQuery),
+	if err := chromedp.Do(ctx,
+		chromedp.SendKeys(chromedp.CSS(`input[name="current_password"]`), samplePassword),
+		chromedp.SendKeys(chromedp.CSS(`input[name="code"]`), code),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`.flag-ok`)),
 	); err != nil {
 		return "", time.Time{}, fmt.Errorf("confirm enrolment: %w", err)
 	}
@@ -222,9 +227,9 @@ func enrolTOTP(ctx context.Context) (string, time.Time, error) {
 // signInThroughRP starts an authorization request at the relying party and
 // answers whatever the OP asks for until the callback renders.
 func signInThroughRP(ctx context.Context, email, secret string, enrolledAt time.Time) (string, error) {
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(sampleRPBase+"/"),
-		chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
 	); err != nil {
 		return "", fmt.Errorf("start authorization: %w", err)
 	}
@@ -265,10 +270,8 @@ func samplePromptLoop(ctx context.Context, email, secret string, enrolledAt time
 		}
 		switch state {
 		case "callback":
-			var body string
-			if err := chromedp.Run(ctx,
-				chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible),
-			); err != nil {
+			body, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
+			if err != nil {
 				return "", fmt.Errorf("read the callback body: %w", err)
 			}
 			return body, nil
@@ -276,10 +279,10 @@ func samplePromptLoop(ctx context.Context, email, secret string, enrolledAt time
 			time.Sleep(150 * time.Millisecond)
 			continue
 		case "password":
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`input[name="username"]`, email, chromedp.ByQuery),
-				chromedp.SendKeys(`input[name="password"]`, samplePassword, chromedp.ByQuery),
-				chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), email),
+				chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), samplePassword),
+				chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 			); err != nil {
 				return "", fmt.Errorf("password prompt: %w", err)
 			}
@@ -288,9 +291,9 @@ func samplePromptLoop(ctx context.Context, email, secret string, enrolledAt time
 			if err != nil {
 				return "", err
 			}
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`input[name="code"]`, code, chromedp.ByQuery),
-				chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`input[name="code"]`), code),
+				chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 			); err != nil {
 				return "", fmt.Errorf("totp prompt: %w", err)
 			}
@@ -298,8 +301,8 @@ func samplePromptLoop(ctx context.Context, email, secret string, enrolledAt time
 			// Every scope box is checked when the page renders, so approving
 			// the whole request is just a submit. Leaving them alone is what
 			// makes the assertion on the callback claims meaningful.
-			if err := chromedp.Run(ctx,
-				chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 			); err != nil {
 				return "", fmt.Errorf("consent prompt: %w", err)
 			}
@@ -363,8 +366,8 @@ func samplePromptState(ctx context.Context) string {
   if (document.querySelector('input[name="username"]')) return 'password';
   return 'wait';
 })()`
-	var state string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &state)); err != nil {
+	state, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+	if err != nil {
 		return "wait"
 	}
 	return state

@@ -54,12 +54,12 @@ func TestExample02BundleWrongPasswordShowsAlert(t *testing.T) {
 		ctx, cancel := newBrowserCtx(chrome)
 		defer cancel()
 
-		if err := chromedp.Run(ctx,
+		if err := chromedp.Do(ctx,
 			chromedp.Navigate(defaultRPBase+"/"),
-			chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
-			chromedp.WaitVisible(`#prompt-form input[name="password"]`, chromedp.ByQuery),
-			chromedp.SendKeys(`#prompt-form input[name="username"]`, spec.username, chromedp.ByQuery),
-			chromedp.SendKeys(`#prompt-form input[name="password"]`, "wrong-password", chromedp.ByQuery),
+			chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
+			chromedp.WaitVisible(chromedp.CSS(`#prompt-form input[name="password"]`)),
+			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="username"]`), spec.username),
+			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="password"]`), "wrong-password"),
 		); err != nil {
 			return "", fmt.Errorf("wrong-password start: %w", err)
 		}
@@ -67,11 +67,12 @@ func TestExample02BundleWrongPasswordShowsAlert(t *testing.T) {
 			return "", err
 		}
 
+		err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#prompt-form [role="alert"]`)))
 		var alert string
-		if err := chromedp.Run(ctx,
-			chromedp.WaitVisible(`#prompt-form [role="alert"]`, chromedp.ByQuery),
-			chromedp.Text(`#prompt-form [role="alert"]`, &alert, chromedp.ByQuery),
-		); err != nil {
+		if err == nil {
+			alert, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`#prompt-form [role="alert"]`)))
+		}
+		if err != nil {
 			href, body := spaDump(ctx)
 			return "", fmt.Errorf("no alert after a wrong password: %w; at %q with body:\n%s", err, href, body)
 		}

@@ -49,12 +49,15 @@ func TestExample37CustomLoginUI(t *testing.T) {
   });
 })()`
 
-	var state string
-	if err := chromedp.Run(ctx,
+	err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultOPIssuer+"/oidc/auth?"+params.Encode()),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.Evaluate(probe, &state),
-	); err != nil {
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+	)
+	var state string
+	if err == nil {
+		state, err = chromedp.Run(ctx, chromedp.Evaluate[string](probe))
+	}
+	if err != nil {
 		t.Fatalf("drive login screen: %v", err)
 	}
 
@@ -70,11 +73,11 @@ func TestExample37CustomLoginUI(t *testing.T) {
 
 	// The built-in consent screen follows a successful sign-in; its
 	// hidden approved_scopes input marks that the flow got past login.
-	if err := chromedp.Run(ctx,
-		chromedp.SendKeys(`input[name="username"]`, "demo", chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, "demo-password", chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
+	if err := chromedp.Do(ctx,
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), "demo"),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), "demo-password"),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
 	); err != nil {
 		t.Fatalf("sign in through the template did not reach consent: %v", err)
 	}

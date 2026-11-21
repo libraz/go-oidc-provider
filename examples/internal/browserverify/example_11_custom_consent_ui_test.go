@@ -58,18 +58,21 @@ func TestExample11CustomConsentUI(t *testing.T) {
   });
 })()`
 
-	var state string
-	if err := chromedp.Run(ctx,
+	err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultOPIssuer+"/oidc/auth?"+params.Encode()),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, "demo", chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, "demo-password", chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), "demo"),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), "demo-password"),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 		// approved_scopes is a hidden input, so readiness — not
 		// visibility — is what marks the consent page as rendered.
-		chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
-		chromedp.Evaluate(probe, &state),
-	); err != nil {
+		chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
+	)
+	var state string
+	if err == nil {
+		state, err = chromedp.Run(ctx, chromedp.Evaluate[string](probe))
+	}
+	if err != nil {
 		t.Fatalf("drive consent screen: %v", err)
 	}
 

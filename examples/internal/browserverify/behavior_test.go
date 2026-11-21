@@ -26,8 +26,8 @@ func htmlState(ctx context.Context) string {
   if (document.querySelector('input[name="username"]')) return 'password';
   return 'wait';
 })()`
-	var s string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &s)); err != nil {
+	s, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+	if err != nil {
 		return "wait"
 	}
 	return s
@@ -36,15 +36,15 @@ func htmlState(ctx context.Context) string {
 // htmlLogin drives one full default-HTML-driver login (password → consent →
 // /me) on an existing browser context.
 func htmlLogin(ctx context.Context, spec exampleSpec) error {
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultRPBase+"/"),
-		chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, spec.username, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, spec.password, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
-		chromedp.Submit(`input[name="approved_scopes"]`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), spec.username),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), spec.password),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
+		chromedp.Submit(chromedp.CSS(`input[name="approved_scopes"]`)),
 	); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func TestBehavior01MinimalSSO(t *testing.T) {
 	// Second authorization: navigate to the RP's /login link target directly.
 	// A click on the index page reloaded from /me can land before the link
 	// is live and leave the browser on "/" with no navigation.
-	if err := chromedp.Run(ctx, chromedp.Navigate(defaultRPBase+"/login")); err != nil {
+	if err := chromedp.Do(ctx, chromedp.Navigate(defaultRPBase+"/login")); err != nil {
 		t.Fatalf("second authorize start: %v", err)
 	}
 
@@ -86,7 +86,7 @@ func TestBehavior01MinimalSSO(t *testing.T) {
 			return // reused the session and reached /me without a password
 		case "consent":
 			// Session reused; consent may be re-shown — approve and finish.
-			if err := chromedp.Run(ctx, chromedp.Submit(`input[name="approved_scopes"]`, chromedp.ByQuery)); err != nil {
+			if err := chromedp.Do(ctx, chromedp.Submit(chromedp.CSS(`input[name="approved_scopes"]`))); err != nil {
 				t.Fatalf("second authorize consent: %v", err)
 			}
 			// Submitting starts a navigation, and until it lands the

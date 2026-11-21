@@ -3,6 +3,7 @@
 package browserverify
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
@@ -42,13 +44,15 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 		mu        sync.Mutex
 		requested []string
 	)
-	chromedp.ListenTarget(ctx, func(ev any) {
+	if err := chromedp.Listen(ctx, func(ev any) {
 		if e, ok := ev.(*network.EventRequestWillBeSent); ok {
 			mu.Lock()
 			requested = append(requested, e.Request.URL)
 			mu.Unlock()
 		}
-	})
+	}); err != nil {
+		t.Fatalf("listen for requests: %v", err)
+	}
 	requestedCallback := func(prefix string) string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -80,14 +84,17 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 	const consentField = `input[name="approved_scopes"]`
 
 	// First-party client: sign in, then straight to the redirect_uri.
-	if err := chromedp.Run(ctx,
-		network.Enable(),
+	if err := chromedp.Do(ctx,
+		chromedp.Func(func(ctx context.Context, tgt *chromedp.Target) error {
+			_, err := cdp.Call(ctx, tgt, network.Enable, network.EnableParams{})
+			return err
+		}),
 		chromedp.Navigate(defaultOPIssuer+"/.well-known/openid-configuration"),
-		chromedp.Evaluate(authorize("first-party-app", "https://app.example.com/callback", "openid profile"), nil),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, demoUser, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, demoPass, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Evaluate[chromedp.Void](authorize("first-party-app", "https://app.example.com/callback", "openid profile")),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), demoUser),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), demoPass),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 	); err != nil {
 		t.Fatalf("sign in as first-party-app: %v", err)
 	}
@@ -98,10 +105,9 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 		if landed = requestedCallback("https://app.example.com/callback?"); landed != "" {
 			break
 		}
-		var consentShown bool
 		// The page may already be a browser error page for the unreachable
 		// redirect_uri; a failed probe means no consent page is showing.
-		if err := chromedp.Run(ctx, chromedp.Evaluate(`!!document.querySelector('`+consentField+`')`, &consentShown)); err == nil && consentShown {
+		if consentShown, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!document.querySelector('`+consentField+`')`)); err == nil && consentShown {
 			t.Fatal("consent page rendered for a first-party client after sign-in")
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -123,22 +129,27 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 	// session and error page out of it.
 	ctx2, cancel2 := newBrowserCtx(chrome)
 	defer cancel2()
-	chromedp.ListenTarget(ctx2, func(ev any) {
+	if err := chromedp.Listen(ctx2, func(ev any) {
 		if e, ok := ev.(*network.EventRequestWillBeSent); ok {
 			mu.Lock()
 			requested = append(requested, e.Request.URL)
 			mu.Unlock()
 		}
-	})
-	if err := chromedp.Run(ctx2,
-		network.Enable(),
+	}); err != nil {
+		t.Fatalf("listen for requests: %v", err)
+	}
+	if err := chromedp.Do(ctx2,
+		chromedp.Func(func(ctx context.Context, tgt *chromedp.Target) error {
+			_, err := cdp.Call(ctx, tgt, network.Enable, network.EnableParams{})
+			return err
+		}),
 		chromedp.Navigate(defaultOPIssuer+"/.well-known/openid-configuration"),
-		chromedp.Evaluate(authorize("third-party-integration", "https://partner.example.com/callback", "openid"), nil),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, demoUser, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, demoPass, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitReady(consentField, chromedp.ByQuery),
+		chromedp.Evaluate[chromedp.Void](authorize("third-party-integration", "https://partner.example.com/callback", "openid")),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), demoUser),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), demoPass),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitReady(chromedp.CSS(consentField)),
 	); err != nil {
 		t.Fatalf("third-party-integration did not reach the consent page: %v", err)
 	}

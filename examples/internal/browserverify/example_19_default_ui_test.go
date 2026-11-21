@@ -42,21 +42,22 @@ func TestExample19DefaultUIWrongPasswordShowsAlert(t *testing.T) {
 		ctx, cancel := newBrowserCtx(chrome)
 		defer cancel()
 
-		if err := chromedp.Run(ctx,
+		if err := chromedp.Do(ctx,
 			chromedp.Navigate(authorizeURL),
-			chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-			chromedp.SendKeys(`input[name="username"]`, "alice", chromedp.ByQuery),
-			chromedp.SendKeys(`input[name="password"]`, "wrong-password", chromedp.ByQuery),
-			chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+			chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), "alice"),
+			chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), "wrong-password"),
+			chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 		); err != nil {
 			return fmt.Errorf("wrong-password stage: %w", err)
 		}
 
+		err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`p[role="alert"]`)))
 		var alert string
-		if err := chromedp.Run(ctx,
-			chromedp.WaitVisible(`p[role="alert"]`, chromedp.ByQuery),
-			chromedp.Text(`p[role="alert"]`, &alert, chromedp.ByQuery),
-		); err != nil {
+		if err == nil {
+			alert, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS(`p[role="alert"]`)))
+		}
+		if err != nil {
 			href, body := spaDump(ctx)
 			return fmt.Errorf("no alert after a wrong password: %w; at %q with body:\n%s", err, href, body)
 		}
@@ -64,12 +65,12 @@ func TestExample19DefaultUIWrongPasswordShowsAlert(t *testing.T) {
 			return fmt.Errorf("alert text = %q, want the rejection notice", alert)
 		}
 
-		if err := chromedp.Run(ctx,
-			chromedp.WaitVisible(`input[name="password"]`, chromedp.ByQuery),
-			chromedp.SendKeys(`input[name="username"]`, "alice", chromedp.ByQuery),
-			chromedp.SendKeys(`input[name="password"]`, "alice-password", chromedp.ByQuery),
-			chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-			chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
+		if err := chromedp.Do(ctx,
+			chromedp.WaitVisible(chromedp.CSS(`input[name="password"]`)),
+			chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), "alice"),
+			chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), "alice-password"),
+			chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+			chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
 		); err != nil {
 			href, body := spaDump(ctx)
 			return fmt.Errorf("correct-password stage did not reach consent: %w; at %q with body:\n%s", err, href, body)

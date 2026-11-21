@@ -32,18 +32,21 @@ func TestExample38NativeApp(t *testing.T) {
 	ctx, cancel := newBrowserCtx(chrome)
 	defer cancel()
 
-	var body string
-	if err := chromedp.Run(ctx,
+	err := chromedp.Do(ctx,
 		chromedp.Navigate(authorizeURL),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, demoUser, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, demoPass, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
-		chromedp.Submit(`input[name="approved_scopes"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`h1`, chromedp.ByQuery),
-		chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible),
-	); err != nil {
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), demoUser),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), demoPass),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
+		chromedp.Submit(chromedp.CSS(`input[name="approved_scopes"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`h1`)),
+	)
+	var body string
+	if err == nil {
+		body, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
+	}
+	if err != nil {
 		t.Fatalf("browser sign-in: %v", err)
 	}
 	if !strings.Contains(body, "Signed in as demo-user") {

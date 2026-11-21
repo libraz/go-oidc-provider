@@ -327,13 +327,13 @@ func driveLogin(chrome string, spec exampleSpec) (string, error) {
 
 	// Stage 1 — password prompt. The default HTML interaction driver
 	// renders username/password inputs and a single "Continue" submit.
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultRPBase+"/"),
-		chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="username"]`, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="username"]`, spec.username, chromedp.ByQuery),
-		chromedp.SendKeys(`input[name="password"]`, spec.password, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="username"]`)),
+		chromedp.SendKeys(chromedp.CSS(`input[name="username"]`), spec.username),
+		chromedp.SendKeys(chromedp.CSS(`input[name="password"]`), spec.password),
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
 	); err != nil {
 		return "", fmt.Errorf("password stage: %w", err)
 	}
@@ -342,9 +342,9 @@ func driveLogin(chrome string, spec exampleSpec) (string, error) {
 	// approved_scopes field and the same "Continue" submit button as
 	// the login page (the default driver uses no distinct "Approve"
 	// label), so key off the consent-only field and submit its form.
-	if err := chromedp.Run(ctx,
-		chromedp.WaitReady(`input[name="approved_scopes"]`, chromedp.ByQuery),
-		chromedp.Submit(`input[name="approved_scopes"]`, chromedp.ByQuery),
+	if err := chromedp.Do(ctx,
+		chromedp.WaitReady(chromedp.CSS(`input[name="approved_scopes"]`)),
+		chromedp.Submit(chromedp.CSS(`input[name="approved_scopes"]`)),
 	); err != nil {
 		return "", fmt.Errorf("consent stage: %w", err)
 	}
@@ -354,10 +354,8 @@ func driveLogin(chrome string, spec exampleSpec) (string, error) {
 	if err := waitURLContains(ctx, "/me"); err != nil {
 		return "", err
 	}
-	var body string
-	if err := chromedp.Run(ctx,
-		chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible),
-	); err != nil {
+	body, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
+	if err != nil {
 		return "", fmt.Errorf("read /me body: %w", err)
 	}
 	return body, nil
@@ -377,10 +375,10 @@ func driveSPALogin(chrome string, spec exampleSpec, totpSecret string, codes *co
 	if loginLink == "" {
 		loginLink = `a[href="/login"]`
 	}
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultRPBase+"/"),
-		chromedp.Click(loginLink, chromedp.ByQuery),
-		chromedp.WaitVisible(`#prompt-form`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(loginLink)),
+		chromedp.WaitVisible(chromedp.CSS(`#prompt-form`)),
 	); err != nil {
 		return "", fmt.Errorf("spa start: %w", err)
 	}
@@ -400,10 +398,10 @@ func driveStepUp(chrome string, spec exampleSpec, totpSecret string, codes *code
 	ctx, cancel := newBrowserCtxWithin(chrome, 3*time.Minute)
 	defer cancel()
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultRPBase+"/"),
-		chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`#prompt-form`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`#prompt-form`)),
 	); err != nil {
 		return "", fmt.Errorf("step-up leg 1 start: %w", err)
 	}
@@ -411,9 +409,9 @@ func driveStepUp(chrome string, spec exampleSpec, totpSecret string, codes *code
 		return "", fmt.Errorf("step-up leg 1 (initial login): %w", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(defaultRPBase+"/step-up"),
-		chromedp.WaitVisible(`#prompt-form`, chromedp.ByQuery),
+		chromedp.WaitVisible(chromedp.CSS(`#prompt-form`)),
 	); err != nil {
 		return "", fmt.Errorf("step-up leg 2 start: %w", err)
 	}
@@ -435,10 +433,8 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 	for time.Now().Before(deadline) {
 		switch spaState(ctx) {
 		case "me":
-			var body string
-			if err := chromedp.Run(ctx,
-				chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible),
-			); err != nil {
+			body, err := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
+			if err != nil {
 				return "", fmt.Errorf("read /me body: %w", err)
 			}
 			return body, nil
@@ -454,9 +450,9 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 				pw = "wrong-password"
 			}
 			pwAttempts++
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="username"]`, spec.username, chromedp.ByQuery),
-				chromedp.SendKeys(`#prompt-form input[name="password"]`, pw, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="username"]`), spec.username),
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="password"]`), pw),
 			); err != nil {
 				return "", fmt.Errorf("spa password prompt: %w", err)
 			}
@@ -465,8 +461,8 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 			if err != nil {
 				return "", fmt.Errorf("spa totp prompt: %w", err)
 			}
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="code"]`, code, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="code"]`), code),
 			); err != nil {
 				return "", fmt.Errorf("spa totp prompt: %w", err)
 			}
@@ -474,8 +470,8 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 			if spec.emailAddress == "" {
 				return "", errors.New("spa e-mail prompt: the example asked for an address but the spec supplies none")
 			}
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="email"]`, spec.emailAddress, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="email"]`), spec.emailAddress),
 			); err != nil {
 				return "", fmt.Errorf("spa e-mail prompt: %w", err)
 			}
@@ -494,8 +490,8 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 				code = wrongOTP(code)
 			}
 			codeAttempts++
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="code"]`, code, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="code"]`), code),
 			); err != nil {
 				return "", fmt.Errorf("spa e-mail code prompt: %w", err)
 			}
@@ -504,14 +500,14 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 			if err != nil {
 				return "", fmt.Errorf("spa recovery prompt: %w", err)
 			}
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="code"]`, code, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="code"]`), code),
 			); err != nil {
 				return "", fmt.Errorf("spa recovery prompt: %w", err)
 			}
 		case "captcha":
-			if err := chromedp.Run(ctx,
-				chromedp.SendKeys(`#prompt-form input[name="captcha_token"]`, "browserverify-stub-token", chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="captcha_token"]`), "browserverify-stub-token"),
 			); err != nil {
 				return "", fmt.Errorf("spa captcha prompt: %w", err)
 			}
@@ -519,8 +515,8 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 			if spec.factor == "" {
 				return "", errors.New("spa factor-choice prompt: the example offers a choice but the spec names no factor")
 			}
-			if err := chromedp.Run(ctx,
-				chromedp.Click(`#prompt-form input[name="factor"][value="`+spec.factor+`"]`, chromedp.ByQuery),
+			if err := chromedp.Do(ctx,
+				chromedp.Click(chromedp.CSS(`#prompt-form input[name="factor"][value="`+spec.factor+`"]`)),
 			); err != nil {
 				return "", fmt.Errorf("spa factor-choice prompt: %w", err)
 			}
@@ -547,27 +543,27 @@ func spaLoop(ctx context.Context, spec exampleSpec, totpSecret string, codes *co
 // next prompt is the same kind (a rejected password re-prompts password),
 // which a state-change check could not distinguish.
 func spaSubmit(ctx context.Context) error {
-	var marked bool
-	if err := chromedp.Run(ctx, chromedp.Evaluate(
+	marked, err := chromedp.Run(ctx, chromedp.Evaluate[bool](
 		`(function(){var b=document.querySelector('#prompt-form button[type="submit"]');`+
-			`if(!b){return false;}b.dataset.bvClicked='1';return true;})()`, &marked,
-	)); err != nil {
+			`if(!b){return false;}b.dataset.bvClicked='1';return true;})()`,
+	))
+	if err != nil {
 		return fmt.Errorf("mark submit button: %w", err)
 	}
 	if !marked {
 		return errors.New("no submit button in current prompt")
 	}
-	if err := chromedp.Run(ctx,
-		chromedp.Click(`#prompt-form button[data-bv-clicked]`, chromedp.ByQuery),
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS(`#prompt-form button[data-bv-clicked]`)),
 	); err != nil {
 		return fmt.Errorf("click submit: %w", err)
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		var present bool
-		if err := chromedp.Run(ctx, chromedp.Evaluate(
-			`!!document.querySelector('#prompt-form button[data-bv-clicked]')`, &present,
-		)); err != nil {
+		present, err := chromedp.Run(ctx, chromedp.Evaluate[bool](
+			`!!document.querySelector('#prompt-form button[data-bv-clicked]')`,
+		))
+		if err != nil {
 			// The evaluation failed because the document navigated away and
 			// took the marked button with it — the same observation as
 			// querying the live document and not finding it.
@@ -582,9 +578,8 @@ func spaSubmit(ctx context.Context) error {
 	// submission is refused outright rather than re-prompted, and a hidden
 	// form still holds the marked button — so without the status text this
 	// failure is indistinguishable from a prompt that merely rendered slowly.
-	var status string
-	_ = chromedp.Run(ctx, chromedp.Evaluate(
-		`(document.querySelector('#status')||{}).textContent||''`, &status,
+	status, _ := chromedp.Run(ctx, chromedp.Evaluate[string](
+		`(document.querySelector('#status')||{}).textContent||''`,
 	))
 	href, body := spaDump(ctx)
 	return fmt.Errorf("prompt did not advance after submit; status=%q at %q with body:\n%s", status, href, body)
@@ -621,8 +616,8 @@ func spaState(ctx context.Context) string {
   if (f.querySelector('input[name="username"]') || f.querySelector('input[name="password"]')) return 'password';
   return 'wait';
 })()`
-	var state string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &state)); err != nil {
+	state, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+	if err != nil {
 		return "wait"
 	}
 	return state
@@ -630,9 +625,8 @@ func spaState(ctx context.Context) string {
 
 // spaDump returns the current URL and visible body for a failure message.
 func spaDump(ctx context.Context) (string, string) {
-	var href, body string
-	_ = chromedp.Run(ctx, chromedp.Evaluate(`document.location.href`, &href))
-	_ = chromedp.Run(ctx, chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible))
+	href, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`document.location.href`))
+	body, _ := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
 	return href, body
 }
 
@@ -644,9 +638,9 @@ func waitURLContains(ctx context.Context, want string) error {
 	deadline := time.Now().Add(30 * time.Second)
 	var href string
 	for time.Now().Before(deadline) {
-		if err := chromedp.Run(ctx, chromedp.Evaluate(
-			`document.location.href`, &href,
-		)); err != nil {
+		var err error
+		href, err = chromedp.Run(ctx, chromedp.Evaluate[string](`document.location.href`))
+		if err != nil {
 			return fmt.Errorf("evaluate location while waiting for %q: %w", want, err)
 		}
 		if strings.Contains(href, want) {
@@ -654,8 +648,7 @@ func waitURLContains(ctx context.Context, want string) error {
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	var body string
-	_ = chromedp.Run(ctx, chromedp.Text("body", &body, chromedp.ByQuery, chromedp.NodeVisible))
+	body, _ := chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
 	return fmt.Errorf("timeout waiting for URL to contain %q; stalled at %q with body:\n%s", want, href, body)
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/webauthn"
 	"github.com/chromedp/chromedp"
@@ -82,7 +83,7 @@ func TestExample29Passkey(t *testing.T) {
 	// Drop the OP and RP sessions: a reused session would skip the
 	// factor-choice prompt this leg exists to drive. The virtual
 	// authenticator, and the credential in it, survive.
-	if err := chromedp.Run(ctx, network.ClearBrowserCookies()); err != nil {
+	if _, err := chromedp.Call(ctx, network.ClearBrowserCookies, cdp.Empty{}); err != nil {
 		t.Fatalf("clear cookies: %v", err)
 	}
 
@@ -110,10 +111,10 @@ func TestExample29Passkey(t *testing.T) {
 // factor on the factor-choice prompt. It returns the /me body.
 func loginInBrowser(ctx context.Context, factor string) (string, error) {
 	spec := exampleSpec{username: "demo", password: "demo", spa: true, factor: factor}
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(pk29RPBase+"/"),
-		chromedp.Click(`a[href="/login"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`#prompt-form`, chromedp.ByQuery),
+		chromedp.Click(chromedp.CSS(`a[href="/login"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`#prompt-form`)),
 	); err != nil {
 		return "", fmt.Errorf("start login: %w", err)
 	}
@@ -130,22 +131,22 @@ func loginInBrowser(ctx context.Context, factor string) (string, error) {
 // "preferred" resident-key policy is the discoverable one a real platform
 // authenticator would make.
 func installVirtualAuthenticator(ctx context.Context) error {
-	return chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		if err := webauthn.Enable().Do(ctx); err != nil {
-			return fmt.Errorf("enable the WebAuthn domain: %w", err)
-		}
-		if _, err := webauthn.AddVirtualAuthenticator(&webauthn.VirtualAuthenticatorOptions{
+	if _, err := chromedp.Call(ctx, webauthn.Enable, webauthn.EnableParams{}); err != nil {
+		return fmt.Errorf("enable the WebAuthn domain: %w", err)
+	}
+	if _, err := chromedp.Call(ctx, webauthn.AddVirtualAuthenticator, webauthn.AddVirtualAuthenticatorParams{
+		Options: &webauthn.VirtualAuthenticatorOptions{
 			Protocol:                    webauthn.AuthenticatorProtocolCtap2,
 			Transport:                   webauthn.AuthenticatorTransportInternal,
 			HasResidentKey:              true,
 			HasUserVerification:         true,
 			AutomaticPresenceSimulation: true,
 			IsUserVerified:              true,
-		}).Do(ctx); err != nil {
-			return fmt.Errorf("add the virtual authenticator: %w", err)
-		}
-		return nil
-	}))
+		},
+	}); err != nil {
+		return fmt.Errorf("add the virtual authenticator: %w", err)
+	}
+	return nil
 }
 
 // enrolPasskeyInBrowser drives the application's account page: submit the
@@ -156,10 +157,10 @@ func installVirtualAuthenticator(ctx context.Context) error {
 // it is worth asserting on — a ceremony that failed writes its reason
 // there rather than throwing anywhere the test could see.
 func enrolPasskeyInBrowser(ctx context.Context) (string, error) {
-	if err := chromedp.Run(ctx,
+	if err := chromedp.Do(ctx,
 		chromedp.Navigate(pk29OPBase+"/account"),
-		chromedp.WaitVisible(`#enrol-form`, chromedp.ByQuery),
-		chromedp.Click(`#enrol-form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(chromedp.CSS(`#enrol-form`)),
+		chromedp.Click(chromedp.CSS(`#enrol-form button[type="submit"]`)),
 	); err != nil {
 		return "", fmt.Errorf("submit the enrolment form: %w", err)
 	}
@@ -168,17 +169,18 @@ func enrolPasskeyInBrowser(ctx context.Context) (string, error) {
 	deadline := time.Now().Add(30 * time.Second)
 	var status string
 	for time.Now().Before(deadline) {
-		if err := chromedp.Run(ctx, chromedp.Evaluate(
-			`(document.querySelector('#status')||{}).textContent||''`, &status,
-		)); err != nil {
+		var err error
+		status, err = chromedp.Run(ctx, chromedp.Evaluate[string](
+			`(document.querySelector('#status')||{}).textContent||''`,
+		))
+		if err != nil {
 			return "", fmt.Errorf("read the enrolment status: %w", err)
 		}
 		if id, ok := strings.CutPrefix(status, prefix); ok {
 			return id, nil
 		}
-		var failed bool
-		if err := chromedp.Run(ctx, chromedp.Evaluate(
-			`!!(document.querySelector('#status')||{}).dataset?.error`, &failed,
+		if failed, err := chromedp.Run(ctx, chromedp.Evaluate[bool](
+			`!!(document.querySelector('#status')||{}).dataset?.error`,
 		)); err == nil && failed {
 			return "", fmt.Errorf("the page reported an enrolment failure: %s", status)
 		}
