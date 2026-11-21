@@ -579,7 +579,7 @@ func TestCompile_StepOneOf_EdgeRows(t *testing.T) {
 			flow: func(st *inmem.Store) op.LoginFlow {
 				return op.LoginFlow{Primary: op.StepOneOf{Steps: []op.Step{password(st), op.StepCaptcha{Verifier: stubCaptchaVerifier{}}}}}
 			},
-			want: "must be PrimaryPassword, PrimaryPasskey or ExternalStep",
+			want: "must be PrimaryPassword, PrimaryPasskey, ExternalStep or StepRedirect",
 		},
 		{
 			name: "single step after primary",
