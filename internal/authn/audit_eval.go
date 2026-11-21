@@ -188,6 +188,7 @@ const (
 	beginFailedLocked             = "locked"
 	beginFailedNotEnrolledSkipped = "not_enrolled_skipped"
 	beginFailedError              = "error"
+	beginFailedRedirectURLInvalid = "redirect_url_invalid"
 )
 
 // reportBeginFailure files a step whose Begin returned err. A cancelled

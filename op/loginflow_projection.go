@@ -85,6 +85,7 @@ func compileLoginFlow(flow LoginFlow, cfg *config) (*authn.CompiledLoginFlow, er
 //   - [ExternalStep] (embedder-wrapped Authenticator): forwarded
 //     verbatim, the orchestrator drives the wrapped authenticator
 //     directly.
+//   - [StepRedirect]: the Redirector forwarded with its callback URL.
 //   - [StepOneOf]: each step projected at the one-of step's position.
 //   - Built-in Steps with construction-time wiring (PrimaryPassword,
 //     PrimaryPasskey, StepTOTP, StepEmailOTP, StepRecoveryCode,
@@ -113,6 +114,8 @@ func projectStepAt(where string, s Step, cfg *config, primary bool) (authn.Login
 	switch v := s.(type) {
 	case ExternalStep:
 		return projectExternalStep(where, v, cfg)
+	case StepRedirect:
+		return projectRedirectStep(where, v, cfg)
 	case StepOneOf:
 		return projectOneOfStep(where, v, cfg, primary)
 	case PrimaryPasskey:
@@ -156,6 +159,28 @@ func projectExternalStep(where string, ext ExternalStep, cfg *config) (authn.Log
 	return authn.LoginFlowStep{
 		Kind:          string(ext.KindLabel),
 		Authenticator: auth,
+	}, nil
+}
+
+// projectRedirectStep is the [projectStepToFlow] arm for a
+// [StepRedirect]: forward the Redirector, gated by the cross-factor
+// lockout counter when CountFailures is set, with the absolute callback
+// URL of its kind.
+func projectRedirectStep(where string, s StepRedirect, cfg *config) (authn.LoginFlowStep, error) {
+	if nilcheck.IsNil(s.Redirector) {
+		return authn.LoginFlowStep{}, newConfigurationError("WithLoginFlow: "+where+" StepRedirect.Redirector must not be nil", nil)
+	}
+	redirector := s.Redirector
+	if s.CountFailures {
+		redirector = authn.WithRedirectLockoutCounter(redirector, newLockoutCounter(cfg))
+	}
+	return authn.LoginFlowStep{
+		Kind: string(s.KindLabel),
+		Redirect: &authn.RedirectSpec{
+			Redirector:   redirector,
+			CallbackURL:  absoluteEndpointURL(cfg, cfg.endpoints.Callback) + "/" + string(s.KindLabel),
+			AllowedHosts: append([]string(nil), s.AllowedHosts...),
+		},
 	}, nil
 }
 

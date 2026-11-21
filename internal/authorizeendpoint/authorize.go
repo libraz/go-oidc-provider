@@ -29,6 +29,8 @@ const (
 	opAuditSessionCreated          = string(auditevent.AuditSessionCreated)
 	opAuditInteractionRenderFailed = string(auditevent.AuditInteractionRenderFailed)
 	opAuditRedirectURIMismatch     = string(auditevent.AuditRedirectURIMismatch)
+
+	opAuditInteractionCallbackRejected = string(auditevent.AuditInteractionCallbackRejected)
 )
 
 // serveAuthorize is the request-scoped entry point for /authorize. It runs

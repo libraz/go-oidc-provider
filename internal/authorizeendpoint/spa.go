@@ -285,9 +285,11 @@ const (
 // spaTerminalWriter is the [http.ResponseWriter] wrapper SPA state
 // routes use to convert the orchestrator's terminal authorization
 // response into a JSON envelope the SPA can deliver at document level.
-// Two terminal shapes are translated:
+// Two shapes are translated:
 //
-//   - a 302 with a Location header, for the redirect response modes;
+//   - a 302 with a Location header, for the redirect response modes, and
+//     a 303 with a Location header, for a redirect step sending the
+//     browser to an upstream mid-flow;
 //   - a form-post terminal captured through [formPostSink], for
 //     response_mode=form_post and the JARM form_post.jwt mode.
 //
@@ -382,22 +384,25 @@ func (s *spaTerminalWriter) captureFormPost(action string, params url.Values) {
 }
 
 // flush copies the buffered response onto the inner writer, translating
-// the two terminal authorization-response shapes into the JSON
-// envelopes the SPA contract defines.
+// the redirect and form-post shapes into the JSON envelopes the SPA
+// contract defines.
 //
-// A captured 302 with a non-empty Location header becomes
+// A captured 302 or 303 with a non-empty Location header becomes
 //
 //	{"type":"redirect","location":"<Location>"}
 //
-// which the SPA follows with window.location.href = location. A
+// which the SPA follows with window.location.href = location. A 302 is
+// the authorization response; a 303 is a redirect step leaving for an
+// external origin mid-flow, after which the browser returns to the
+// login mount and the SPA picks the ceremony up from the state route. A
 // captured form-post terminal becomes
 //
 //	{"type":"form_post","action":"<redirect_uri>","fields":{...}}
 //
 // from which the SPA builds a form at document level and submits it,
 // producing the same cross-origin POST the rendered HTML document would
-// have auto-submitted. Both carry the authorization response itself, so
-// both are stamped no-store.
+// have auto-submitted. Both carry the authorization response or the
+// upstream request's state, so both are stamped no-store.
 func (s *spaTerminalWriter) flush() {
 	if s.flushed {
 		return
@@ -418,7 +423,7 @@ func (s *spaTerminalWriter) flush() {
 		s.captured = true
 		s.status = http.StatusOK
 	}
-	if s.status == http.StatusFound {
+	if s.status == http.StatusFound || s.status == http.StatusSeeOther {
 		if loc := s.header.Get("Location"); loc != "" {
 			s.writeEnvelope(map[string]any{
 				"type":     spaEnvelopeRedirect,

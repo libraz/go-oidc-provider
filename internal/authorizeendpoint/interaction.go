@@ -62,15 +62,23 @@ func serveInteraction(w http.ResponseWriter, r *http.Request, deps resolved) {
 // negative outcome into a 404 so the endpoint cannot be used as an oracle
 // for "this UID exists in the store".
 func verifyInteractionCookie(r *http.Request, deps resolved, uid string) bool {
+	sealed, ok := openInteractionCookie(r, deps)
+	return ok && sealed == uid
+}
+
+// openInteractionCookie returns the UID sealed in the
+// __Host-oidc_interaction cookie. ok is false when the cookie is absent,
+// empty, or does not open under the interaction AAD.
+func openInteractionCookie(r *http.Request, deps resolved) (string, bool) {
 	c, err := r.Cookie(cookie.InteractionProfile.Name)
 	if err != nil || c == nil || c.Value == "" {
-		return false
+		return "", false
 	}
 	raw, err := deps.CookieCodec.Open(c.Value, []byte(interactionAAD))
-	if err != nil {
-		return false
+	if err != nil || len(raw) == 0 {
+		return "", false
 	}
-	return string(raw) == uid
+	return string(raw), true
 }
 
 // serveInteractionGet drives the orchestrator one tick from the
@@ -238,6 +246,11 @@ func dispatchTick(
 		failTick(w, r, deps, rec, state, next, now, err)
 		return
 	}
+	// A redirect step returns an empty Step with the target on the state.
+	if next.Outbound != "" {
+		dispatchOutbound(w, r, deps, rec, state, next, now)
+		return
+	}
 	if step.Result != nil {
 		terminateInteraction(w, r, deps, rec, state, next, *step.Result)
 		return
@@ -361,6 +374,12 @@ func persistFailedTick(
 	return false
 }
 
+// Descriptions shared by the /interaction and callback failure paths.
+const (
+	factorAbortDescription  = "authentication factor cannot continue"
+	factorDeniedDescription = "the user declined to authenticate"
+)
+
 // writeAuthnError translates an orchestrator [authn] error into the
 // matching HTTP response. It is the one table from authn error class to
 // wire response: every authn sentinel is either one of the cases below,
@@ -376,11 +395,14 @@ func writeAuthnError(w http.ResponseWriter, r *http.Request, deps resolved, stat
 		renderBrowserError(w, r, deps.Driver, http.StatusGone, errInvalidRequest, "interaction already complete", "")
 	case errors.Is(err, authn.ErrRiskDenied):
 		emitAuthorizeError(w, r, deps, state.Library.ToRequest(), errAccessDenied, "risk policy denied the request")
+	case errors.Is(err, authn.ErrFactorDenied):
+		// Checked before ErrFactorAbort, which it wraps.
+		emitAuthorizeError(w, r, deps, state.Library.ToRequest(), errAccessDenied, factorDeniedDescription)
 	case errors.Is(err, authn.ErrFactorAbort):
 		// A terminal, user-input-driven failure: a factor that cannot
 		// continue, or a submission the chain refused. Render as a 4xx so
 		// the SPA / driver can tell it from a real server fault.
-		renderBrowserError(w, r, deps.Driver, http.StatusBadRequest, errInvalidRequest, "authentication factor cannot continue", "")
+		renderBrowserError(w, r, deps.Driver, http.StatusBadRequest, errInvalidRequest, factorAbortDescription, "")
 	default:
 		renderServerError(w, r, deps, "orchestrator failed", err)
 	}

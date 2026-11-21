@@ -203,7 +203,10 @@ type PageTemplate struct {
 //
 // Navigate the document to location (window.location.href). This is the
 // terminal for response_mode=query and for the JARM query.jwt /
-// fragment.jwt modes.
+// fragment.jwt modes. It is also how a [StepRedirect] leaves for an
+// upstream authorization server mid-ceremony: navigate the same way, and
+// expect the browser back at LoginMount/{uid}, where a fresh GET on the
+// state route picks the ceremony up — nothing in page memory survives.
 //
 //	{"type":"form_post","action":"<redirect_uri>","fields":{"<name>":"<value>"}}
 //

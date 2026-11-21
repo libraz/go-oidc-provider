@@ -179,14 +179,19 @@ func requireReauth(st State) State {
 // SPA should render next, if any.
 // The state machine, in order:
 //  1. Reject ticks against a completed chain ([ErrChainComplete]).
-//  2. If a submission is present, route it to the entity that issued
+//  2. If a callback arrival is present, complete the redirect step it
+//     claimed and stop ([Orchestrator.consumeCallback]).
+//  3. If a submission is present, route it to the entity that issued
 //     the StateRef (active LoginFlow step or active interaction) and
-//     advance.
-//  3. Run the [PhaseBeforeAuthn] interaction queue.
-//  4. Run [PhaseAuthn]: drive the [CompiledLoginFlow].
-//  5. Run the [PhaseAfterAuthn] interaction queue (consent first).
-//  6. Run the [PhaseBeforeToken] interaction queue.
-//  7. Emit the terminal [interaction.Step] from [PhaseDone].
+//     advance; without one, settle any outstanding redirect first.
+//  4. Run the [PhaseBeforeAuthn] interaction queue.
+//  5. Run [PhaseAuthn]: drive the [CompiledLoginFlow].
+//  6. Run the [PhaseAfterAuthn] interaction queue (consent first).
+//  7. Run the [PhaseBeforeToken] interaction queue.
+//  8. Emit the terminal [interaction.Step] from [PhaseDone].
+//
+// A redirect step's Begin ends the tick with an empty Step and
+// [State.Outbound] set, wherever in this sequence it ran.
 func (o *Orchestrator) Tick(ctx context.Context, st State, in Input) (State, interaction.Step, error) {
 	if st.Phase == PhaseDone {
 		return st, interaction.Step{}, ErrChainComplete
@@ -194,14 +199,29 @@ func (o *Orchestrator) Tick(ctx context.Context, st State, in Input) (State, int
 	if st.InteractionsRun == nil {
 		st.InteractionsRun = map[string]bool{}
 	}
+	st.Outbound = ""
+
+	if in.Callback != nil {
+		return o.consumeCallback(ctx, st, in)
+	}
 
 	if in.Submission != nil {
 		next, step, err := o.consumeSubmission(ctx, st, in)
 		if err != nil {
 			return next, interaction.Step{}, err
 		}
+		// A factor choice that picked a redirect step has already begun it.
+		if next.redirecting() {
+			return next, interaction.Step{}, nil
+		}
 		if step.Prompt != nil || step.Result != nil {
 			return next, step, nil
+		}
+		st = next
+	} else if st.RedirectPending != nil {
+		next, err := settlePendingRedirect(st)
+		if err != nil {
+			return next, interaction.Step{}, err
 		}
 		st = next
 	}

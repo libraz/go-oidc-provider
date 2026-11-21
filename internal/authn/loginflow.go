@@ -79,6 +79,11 @@ type LoginFlowStep struct {
 	// verification. It narrows the session amr that stands in for the
 	// step on a reused session to the verified value.
 	RequireUserVerification bool
+
+	// Redirect, when non-nil, makes this a redirect step: the browser
+	// leaves for an upstream and the step completes at the OP callback.
+	// Authenticator is then nil.
+	Redirect *RedirectSpec
 }
 
 // UnenrolledPolicy is what a one-of step does when the subject has none
@@ -234,6 +239,9 @@ type compiledStep struct {
 	// oneOf is non-empty for a one-of step, whose auth is nil.
 	oneOf      []compiledStep
 	unenrolled UnenrolledPolicy
+	// redirect is non-nil for a redirect step; auth is then the
+	// [redirectFactor] view of its Redirector.
+	redirect *RedirectSpec
 }
 
 // innerStep returns the one-of inner step whose kind is kind.
@@ -278,6 +286,8 @@ var ErrBuiltinStepNotWired = errors.New("authn: built-in Step requires construct
 //     one-of, and its IfNoneEnrolled is a declared policy.
 //  6. Registration, when declared, wraps an Authenticator directly and
 //     shares its kind with no other step.
+//  7. A redirect step carries a non-nil Redirector and neither an
+//     Authenticator nor a captcha marker.
 //
 // On success the compiler returns a *CompiledLoginFlow whose byKind
 // index maps every declared StepKind — each one-of step and each of its
@@ -288,7 +298,7 @@ var ErrBuiltinStepNotWired = errors.New("authn: built-in Step requires construct
 // Step that satisfies it. Declaration order wins on a collision (two
 // Steps wrapping the same factor type).
 func CompileLoginFlow(spec LoginFlowSpec) (*CompiledLoginFlow, error) {
-	if spec.Primary.Authenticator == nil && spec.Primary.OneOf == nil {
+	if spec.Primary.Authenticator == nil && spec.Primary.OneOf == nil && spec.Primary.Redirect == nil {
 		return nil, errors.New("authn: LoginFlow.Primary is nil")
 	}
 	if spec.Primary.IsCaptcha {
@@ -332,7 +342,7 @@ func CompileLoginFlow(spec LoginFlowSpec) (*CompiledLoginFlow, error) {
 func (c *loginFlowCompiler) rules(specs []LoginFlowRule) ([]compiledRule, error) {
 	rules := make([]compiledRule, 0, len(specs))
 	for i, r := range specs {
-		if r.Then.Authenticator == nil && r.Then.OneOf == nil {
+		if r.Then.Authenticator == nil && r.Then.OneOf == nil && r.Then.Redirect == nil {
 			return nil, fmt.Errorf("authn: LoginFlow.Rules[%d].Then is nil", i)
 		}
 		if r.Then.Kind == "" {
@@ -369,12 +379,14 @@ func binderKinds(primary, registration compiledStep) map[string]struct{} {
 // so a Rule naming it is refused as a duplicate, but not by factor: a
 // risk step-up must never reach it.
 func (c *loginFlowCompiler) registration(s LoginFlowStep) (compiledStep, error) {
-	if s.Authenticator == nil && s.OneOf == nil && s.Kind == "" && !s.IsCaptcha {
+	if s.Authenticator == nil && s.OneOf == nil && s.Redirect == nil && s.Kind == "" && !s.IsCaptcha {
 		return compiledStep{}, nil
 	}
 	switch {
 	case s.OneOf != nil:
 		return compiledStep{}, errors.New("authn: LoginFlow.Registration must not be a one-of step")
+	case s.Redirect != nil:
+		return compiledStep{}, errors.New("authn: LoginFlow.Registration must not be a redirect step")
 	case s.IsCaptcha:
 		return compiledStep{}, errors.New("authn: LoginFlow.Registration must not be a captcha step")
 	case s.Authenticator == nil:
@@ -408,15 +420,10 @@ func (c *loginFlowCompiler) step(where string, s LoginFlowStep) (compiledStep, e
 		return compiledStep{}, fmt.Errorf("authn: %s.IfNoneEnrolled %d is not a declared policy", where, s.IfNoneEnrolled)
 	}
 	if s.OneOf == nil {
-		return c.leaf(s)
+		return c.leaf(where, s)
 	}
-	switch {
-	case s.Authenticator != nil:
-		return compiledStep{}, fmt.Errorf("authn: %s sets both OneOf and Authenticator", where)
-	case s.IsCaptcha:
-		return compiledStep{}, fmt.Errorf("authn: %s one-of step must not be a captcha step", where)
-	case len(s.OneOf) == 0:
-		return compiledStep{}, fmt.Errorf("authn: %s.OneOf is empty", where)
+	if err := checkOneOfShape(where, s); err != nil {
+		return compiledStep{}, err
 	}
 	if err := c.register(compiledStep{kind: s.Kind}); err != nil {
 		return compiledStep{}, err
@@ -429,12 +436,12 @@ func (c *loginFlowCompiler) step(where string, s LoginFlowStep) (compiledStep, e
 			return compiledStep{}, fmt.Errorf("authn: %s must not be a one-of step", innerWhere)
 		case in.IsCaptcha:
 			return compiledStep{}, fmt.Errorf("authn: %s must not be a captcha step", innerWhere)
-		case in.Authenticator == nil:
+		case in.Authenticator == nil && in.Redirect == nil:
 			return compiledStep{}, fmt.Errorf("authn: %s is nil", innerWhere)
 		case in.Kind == "":
 			return compiledStep{}, fmt.Errorf("authn: %s.Kind is empty", innerWhere)
 		}
-		leaf, err := c.leaf(in)
+		leaf, err := c.leaf(innerWhere, in)
 		if err != nil {
 			return compiledStep{}, err
 		}
@@ -446,14 +453,42 @@ func (c *loginFlowCompiler) step(where string, s LoginFlowStep) (compiledStep, e
 	return step, nil
 }
 
-// leaf compiles and registers a step that wraps an Authenticator.
-func (c *loginFlowCompiler) leaf(s LoginFlowStep) (compiledStep, error) {
+// checkOneOfShape rejects a one-of step that also carries a leaf's
+// fields, or that has no inner steps.
+func checkOneOfShape(where string, s LoginFlowStep) error {
+	switch {
+	case s.Authenticator != nil:
+		return fmt.Errorf("authn: %s sets both OneOf and Authenticator", where)
+	case s.Redirect != nil:
+		return fmt.Errorf("authn: %s sets both OneOf and Redirect", where)
+	case s.IsCaptcha:
+		return fmt.Errorf("authn: %s one-of step must not be a captcha step", where)
+	case len(s.OneOf) == 0:
+		return fmt.Errorf("authn: %s.OneOf is empty", where)
+	}
+	return nil
+}
+
+// leaf compiles and registers a step that wraps an Authenticator or a
+// Redirector. where names s in error messages.
+func (c *loginFlowCompiler) leaf(where string, s LoginFlowStep) (compiledStep, error) {
+	auth := s.Authenticator
+	var redirect *RedirectSpec
+	if s.Redirect != nil {
+		spec, err := compileRedirect(where, s)
+		if err != nil {
+			return compiledStep{}, err
+		}
+		redirect = spec
+		auth = newRedirectFactor(spec.Redirector)
+	}
 	step := compiledStep{
 		kind:      s.Kind,
-		auth:      s.Authenticator,
-		factor:    s.Authenticator.Type(),
+		auth:      auth,
+		factor:    auth.Type(),
 		isCaptcha: s.IsCaptcha,
 		requireUV: s.RequireUserVerification,
+		redirect:  redirect,
 	}
 	if err := c.register(step); err != nil {
 		return compiledStep{}, err
@@ -980,11 +1015,15 @@ func riskStepUpSatisfied(st State) bool {
 // step.kind. The step's Authenticator may complete immediately (Result
 // in Begin) — the function records that path through [appendFactor]
 // and re-enters the dispatcher so the chain advances to the next
-// pass. A one-of step is handed to [Orchestrator.runOneOfStep]. A Begin
-// error is reported to the audit stream before it propagates.
+// pass. A one-of step is handed to [Orchestrator.runOneOfStep] and a
+// redirect step to [Orchestrator.beginRedirect]. A Begin error is
+// reported to the audit stream before it propagates.
 func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step compiledStep, now time.Time) (State, interaction.Step, error) {
 	if len(step.oneOf) > 0 {
 		return o.runOneOfStep(ctx, st, step, now)
+	}
+	if step.redirect != nil {
+		return o.beginRedirect(ctx, st, step, now)
 	}
 	begin, err := step.auth.Begin(ctx, BeginInput{
 		Subject:         o.stepSubject(st, step.kind),

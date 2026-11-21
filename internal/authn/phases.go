@@ -29,6 +29,10 @@ func (o *Orchestrator) advance(ctx context.Context, st State, in Input) (State, 
 		if err != nil {
 			return st, interaction.Step{}, err
 		}
+		// A redirect step began: the browser leaves, nothing is rendered.
+		if st.redirecting() {
+			return st, interaction.Step{}, nil
+		}
 		if step.Prompt != nil || step.Result != nil {
 			return st, step, nil
 		}

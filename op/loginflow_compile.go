@@ -134,13 +134,19 @@ func validatePrimaryCapable(where string, step Step, inOneOf bool) error {
 				" count against and none is bound at Primary; leave guessing limits to the remote verifier", nil)
 		}
 		return nil
+	case StepRedirect:
+		if s.CountFailures {
+			return newConfigurationError("WithLoginFlow: "+where+": StepRedirect.CountFailures needs a bound subject to"+
+				" count against and none is bound at Primary; leave guessing limits to the upstream", nil)
+		}
+		return nil
 	}
 	if name := subjectBoundStepName(step); name != "" {
 		return newConfigurationError("WithLoginFlow: "+where+" must not be "+name+" — the step needs a subject a previous"+
 			" step bound; use PrimaryPassword or an ExternalStep as Primary and "+name+" in a Rule", nil)
 	}
 	if inOneOf {
-		return newConfigurationError("WithLoginFlow: "+where+" must be PrimaryPassword, PrimaryPasskey or ExternalStep"+
+		return newConfigurationError("WithLoginFlow: "+where+" must be PrimaryPassword, PrimaryPasskey, ExternalStep or StepRedirect"+
 			" — a StepOneOf at Primary offers only steps that can bind the subject", nil)
 	}
 	return nil
@@ -200,6 +206,8 @@ func validateStepDependencies(where string, step Step) error {
 		return validateCaptchaDependencies(where, s)
 	case ExternalStep:
 		return validateExternalStepDependencies(where, s)
+	case StepRedirect:
+		return validateRedirectStepDependencies(where, s)
 	case StepOneOf:
 		return validateOneOfDependencies(where, s)
 	}
@@ -220,6 +228,11 @@ func validateOneOfDependencies(where string, step StepOneOf) error {
 		}
 		if ext, ok := inner.(ExternalStep); ok {
 			if err := checkExternalStepKind(innerWhere, ext); err != nil {
+				return err
+			}
+		}
+		if redirect, ok := inner.(StepRedirect); ok {
+			if err := checkRedirectStep(innerWhere, redirect); err != nil {
 				return err
 			}
 		}
@@ -294,6 +307,13 @@ func validateCaptchaDependencies(where string, step StepCaptcha) error {
 func validateExternalStepDependencies(where string, step ExternalStep) error {
 	if nilcheck.IsNil(step.Authenticator) {
 		return loginFlowDependencyError(where + ".ExternalStep.Authenticator")
+	}
+	return nil
+}
+
+func validateRedirectStepDependencies(where string, step StepRedirect) error {
+	if nilcheck.IsNil(step.Redirector) {
+		return loginFlowDependencyError(where + ".StepRedirect.Redirector")
 	}
 	return nil
 }
@@ -584,6 +604,8 @@ func countsFailures(step Step) bool {
 	case PrimaryPassword, StepTOTP, StepEmailOTP, StepRecoveryCode:
 		return true
 	case ExternalStep:
+		return s.CountFailures
+	case StepRedirect:
 		return s.CountFailures
 	default:
 		return false

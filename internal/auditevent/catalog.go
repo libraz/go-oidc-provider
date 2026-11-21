@@ -130,6 +130,8 @@ const (
 	AuditClientAuthnPreviousSecret Name = "client_authn.previous_secret"
 	AuditInteractionRenderFailed   Name = "interaction.render_failed"
 
+	AuditInteractionCallbackRejected Name = "interaction.callback_rejected"
+
 	AuditDCRIATConsumed                Name = "dcr.iat.consumed"
 	AuditDCRIATExpired                 Name = "dcr.iat.expired"
 	AuditDCRIATInvalid                 Name = "dcr.iat.invalid"
@@ -291,6 +293,7 @@ var definitions = []Definition{
 	{Name: AuditClientAuthnFailure, Metric: MetricClientAuthnFailures},
 	{Name: AuditClientAuthnPreviousSecret},
 	{Name: AuditInteractionRenderFailed},
+	{Name: AuditInteractionCallbackRejected},
 	{Name: AuditDCRIATConsumed, Metric: MetricDCR, Label: "iat.consumed"},
 	{Name: AuditDCRIATExpired, Metric: MetricDCR, Label: "iat.expired"},
 	{Name: AuditDCRIATInvalid, Metric: MetricDCR, Label: "iat.invalid"},

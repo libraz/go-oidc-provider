@@ -46,6 +46,34 @@ go get github.com/libraz/go-oidc-provider/op/storeadapter/redis@v1.5.0
 go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.5.0
 ```
 
+## [Unreleased]
+
+### Added
+
+- `op.StepRedirect` and the `op.Redirector` family (`RedirectInput`,
+  `RedirectTarget`, `CallbackInput`, in `op/authn` and re-exported from `op`):
+  a login step that sends the browser to an external URL, such as an upstream
+  OpenID Provider, and completes when the browser returns to the OP callback.
+  The embedder writes the upstream protocol in `Redirector`; the OP binds the
+  return to the same browser, interaction and step, accepts each state once,
+  and enforces `state` and an S256 PKCE challenge on the outbound URL. A
+  failed callback answers a uniform 400 and is audited as
+  `interaction.callback_rejected`. The callback query carries the upstream
+  `code`, so it appears in embedder access logs.
+- `op.Endpoints.Callback` (default `/callback`): the path prefix of the
+  callback, mounted as `<prefix>/<kind>` only when a `StepRedirect` is
+  configured.
+- `op.ErrFactorDenied`: wraps `op.ErrFactorAbort` and ends the authorization
+  with `error=access_denied` at the relying party. Any factor may return it.
+- `audit.InteractionCallbackRejected` (`interaction.callback_rejected`), emitted
+  when a callback is refused before it reaches the `Redirector`, with a closed
+  `reason` set and no query values.
+- A `StepRedirect` can also bridge an embedder's own login system. What keeps
+  `acr` and `auth_time` honest there: `AllowedHosts` limits where the browser
+  can be sent, the OP rejects an `AuthTime` that is zero, in the future, or
+  older than a required re-authentication, and PKCE is enforced by the OP
+  rather than left to the `Redirector`.
+
 ## [v1.5.0] — 2026-11-05
 
 Configurations that started and looked correct but were not safe now either

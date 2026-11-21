@@ -242,6 +242,17 @@ type Deps struct {
 	// under [Deps.SPALoginMount].
 	InteractionPath string
 
+	// CallbackPath is the mount-prefix-aware path of the StepRedirect
+	// callback; the handler appends "/{kind}". Empty leaves the route
+	// unmounted, which is the state when no StepRedirect is configured.
+	// MUST NOT carry a trailing slash.
+	CallbackPath string
+
+	// CallbackKinds lists the configured StepRedirect kinds. A rejected
+	// callback names its path kind on the audit record only when it is
+	// one of these, since the path segment is attacker-chosen text.
+	CallbackKinds []string
+
 	// SPALoginMount, when non-empty, replaces the legacy
 	// /interaction/{uid} surface with a SPA-friendly mount tree:
 	//
@@ -510,8 +521,8 @@ func (r resolved) auditEmitter() audit.Emitter {
 	return audit.OrDiscard(r.Audit)
 }
 
-// Handler returns the HTTP handler the OP mounts at its authorize and
-// interaction endpoints. The returned handler is safe for concurrent use;
+// Handler returns the HTTP handler the OP mounts at its authorize,
+// interaction and StepRedirect callback endpoints. The returned handler is safe for concurrent use;
 // deps MUST NOT be mutated after the call.
 // The function panics on a configuration that cannot satisfy the contract
 // (nil store, nil codec). Callers should construct [Deps] from validated
@@ -527,6 +538,11 @@ func Handler(deps Deps) http.Handler {
 	} else {
 		mux.Handle(r.InteractionPath+"/{uid}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			serveInteraction(w, req, r)
+		}))
+	}
+	if r.CallbackPath != "" {
+		mux.Handle(r.CallbackPath+"/{kind}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			serveCallback(w, req, r)
 		}))
 	}
 	return mux
@@ -547,11 +563,12 @@ func registerSPARoutes(mux *http.ServeMux, r resolved) {
 	statePath := r.SPALoginMount + "/state/{uid}"
 	stateHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// The SPA fetch path cannot follow the cross-origin RP-callback
-		// redirect that the orchestrator emits at chain termination
-		// (fetch with redirect:"follow" exposes the response as opaque,
-		// and redirect:"manual" hides the Location header). Wrap the
-		// writer so a 302 is rewritten as a JSON terminal envelope the
-		// SPA can consume with window.location.href = location.
+		// redirect that the orchestrator emits at chain termination, nor
+		// the 303 a redirect step sends to an upstream (fetch with
+		// redirect:"follow" exposes the response as opaque, and
+		// redirect:"manual" hides the Location header). Wrap the writer
+		// so either is rewritten as a JSON envelope the SPA can consume
+		// with window.location.href = location.
 		tw := newSPATerminalWriter(w)
 		serveInteraction(tw, req, r)
 		tw.flush()

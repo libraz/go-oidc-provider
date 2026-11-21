@@ -334,16 +334,12 @@ func (c *config) validateLoginFlow() error {
 // surfacing a clear error at New spares the embedder from finding
 // out at the first authentication request.
 func validateLoginFlowKinds(flow LoginFlow) error {
-	if ext, ok := flow.Primary.(ExternalStep); ok {
-		if err := checkExternalStepKind("Primary", ext); err != nil {
-			return err
-		}
+	if err := checkEmbedderStep("Primary", flow.Primary); err != nil {
+		return err
 	}
 	for i, r := range flow.Rules {
-		if ext, ok := r.Then.(ExternalStep); ok {
-			if err := checkExternalStepKind("Rules["+strconv.Itoa(i)+"].Then", ext); err != nil {
-				return err
-			}
+		if err := checkEmbedderStep("Rules["+strconv.Itoa(i)+"].Then", r.Then); err != nil {
+			return err
 		}
 	}
 	if ext, ok := flow.Registration.(ExternalStep); ok {
@@ -353,6 +349,18 @@ func validateLoginFlowKinds(flow LoginFlow) error {
 		if err := checkRegistrationKindUnique(flow, ext.KindLabel); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkEmbedderStep applies the declaration rules of the step types
+// whose kind the embedder chooses; any other step passes.
+func checkEmbedderStep(where string, step Step) error {
+	switch s := step.(type) {
+	case ExternalStep:
+		return checkExternalStepKind(where, s)
+	case StepRedirect:
+		return checkRedirectStep(where, s)
 	}
 	return nil
 }
@@ -402,16 +410,95 @@ func checkExternalStepKind(where string, ext ExternalStep) error {
 	if nilcheck.IsNil(ext.Authenticator) {
 		return newConfigurationError("WithLoginFlow: "+where+".Authenticator must not be nil", nil)
 	}
-	if ext.KindLabel == "" {
+	return checkUserDefinedKind(where, ext.KindLabel)
+}
+
+// checkUserDefinedKind enforces the non-empty and user-defined invariants
+// on an embedder-chosen KindLabel.
+func checkUserDefinedKind(where string, kind StepKind) error {
+	if kind == "" {
 		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must not be empty", nil)
 	}
-	if ext.KindLabel.IsBuiltin() {
-		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must not collide with a built-in StepKind ("+ext.KindLabel.String()+")", nil)
+	if kind.IsBuiltin() {
+		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must not collide with a built-in StepKind ("+kind.String()+")", nil)
 	}
-	if !ext.KindLabel.IsUserDefined() {
+	if !kind.IsUserDefined() {
 		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must use a dotted prefix (e.g., \"myorg.factor\") so it cannot collide with future built-ins", nil)
 	}
 	return nil
+}
+
+// maxRedirectKindLen bounds a [StepRedirect] KindLabel, which becomes the
+// last path segment of its callback URL.
+const maxRedirectKindLen = 64
+
+// checkRedirectStep enforces the [StepRedirect] declaration rules: a
+// Redirector, a user-defined KindLabel that is a safe path segment, and
+// a non-empty AllowedHosts of bare host[:port] entries.
+func checkRedirectStep(where string, s StepRedirect) error {
+	if nilcheck.IsNil(s.Redirector) {
+		return newConfigurationError("WithLoginFlow: "+where+".Redirector must not be nil", nil)
+	}
+	if err := checkUserDefinedKind(where, s.KindLabel); err != nil {
+		return err
+	}
+	// A dots-only label would be a "." or ".." path segment.
+	kind := string(s.KindLabel)
+	if len(kind) > maxRedirectKindLen || strings.IndexFunc(kind, notRedirectKindRune) >= 0 || strings.Trim(kind, ".") == "" {
+		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must be at most "+strconv.Itoa(maxRedirectKindLen)+
+			" characters of [A-Za-z0-9._-]; it is the last path segment of the callback URL", nil)
+	}
+	if len(s.AllowedHosts) == 0 {
+		return newConfigurationError("WithLoginFlow: "+where+".AllowedHosts must not be empty", nil)
+	}
+	for i, h := range s.AllowedHosts {
+		if !validAllowedHost(h) {
+			return newConfigurationError("WithLoginFlow: "+where+".AllowedHosts["+strconv.Itoa(i)+
+				"] must be a bare ASCII host with an optional port, without scheme, userinfo or path", nil)
+		}
+	}
+	return nil
+}
+
+// notRedirectKindRune reports a rune outside [A-Za-z0-9._-].
+func notRedirectKindRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+		return false
+	}
+	return true
+}
+
+// validAllowedHost reports whether h is a bare host[:port]: ASCII host
+// characters only, a non-empty host, and a port in 1..65535 when present.
+func validAllowedHost(h string) bool {
+	if h == "" || strings.HasSuffix(h, ":") || (!strings.HasPrefix(h, "[") && strings.Count(h, ":") > 1) {
+		return false
+	}
+	for _, r := range h {
+		if !isAllowedHostRune(r) {
+			return false
+		}
+	}
+	u, err := url.Parse("https://" + h)
+	if err != nil || u.Host != h || u.Hostname() == "" {
+		return false
+	}
+	if p := u.Port(); p != "" {
+		n, perr := strconv.Atoi(p)
+		return perr == nil && n >= 1 && n <= 65535
+	}
+	return true
+}
+
+// isAllowedHostRune reports a rune a host[:port] entry may contain: DNS
+// name characters, the port separator and IPv6 literal brackets.
+func isAllowedHostRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == ':', r == '[', r == ']':
+		return true
+	}
+	return false
 }
 
 // validateLocales rejects a [WithDefaultLocale] value that is not

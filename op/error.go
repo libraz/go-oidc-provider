@@ -277,7 +277,7 @@ var ErrAuthorizationCodeGrantRequired = &Error{
 // Stable since v1.5.
 var ErrAuthnLockoutStoreRequired = &Error{
 	Code:        codeConfiguration,
-	Description: "the login flow has a step that counts failures (password, second factor, or ExternalStep with CountFailures) but no authn lockout store resolves; pass a WithStore value implementing store.AuthnLockoutProvider or configure WithAuthnLockoutStore",
+	Description: "the login flow has a step that counts failures (password, second factor, or ExternalStep or StepRedirect with CountFailures) but no authn lockout store resolves; pass a WithStore value implementing store.AuthnLockoutProvider or configure WithAuthnLockoutStore",
 }
 
 // ErrDynamicRegistrationDisabled is returned by

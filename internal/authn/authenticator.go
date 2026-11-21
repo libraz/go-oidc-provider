@@ -64,6 +64,20 @@ type UserVerificationReporter interface {
 // implement to report whether a subject can complete it at all.
 type EnrollmentProber = opauthn.EnrollmentProber
 
+// Redirector is the protocol side of a redirect step: it builds the
+// upstream authorization URL and completes the step from the callback.
+type Redirector = opauthn.Redirector
+
+// RedirectInput is what the orchestrator hands to
+// [Redirector.AuthorizeURL].
+type RedirectInput = opauthn.RedirectInput
+
+// RedirectTarget is what [Redirector.AuthorizeURL] returns.
+type RedirectTarget = opauthn.RedirectTarget
+
+// CallbackInput is what the orchestrator hands to [Redirector.Callback].
+type CallbackInput = opauthn.CallbackInput
+
 // Interaction is a non-authentication screen unit (T&C acceptance, KYC
 // gate, device-trust prompt...).
 type Interaction = opauthn.Interaction

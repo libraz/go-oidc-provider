@@ -146,7 +146,9 @@ const (
 	// begin, so a factor that refuses before prompting leaves a record.
 	// Extras carry "step_kind" and "reason", one of "not_enrolled",
 	// "aborted", "locked", "not_enrolled_skipped" (a one-of step passed
-	// over because the subject has none of its factors) and "error".
+	// over because the subject has none of its factors),
+	// "redirect_url_invalid" (a StepRedirect's authorization URL failed
+	// the OP's checks) and "error".
 	// ActorID is the subject when one is bound. A request the client
 	// cancelled is not recorded.
 	//
@@ -340,7 +342,8 @@ const (
 )
 
 // Interaction ceremony events. Fire from /interaction/{uid}, where the
-// configured [interaction.Driver] owns the rendered surface.
+// configured [interaction.Driver] owns the rendered surface, and from the
+// StepRedirect callback.
 const (
 	// InteractionRenderFailed fires when the Driver returns an
 	// error from Render without having written anything to the response.
@@ -360,6 +363,26 @@ const (
 	// raise this event: the response already belongs to the Driver, and
 	// the OP has nothing to add to what it already sent.
 	InteractionRenderFailed = Event(auditevent.AuditInteractionRenderFailed)
+
+	// InteractionCallbackRejected fires when the callback of a
+	// StepRedirect refuses a request before it reaches the Redirector.
+	// The browser always sees the same 400; the cause is in Extras
+	// "reason", one of "malformed" (a query the callback cannot accept;
+	// a method other than GET is answered 405 and not recorded),
+	// "missing_binding" (no interaction cookie that opens), "no_pending"
+	// (no live interaction, no callback awaited, or another request
+	// claimed it first), "kind_mismatch" (the path names another step),
+	// "state_mismatch" and "expired". Extras "kind"
+	// carries the path kind only when it is a configured StepRedirect
+	// kind. Query values are never recorded.
+	//
+	// The event is warn-level and fires for unauthenticated requests:
+	// state_mismatch or missing_binding with a configured kind is the
+	// shape of a login-CSRF or mix-up attempt, while no_pending is also
+	// what a user who reopens an old tab produces.
+	//
+	// Stable since v1.6.
+	InteractionCallbackRejected = Event(auditevent.AuditInteractionCallbackRejected)
 )
 
 // Introspection events. Fire from the /introspect endpoint. Only the

@@ -62,7 +62,7 @@ type lockoutStep struct {
 
 // Begin implements [Authenticator].
 func (s *lockoutStep) Begin(ctx context.Context, in BeginInput) (interaction.Step, error) {
-	if err := s.guard(ctx, in.Subject); err != nil {
+	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
 		return interaction.Step{}, err
 	}
 	return s.Authenticator.Begin(ctx, in)
@@ -70,35 +70,19 @@ func (s *lockoutStep) Begin(ctx context.Context, in BeginInput) (interaction.Ste
 
 // Continue implements [Authenticator].
 func (s *lockoutStep) Continue(ctx context.Context, in ContinueInput) (interaction.Step, error) {
-	if err := s.guard(ctx, in.Subject); err != nil {
+	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
 		return interaction.Step{}, err
 	}
 	step, err := s.Authenticator.Continue(ctx, in)
-	switch {
-	case err == nil && step.Result != nil:
-		if rerr := s.counter.Reset(ctx, in.Subject); rerr != nil {
-			return interaction.Step{}, fmt.Errorf("authn: lockout reset: %w", rerr)
-		}
-	case err != nil && classifyFactorError(err) == credentialRejected:
-		out, lerr := s.counter.RecordFailure(ctx, in.Subject)
-		if lerr != nil {
-			return interaction.Step{}, fmt.Errorf("authn: lockout record failure: %w", lerr)
-		}
-		if out.ResetRequired {
-			return interaction.Step{}, errLockoutResetRequired
-		}
-		// The counter reports an expired lock as zero, so a non-zero
-		// stamp is a lock in force.
-		if !out.LockedUntil.IsZero() {
-			return interaction.Step{}, errLockoutEngaged
-		}
+	if lerr := settleLockout(ctx, s.counter, in.Subject, err == nil && step.Result != nil, err); lerr != nil {
+		return interaction.Step{}, lerr
 	}
 	return step, err
 }
 
-// guard refuses a subject the cross-factor counter has locked.
-func (s *lockoutStep) guard(ctx context.Context, subject string) error {
-	err := s.counter.GuardBegin(ctx, subject)
+// guardLockout refuses a subject the cross-factor counter has locked.
+func guardLockout(ctx context.Context, c *lockout.Counter, subject string) error {
+	err := c.GuardBegin(ctx, subject)
 	switch {
 	case err == nil:
 		return nil
@@ -107,4 +91,31 @@ func (s *lockoutStep) guard(ctx context.Context, subject string) error {
 	default:
 		return fmt.Errorf("authn: lockout guard: %w", err)
 	}
+}
+
+// settleLockout feeds one factor outcome to the counter: a completion
+// resets it, an [ErrFactorRetry] counts one failure. It returns the
+// terminal error that replaces the factor's own when the counted failure
+// engaged the lock, or a counter error.
+func settleLockout(ctx context.Context, c *lockout.Counter, subject string, completed bool, err error) error {
+	switch {
+	case completed:
+		if rerr := c.Reset(ctx, subject); rerr != nil {
+			return fmt.Errorf("authn: lockout reset: %w", rerr)
+		}
+	case err != nil && classifyFactorError(err) == credentialRejected:
+		out, lerr := c.RecordFailure(ctx, subject)
+		if lerr != nil {
+			return fmt.Errorf("authn: lockout record failure: %w", lerr)
+		}
+		if out.ResetRequired {
+			return errLockoutResetRequired
+		}
+		// The counter reports an expired lock as zero, so a non-zero
+		// stamp is a lock in force.
+		if !out.LockedUntil.IsZero() {
+			return errLockoutEngaged
+		}
+	}
+	return nil
 }

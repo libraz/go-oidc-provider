@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"time"
 
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
@@ -372,7 +373,47 @@ type State struct {
 	// step-up against the requested ACR list. Empty when the request
 	// did not carry the parameter.
 	ACRValues []string `json:"acr_values,omitempty"`
+
+	// RedirectPending is the outstanding browser round trip of the active
+	// redirect step, or nil when none is outstanding. It is server-side
+	// only: nothing in it may reach the browser.
+	RedirectPending *RedirectPending `json:"redirect_pending,omitempty"`
+
+	// Outbound is the validated authorization URL a redirect step's Begin
+	// produced. It is set only on the State [Orchestrator.Tick] returns and
+	// is never persisted; the HTTP layer sends the browser there after
+	// persisting the State.
+	Outbound string `json:"-"`
 }
+
+// RedirectPending is the server-side half of a redirect step's round
+// trip: what the callback must match and what the Redirector needs to
+// finish the upstream exchange.
+type RedirectPending struct {
+	// Kind is the step kind the outbound was issued for.
+	Kind string `json:"kind"`
+
+	// StateHash is SHA-256 of the state the outbound URL carried.
+	StateHash []byte `json:"state_hash"`
+
+	// CodeVerifier is the PKCE verifier whose S256 challenge the outbound
+	// URL carried.
+	CodeVerifier string `json:"code_verifier"`
+
+	// IssuedAt is when the outbound URL was issued.
+	IssuedAt time.Time `json:"iat"`
+
+	// ExpiresAt is when a callback for this outbound stops being accepted.
+	ExpiresAt time.Time `json:"exp"`
+
+	// Claimed is set once a callback has matched; the pending is then
+	// spent and only the Tick that runs the Callback may use it.
+	Claimed bool `json:"claimed,omitempty"`
+}
+
+// redirecting reports whether s carries an outbound URL the HTTP layer
+// must send the browser to instead of rendering a Step.
+func (s State) redirecting() bool { return s.Outbound != "" }
 
 // RemoteIPString renders [State.RemoteIP] for the surfaces that carry
 // the address as a string: the public [op.ClientHints.RemoteIP] a rule
@@ -411,6 +452,24 @@ type Input struct {
 	// request, or nil when it may not or cannot be read. A nil return,
 	// or a nil ChooserPick, re-authenticates the bound subject.
 	ChooserPick func(ctx context.Context, st State) *EntryAuthn
+
+	// Callback carries a browser's return to a redirect step's callback,
+	// or nil. The HTTP layer sets it only after [Orchestrator.ClaimCallback]
+	// accepted the same arrival and the claim was persisted.
+	Callback *CallbackArrival
+}
+
+// CallbackArrival is a browser's return to the OP callback of a redirect
+// step.
+type CallbackArrival struct {
+	// Kind is the step kind named by the callback path.
+	Kind string
+
+	// State is the "state" query parameter.
+	State string
+
+	// Query is the callback query, unmodified.
+	Query url.Values
 }
 
 // Sentinel errors returned by [Orchestrator.Tick]. Callers compare
@@ -490,6 +549,11 @@ var (
 	// internal/authorizeendpoint can dispatch on the authn-level class
 	// without importing each factor's sentinels.
 	ErrFactorAbort = opauthn.ErrFactorAbort
+
+	// ErrFactorDenied is the [ErrFactorAbort] refinement a factor returns
+	// when the user declined; the HTTP layer ends the authorization with
+	// access_denied. The declaration is [opauthn.ErrFactorDenied].
+	ErrFactorDenied = opauthn.ErrFactorDenied
 
 	// ErrSubmissionRejected is returned when a
 	// [interaction.FormSubmission] violates the

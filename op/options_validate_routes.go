@@ -89,6 +89,7 @@ func (c *config) configuredEndpoints() []configuredEndpoint {
 		{name: "SSFStatus", value: c.endpoints.SSFStatus},
 		{name: "SSFVerify", value: c.endpoints.SSFVerify},
 		{name: "SSFPoll", value: c.endpoints.SSFPoll},
+		{name: "Callback", value: c.endpoints.Callback},
 	}
 }
 
@@ -114,6 +115,30 @@ func validateConfiguredRoutePath(name, value string, allowRoot bool) error {
 	return nil
 }
 
+// interactionRouteReservations is the browser-facing login surface the
+// authorize endpoint mounts: the interaction or SPA login mount, and the
+// redirect-step callback when the flow has one.
+func (c *config) interactionRouteReservations() []routeReservation {
+	var routes []routeReservation
+	if c.ui.spa != nil {
+		routes = append(routes, routeReservation{
+			name: "WithUI: SPAUI.LoginMount", path: c.ui.spa.loginMount, prefix: true,
+		})
+	} else {
+		routes = append(routes, routeReservation{
+			name: "WithEndpoints.Interaction",
+			path: protocolEndpointPath(c, c.endpoints.Interaction), prefix: true,
+		})
+	}
+	if hasRedirectStep(c.loginFlow) {
+		routes = append(routes, routeReservation{
+			name: "WithEndpoints.Callback",
+			path: protocolEndpointPath(c, c.endpoints.Callback), prefix: true,
+		})
+	}
+	return routes
+}
+
 func (c *config) activeRouteReservations() []routeReservation {
 	routes := []routeReservation{
 		{name: "WithEndpoints.Discovery", path: discoveryEndpointPath(c)},
@@ -127,16 +152,7 @@ func (c *config) activeRouteReservations() []routeReservation {
 			routeReservation{name: "WithEndpoints.Authorize", path: protocolEndpointPath(c, c.endpoints.Authorize)},
 			routeReservation{name: "WithEndpoints.EndSession", path: protocolEndpointPath(c, c.endpoints.EndSession)},
 		)
-		if c.ui.spa != nil {
-			routes = append(routes, routeReservation{
-				name: "WithUI: SPAUI.LoginMount", path: c.ui.spa.loginMount, prefix: true,
-			})
-		} else {
-			routes = append(routes, routeReservation{
-				name: "WithEndpoints.Interaction",
-				path: protocolEndpointPath(c, c.endpoints.Interaction), prefix: true,
-			})
-		}
+		routes = append(routes, c.interactionRouteReservations()...)
 	}
 	if featureEnabled(c.features, feature.PAR) {
 		routes = append(routes, routeReservation{name: "WithEndpoints.PAR", path: protocolEndpointPath(c, c.endpoints.PAR)})
@@ -179,6 +195,35 @@ func (c *config) activeRouteReservations() []routeReservation {
 		})
 	}
 	return routes
+}
+
+// hasRedirectStep reports whether flow can run a [StepRedirect]. The
+// callback route is mounted and reserved only then, so a configuration
+// without one keeps its route set.
+func hasRedirectStep(flow LoginFlow) bool {
+	return len(redirectStepKinds(flow)) > 0
+}
+
+// redirectStepKinds returns the KindLabel of every [StepRedirect] in
+// Primary and the Rules, including those inside a [StepOneOf].
+func redirectStepKinds(flow LoginFlow) []string {
+	var kinds []string
+	var walk func(Step)
+	walk = func(step Step) {
+		switch s := step.(type) {
+		case StepRedirect:
+			kinds = append(kinds, string(s.KindLabel))
+		case StepOneOf:
+			for _, inner := range s.Steps {
+				walk(inner)
+			}
+		}
+	}
+	walk(flow.Primary)
+	for _, rule := range flow.Rules {
+		walk(rule.Then)
+	}
+	return kinds
 }
 
 func routesConflict(a, b routeReservation) bool {

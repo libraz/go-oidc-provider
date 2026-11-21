@@ -558,7 +558,8 @@ func mountRevocationEndpoint(
 	)
 }
 
-// mountAuthorizeHandlers wires the /authorize and /interaction routes.
+// mountAuthorizeHandlers wires the /authorize, /interaction and StepRedirect
+// callback routes.
 // Returns a [*sessions.Manager] reused by [mountEndSessionEndpoint], or
 // nil when the configured grants do not require the authorize endpoint.
 //
@@ -612,6 +613,10 @@ func mountAuthorizeHandlers(
 	authorizePath := protocolEndpointPath(cfg, cfg.endpoints.Authorize)
 	interactionPath := protocolEndpointPath(cfg, cfg.endpoints.Interaction)
 	spaLoginMount, spaStaticDir, spaCSP := spaWiringFor(cfg)
+	var callbackPath string
+	if hasRedirectStep(cfg.loginFlow) {
+		callbackPath = protocolEndpointPath(cfg, cfg.endpoints.Callback)
+	}
 	handler := authorizeendpoint.Handler(authorizeendpoint.Deps{
 		Clients:                  cfg.clientStore(),
 		Logger:                   cfg.logger,
@@ -634,6 +639,8 @@ func mountAuthorizeHandlers(
 		Scopes:                   scopes,
 		AuthorizePath:            authorizePath,
 		InteractionPath:          interactionPath,
+		CallbackPath:             callbackPath,
+		CallbackKinds:            redirectStepKinds(cfg.loginFlow),
 		SPALoginMount:            spaLoginMount,
 		SPAStaticDir:             spaStaticDir,
 		SPAContentSecurityPolicy: spaCSP,
@@ -655,6 +662,11 @@ func mountAuthorizeHandlers(
 	// /authorize and the SPA shell are top-level navigation targets, not
 	// fetch surfaces, so they carry no CORS layer at all.
 	mux.Handle(authorizePath, handler)
+	if callbackPath != "" {
+		// The upstream returns the browser here by top-level navigation,
+		// like /authorize, so the callback carries no CORS layer either.
+		mux.Handle(callbackPath+"/{kind}", handler)
+	}
 	if spaLoginMount == "" {
 		mux.Handle(interactionPath+"/{uid}", ceremonyCORS.Handler(handler))
 	} else {

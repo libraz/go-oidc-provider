@@ -248,6 +248,7 @@ github.com/libraz/go-oidc-provider/op	WithUserStore	v1.0
 github.com/libraz/go-oidc-provider/op/audit	*	v1.5
 github.com/libraz/go-oidc-provider/op/audit	ClientAuthnPreviousSecret	v1.5
 github.com/libraz/go-oidc-provider/op/audit	Event	v1.5
+github.com/libraz/go-oidc-provider/op/audit	InteractionCallbackRejected	v1.6
 github.com/libraz/go-oidc-provider/op/audit	JWTBearerGranted	v1.5
 github.com/libraz/go-oidc-provider/op/audit	JWTBearerRejected	v1.5
 github.com/libraz/go-oidc-provider/op/audit	LockoutEngaged	v1.5

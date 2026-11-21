@@ -111,6 +111,9 @@ const (
 	wireChainComplete
 	// wireRiskDenied redirects to the RP with access_denied.
 	wireRiskDenied
+	// wireFactorDenied redirects to the RP with access_denied; the
+	// sentinel wraps ErrFactorAbort, so the redirect outranks the 4xx.
+	wireFactorDenied
 	// wireServerFault is a deliberate 500: a store, codec or wiring fault.
 	wireServerFault
 	// wireTranslated never leaves its package bare; via names the
@@ -137,10 +140,12 @@ type sentinelClass struct {
 var authnSentinelClasses = map[string]sentinelClass{
 	"authn.ErrAAL3RequiresUV":          {err: authn.ErrAAL3RequiresUV, class: wireAbort},
 	"authn.ErrBuiltinStepNotWired":     {err: authn.ErrBuiltinStepNotWired, class: wireOffChain},
+	"authn.ErrCallbackRejected":        {err: authn.ErrCallbackRejected, class: wireOffChain},
 	"authn.ErrCaptchaExhausted":        {err: authn.ErrCaptchaExhausted, class: wireAbort},
 	"authn.ErrChainComplete":           {err: authn.ErrChainComplete, class: wireChainComplete},
 	"authn.ErrCredentialRejected":      {err: authn.ErrCredentialRejected, class: wireMarker},
 	"authn.ErrFactorAbort":             {err: authn.ErrFactorAbort, class: wireAbort},
+	"authn.ErrFactorDenied":            {err: authn.ErrFactorDenied, class: wireFactorDenied},
 	"authn.ErrFactorLocked":            {err: authn.ErrFactorLocked, class: wireAbort},
 	"authn.ErrFactorNotEnrolled":       {err: authn.ErrFactorNotEnrolled, class: wireAbort},
 	"authn.ErrFactorRetry":             {err: authn.ErrFactorRetry, class: wireRetry},
@@ -313,7 +318,7 @@ func TestAuthnSentinels_Classified(t *testing.T) {
 			continue
 		default:
 		}
-		if got, want := errors.Is(sc.err, authn.ErrFactorAbort), sc.class == wireAbort; got != want {
+		if got, want := errors.Is(sc.err, authn.ErrFactorAbort), sc.class == wireAbort || sc.class == wireFactorDenied; got != want {
 			t.Errorf("errors.Is(%s, ErrFactorAbort) = %v, want %v", name, got, want)
 		}
 		if got, want := errors.Is(sc.err, authn.ErrFactorRetry), sc.class == wireRetry; got != want {
@@ -365,7 +370,7 @@ func assertWireClass(t *testing.T, rr *httptest.ResponseRecorder, class wireClas
 		wireChainComplete: http.StatusGone,
 		wireServerFault:   http.StatusInternalServerError,
 	}
-	if class == wireRiskDenied {
+	if class == wireRiskDenied || class == wireFactorDenied {
 		loc, err := url.Parse(rr.Header().Get("Location"))
 		if rr.Code < 300 || rr.Code >= 400 || err != nil || loc.Query().Get("error") != "access_denied" {
 			t.Fatalf("status=%d Location=%q, want an RP redirect carrying access_denied", rr.Code, rr.Header().Get("Location"))
