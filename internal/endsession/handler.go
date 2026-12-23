@@ -589,13 +589,8 @@ func validatePostLogout(w http.ResponseWriter, client *store.Client, postLogout 
 // resolved client; state is echoed verbatim per OIDC RP-Initiated
 // Logout 1.0 §3.
 //
-// On a malformed post_logout_redirect_uri (which validatePostLogout
-// has already accepted as preregistered, so a parse failure here is a
-// programmer bug or a corrupted client record) the function falls
-// through to the static confirmation page rather than emitting the
-// raw value as a Location header. Surfacing the malformed string as a
-// redirect target risks an open-redirect surface against any future
-// regression that loosens validatePostLogout's exact-match rule.
+// A registered target that is malformed, not absolute, or carries a script
+// ends on the static confirmation page instead of a Location header.
 func emitResponse(w http.ResponseWriter, r *http.Request, deps Deps, f flow) {
 	if f.req.postLogout == "" {
 		writeLoggedOutPage(w, deps, resolveLoggedOutPage(r, deps, f))
@@ -657,13 +652,14 @@ func localeRequest(r *http.Request, f flow) i18n.Request {
 	}
 }
 
-// buildPostLogoutRedirect composes the post-logout redirect target.
-// The function is split out so the query-merge logic can be unit-
-// tested without invoking the HTTP machinery. The bool reports whether
-// the URI parsed successfully; a parse failure short-circuits the
-// caller onto the static confirmation page rather than emitting the
-// raw (potentially attacker-shaped) value as a Location header.
+// buildPostLogoutRedirect composes the post-logout redirect target. It
+// reports false for a URI that does not parse or that
+// [authorize.SafeRedirectTarget] refuses, and the caller then renders the
+// signed-out page: being registered does not make a target safe to emit.
 func buildPostLogoutRedirect(postLogout, state string) (string, bool) {
+	if !authorize.SafeRedirectTarget(postLogout) {
+		return "", false
+	}
 	u, err := url.Parse(postLogout)
 	if err != nil {
 		return "", false
