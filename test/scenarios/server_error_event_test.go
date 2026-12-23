@@ -152,6 +152,20 @@ func (s faultOpaqueTokens) Save(ctx context.Context, tok *store.OpaqueAccessToke
 	return s.OpaqueAccessTokenStore.Save(ctx, tok)
 }
 
+func (s faultOpaqueTokens) RevokeByID(ctx context.Context, id string) error {
+	if err := s.faults.check("opaque.revoke"); err != nil {
+		return err
+	}
+	return s.OpaqueAccessTokenStore.RevokeByID(ctx, id)
+}
+
+func (s faultOpaqueTokens) RevokeByGrant(ctx context.Context, grantID string) (int, error) {
+	if err := s.faults.check("opaque.cascade"); err != nil {
+		return 0, err
+	}
+	return s.OpaqueAccessTokenStore.RevokeByGrant(ctx, grantID)
+}
+
 func (s faultOpaqueTokens) Find(ctx context.Context, id string) (*store.OpaqueAccessToken, error) {
 	if err := s.faults.check("opaque.find"); err != nil {
 		return nil, err
@@ -174,6 +188,13 @@ func (s faultRevocations) IsRevoked(ctx context.Context, grantID, jti string, ia
 		return false, err
 	}
 	return s.revocationBackend.IsRevoked(ctx, grantID, jti, iat)
+}
+
+func (s faultRevocations) RevokeJTI(ctx context.Context, r store.RevokedJTI) error {
+	if err := s.faults.check("closure.write"); err != nil {
+		return err
+	}
+	return s.revocationBackend.RevokeJTI(ctx, r)
 }
 
 func (s faultRevocations) IsIssuanceRevoked(ctx context.Context, grantID string, issuedAt time.Time) (bool, error) {
@@ -464,6 +485,14 @@ func requireWire(t *testing.T, resp *http.Response, wantStatus int, wantBody str
 // else.
 func requireServerErrorEvent(t *testing.T, events *scenariokit.AuditCapture, endpoint, stage, clientID string, retryable bool) {
 	t.Helper()
+	requireServerErrorFields(t, events, endpoint, stage, clientID, retryable)
+	requireNoFaultText(t, events)
+}
+
+// requireServerErrorFields is [requireServerErrorEvent] beside an event that
+// carries the store's error text itself.
+func requireServerErrorFields(t *testing.T, events *scenariokit.AuditCapture, endpoint, stage, clientID string, retryable bool) {
+	t.Helper()
 	got := events.EventsByName(string(audit.EndpointServerError))
 	if len(got) != 1 {
 		t.Fatalf("%d %s events, want 1: %+v", len(got), audit.EndpointServerError, got)
@@ -489,7 +518,6 @@ func requireServerErrorEvent(t *testing.T, events *scenariokit.AuditCapture, end
 	if !maps.Equal(extras, want) {
 		t.Errorf("extras=%v want %v", extras, want)
 	}
-	requireNoFaultText(t, events)
 }
 
 // requireNoFaultText asserts that no event repeats what the store said.

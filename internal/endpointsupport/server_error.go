@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // ServerFault describes a request that failed for a reason inside the OP.
@@ -58,4 +59,30 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 			"retryable":     !fault.Spent,
 		},
 	})
+}
+
+// HeldFault keeps the first failure a request met until its outcome is
+// known, for the endpoints whose answer cannot show one. The zero value is
+// ready to use; a nil one drops what it is given.
+type HeldFault struct{ fault *ServerFault }
+
+// Hold keeps fault unless an earlier one is held or it is a missing record.
+func (h *HeldFault) Hold(fault ServerFault) {
+	if h != nil && h.fault == nil && !errors.Is(fault.Err, store.ErrNotFound) {
+		h.fault = &fault
+	}
+}
+
+// Release forgets the failure: the request reached its outcome without it.
+func (h *HeldFault) Release() {
+	if h != nil {
+		h.fault = nil
+	}
+}
+
+// Report raises the event of the held failure, if any.
+func (h *HeldFault) Report(ctx context.Context, emitter audit.Emitter) {
+	if h != nil && h.fault != nil {
+		ReportServerError(ctx, emitter, *h.fault)
+	}
 }

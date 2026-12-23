@@ -136,6 +136,9 @@ type Deps struct {
 	// (GHSA-7mqr-2v3q-v2wm) without violating the spec response
 	// contract.
 	Audit audit.Emitter
+
+	// fault is what kept the presented token alive, one per request.
+	fault *endpointsupport.HeldFault
 }
 
 // audit returns the configured audit sink, or a [audit.Discard]
@@ -185,7 +188,9 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 		return
 	}
 	hint := r.PostForm.Get("token_type_hint")
+	deps.fault = &endpointsupport.HeldFault{}
 	revokeToken(r.Context(), deps, verifier, client.ID, token, hint)
+	deps.fault.Report(r.Context(), deps.audit())
 	writeSuccess(w)
 }
 

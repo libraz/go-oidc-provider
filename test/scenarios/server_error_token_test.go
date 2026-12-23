@@ -10,6 +10,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/audit"
+	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
@@ -206,6 +207,67 @@ func TestServerErrorEvent_StoreDeadline(t *testing.T) {
 			f.faults.arm("user.find", tc.err)
 			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", "user_lookup", f.client.ID, false)
+		})
+	}
+}
+
+// TestServerErrorEvent_UniformAnswers fails the store behind the two
+// endpoints whose answer may not show it. The event is raised only when the
+// failure decided the outcome.
+func TestServerErrorEvent_UniformAnswers(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, path, call, stage string
+		own                     audit.Event
+		refresh, jwt            bool
+	}{
+		{name: "introspect opaque", path: "/introspect", call: "opaque.find", stage: "access_token_check", own: audit.IntrospectionError},
+		{name: "introspect jwt", path: "/introspect", call: "closure.read", stage: "access_token_check", own: audit.IntrospectionError, jwt: true},
+		{name: "introspect refresh", path: "/introspect", call: "refresh.find", stage: "refresh_token_lookup", own: audit.IntrospectionError, refresh: true},
+		{name: "introspect refresh, other store down", path: "/introspect", call: "opaque.find", own: audit.IntrospectionError, refresh: true},
+		{name: "revoke opaque lookup", path: "/revoke", call: "opaque.find", stage: "access_token_check", own: audit.TokenRevokeFailed},
+		{name: "revoke opaque", path: "/revoke", call: "opaque.revoke", stage: "token_revoke", own: audit.TokenRevokeFailed},
+		{name: "revoke jwt", path: "/revoke", call: "closure.write", stage: "token_revoke", own: audit.TokenRevokeFailed, jwt: true},
+		{name: "revoke refresh", path: "/revoke", call: "refresh.find", stage: "refresh_token_lookup", own: audit.TokenRevokeFailed, refresh: true},
+		{name: "revoke refresh, cascade fails", path: "/revoke", call: "opaque.cascade", own: audit.TokenRevokeFailed, refresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			format := op.AccessTokenFormatOpaque
+			if tc.jwt {
+				format = op.AccessTokenFormatJWT
+			}
+			f := newServerErrorFixture(t,
+				op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke), op.WithAccessTokenFormat(format))
+			issued := f.token(t, f.codeForm(f.codeFlow(t, "openid offline_access")))
+			token := issued.AccessToken
+			if tc.refresh {
+				token = issued.RefreshToken
+			}
+			f.faults.arm(tc.call, errors.New(storeFaultText))
+			resp := f.post(t, tc.path, url.Values{"token": {token}}, nil)
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("answer = %d, want 200", resp.StatusCode)
+			}
+			if tc.path == "/introspect" {
+				if active := scenariokit.DecodeJSON(t, resp)["active"]; active != (tc.stage == "") {
+					t.Errorf("active = %v, want %v", active, tc.stage == "")
+				}
+			}
+			if n := len(f.events.EventsByName(string(tc.own))); n != 1 {
+				t.Errorf("%d %s events, want 1", n, tc.own)
+			}
+			if tc.stage == "" {
+				if n := len(f.events.EventsByName(string(audit.EndpointServerError))); n != 0 {
+					t.Errorf("%d %s events for an outcome no failure changed, want 0", n, audit.EndpointServerError)
+				}
+				return
+			}
+			requireServerErrorFields(t, f.events, map[string]string{"/introspect": "introspection", "/revoke": "revocation"}[tc.path],
+				tc.stage, f.client.ID, true)
 		})
 	}
 }

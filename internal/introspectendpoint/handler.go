@@ -201,6 +201,9 @@ type Deps struct {
 	// A nil value leaves the raw subject on the wire, which is the
 	// correct posture when the OP is not configured for pairwise.
 	SubjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
+
+	// lookupFault is the failure behind an inactive answer, one per request.
+	lookupFault *endpointsupport.HeldFault
 }
 
 // Handler returns the HTTP handler the OP mounts at its introspection
@@ -250,12 +253,19 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 		return
 	}
 	hint := r.PostForm.Get("token_type_hint")
+	deps.lookupFault = &endpointsupport.HeldFault{}
 	resp := resolveToken(r.Context(), deps, verifier, client.ID, token, hint)
-	if shouldEmitJWT(deps, client, r.Header.Get("Accept")) {
-		writeJWTResponse(r.Context(), w, deps, client, client.ID, resp)
-		return
+	if resp.Active {
+		deps.lookupFault.Release()
 	}
-	writeResponse(w, resp)
+	if shouldEmitJWT(deps, client, r.Header.Get("Accept")) {
+		if !writeJWTResponse(r.Context(), w, deps, client, client.ID, resp) {
+			return // reported as the failure of the response
+		}
+	} else {
+		writeResponse(w, resp)
+	}
+	deps.lookupFault.Report(r.Context(), deps.auditEmitter())
 }
 
 // authenticate resolves the client credentials carried by the request,

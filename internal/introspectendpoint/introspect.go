@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/timex"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -192,7 +193,7 @@ func isJWTAccessTokenRevoked(
 		Clients:            deps.Clients,
 		RevocationStrategy: deps.RevocationStrategy,
 		OnStoreFault: func(err error) {
-			emitLookupFault(ctx, deps, "access token revocation state", authenticatedClientID, err)
+			emitLookupFault(ctx, deps, "access token revocation state", auditevent.StageAccessTokenCheck, authenticatedClientID, err)
 		},
 	}, claims)
 }
@@ -262,7 +263,7 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 		// inactive: RFC 7662 §2.2 forbids leaking which sub-class
 		// produced the rejection. The audit stream is not the wire, so
 		// a fault is still reported there — see emitLookupFault.
-		emitLookupFault(ctx, deps, "refresh token", authenticatedClientID, err)
+		emitLookupFault(ctx, deps, "refresh token", auditevent.StageRefreshTokenLookup, authenticatedClientID, err)
 		return response{}, false
 	}
 	if rec == nil {
@@ -280,7 +281,7 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 		// is inactive from this client's point of view.
 		return response{}, false
 	}
-	publicSubject, ok := refreshTokenSubject(ctx, deps, rec)
+	publicSubject, ok := refreshTokenSubject(ctx, deps, authenticatedClientID, rec)
 	if !ok {
 		return response{}, false
 	}
@@ -288,7 +289,7 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 	var g *store.Grant
 	if rec.Origin != store.RefreshOriginCustomGrant {
 		if g, err = findGrant(ctx, deps, rec.GrantID); err != nil {
-			emitLookupFault(ctx, deps, "grant", authenticatedClientID, err)
+			emitLookupFault(ctx, deps, "grant", auditevent.StageGrantLookup, authenticatedClientID, err)
 			return response{}, false
 		}
 	}
@@ -320,6 +321,9 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 		Grants:           deps.Grants,
 	}, token, deps.now().UTC())
 	if err != nil {
+		if errors.Is(err, tokens.ErrOpaqueAccessTokenSubject) {
+			holdLookupFault(deps, auditevent.StageSubjectProject, authenticatedClientID, err)
+		}
 		if errors.Is(err, tokens.ErrOpaqueAccessTokenLookup) {
 			// RFC 7662 §2.2 constrains the wire, so the resource server
 			// must not be able to tell a fault from a miss. It says
@@ -327,7 +331,7 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 			// tell a token that does not exist from a token store that
 			// stopped answering reads a flood of "inactive" as a client
 			// problem.
-			emitLookupFault(ctx, deps, "opaque access token", authenticatedClientID, err)
+			emitLookupFault(ctx, deps, "opaque access token", auditevent.StageAccessTokenCheck, authenticatedClientID, err)
 		}
 		return response{}, false
 	}
@@ -340,7 +344,7 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 	}
 	g, err := findGrant(ctx, deps, rec.GrantID)
 	if err != nil {
-		emitLookupFault(ctx, deps, "grant", authenticatedClientID, err)
+		emitLookupFault(ctx, deps, "grant", auditevent.StageGrantLookup, authenticatedClientID, err)
 		return response{}, false
 	}
 	out := projectOpaqueAccessToken(view, deps.Issuer)
@@ -366,14 +370,19 @@ func findGrant(ctx context.Context, deps Deps, grantID string) (*store.Grant, er
 // token-exchange chains) is reported verbatim; projecting it again would
 // publish a subject no other surface issued for this chain. Otherwise the
 // "sub" the chain was issued with wins over the client's current metadata.
-func refreshTokenSubject(ctx context.Context, deps Deps, rec *store.RefreshToken) (string, bool) {
+func refreshTokenSubject(ctx context.Context, deps Deps, authenticatedClientID string, rec *store.RefreshToken) (string, bool) {
 	if rec.SubjectPublic {
 		return rec.Subject, true
 	}
 	if rec.IssuedSubject != "" {
 		return rec.IssuedSubject, true
 	}
-	return projectIntrospectionSubject(ctx, deps, rec.Subject, rec.ClientID)
+	subject, err := projectIntrospectionSubject(ctx, deps, rec.Subject, rec.ClientID)
+	if err != nil {
+		holdLookupFault(deps, auditevent.StageSubjectProject, authenticatedClientID, err)
+		return "", false
+	}
+	return subject, true
 }
 
 // projectIntrospectionSubject converts the OP-internal raw subject on
@@ -384,23 +393,33 @@ func refreshTokenSubject(ctx context.Context, deps Deps, rec *store.RefreshToken
 // empty string, or fails to resolve the client collapses onto inactive
 // per RFC 7662 §2.2 — leaking a 5xx (or a partially-projected response)
 // would reveal that the token does descend from a live record.
-func projectIntrospectionSubject(ctx context.Context, deps Deps, rawSubject, clientID string) (string, bool) {
+func projectIntrospectionSubject(ctx context.Context, deps Deps, rawSubject, clientID string) (string, error) {
 	if deps.SubjectProjector == nil {
-		return rawSubject, true
+		return rawSubject, nil
 	}
 	if deps.Clients == nil {
-		return "", false
+		return "", errSubjectNotProjected
 	}
 	client, err := deps.Clients.GetClient(ctx, clientID)
-	if err != nil || client == nil {
-		return "", false
+	if err != nil {
+		return "", err
+	}
+	if client == nil {
+		return "", store.ErrNotFound
 	}
 	projected, err := deps.SubjectProjector(ctx, rawSubject, client)
-	if err != nil || projected == "" {
-		return "", false
+	if err != nil {
+		return "", err
 	}
-	return projected, true
+	if projected == "" {
+		return "", errSubjectNotProjected
+	}
+	return projected, nil
 }
+
+// errSubjectNotProjected marks a pairwise projection that is not set up or
+// returned no subject.
+var errSubjectNotProjected = errors.New("introspection: subject not projected")
 
 // projectOpaqueAccessToken builds an active introspection response
 // from a live opaque-access-token record. Fields the record does not
@@ -510,7 +529,8 @@ func refreshTokenCnf(rec *store.RefreshToken) map[string]string {
 //
 // A clean miss emits nothing: every rejected token would otherwise
 // raise an event, and the signal that matters would be buried in it.
-func emitLookupFault(ctx context.Context, deps Deps, what, clientID string, err error) {
+func emitLookupFault(ctx context.Context, deps Deps, what string, stage auditevent.FailureStage, clientID string, err error) {
+	holdLookupFault(deps, stage, clientID, err)
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
@@ -520,6 +540,14 @@ func emitLookupFault(ctx context.Context, deps Deps, what, clientID string, err 
 		Message:  "introspection " + what + " lookup failed; the response is inactive but the token was not judged",
 		ClientID: clientID,
 		Extras:   map[string]any{"reason": "store_unavailable"},
+	})
+}
+
+// holdLookupFault keeps a fault that may decide the answer, for the
+// endpoint.server_error event of the request.
+func holdLookupFault(deps Deps, stage auditevent.FailureStage, clientID string, err error) {
+	deps.lookupFault.Hold(endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointIntrospection, Stage: stage, ClientID: clientID, Err: err,
 	})
 }
 

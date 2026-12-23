@@ -388,6 +388,8 @@ const (
 	// redirect, is the usual sign but not the only one: a refresh
 	// transaction that does not commit, or a subject_token that could not
 	// be looked up, is refused as invalid_grant and reported all the same.
+	// So is an introspection answered inactive, or a revocation answered
+	// 200, for a token the store could not look up or revoke.
 	// Best-effort work beside the outcome, such as a notification or a
 	// revocation cascade, only raises its own event.
 	// There is no Prometheus projection. ClientID is set when the client is
@@ -432,7 +434,7 @@ const (
 	//     session_destroy, session_lookup, session_save, ssf_event_lookup,
 	//     ssf_event_save, ssf_stream_delete, ssf_stream_lookup,
 	//     ssf_stream_save, subject_project, subject_resolve, token_issue,
-	//     user_lookup.
+	//     token_revoke, user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code, an
 	//     auth_req_id, a request_uri, an initial or registration access

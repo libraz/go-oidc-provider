@@ -172,6 +172,8 @@ const (
 	StageSubjectProject FailureStage = "subject_project"
 	// StageTokenIssue is the issue of the tokens for a polled request.
 	StageTokenIssue FailureStage = "token_issue"
+	// StageTokenRevoke is the revocation of a presented token.
+	StageTokenRevoke FailureStage = "token_revoke"
 	// StageUserLookup is a read of the user record.
 	StageUserLookup FailureStage = "user_lookup"
 )

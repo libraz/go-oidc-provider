@@ -104,20 +104,20 @@ func writeJWTResponse(
 	client *store.Client,
 	audience string,
 	body response,
-) {
+) bool {
 	signed, err := signIntrospectionJWT(deps, audience, body)
 	if err != nil {
 		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(), endpointsupport.ServerFault{
 			Endpoint: auditevent.EndpointIntrospection, Stage: auditevent.StageResponseSign, ClientID: client.ID, Err: err,
 		})
-		return
+		return false
 	}
 	out, err := maybeEncryptIntrospection(ctx, deps, client, signed)
 	if err != nil {
 		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(), endpointsupport.ServerFault{
 			Endpoint: auditevent.EndpointIntrospection, Stage: auditevent.StageResponseEncrypt, ClientID: client.ID, Err: err,
 		})
-		return
+		return false
 	}
 	httpx.StampNoStore(w)
 	w.Header().Set("Content-Type", jwtMediaType)
@@ -129,4 +129,5 @@ func writeJWTResponse(
 	// validated by clientencjwks.ResolveRecipient before reaching
 	// the encrypter.
 	_, _ = w.Write([]byte(out)) //nolint:gosec // G705: JOSE output, JWT Content-Type, no HTML surface.
+	return true
 }

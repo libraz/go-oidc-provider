@@ -110,7 +110,7 @@ func revokeJWT(ctx context.Context, deps Deps, verifier *tokens.AccessTokenVerif
 	}.Run(ctx, revocation.JWTAccessTokenByJTI(claims.JTI, claims.GrantID, time.Unix(claims.ExpiresAt, 0)))
 	switch {
 	case !out.Complete():
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "jwt_access_token", out.Failures[0].Err)
+		failRevocation(ctx, deps, authenticatedClientID, "jwt_access_token", auditevent.StageTokenRevoke, out.Failures[0].Err)
 	case out.JTIPersisted:
 		emitRevoked(ctx, deps, revokedEvent{
 			ClientID: authenticatedClientID,
@@ -162,7 +162,7 @@ func revokeOpaque(ctx context.Context, deps Deps, authenticatedClientID, token s
 		// the audit channel so a store brown-out that leaves the
 		// token live is not reported as a successful revoke
 		// ([emitRevokeFailed] no-ops on ErrNotFound itself).
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "refresh_token_lookup", err)
+		failRevocation(ctx, deps, authenticatedClientID, "refresh_token_lookup", auditevent.StageRefreshTokenLookup, err)
 		return false
 	}
 	if rec == nil {
@@ -200,13 +200,13 @@ func revokeOpaque(ctx context.Context, deps Deps, authenticatedClientID, token s
 func retireRefreshChain(ctx context.Context, deps Deps, authenticatedClientID string, rec *store.RefreshToken) (string, bool) {
 	r := revocation.RetireRecord(ctx, deps.RefreshTokens, rec.ID, rec)
 	if r.RootErr != nil {
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "refresh_chain_walk", r.RootErr)
+		failRevocation(ctx, deps, authenticatedClientID, "refresh_chain_walk", auditevent.StageTokenRevoke, r.RootErr)
 	}
 	if r.ChainErr != nil {
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "refresh_chain", r.ChainErr)
+		failRevocation(ctx, deps, authenticatedClientID, "refresh_chain", auditevent.StageTokenRevoke, r.ChainErr)
 	}
 	if r.GrantErr != nil {
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "refresh_grant", r.GrantErr)
+		failRevocation(ctx, deps, authenticatedClientID, "refresh_grant", auditevent.StageTokenRevoke, r.GrantErr)
 	}
 	if !r.Retired() {
 		return "", false
@@ -264,7 +264,7 @@ func revokeOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClient
 		// response still falls through to the refresh-token branch
 		// without leaking metadata, but a non-ErrNotFound fault must
 		// reach the audit channel.
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "opaque_access_token_lookup", err)
+		failRevocation(ctx, deps, authenticatedClientID, "opaque_access_token_lookup", auditevent.StageAccessTokenCheck, err)
 		return false
 	}
 	if rec == nil {
@@ -279,7 +279,7 @@ func revokeOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClient
 	if err := deps.OpaqueAccessTokens.RevokeByID(ctx, token); err != nil {
 		// Store fault: see [revokeOpaque] — wire stays 200, audit
 		// surfaces the failure for SOC observability.
-		emitRevokeFailed(ctx, deps, authenticatedClientID, "opaque_access_token", err)
+		failRevocation(ctx, deps, authenticatedClientID, "opaque_access_token", auditevent.StageTokenRevoke, err)
 		return false
 	}
 	emitRevoked(ctx, deps, revokedEvent{
@@ -299,7 +299,10 @@ type revokedEvent struct {
 	JTI      string
 }
 
+// emitRevoked records that the presented token is gone, so a failure met on
+// the way there did not change the outcome.
 func emitRevoked(ctx context.Context, deps Deps, ev revokedEvent) {
+	deps.fault.Release()
 	extras := map[string]any{
 		"surface": ev.Surface,
 	}
@@ -317,6 +320,17 @@ func emitRevoked(ctx context.Context, deps Deps, ev revokedEvent) {
 		ClientID: ev.ClientID,
 		Extras:   extras,
 	})
+}
+
+// failRevocation is [emitRevokeFailed] for a fault that may leave the
+// presented token alive, which the request reports as endpoint.server_error.
+func failRevocation(
+	ctx context.Context, deps Deps, clientID, surface string, stage auditevent.FailureStage, err error,
+) {
+	deps.fault.Hold(endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointRevocation, Stage: stage, ClientID: clientID, Err: err,
+	})
+	emitRevokeFailed(ctx, deps, clientID, surface, err)
 }
 
 // emitRevokeFailed raises [audit.Event] for a non-NotFound storage
