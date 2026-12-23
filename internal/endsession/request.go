@@ -121,11 +121,18 @@ func readValues(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 		}
 		return r.PostForm, true
 	}
-	if r.URL != nil && len(r.URL.RawQuery) > maxQueryBytes {
+	if len(r.URL.RawQuery) > maxQueryBytes {
 		writeLogoutError(w, http.StatusRequestURITooLong, descRequestTooLarge)
 		return nil, false
 	}
-	return r.URL.Query(), true
+	// [url.URL.Query] would drop a pair that does not decode and serve the
+	// logout without it; the POST form refuses the same input.
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeLogoutError(w, http.StatusBadRequest, descMalformedQuery)
+		return nil, false
+	}
+	return values, true
 }
 
 // parseRequest projects the raw parameter map onto the typed

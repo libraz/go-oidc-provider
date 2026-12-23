@@ -18,6 +18,10 @@ const (
 	// request body (over the size cap, malformed encoding, etc.).
 	descMalformedForm = "malformed form body"
 
+	// descMalformedQuery is the GET counterpart: the query string holds a
+	// pair that does not decode.
+	descMalformedQuery = "malformed query string"
+
 	// descIDTokenInvalid is rendered when id_token_hint fails to
 	// parse, carries an unknown kid, or fails signature verification.
 	// The single message conflates the failure modes intentionally so
