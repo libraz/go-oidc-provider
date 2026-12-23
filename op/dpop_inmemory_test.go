@@ -121,6 +121,27 @@ func TestNewInMemoryDPoPNonceSource_AcceptsPreviousAcrossRotation(t *testing.T) 
 	}
 }
 
+// TestNewInMemoryDPoPNonceSource_SecondRotationRetiresTheValue pins where a
+// nonce's life ends: at the second rotation after it was issued, not later.
+func TestNewInMemoryDPoPNonceSource_SecondRotationRetiresTheValue(t *testing.T) {
+	t.Parallel()
+
+	ticks := make(chan time.Time)
+	src, err := op.NewInMemoryDPoPNonceSource(t.Context(), time.Hour, op.WithInMemoryDPoPNonceTicksForTest(ticks))
+	if err != nil {
+		t.Fatalf("NewInMemoryDPoPNonceSource: %v", err)
+	}
+	first := src.IssueNonce()
+	// The loop takes a tick only after publishing the previous one, so once
+	// the third is taken, two rotations are visible.
+	for range 3 {
+		ticks <- time.Time{}
+	}
+	if src.Validate(first) {
+		t.Errorf("Validate(%q) = true after two rotations, want false", first)
+	}
+}
+
 func TestNewInMemoryDPoPNonceSource_StopsRotatingOnCancel(t *testing.T) {
 	t.Parallel()
 
