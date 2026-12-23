@@ -73,6 +73,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -340,7 +341,7 @@ type Option func(*config)
 // callers can compose Option slices conditionally.
 func WithDefault(s store.Store) Option {
 	return func(c *config) {
-		if s == nil {
+		if nilcheck.IsNil(s) {
 			return
 		}
 		c.def = s
@@ -354,7 +355,7 @@ func WithDefault(s store.Store) Option {
 // [Option] rather than an error.
 func With(kind Kind, s store.Store) Option {
 	return func(c *config) {
-		if s == nil {
+		if nilcheck.IsNil(s) {
 			return
 		}
 		if c.routes == nil {
