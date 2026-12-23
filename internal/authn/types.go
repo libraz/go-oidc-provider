@@ -356,6 +356,13 @@ type State struct {
 	// which the orchestrator never sees.
 	ReauthRequired bool `json:"reauth_required,omitempty"`
 
+	// FreshAuthDemanded reports that the authorization request itself asked
+	// for a fresh authentication: prompt=login, an acr the session does not
+	// satisfy, or max_age, which counts even with no OP session to exceed
+	// it. A plain first sign-in leaves it false although the chain must
+	// still authenticate the user. The HTTP layer sets it at chain start.
+	FreshAuthDemanded bool `json:"fresh_auth_demanded,omitempty"`
+
 	// Registration reports that the relying party asked for account
 	// creation (prompt=create). The HTTP layer sets it when it starts the
 	// chain; the LoginFlow seam then runs the flow's Registration step in
