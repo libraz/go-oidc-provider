@@ -394,3 +394,13 @@ rows:
       construction on the same shape proceeds and writes the marker
       back through.
     status: active
+
+  - id: PW-71
+    severity: P0
+    spec: OIDC Core §8 / §12.2
+    behaviour: |
+      op.New refuses a store whose recorded op.WithPairwiseSubject
+      salt differs from the configured one, since another salt gives
+      every user of every pairwise client a new sub. The same salt
+      starts again, and only a fingerprint of the salt is stored.
+    status: active

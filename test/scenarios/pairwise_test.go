@@ -1681,3 +1681,33 @@ func TestScenario_PW_70_RejectsSwitchOnUsedStoreWithWipedMarker(t *testing.T) {
 		t.Fatalf("op.New err=%v, want ErrSubjectModeMismatch (wiped marker on used store)", err)
 	}
 }
+
+// TestScenario_PW_71_RejectsAnotherSaltOnUsedStore restarts an OP on the store
+// it used before, first with the same salt and then with another one.
+//
+// Spec: OIDC Core 1.0 §8 (sub stability), §12.2 (a refresh keeps the sub).
+func TestScenario_PW_71_RejectsAnotherSaltOnUsedStore(t *testing.T) {
+	t.Parallel()
+
+	st := inmem.New()
+	start := func(salt []byte) error {
+		_, err := op.New(testkit.MinimalOptions(t, op.WithStore(st), op.WithPairwiseSubject(salt))...)
+		return err
+	}
+	if err := start(pwPairwiseSalt); err != nil {
+		t.Fatalf("first op.New: %v", err)
+	}
+	if err := start(pwPairwiseSalt); err != nil {
+		t.Fatalf("op.New with the same salt: %v", err)
+	}
+	if err := start([]byte("pw-pairwise-ROTATED-salt-32byte!")); !errors.Is(err, op.ErrSubjectModeMismatch) {
+		t.Fatalf("op.New with another salt: err=%v, want ErrSubjectModeMismatch", err)
+	}
+	recorded, err := st.Metadata().Get(t.Context(), store.SubjectSaltKey)
+	if err != nil {
+		t.Fatalf("read the recorded salt fingerprint: %v", err)
+	}
+	if strings.Contains(recorded, string(pwPairwiseSalt)) {
+		t.Error("the store holds the salt itself")
+	}
+}
