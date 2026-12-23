@@ -321,7 +321,7 @@ func TestVerify_JTIReplayTTLClampedToConfiguredCeiling(t *testing.T) {
 			if err := tc.verify(v, raw); err != nil {
 				t.Fatalf("verify: %v", err)
 			}
-			want := now.Add(maxAge + skew)
+			want := now.Add(maxAge + 2*skew)
 			if !jtis.expiresAt.Equal(want) {
 				t.Fatalf("jti expiresAt=%s want %s (client exp must not set retention)", jtis.expiresAt, want)
 			}

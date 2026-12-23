@@ -159,9 +159,8 @@ type VerifierConfig struct {
 	// The field is profile-driven at the op layer. It must not be left
 	// at the default under a profile that grants request objects a
 	// longer window than [DefaultMaxAge] — FAPI 2.0 Message Signing
-	// §5.3.1 grants 60 minutes — because the age check runs ahead of
-	// [VerifierConfig.MaxLifetime] and would reject a still-valid
-	// object first.
+	// §5.3.1 grants 60 minutes — because the age check applies as well as
+	// [VerifierConfig.MaxLifetime] and would reject a still-valid object.
 	MaxAge time.Duration
 
 	// RequireNbf rejects request objects whose "nbf" claim is absent.
@@ -588,17 +587,12 @@ func (v *Verifier) consumeJTI(ctx context.Context, obj *Object, clientID string,
 // backends cannot evict a just-accepted jti before every still-valid replay
 // candidate has aged out.
 //
-// Retention is also bounded above by a server-configured ceiling: the widest
-// window the verifier's own configuration admits a request object to live in
-// (maxLifetime when it is set, the max-age window otherwise) plus skew. Without
-// the clamp a client-chosen "exp" decides how long the OP keeps the row, so a
-// single misbehaving RP could pin one replay marker per authorization request
-// for centuries and make the consumed-jti table's size its own choice. The
-// clamp is unconditional for the same reason the DPoP and client-assertion
-// replay gates clamp theirs: it must not depend on a profile being enabled.
-// On every accepting path with maxLifetime set the ceiling is above the
-// admitted "exp", so the clamp only bites where a client-supplied timestamp
-// would otherwise be unbounded.
+// Retention is also bounded above, so a client-chosen "exp" does not decide
+// how long the OP keeps the row, whatever the profile. The ceiling is the
+// last instant the verifier's configuration can admit an object: the wider of
+// maxLifetime and maxAge, counted from an "nbf" or "iat" up to skew ahead of
+// now. The marker outlives that instant by one more skew, because the store
+// and another OP instance may read clocks that differ.
 func jtiExpiry(claims map[string]any, now time.Time, maxAge, skew, maxLifetime time.Duration) (time.Time, bool) {
 	exp, ok := claimSeconds(claims, "exp")
 	if !ok {
@@ -616,7 +610,7 @@ func jtiExpiry(claims map[string]any, now time.Time, maxAge, skew, maxLifetime t
 	if floor := now.Add(maxAge); floor.After(retainUntil) {
 		retainUntil = floor
 	}
-	if ceiling := now.Add(window); retainUntil.After(ceiling) {
+	if ceiling := now.Add(window + skew); retainUntil.After(ceiling) {
 		retainUntil = ceiling
 	}
 	return retainUntil.Add(skew), true
@@ -661,8 +655,8 @@ func (v *Verifier) validateClaims(obj *Object, expectedClientID string) error {
 
 // expLimit returns the latest "exp" the verifier admits, or the zero time
 // when nothing bounds it. A configured MaxLifetime runs from "nbf", which
-// [assertNbf] keeps within the skew of now, so the replay marker of
-// [jtiExpiry] still covers it. Without one an object that has no "iat" is
+// [assertNbf] keeps within the skew of now; the ceiling of [jtiExpiry]
+// counts that skew. Without one an object that has no "iat" is
 // held to the max-age window from now: nothing else bounds how long it stays
 // acceptable, and its replay marker lives no longer than that. No bound is
 // safe only because "iat" then limits acceptance to the same window.
@@ -833,8 +827,8 @@ func assertNbf(obj *Object, now time.Time, skew, maxLifetime time.Duration, requ
 }
 
 // assertIat enforces a non-future "iat" within the configured skew, and
-// rejects request objects whose "iat" lies maxAge or more in the past:
-// the replay marker of one marked skew early lapses at that instant. An absent "iat" is permitted unless requireIAT is set: RFC
+// rejects request objects whose "iat" lies maxAge or more in the past.
+// An absent "iat" is permitted unless requireIAT is set: RFC
 // 9101 marks the claim optional, but FAPI-CIBA Profile §5.2.2
 // promotes it to MUST so the OP-level wiring opts in for CIBA
 // deployments.
