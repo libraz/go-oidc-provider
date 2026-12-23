@@ -40,8 +40,8 @@ const (
 // to invalid_request because the request is malformed by size, not by
 // content (decision §9②).
 var (
-	// ErrTooLarge signals the value exceeded [MaxBytes], as sent or as
-	// counted towards [MaxGrantBytes].
+	// ErrTooLarge signals the value exceeded [MaxBytes], as sent or with its
+	// numbers counted as in [MaxGrantBytes].
 	ErrTooLarge = errors.New("authorizationdetails: value exceeds size limit")
 
 	// ErrNotArray signals the value did not decode to a JSON array.
@@ -100,7 +100,7 @@ func Check(ctx context.Context, raw string, client *store.Client, registry map[s
 		}
 	}
 	elems = Canonical(elems)
-	if listSize(elems) > MaxBytes {
+	if listSize(elems, false) > MaxBytes {
 		return nil, ErrTooLarge
 	}
 	return elems, nil
@@ -202,7 +202,8 @@ func validateElement(ctx context.Context, index int, el map[string]any, client *
 
 // MaxGrantBytes bounds the authorization_details one grant holds, as JSON. Each
 // number counts at the longer of its canonical spelling, which DynamoDB keeps,
-// and its spelling without an exponent, which PostgreSQL keeps.
+// and its spelling without an exponent, which PostgreSQL keeps. "<", ">" and "&"
+// count at the six bytes the SQL stores write them in.
 // The tightest shipped store takes a 400 KB record; the rest of the grant and
 // the store's own encoding need the difference.
 const MaxGrantBytes = 256 * 1024
@@ -210,21 +211,21 @@ const MaxGrantBytes = 256 * 1024
 // WithinGrantLimit reports whether elems fits [MaxGrantBytes] beside the
 // reserved bytes other members of the grant take.
 func WithinGrantLimit(elems []map[string]any, reserved int) bool {
-	return listSize(elems) <= MaxGrantBytes-reserved
+	return listSize(elems, true) <= MaxGrantBytes-reserved
 }
 
 // TrimToGrantLimit drops elements from the front of elems until the list is
 // within [MaxGrantBytes] beside reserved, as in [WithinGrantLimit], and returns
 // the number dropped. An element that keep reports true for stays.
 func TrimToGrantLimit(elems []map[string]any, reserved int, keep func(map[string]any) bool) ([]map[string]any, int) {
-	size, limit := listSize(elems), MaxGrantBytes-reserved
+	size, limit := listSize(elems, true), MaxGrantBytes-reserved
 	if size <= limit {
 		return elems, 0
 	}
 	kept := make([]map[string]any, 0, len(elems))
 	for _, el := range elems {
 		if size > limit && !keep(el) {
-			size -= encodedSize(el) + len(",")
+			size -= encodedSize(el, true) + len(",")
 			continue
 		}
 		kept = append(kept, el)
@@ -232,22 +233,22 @@ func TrimToGrantLimit(elems []map[string]any, reserved int, keep func(map[string
 	return kept, len(elems) - len(kept)
 }
 
-// listSize is the length of elems as a JSON array.
-func listSize(elems []map[string]any) int {
+// listSize is the length of elems as a JSON array, see [encodedSize].
+func listSize(elems []map[string]any, escapeHTML bool) int {
 	size := len("[]") + max(len(elems)-1, 0)
 	for _, el := range elems {
-		size += encodedSize(el)
+		size += encodedSize(el, escapeHTML)
 	}
 	return size
 }
 
-// encodedSize is the length of el as JSON, see [MaxGrantBytes]. Elements come from JSON, so they
-// always encode.
-func encodedSize(el map[string]any) int {
+// encodedSize is the length of el as JSON with its numbers counted as in
+// [MaxGrantBytes]. Elements come from JSON, so they always encode.
+func encodedSize(el map[string]any, escapeHTML bool) int {
 	var b bytes.Buffer
 	var expansion int64
 	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
+	enc.SetEscapeHTML(escapeHTML)
 	if err := enc.Encode(canonical(el, &expansion)); err != nil {
 		return 0
 	}

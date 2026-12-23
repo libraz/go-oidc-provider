@@ -27,6 +27,7 @@ const (
 	opAuditCodeIssued              = string(auditevent.AuditCodeIssued)
 	opAuditConsentGranted          = string(auditevent.AuditConsentGranted)
 	opAuditConsentDetailsDropped   = string(auditevent.AuditConsentDetailsDropped)
+	opAuditConsentClaimsDropped    = string(auditevent.AuditConsentClaimsDropped)
 	opAuditSessionCreated          = string(auditevent.AuditSessionCreated)
 	opAuditInteractionRenderFailed = string(auditevent.AuditInteractionRenderFailed)
 	opAuditRedirectURIMismatch     = string(auditevent.AuditRedirectURIMismatch)

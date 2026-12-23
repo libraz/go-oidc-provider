@@ -70,13 +70,8 @@ func (r Rule) Named(req *authorize.ClaimsRequest, scopes []string) []string {
 
 // Covered reports whether the consent on g covers every claim of req.
 func (r Rule) Covered(req *authorize.ClaimsRequest, g *store.Grant) bool {
-	approved := authorize.ApprovedClaims(g.Claims)
-	for _, name := range r.Named(req, g.Scope) {
-		if !slices.Contains(approved, name) {
-			return false
-		}
-	}
-	return true
+	approved := setOf(authorize.ApprovedClaims(g.Claims))
+	return !slices.ContainsFunc(r.Named(req, g.Scope), func(name string) bool { return !approved[name] })
 }
 
 // Held returns the claims of req the consent on g covers. A nil g holds none.
@@ -92,42 +87,52 @@ func (r Rule) Consented(req *authorize.ClaimsRequest, scopes, approved []string)
 	if req == nil {
 		return nil
 	}
-	released := userclaims.ScopeClaimNames(scopes, r.Custom)
+	released, named := userclaims.ScopeClaimNames(scopes, r.Custom), setOf(approved)
 	return keep(req, func(name string) bool {
-		return released.Cover(name) || slices.Contains(approved, name)
+		return released.Cover(name) || named[name]
 	})
 }
 
-// maxApprovedBytes bounds the names one grant holds, as [Size] counts them. It
-// is the limit of a claims parameter.
+// maxApprovedBytes bounds the names one grant holds, as [Size] counts them,
+// unless one request alone names more.
 const maxApprovedBytes = 16 * 1024
 
 // Amend returns the names approved holds after a consent: a declined scope
 // takes back the claims it releases unless a kept scope releases them too, and
 // added follows as the newest. Beyond the size limit the oldest names go; they
-// are asked for again when a client next requests them.
-func (r Rule) Amend(approved, declined, kept, added []string) []string {
+// are asked for again when a client next requests them. The count returned is
+// the names that went that way.
+func (r Rule) Amend(approved, declined, kept, added []string) ([]string, int) {
 	refused := userclaims.ScopeClaimNames(declined, r.Custom)
 	released := userclaims.ScopeClaimNames(kept, r.Custom)
+	again := setOf(added)
 	out := make([]string, 0, len(approved)+len(added))
 	for _, name := range approved {
-		if (!refused.Cover(name) || released.Cover(name)) && !slices.Contains(added, name) {
+		if (!refused.Cover(name) || released.Cover(name)) && !again[name] {
 			out = append(out, name)
 		}
 	}
 	out = append(out, added...)
-	for size := Size(out); size > maxApprovedBytes && len(out) > len(added); out = out[1:] {
-		size -= Size(out[:1])
+	dropped := 0
+	for size := Size(out); size > maxApprovedBytes && dropped < len(out)-len(added); dropped++ {
+		size -= Size(out[dropped : dropped+1])
 	}
-	return out
+	return out[dropped:], dropped
 }
 
-// Size is the room names take in a grant record, which holds them as JSON: a
-// control character in a name takes six bytes there.
+func setOf(names []string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+// Size is the room names take in a grant record, which holds them as JSON. It
+// counts "<", ">" and "&" at the six bytes some stores write them in.
 func Size(names []string) int {
 	var stored bytes.Buffer
 	enc := json.NewEncoder(&stored)
-	enc.SetEscapeHTML(false)
 	for _, name := range names {
 		// A string always encodes. The newline after it counts as its comma.
 		_ = enc.Encode(name)

@@ -68,10 +68,10 @@ type Grant struct {
 	// and a refresh reproduces it from the grant. Nil when the grant
 	// carried no authorization_details.
 	//
-	// The library keeps the list within 256 KiB of JSON. An authorization
-	// that would pass it drops the oldest elements by position in the
-	// list; a token older than a dropped element loses that element, as
-	// after a Grant Management replace.
+	// The library keeps the list within 256 KiB of JSON, with "<", ">" and
+	// "&" at six bytes each. An authorization that would pass it drops the
+	// oldest elements by position in the list; a token older than a dropped
+	// element loses that element, as after a Grant Management replace.
 	AuthorizationDetails []map[string]any
 
 	// CreatedAt is the wall-clock time at which the grant was first

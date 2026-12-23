@@ -1,7 +1,6 @@
 package claimsconsent_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -97,8 +96,8 @@ func TestRule_Amend(t *testing.T) {
 		"another scope releases it":  {approved: []string{"tier"}, declined: []string{"crm"}, kept: []string{"sales"}, want: []string{"tier"}},
 		"tagged name of the refused": {approved: []string{"nick", "nick#ja"}, declined: []string{"crm"}, want: []string{"nick"}},
 	} {
-		if got := rule().Amend(tc.approved, tc.declined, tc.kept, tc.added); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: Amend = %q, want %q", name, got, tc.want)
+		if got, dropped := rule().Amend(tc.approved, tc.declined, tc.kept, tc.added); !slices.Equal(got, tc.want) || dropped != 0 {
+			t.Errorf("%s: Amend = %q, %d, want %q", name, got, dropped, tc.want)
 		}
 	}
 }
@@ -111,17 +110,23 @@ func TestRule_AmendKeepsTheSizeLimit(t *testing.T) {
 	for i := range held {
 		held[i] = fmt.Sprintf("%02d%s", i, strings.Repeat("x", 1000))
 	}
-	got := rule().Amend(held, nil, nil, []string{"new"})
+	got, dropped := rule().Amend(held, nil, nil, []string{"new"})
 	if size := claimsconsent.Size(got); size > limit || size < limit-1100 {
 		t.Errorf("size = %d, want just under %d", size, limit)
 	}
 	if got[len(got)-1] != "new" || got[len(got)-2] != held[19] || slices.Contains(got, held[0]) {
 		t.Error("want the oldest names dropped and the newest kept")
 	}
+	if want := len(held) + 1 - len(got); dropped != want {
+		t.Errorf("dropped = %d, want %d", dropped, want)
+	}
+	if alone, dropped := rule().Amend(nil, nil, nil, held); len(alone) != len(held) || dropped != 0 {
+		t.Errorf("a request over the limit keeps %d of %d names, %d dropped", len(alone), len(held), dropped)
+	}
 }
 
-// TestSize_CountsTheStoredText compares the size with the JSON a store writes,
-// where some characters take several bytes.
+// TestSize_CountsTheStoredText compares the size with the JSON the SQL adapter
+// writes, the longest a store uses: some characters take several bytes.
 func TestSize_CountsTheStoredText(t *testing.T) {
 	t.Parallel()
 
@@ -130,22 +135,23 @@ func TestSize_CountsTheStoredText(t *testing.T) {
 	for i := range 6 {
 		held = append(held, strconv.Itoa(i)+strings.Repeat("\x01", 2700))
 	}
+	trimmed, _ := r.Amend(held, nil, nil, []string{"email"})
+	single, _ := r.Amend(held[:1], nil, nil, nil)
+	angles, _ := r.Amend([]string{strings.Repeat("<", 2700), "a", "b"}, nil, nil, []string{strings.Repeat("&", 2700)})
 	for name, names := range map[string][]string{
 		"none":     nil,
 		"plain":    {"email", "name#ja"},
 		"escaped":  {"a\x01b", `quote"`, `back\slash`, "line\u2028", "tab\t"},
 		"html":     {"<a>&"},
-		"trimmed":  r.Amend(held, nil, nil, []string{"email"}),
-		"one held": r.Amend(held[:1], nil, nil, nil),
+		"trimmed":  trimmed,
+		"one held": single,
+		"angles":   angles,
 	} {
-		var stored bytes.Buffer
-		enc := json.NewEncoder(&stored)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(names); err != nil {
+		stored, err := json.Marshal(names)
+		if err != nil {
 			t.Fatal(err)
 		}
-		// The encoder adds a newline; brackets and the last comma even out.
-		want := stored.Len() - len("[]\n") + len(",")
+		want := len(stored) - len("[]") + len(",") // a comma after each name
 		if len(names) == 0 {
 			want = 0
 		}

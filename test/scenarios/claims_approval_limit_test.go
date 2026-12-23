@@ -24,8 +24,8 @@ func fillerClaims(round, count int) url.Values {
 }
 
 // TestScenario_CL_84_ApprovalsBeyondTheLimit approves "tenant" by name, then
-// enough other names to push it out of the grant, by ordinary requests and by
-// Grant Management merges.
+// enough other names to push it out of the grant. An audit event counts them.
+// A Grant Management merge is refused instead.
 //
 // Spec: OIDC Core 1.0 §5.5.
 func TestScenario_CL_84_ApprovalsBeyondTheLimit(t *testing.T) {
@@ -48,7 +48,8 @@ func TestScenario_CL_84_ApprovalsBeyondTheLimit(t *testing.T) {
 
 func testApprovalsBeyondTheLimit(t *testing.T, format store.AccessTokenFormat, merge bool) {
 	t.Helper()
-	f := newClaimsConsentFixture(t, op.WithAccessTokenFormat(format), op.WithGrantManagement(op.GrantManagement{
+	capture := scenariokit.NewAuditCapture()
+	f := newClaimsConsentFixture(t, op.WithAccessTokenFormat(format), op.WithAuditLogger(capture.Logger()), op.WithGrantManagement(op.GrantManagement{
 		Actions: []op.GrantManagementAction{op.GrantActionCreate, op.GrantActionMerge},
 	}))
 	grantID := ""
@@ -80,8 +81,36 @@ func testApprovalsBeyondTheLimit(t *testing.T, format store.AccessTokenFormat, m
 
 	f.authorize(t, "openid", managed(fillerClaims(1, 8)))
 	requireUserinfo("within the limit", issued, true)
-	f.authorize(t, "openid", managed(fillerClaims(2, 15)))
+	if merge {
+		flow := scenariokit.RunCodeFlowWithClient(t, f.tk, f.browser, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+			ClientID: f.rp.ID, RedirectURI: f.rp.RedirectURIs[0], Scope: "openid", PKCE: pkce, Extra: managed(fillerClaims(2, 15)),
+		})
+		if flow.Code != "" || flow.Error != "invalid_request" {
+			t.Errorf("merge beyond the limit: %+v, want invalid_request", flow)
+		}
+		requireUserinfo("refused merge", issued, true)
+		if events := capture.EventsByName("consent.claims_dropped"); len(events) != 0 {
+			t.Errorf("a refused merge raised %d events", len(events))
+		}
+		return
+	}
+	if events := capture.EventsByName("consent.claims_dropped"); len(events) != 0 {
+		t.Errorf("%d events within the limit", len(events))
+	}
+	f.authorize(t, "openid", fillerClaims(2, 15))
 	requireUserinfo("beyond the limit", issued, false)
+	grant, err := f.tk.Store.Grants().FindBySubjectClient(t.Context(), scenariokit.DefaultSubject, f.rp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := capture.EventsByName("consent.claims_dropped")
+	if len(events) != 1 {
+		t.Fatalf("%d consent.claims_dropped events, want 1", len(events))
+	}
+	// 15 names of 1003 stored bytes push out "tenant" and all but one filler.
+	if got := fmt.Sprint(events[0].Attrs); !strings.Contains(got, "dropped=8") || !strings.Contains(got, "grant_id="+grant.ID) || strings.Contains(got, "filler") {
+		t.Errorf("event carries %s, want dropped=8, grant_id=%s and no name", got, grant.ID)
+	}
 
 	redeemed := scenariokit.ExchangeCode(t, f.tk, scenariokit.ExchangeCodeRequest{
 		Code: pending.Code, RedirectURI: f.rp.RedirectURIs[0], Verifier: pkce.Verifier, ClientID: f.rp.ID, ClientSecret: f.secret,
@@ -92,10 +121,8 @@ func testApprovalsBeyondTheLimit(t *testing.T, format store.AccessTokenFormat, m
 	f.driver.mu.Lock()
 	pages := len(f.driver.listed)
 	f.driver.mu.Unlock()
-	if !merge { // a merge always asks, so it cannot run silently
-		f.requireClaims(t, "silently", f.authorize(t, "openid", silently(claimsMembers("tenant"))))
-	}
-	again := f.authorize(t, "openid", managed(claimsMembers("tenant")))
+	f.requireClaims(t, "silently", f.authorize(t, "openid", silently(claimsMembers("tenant"))))
+	again := f.authorize(t, "openid", claimsMembers("tenant"))
 	f.requireListed(t, "asked again", pages+1, "tenant")
 	f.requireClaims(t, "asked again", again, "tenant")
 }

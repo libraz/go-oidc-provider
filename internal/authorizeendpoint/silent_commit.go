@@ -155,7 +155,7 @@ func attemptSilentAuthorization(
 	}
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
-	durableGrant, dropped, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
+	durableGrant, drops, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +211,7 @@ func attemptSilentAuthorization(
 			return nil, fmt.Errorf("%w: %w", errCommitUnsettled, err)
 		}
 	}
-	emitDetailsDropped(ctx, deps, durableGrant, dropped)
+	emitGrantDrops(ctx, deps, durableGrant, drops)
 	return durableGrant, nil
 }
 
@@ -231,7 +231,7 @@ func resolveSilentGrant(
 	req *authorize.Request,
 	hint authorizeHint,
 	reported grantAuthContext,
-) (*store.Grant, int, error) {
+) (*store.Grant, grantDrops, error) {
 	if hint.autoGrant != nil {
 		planned := *hint.autoGrant
 		planned.AuthTime = reported.AuthTime
@@ -241,10 +241,10 @@ func resolveSilentGrant(
 	}
 	grant, err := deps.Grants.Find(ctx, hint.grant.ID)
 	if err != nil {
-		return nil, 0, fmt.Errorf("authorizeendpoint: reload silent grant: %w", err)
+		return nil, grantDrops{}, fmt.Errorf("authorizeendpoint: reload silent grant: %w", err)
 	}
 	if grant == nil || grant.ID != hint.grant.ID {
-		return nil, 0, errors.New("authorizeendpoint: authorization grant unavailable")
+		return nil, grantDrops{}, errors.New("authorizeendpoint: authorization grant unavailable")
 	}
 	// The grant may have been recorded by an older ceremony — or an
 	// earlier request — than the one now being served. Re-stamp both
@@ -272,15 +272,15 @@ func resolveSilentGrant(
 			changed = true
 		}
 	}
-	dropped := 0
+	var drops grantDrops
 	if changed {
-		dropped = trimGrantDetails(grant, req.AuthorizationDetails)
+		drops.details = trimGrantDetails(grant, req.AuthorizationDetails)
 		grant.UpdatedAt = deps.now().UTC()
 		if err := deps.Grants.Save(ctx, grant); err != nil {
-			return nil, 0, fmt.Errorf("authorizeendpoint: refresh silent grant auth context: %w", err)
+			return nil, grantDrops{}, fmt.Errorf("authorizeendpoint: refresh silent grant auth context: %w", err)
 		}
 	}
-	return grant, dropped, nil
+	return grant, drops, nil
 }
 
 // silentGrantClaims is the [store.Grant.Claims] g holds once req is served

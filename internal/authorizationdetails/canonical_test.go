@@ -120,6 +120,7 @@ func TestCheck_CountsNumbersWithoutExponents(t *testing.T) {
 		{"1e300", 54, nil}, // 301 characters each
 		{"1e300", 55, authorizationdetails.ErrTooLarge},
 		{"7", 8000, nil},
+		{`"<&>"`, 2700, nil}, // counted as sent
 	} {
 		raw := `[{"type":"payment","v":[` + strings.TrimSuffix(strings.Repeat(tc.number+",", tc.count), ",") + `]}]`
 		if _, err := authorizationdetails.Check(t.Context(), raw, nil, registry); !errors.Is(err, tc.want) {

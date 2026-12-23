@@ -25,10 +25,11 @@ const (
 
 	// GrantActionMerge unions the referenced grant's scope and
 	// authorization_details with the new request's. Requires grant_id. A
-	// merge that would leave more than 256 KiB of authorization_details is
-	// refused with invalid_request. The tokens of a merge carry the whole
-	// resulting list, so a JWT access token grows with the grant and may no
-	// longer fit in a request header.
+	// merge that would leave more than 256 KiB of authorization_details, or
+	// push out a claim approved earlier because the approved names pass
+	// 16 KiB, is refused with invalid_request. The tokens of a merge carry
+	// the whole resulting list, so a JWT access token grows with the grant
+	// and may no longer fit in a request header.
 	GrantActionMerge GrantManagementAction = "merge"
 
 	// GrantActionQuery is the read operation on the grant management

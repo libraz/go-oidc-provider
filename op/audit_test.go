@@ -98,6 +98,7 @@ func TestAuditEvent_ConsentSessionMirror(t *testing.T) {
 	want := map[string]audit.Event{
 		"consent.granted":         audit.ConsentGranted,
 		"consent.details_dropped": audit.ConsentDetailsDropped,
+		"consent.claims_dropped":  audit.ConsentClaimsDropped,
 		"session.created":         audit.SessionCreated,
 		"session.destroyed":       audit.SessionDestroyed,
 	}

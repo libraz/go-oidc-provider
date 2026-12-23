@@ -551,8 +551,10 @@ rows:
       A grant holds a bounded number of claims approved by name. A name
       the newer ones push out stops at once in the id_token and at
       /userinfo, also for codes and tokens issued before, and the user
-      is asked again when a client next requests it. The names of one
-      client leave those of another alone.
+      is asked again when a client next requests it. An audit event
+      counts the names. A Grant Management merge that would push one out
+      gets invalid_request and changes nothing. The names of one client
+      leave those of another alone.
     status: active
 
   - id: CL-90

@@ -95,11 +95,11 @@ func TestGrantWrites_ApprovedClaimsShareTheDetailLimit(t *testing.T) {
 		t.Fatal("the stored list is over the limit before the write")
 	}
 	grants := &corruptGrantStore{findResult: g, findBySubjectResult: g}
-	_, dropped, err := upsertGrant(context.Background(), resolveDeps(Deps{Grants: grants}), grantUpsert{
+	_, drops, err := upsertGrant(context.Background(), resolveDeps(Deps{Grants: grants}), grantUpsert{
 		Subject: "user-1", ClientID: "client-1", Scope: []string{"openid"},
 		ApprovedClaims: []string{strings.Repeat("c", large)},
 	})
-	if err != nil || dropped != 1 {
-		t.Errorf("dropped = %d, err = %v; want 1 element dropped", dropped, err)
+	if err != nil || drops.details != 1 {
+		t.Errorf("dropped = %d, err = %v; want 1 element dropped", drops.details, err)
 	}
 }

@@ -166,6 +166,8 @@ func commitRefusal(err error) (code, description string, ok bool) {
 		return errInvalidGrant, "grant_id is not owned by this subject/client", true
 	case errors.Is(err, errGrantDetailsTooLarge):
 		return errInvalidRequest, "the grant would hold too many authorization_details", true
+	case errors.Is(err, errGrantClaimsTooLarge):
+		return errInvalidRequest, "the grant would hold too many claims", true
 	case errors.Is(err, errRequestURISpent):
 		return errAccessDenied, "request_uri is no longer valid", true
 	default:

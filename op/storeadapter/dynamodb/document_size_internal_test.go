@@ -57,12 +57,12 @@ func TestGrantItem_LargestAuthorizationDetailsFit(t *testing.T) {
 		return filled(strings.Repeat(unit, per/unitJSON), elements)
 	}
 	for name, details := range map[string][]map[string]any{
-		"angle brackets":      fill("<", 1, 16),
-		"ampersands":          fill("&", 1, 16),
+		"angle brackets":      fill("<", 6, 16),
+		"ampersands":          fill("&", 6, 16),
 		"quotes":              fill(`"`, 2, 16),
 		"control characters":  fill("\x01", 6, 16),
 		"multi-byte":          fill("認", 3, 16),
-		"many small elements": fill("<", 1, 8192),
+		"many small elements": fill("x", 1, 8192),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

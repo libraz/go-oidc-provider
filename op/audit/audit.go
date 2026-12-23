@@ -175,6 +175,16 @@ const (
 	// Stable since v1.6.
 	ConsentDetailsDropped = Event(auditevent.AuditConsentDetailsDropped)
 
+	// ConsentClaimsDropped fires, at warn, when a grant would hold more
+	// than 16 KiB of claims approved by name and its oldest names, by
+	// approval, were dropped. A dropped claim stops at once in new ID
+	// Tokens and at UserInfo, also for tokens issued before. Extras:
+	// grant_id, and dropped, the number of names. The event is missing
+	// when the store committed the write but its answer was lost.
+	//
+	// Stable since v1.6.
+	ConsentClaimsDropped = Event(auditevent.AuditConsentClaimsDropped)
+
 	// Reserved vocabulary: the library never emits
 	// ConsentGrantedDelta, ConsentSkippedExisting or
 	// ConsentRevoked. They name real distinctions — a re-prompt

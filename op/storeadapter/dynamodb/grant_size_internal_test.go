@@ -15,27 +15,32 @@ import (
 )
 
 // LargestGrants returns the largest grants the limits of the authorization
-// endpoint admit, by the kind of text in the claim names: the approved names
+// endpoint admit, by the kind of text in them: the approved names
 // and the authorization_details share one limit, beside a claims request and a
 // scope list as long as one request carries.
 func LargestGrants(tb testing.TB) map[string]*store.Grant {
 	tb.Helper()
 	const claimsBytes, scopeBytes, detailsBytes = 16 << 10, 64 << 10, 1 << 10
-	details := make([]map[string]any, 300)
-	for i := range details {
-		details[i] = map[string]any{"type": "t", "n": json.Number(strconv.Itoa(i)), "v": strings.Repeat("d", detailsBytes)}
-	}
 	out := map[string]*store.Grant{}
 	for kind, unit := range map[string]string{
 		"plain": "x", "quote": `"`, "angle bracket": "<", "multi-byte": "認", "line separator": "\u2028",
 	} {
+		written, err := json.Marshal(unit)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		details := make([]map[string]any, 300)
+		for i := range details {
+			value := strings.Repeat(unit, detailsBytes/(len(written)-len(`""`)))
+			details[i] = map[string]any{"type": "t", "n": json.Number(strconv.Itoa(i)), "v": value}
+		}
 		for _, perName := range []int{1, 1024, claimsBytes - 100} {
 			var approved []string
 			var request *authorize.ClaimsRequest
 			for round := range 4 {
 				request = largestClaimsRequest(tb, unit, perName, round, claimsBytes)
 				rule := claimsconsent.Rule{}
-				approved = rule.Amend(approved, nil, nil, rule.Named(request, nil))
+				approved, _ = rule.Amend(approved, nil, nil, rule.Named(request, nil))
 			}
 			kept, _ := authorizationdetails.TrimToGrantLimit(details, claimsconsent.Size(approved),
 				func(map[string]any) bool { return false })

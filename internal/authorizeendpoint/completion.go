@@ -377,7 +377,7 @@ func attemptDurableCompletion(
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
 	txDeps.Transactions = nil
-	grant, dropped, err := upsertGrant(ctx, txDeps, grantUpsert{
+	grant, drops, err := upsertGrant(ctx, txDeps, grantUpsert{
 		Subject:       intent.Subject,
 		ClientID:      req.ClientID,
 		Scope:         intent.GrantScope,
@@ -426,7 +426,7 @@ func attemptDurableCompletion(
 			fmt.Errorf("authorizeendpoint: commit completion transaction: %w", err),
 		)
 	}
-	emitDetailsDropped(ctx, deps, grant, dropped)
+	emitGrantDrops(ctx, deps, grant, drops)
 	return code, nil
 }
 
@@ -559,17 +559,22 @@ func consentAutoGranted(state authorize.RequestState) bool {
 	return err == nil && st.ConsentAutoGranted
 }
 
-// emitDetailsDropped records that a grant lost its oldest
-// authorization_details to the limit of a grant. The request whose write
-// became durable calls it, so a retried attempt does not repeat it.
-func emitDetailsDropped(ctx context.Context, deps resolved, g *store.Grant, dropped int) {
+// emitGrantDrops records that a grant lost its oldest authorization_details
+// or approved claims to the limits of a grant. The request whose write became
+// durable calls it, so a retried attempt does not repeat it.
+func emitGrantDrops(ctx context.Context, deps resolved, g *store.Grant, drops grantDrops) {
+	emitDropped(ctx, deps, g, opAuditConsentDetailsDropped, "oldest authorization_details dropped from the grant", drops.details)
+	emitDropped(ctx, deps, g, opAuditConsentClaimsDropped, "oldest approved claims dropped from the grant", drops.claims)
+}
+
+func emitDropped(ctx context.Context, deps resolved, g *store.Grant, name, message string, dropped int) {
 	if dropped == 0 {
 		return
 	}
 	deps.auditEmitter().Emit(ctx, audit.Event{
-		Name:     opAuditConsentDetailsDropped,
+		Name:     name,
 		Level:    audit.LevelWarn,
-		Message:  "oldest authorization_details dropped from the grant",
+		Message:  message,
 		ActorID:  g.Subject,
 		ClientID: g.ClientID,
 		Extras: map[string]any{

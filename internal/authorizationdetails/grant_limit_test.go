@@ -1,7 +1,6 @@
 package authorizationdetails_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -9,23 +8,21 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 )
 
-// The limit is the length of the list as compact JSON without HTML escaping,
-// to the byte.
+// The limit is the length of the list as compact JSON with HTML escaping, to
+// the byte.
 func TestTrimToGrantLimit_CountsTheEncodedList(t *testing.T) {
 	t.Parallel()
 	encoded := func(elems []map[string]any) int {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(elems); err != nil {
-			t.Fatalf("Encode: %v", err)
+		b, err := json.Marshal(elems)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
 		}
-		return b.Len() - 1
+		return len(b)
 	}
 	list := func(extra int) []map[string]any {
 		elems := []map[string]any{{"id": 0.0}, {"id": 1.0}, {"id": 2.0, "note": ""}}
 		fill := authorizationdetails.MaxGrantBytes - encoded(elems) + extra
-		elems[2]["note"] = strings.Repeat("<", fill)
+		elems[2]["note"] = strings.Repeat("<", fill/6) + strings.Repeat("x", fill%6)
 		return elems
 	}
 	none := func(map[string]any) bool { return false }

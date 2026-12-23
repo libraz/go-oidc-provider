@@ -94,6 +94,10 @@ func TestCatalog_OperationalMetricMappings(t *testing.T) {
 			Name:   auditevent.AuditConsentDetailsDropped,
 			Metric: auditevent.MetricNone,
 		},
+		auditevent.AuditConsentClaimsDropped: {
+			Name:   auditevent.AuditConsentClaimsDropped,
+			Metric: auditevent.MetricNone,
+		},
 		auditevent.AuditGrantManagementRevokeFailed: {
 			Name:   auditevent.AuditGrantManagementRevokeFailed,
 			Metric: auditevent.MetricNone,
