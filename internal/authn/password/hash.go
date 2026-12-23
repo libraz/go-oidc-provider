@@ -51,3 +51,10 @@ func Verify(encoded []byte, candidate string) error {
 		return ErrInvalidHash
 	}
 }
+
+// belowDefaultCost reports whether encoded is an argon2id hash cheaper to
+// check than one the library mints, and so than the check an unknown user gets.
+func belowDefaultCost(encoded []byte) bool {
+	parsed, err := argon2id.ParsePHC(string(encoded), argon2id.DefaultPolicy())
+	return err == nil && parsed.CheaperThan(argon2id.DefaultParams())
+}

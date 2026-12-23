@@ -164,6 +164,22 @@ func (k StepKind) IsUserDefined() bool {
 // [store.UserPasswordHashUpdater]. A hash no scheme recognizes is treated
 // like a wrong password, and the first one met is logged as a warning
 // that names no user and no hash.
+//
+// # Imported hashes and response time
+//
+// An unknown user is answered after one derivation at the cost of
+// [HashPassword]. A stored hash of another cost answers in another time,
+// which tells whoever measures it that the account exists:
+//
+//   - An argon2id hash with a lower memory x iterations product answers
+//     faster. The user's next successful login rewrites it like a legacy
+//     hash; until then, and for good when Store cannot update, the
+//     difference stays.
+//   - A costlier one answers slower and is never rewritten.
+//   - One with more lanes (p) can answer faster on several cores, and is
+//     rewritten only when its product is lower as well.
+//
+// Import hashes at the cost of [HashPassword], or accept the difference.
 type PrimaryPassword struct {
 	// Store is the user-account store the password is verified
 	// against. MUST be non-nil; the orchestrator rejects a flow with

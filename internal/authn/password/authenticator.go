@@ -88,7 +88,8 @@ type Config struct {
 	// an argon2id PHC string.
 	LegacySchemes []LegacyScheme
 	// HashUpdater, when non-nil, receives the argon2id re-encoding after a
-	// successful legacy verify.
+	// successful verify of a legacy hash, or of an argon2id hash cheaper
+	// than the library's own.
 	HashUpdater store.UserPasswordHashUpdater
 	// Logger receives rehash diagnostics; nil falls back to slog.Default.
 	Logger *slog.Logger
@@ -231,7 +232,7 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 	if err != nil {
 		return "", err
 	}
-	scheme, verifyErr := outcome.scheme, outcome.err
+	verifyErr := outcome.err
 
 	if !usable || locked {
 		return "", ErrInvalidCredentials
@@ -251,7 +252,7 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 		}
 		return "", fmt.Errorf("password: lockout release: %w", err)
 	}
-	if scheme != nil {
+	if outcome.rehash {
 		a.rehash(ctx, user.Subject, candidate)
 	}
 	return user.Subject, nil
@@ -259,9 +260,9 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 
 // verifyCandidate checks candidate against hash, or against the dummy
 // hash when the stored one must not be consulted. Every path costs one
-// Argon2id derivation or one legacy verify, so the outcome of the lookup
-// does not show in the timing; the dummy hash is parameter-compatible
-// with library-emitted hashes. The returned error is a backend fault from
+// Argon2id derivation or one legacy verify. The dummy hash costs what a
+// library-emitted one does, so the lookup shows in the timing only for a
+// stored hash of another cost. The returned error is a backend fault from
 // a legacy scheme.
 func (a *Authenticator) verifyCandidate(ctx context.Context, hash []byte, candidate string, consult bool) (verifyOutcome, error) {
 	var scheme LegacyScheme
@@ -277,9 +278,9 @@ func (a *Authenticator) verifyCandidate(ctx context.Context, hash []byte, candid
 			return verifyOutcome{}, fmt.Errorf("password: legacy verify: %w", err)
 		}
 		if !ok {
-			return verifyOutcome{scheme: scheme, err: ErrPasswordMismatch}, nil
+			return verifyOutcome{err: ErrPasswordMismatch}, nil
 		}
-		return verifyOutcome{scheme: scheme}, nil
+		return verifyOutcome{rehash: true}, nil
 	}
 	if !consult {
 		hash = dummyHash()
@@ -290,17 +291,17 @@ func (a *Authenticator) verifyCandidate(ctx context.Context, hash []byte, candid
 		// derivation runs; pay the dummy one so the refusal costs the same.
 		_ = Verify(dummyHash(), candidate)
 	}
-	return verifyOutcome{err: verifyErr}, nil
+	return verifyOutcome{rehash: verifyErr == nil && belowDefaultCost(hash), err: verifyErr}, nil
 }
 
 // argon2idPrefix opens every argon2id PHC string.
 const argon2idPrefix = "$argon2id$"
 
-// verifyOutcome is a candidate check's result: the legacy scheme that
-// verified (nil on the argon2id path) and the mismatch or invalid-hash
-// error, if any.
+// verifyOutcome is a candidate check's result: whether the matched hash is
+// to be replaced by one at the library's cost, and the mismatch or
+// invalid-hash error, if any.
 type verifyOutcome struct {
-	scheme LegacyScheme
+	rehash bool
 	err    error
 }
 
@@ -334,7 +335,8 @@ func (a *Authenticator) warnUnrecognized(ctx context.Context, hash []byte) {
 	})
 }
 
-// rehash upgrades a verified legacy password to argon2id. A failure never
+// rehash replaces the hash of a verified password, a legacy one or an
+// argon2id one below the library's cost. A failure never
 // fails the login; the next successful login retries.
 func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 	if a.updater == nil {
@@ -353,7 +355,7 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 	}
 	if errors.Is(err, store.ErrPasswordHashUpdateUnsupported) {
 		a.unsupportedOnce.Do(func() {
-			logger.InfoContext(ctx, "password: store does not support hash updates; legacy hashes are kept")
+			logger.InfoContext(ctx, "password: store does not support hash updates; stored hashes are kept")
 		})
 		return
 	}

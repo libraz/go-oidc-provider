@@ -33,6 +33,13 @@ func DefaultParams() Params {
 	}
 }
 
+// CheaperThan reports whether a derivation under p does less work than one
+// under q. Work is memory times iterations: a hash may trade one for the
+// other, and lanes split the work without reducing it.
+func (p PHCParams) CheaperThan(q Params) bool {
+	return uint64(p.Memory)*uint64(p.Iterations) < uint64(q.Memory)*uint64(q.Iterations)
+}
+
 // Encode renders p as the PHC string `$argon2id$v=..$m=..,t=..,p=..$salt$hash`
 // ([ParsePHC] is its inverse). The salt and hash use unpadded standard
 // base64.

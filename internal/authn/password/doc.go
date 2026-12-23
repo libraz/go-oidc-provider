@@ -19,8 +19,9 @@
 // can store hashes from existing user-management plumbing.
 //
 // Hashes in another format (bcrypt, …) verify through the schemes in
-// op.PrimaryPassword.LegacySchemes. A login that verifies against one is
-// re-encoded as argon2id when the store implements
+// op.PrimaryPassword.LegacySchemes. A login that verifies against one, or
+// against an argon2id hash cheaper than the library's own parameters, is
+// re-encoded under those parameters when the store implements
 // [github.com/libraz/go-oidc-provider/op/store.UserPasswordHashUpdater].
 //
 // What this package does NOT do:

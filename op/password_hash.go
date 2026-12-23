@@ -39,9 +39,10 @@ type PasswordHashScheme = authn.PasswordHashScheme
 // A stored hash whose cost factor is above 15 is refused as a mismatch
 // without running bcrypt; such a user needs a password reset.
 //
-// Verifying a legacy hash takes a different time than an argon2id one.
-// The difference disappears for a user once the hash is rewritten, which
-// happens on the first successful login when the store implements
+// Verifying a legacy hash takes a different time than checking an unknown
+// user, which tells the two apart; see [PrimaryPassword]. The difference
+// disappears for a user once the hash is rewritten, which happens on the
+// first successful login when the store implements
 // [store.UserPasswordHashUpdater].
 //
 // Stable since v1.5.

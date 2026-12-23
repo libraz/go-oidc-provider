@@ -9,7 +9,7 @@ import (
 // ErrPasswordHashUpdateUnsupported is returned by a
 // [UserPasswordHashUpdater] that cannot persist a new hash for this
 // subject (for example a store that wraps several backends and whose
-// user backend is not an updater). The library then keeps the legacy
+// user backend is not an updater). The library then keeps the stored
 // hash and logs once.
 //
 // Stable since v1.5.
@@ -17,7 +17,7 @@ var ErrPasswordHashUpdateUnsupported = errors.New("store: password hash update u
 
 // User is the persistent representation of an end-user owned by the
 // embedding application. The OP only reads it, apart from the optional
-// rehash write-back of a legacy password hash ([UserPasswordHashUpdater]):
+// rehash write-back of a password hash ([UserPasswordHashUpdater]):
 // registration, password resets, and profile edits all happen outside the
 // library through the embedding application's own UI and management plane.
 //
@@ -110,8 +110,7 @@ type UserStore interface {
 // The interface reads only: enrolment and password resets live outside
 // the OP because they touch operational concerns (email delivery, audit
 // hooks, MFA re-prompting) the library does not model. The one write the
-// OP performs is the optional [UserPasswordHashUpdater] rehash of a
-// legacy hash.
+// OP performs is the optional [UserPasswordHashUpdater] rehash.
 type UserPasswordStore interface {
 	UserStore
 
@@ -145,12 +144,13 @@ type UserPasswordStore interface {
 // UserPasswordHashUpdater is the optional write side of
 // [UserPasswordStore]. When the store behind PrimaryPassword implements
 // it, a successful login against a legacy hash (see
-// op.PasswordHashScheme) re-encodes the password as argon2id and stores
-// it through UpdatePasswordHash.
+// op.PasswordHashScheme), or against an argon2id hash cheaper than
+// op.HashPassword makes, re-encodes the password as op.HashPassword does and
+// stores it through UpdatePasswordHash.
 //
 // UpdatePasswordHash replaces the PHC-encoded hash for subject and MUST
 // return [ErrNotFound] for an unknown subject. A failure never fails the
-// login: the legacy hash stays and the next login retries. Return
+// login: the stored hash stays and the next login retries. Return
 // [ErrPasswordHashUpdateUnsupported] when the store cannot update.
 //
 // After a rewrite the column holds argon2id, so any other login path of
