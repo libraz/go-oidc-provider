@@ -298,6 +298,7 @@ func dispatchTick(
 		renderServerError(w, r, deps, "could not build chooser add-account URL", err)
 		return
 	}
+	stampLoginHint(&prompt, state)
 	stampPromptLocale(r, deps, &prompt, next, state)
 	renderPrompt(w, r, deps, rec.ClientID, prompt)
 }

@@ -135,6 +135,18 @@ func chooserAddAccountValues(s authorize.RequestSnapshot, chooserGroupID string)
 	return values, nil
 }
 
+// stampLoginHint passes the request's login_hint to the password prompt so
+// the login screen can pre-fill the username. The hint is unverified RP
+// input: it is display data only and never selects the subject.
+func stampLoginHint(prompt *interaction.Prompt, reqState authorize.RequestState) {
+	data, ok := prompt.Data.(interaction.PasswordPromptData)
+	if !ok || data.UsernameHint != "" {
+		return
+	}
+	data.UsernameHint = reqState.Library.LoginHint
+	prompt.Data = data
+}
+
 // stampPromptLocale walks the locale priority chain through the
 // configured [i18n.Resolver] and stamps the result onto prompt.
 // A nil resolver leaves the locale fields empty so direct callers
