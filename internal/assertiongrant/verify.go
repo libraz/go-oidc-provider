@@ -124,13 +124,18 @@ func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext)
 		}
 		return nil, reject(ReasonSignature, err)
 	}
+	return v.checkPayload(iss, payload, client)
+}
 
+// checkPayload runs the stages that follow the signature: the claims every
+// profile shares, the ID-JAG rules, and the jti's shape.
+func (v *Verifier) checkPayload(iss Issuer, payload []byte, client ClientContext) (*Result, error) {
 	c, err := decodeClaims(payload)
 	if err != nil {
 		return nil, reject(ReasonClaims, err)
 	}
-	// The keys were chosen by issName, so the verified iss must be the same.
-	if verified, err := c.issuer(); err != nil || verified != issName {
+	// The keys were chosen by iss, so the verified claim must be the same.
+	if verified, err := c.issuer(); err != nil || verified != iss.Issuer {
 		return nil, reject(ReasonIssuer, errors.New("verified iss is not the one the keys were chosen for"))
 	}
 	now := v.clock.Now()
@@ -144,7 +149,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext)
 	}
 	res := &Result{
 		Subject: Subject{
-			Issuer:   issName,
+			Issuer:   iss.Issuer,
 			Subject:  c.sub,
 			ClientID: client.ID,
 			Claims:   all,

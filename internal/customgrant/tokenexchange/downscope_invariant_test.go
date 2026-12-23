@@ -9,6 +9,7 @@ package tokenexchange
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -114,13 +115,5 @@ func TestBuildResponse_DownscopeInvariant(t *testing.T) {
 // equalStrings reports whether two string slices carry the same
 // elements in the same order.
 func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(a, b)
 }

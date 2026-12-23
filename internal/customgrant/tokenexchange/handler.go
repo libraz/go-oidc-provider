@@ -329,8 +329,6 @@ func (h *Handler) boundedActChain(ctx context.Context, client *store.Client, sub
 // phase. Steps 1-7 of the state machine — form-shape checks, token
 // verification, actor/subject distinctness — collapse to one helper
 // the orchestrator can call before any audience or scope work begins.
-//
-//nolint:gocognit // parseAndVerify enumerates the RFC 8693 §2.1 subject/actor token gates in flat shape; refactor would obscure spec mapping.
 func (h *Handler) parseAndVerify(ctx context.Context, req customgrant.Request) (TokenView, *TokenView, error) {
 	subjectRaw, err := requireFormSingle(req.Form, "subject_token")
 	if err != nil {

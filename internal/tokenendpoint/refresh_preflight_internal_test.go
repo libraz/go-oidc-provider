@@ -84,6 +84,7 @@ func TestRefreshPreflight_RefusesATokenAtItsExpiryInstant(t *testing.T) {
 		{"at expiry", expiry, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			deps := Deps{
 				RefreshTokens: st.RefreshTokens(),
 				Clock:         timex.ClockFunc(func() time.Time { return tc.now }),

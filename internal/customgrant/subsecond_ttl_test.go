@@ -23,7 +23,7 @@ func TestDispatch_TTLMustSurviveWholeSeconds(t *testing.T) {
 			return Response{BoundAccessToken: &BoundAccessToken{Subject: "u-1", TTL: ttl}}
 		},
 		"token of another type": func(ttl time.Duration) Response {
-			return Response{AccessToken: "jag", AccessTokenTTL: ttl, IssuedTokenType: "urn:ietf:params:oauth:token-type:id-jag"}
+			return Response{AccessToken: "jag", AccessTokenTTL: ttl, IssuedTokenType: "urn:ietf:params:oauth:token-type:id-jag"} //nolint:gosec // G101: token type URN, not a credential.
 		},
 	}
 	ttls := []struct {
