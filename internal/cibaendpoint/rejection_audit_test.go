@@ -44,6 +44,7 @@ func TestServe_ParameterRejections(t *testing.T) {
 		{"acr_values", "urn:unknown", "acr_values_unsupported"},
 		{"binding_message", strings.Repeat("x", ciba.MaxBindingMessageRunes+1), "binding_message_invalid"},
 		{"binding_message", "a\x00b", "binding_message_invalid"},
+		{"binding_message", "a\u202Eb", "binding_message_invalid"},
 		{"requested_expiry", "soon", "requested_expiry_invalid"},
 		{"requested_expiry", "601", "requested_expiry_too_long"},
 		{"user_code", "1234", "user_code_unsupported"},

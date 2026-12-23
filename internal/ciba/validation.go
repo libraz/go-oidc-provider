@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	opciba "github.com/libraz/go-oidc-provider/op/ciba"
 )
@@ -36,9 +37,10 @@ const MaxBindingMessageRunes = 50
 // The function still guards against display-spoofing: a
 // binding_message containing a Unicode control character (category
 // Cc, which includes CR/LF/NUL and other non-printable code points)
-// is rejected with [ErrBindingMessageInvalidChar], since such
-// characters could be used to truncate or forge the rendered
-// message on the authentication device.
+// or an explicit direction control, as [displaytext] defines them, is
+// rejected with [ErrBindingMessageInvalidChar], since such characters
+// could truncate, reorder or forge the message on the authentication
+// device.
 //
 // When the trimmed value exceeds the length cap the function
 // returns [ErrBindingMessageTooLong]. Both sentinels map to the
@@ -51,10 +53,8 @@ func ValidateBindingMessage(s string) (string, error) {
 	if utf8.RuneCountInString(trimmed) > MaxBindingMessageRunes {
 		return "", ErrBindingMessageTooLong
 	}
-	for _, r := range trimmed {
-		if unicode.IsControl(r) {
-			return "", ErrBindingMessageInvalidChar
-		}
+	if strings.ContainsFunc(trimmed, unicode.IsControl) || displaytext.Plain(trimmed) != trimmed {
+		return "", ErrBindingMessageInvalidChar
 	}
 	return trimmed, nil
 }

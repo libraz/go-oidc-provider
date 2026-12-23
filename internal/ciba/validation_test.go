@@ -60,6 +60,11 @@ func TestValidateBindingMessage(t *testing.T) {
 			want:    "",
 			wantErr: ciba.ErrBindingMessageInvalidChar,
 		},
+		{
+			name: "right-to-left text and its marks pass",
+			in:   "\u05D0\u05D1\u200F 12 \u200E\u061C",
+			want: "\u05D0\u05D1\u200F 12 \u200E\u061C",
+		},
 	}
 
 	for _, tc := range cases {
@@ -73,6 +78,18 @@ func TestValidateBindingMessage(t *testing.T) {
 				t.Errorf("value: got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestValidateBindingMessage_RefusesDirectionControls(t *testing.T) {
+	t.Parallel()
+
+	for _, r := range "\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069" {
+		for _, in := range []string{string(r) + "pay", "pay " + string(r) + "12", "pay" + string(r)} {
+			if got, err := ciba.ValidateBindingMessage(in); got != "" || !errors.Is(err, ciba.ErrBindingMessageInvalidChar) {
+				t.Errorf("%+q: got %+q, %v, want ErrBindingMessageInvalidChar", in, got, err)
+			}
+		}
 	}
 }
 

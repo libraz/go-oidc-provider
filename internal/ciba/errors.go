@@ -43,13 +43,13 @@ var (
 	ErrBindingMessageTooLong = errors.New("ciba: binding_message exceeds 50 characters")
 
 	// ErrBindingMessageInvalidChar signals that the supplied
-	// binding_message contains a Unicode control character. CIBA
-	// Core §7.1's anti-phishing interlock depends on the
-	// authentication and consumption devices displaying an
-	// identical string; control characters could be used to spoof
-	// or truncate the rendered message. Maps to
+	// binding_message contains a Unicode control character or an
+	// explicit direction control. CIBA Core §7.1's anti-phishing
+	// interlock depends on the authentication and consumption devices
+	// displaying an identical string; such characters could spoof,
+	// reorder or truncate the rendered message. Maps to
 	// invalid_binding_message.
-	ErrBindingMessageInvalidChar = errors.New("ciba: binding_message contains a control character")
+	ErrBindingMessageInvalidChar = errors.New("ciba: binding_message contains a control or direction control character")
 
 	// ErrInvalidRequestedExpiry signals that the requested_expiry
 	// parameter was supplied but failed to parse as a positive
