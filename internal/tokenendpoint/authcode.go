@@ -229,7 +229,7 @@ func writeAuthCodeExchangeError(
 		// A replayed code is treated as evidence that the
 		// chain is compromised. Revoke every refresh token descended
 		// from the same grant before responding.
-		emitCodeReplayDetected(ctx, deps, authcode.ReplayGrantID(err))
+		emitCodeReplayDetected(ctx, deps, in, authcode.ReplayGrantID(err))
 		revokeChainForCode(ctx, deps, code, authcode.ReplayGrantID(err))
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "authorization code rejected")
 	case errors.Is(err, pkce.ErrChallengeMethodUnsupported),
@@ -260,12 +260,14 @@ func pkceViolationReason(err error) string {
 	}
 }
 
-func emitCodeReplayDetected(ctx context.Context, deps Deps, grantID string) {
+func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, grantID string) {
 	deps.audit().Emit(ctx, audit.Event{
-		Name:    auditCodeReplayDetected,
-		Level:   audit.LevelWarn,
-		Message: "authorization-code replay detected",
+		Name:     auditCodeReplayDetected,
+		Level:    audit.LevelWarn,
+		Message:  "authorization-code replay detected",
+		ClientID: in.ClientID,
 		Extras: map[string]any{
+			"code_id":  audit.Fingerprint(in.Code),
 			"grant_id": grantID,
 		},
 	})

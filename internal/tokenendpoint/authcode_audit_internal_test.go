@@ -107,7 +107,7 @@ func TestWriteAuthCodeExchangeError_CodeReplay_EmitsAudit(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 
-	writeAuthCodeExchangeError(context.Background(), w, deps, authCodeInputs{Code: "code-1"}, &authcode.ReplayError{
+	writeAuthCodeExchangeError(context.Background(), w, deps, authCodeInputs{Code: "code-1", ClientID: "client-1"}, &authcode.ReplayError{
 		GrantID: "grant-replayed",
 	})
 
@@ -123,6 +123,12 @@ func TestWriteAuthCodeExchangeError_CodeReplay_EmitsAudit(t *testing.T) {
 	}
 	if got := ev.Extras["grant_id"]; got != "grant-replayed" {
 		t.Fatalf("extras.grant_id=%v want grant-replayed", got)
+	}
+	if ev.ClientID != "client-1" {
+		t.Errorf("client_id=%q want client-1", ev.ClientID)
+	}
+	if got, want := ev.Extras["code_id"], audit.Fingerprint("code-1"); got != want {
+		t.Errorf("extras.code_id=%v want %v", got, want)
 	}
 }
 
