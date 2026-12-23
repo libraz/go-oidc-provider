@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 go build -tags example -trimpath -ldflags="-s -w" -o /sample .
 
 # Runtime image: distroless static carries ca-certificates and /etc/passwd,
 # which is all a statically linked Go binary needs.
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=builder /sample /sample
 EXPOSE 8080 9090
 USER nonroot:nonroot

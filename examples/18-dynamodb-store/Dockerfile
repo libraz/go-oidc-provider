@@ -14,7 +14,7 @@ COPY . .
 WORKDIR /src/examples/18-dynamodb-store
 RUN CGO_ENABLED=0 go build -tags example -trimpath -ldflags="-s -w" -o /op-example .
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=builder /op-example /op-example
 EXPOSE 8080 9090
 USER nonroot:nonroot

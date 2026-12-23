@@ -26,7 +26,7 @@ RUN CGO_ENABLED=0 go build -tags example -trimpath -ldflags="-s -w" -o /op-examp
 # relative path webui.StaticDir. The layout below reproduces that one
 # relationship — the example's working directory beside an internal/
 # sibling — so the same path resolves in the image as in a checkout.
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 WORKDIR /app/17-spa-composite-store
 COPY --from=builder /op-example /app/17-spa-composite-store/op-example
 COPY --from=builder /src/examples/internal/webui/static /app/internal/webui/static
