@@ -24,7 +24,7 @@ func TestReportServerError_AbandonedRequest(t *testing.T) {
 	gone, cancel := context.WithCancel(live)
 	cancel()
 	late, stop := context.WithTimeout(live, 0)
-	defer stop()
+	t.Cleanup(stop)
 	canceled := fmt.Errorf("store: %w", context.Canceled)
 	for _, tc := range []struct {
 		name string
