@@ -72,10 +72,12 @@ type Verified struct {
 // A request with no body credential from a client registered for an
 // RFC 8705 §2 method is judged under that method (see [EffectiveMethod]).
 //
-// The verifier always evaluates the entire credential pathway (even on
-// known-bad inputs) so the timing channel does not reveal whether the
-// client_id exists, whether the registered method matches, or whether
-// the secret was wrong.
+// Timing does not reveal the secret or how much of a guess was right, and a
+// structural rejection costs one check like a wrong secret does. It can
+// reveal that a client_id exists while the client's previous secret is live:
+// a wrong secret is then checked twice. That is accepted, because a client_id
+// is not a secret, and always checking twice would double the cost of every
+// rejected guess and protect no secret.
 func VerifyClient(ctx context.Context, creds *Credentials, client *store.Client, opts VerifyOpts) (Verified, error) {
 	method, err := admitMethod(creds, client, opts)
 	if err != nil {
@@ -158,8 +160,9 @@ func verifyCertificateMethod(ctx context.Context, method Method, client *store.C
 // failing that, against the previous secret while its window is open.
 // It reports previous=true when only the previous secret matched.
 //
-// Whether the second check runs depends on the client's stored state,
-// which is not secret, so the extra latency it adds is not a leak.
+// The second check shows in the timing that the client exists and is rotating
+// its secret, not anything about the secret; [VerifyClient] says why that is
+// accepted.
 func verifyClientSecret(opts VerifyOpts, presented string, client *store.Client) (bool, error) {
 	err := verifySecret(opts, presented, client.SecretHash)
 	if err == nil {
