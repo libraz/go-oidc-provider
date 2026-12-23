@@ -49,6 +49,7 @@ var deviceAuthSingleValuedParams = []string{
 	"client_assertion",
 	"client_assertion_type",
 	"scope",
+	"authorization_details",
 }
 
 // Clock is the package-local name for the shared wall-clock interface; a nil
@@ -153,6 +154,12 @@ type Deps struct {
 	// [devicecode.DefaultInterval].
 	PollInterval time.Duration
 
+	// AuthorizationDetailsEnabled reports whether the OP accepts RFC 9396
+	// authorization_details elsewhere. This endpoint does not carry them, so
+	// when true it refuses the parameter instead of dropping it; when false
+	// the parameter is unknown and ignored.
+	AuthorizationDetailsEnabled bool
+
 	// Audit is the structured audit-event sink. A nil emitter
 	// falls back to [audit.Discard].
 	Audit audit.Emitter
@@ -229,6 +236,10 @@ type successResponse struct {
 // SHOULD compose with so the per-record strike ceiling and the
 // cascade-revoke audit signal stay aligned with the library's
 // other surfaces.
+//
+// RFC 9396 authorization_details are out of scope: the device-code record
+// has no place for them, so an OP that accepts them elsewhere refuses the
+// parameter here with invalid_request.
 func Handler(deps Deps) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Defence in depth: op.New's validateDeviceCodeGrant
@@ -279,6 +290,12 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	resource, ok := endpointsupport.ParseSingleResource(w, r.PostForm, client, "device-authorization endpoint")
 	if !ok {
 		emitRejected(r.Context(), deps, client.ID, "resource not acceptable", "resource_rejected")
+		return
+	}
+	if deps.AuthorizationDetailsEnabled && r.PostForm.Get("authorization_details") != "" {
+		emitRejected(r.Context(), deps, client.ID, "authorization_details not supported", "authorization_details_unsupported")
+		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+			"authorization_details is not supported at the device-authorization endpoint")
 		return
 	}
 	persist(r.Context(), w, deps, persistInput{

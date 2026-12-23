@@ -48,6 +48,7 @@ func TestServe_ParameterRejections(t *testing.T) {
 		{"requested_expiry", "601", "requested_expiry_too_long"},
 		{"user_code", "1234", "user_code_unsupported"},
 		{"client_notification_token", "tok", "client_notification_token_unsupported"},
+		{"authorization_details", `[{"type":"payment"}]`, "authorization_details_unsupported"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.reason+"/"+tc.param, func(t *testing.T) {
@@ -55,6 +56,7 @@ func TestServe_ParameterRejections(t *testing.T) {
 			emitter, resolver := &captureEmitter{}, &countingResolver{}
 			deps := newDeps(newTestStoreWithResources(t, clock, "https://api.example"), clock)
 			deps.Audit = emitter
+			deps.AuthorizationDetailsEnabled = true
 			deps.HintResolver = resolver
 			deps.ACRValuesSupported = []string{"urn:known"}
 			deps.FAPICIBAProfileActive = true

@@ -35,8 +35,9 @@ type parsedRequestParams struct {
 
 // parseRemainingParams runs the parameter gates that follow scope and
 // resource resolution in [serve]: acr_values, binding_message,
-// requested_expiry, user_code and client_notification_token. See
-// serve's doc comment for why this tail alone is factored out.
+// requested_expiry, user_code, client_notification_token and
+// authorization_details. See serve's doc comment for why this tail alone is
+// factored out.
 func parseRemainingParams(reject rejectFunc, deps Deps, merged url.Values) (parsedRequestParams, bool) {
 	acrValues, ok := parseACRValues(reject, merged.Get("acr_values"), deps)
 	if !ok {
@@ -55,6 +56,11 @@ func parseRemainingParams(reject rejectFunc, deps Deps, merged url.Values) (pars
 		return parsedRequestParams{}, false
 	}
 	if !parseClientNotificationToken(reject, merged.Get("client_notification_token")) {
+		return parsedRequestParams{}, false
+	}
+	if deps.AuthorizationDetailsEnabled && merged.Get("authorization_details") != "" {
+		reject(errInvalidRequest, "authorization_details_unsupported",
+			"authorization_details is not supported at the backchannel-authentication endpoint")
 		return parsedRequestParams{}, false
 	}
 	return parsedRequestParams{

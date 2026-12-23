@@ -30,6 +30,7 @@ func TestHandlerAuditsParameterRejections(t *testing.T) {
 		{"restricted scope", "scope", "admin", "scope_restricted"},
 		{"restricted scope by default", "scope", "", "scope_restricted"},
 		{"resource", "resource", "https://other.example", "resource_rejected"},
+		{"authorization_details", "authorization_details", `[{"type":"payment"}]`, "authorization_details_unsupported"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +45,7 @@ func TestHandlerAuditsParameterRejections(t *testing.T) {
 			})
 			emitter := &captureEmitter{}
 			deps.Audit = emitter
+			deps.AuthorizationDetailsEnabled = true
 			deps.Scopes = scoperegistry.New([]scoperegistry.Entry{
 				{Name: "admin", AllowedClients: []string{"admin-console"}},
 			})

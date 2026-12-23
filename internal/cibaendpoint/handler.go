@@ -181,6 +181,12 @@ type Deps struct {
 	// [ciba.DefaultInterval].
 	PollInterval time.Duration
 
+	// AuthorizationDetailsEnabled reports whether the OP accepts RFC 9396
+	// authorization_details elsewhere. This endpoint does not carry them, so
+	// when true it refuses the parameter instead of dropping it; when false
+	// the parameter is unknown and ignored.
+	AuthorizationDetailsEnabled bool
+
 	// Audit is the structured audit-event sink. A nil emitter
 	// falls back to [audit.Discard].
 	Audit audit.Emitter
@@ -228,6 +234,11 @@ func (d *Deps) pollInterval() time.Duration {
 // reach a nil-interface Save inside serve. The wrapper short-
 // circuits to 500 server_error before any request work, keeping
 // the bug visible without crashing the process.
+//
+// RFC 9396 authorization_details are out of scope: the CIBA request record
+// has no place for them, so an OP that accepts them elsewhere refuses the
+// parameter here with invalid_request, on the form and inside a signed
+// request object alike.
 func Handler(deps Deps) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if deps.CIBARequests == nil {
@@ -342,6 +353,7 @@ var cibaSingleValuedParams = []string{
 	"requested_expiry",
 	"request",
 	"client_notification_token",
+	"authorization_details",
 }
 
 // emitRejected records a /bc-authorize rejection on the audit stream.
