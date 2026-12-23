@@ -12,6 +12,7 @@ import (
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
+	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -1090,25 +1091,11 @@ func validatePairwiseMetadata(m ClientMetadata) error {
 	if m.SubjectType != store.SubjectModePairwise || m.SectorIdentifierURI != "" {
 		return nil
 	}
-	host := ""
-	for _, raw := range m.RedirectURIs {
-		u, err := url.Parse(raw)
-		if err != nil {
-			return errInvalidRedirectURI("redirect_uri is not a valid URL")
-		}
-		redirectHost := strings.ToLower(u.Hostname())
-		if redirectHost == "" {
-			continue
-		}
-		if host == "" {
-			host = redirectHost
-			continue
-		}
-		if redirectHost != host {
-			return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")
-		}
-	}
-	if host == "" {
+	_, err := sector.RedirectHost(m.RedirectURIs)
+	switch {
+	case errors.Is(err, sector.ErrRedirectHostsDiffer):
+		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")
+	case err != nil:
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when no redirect_uri has a host")
 	}
 	return nil
