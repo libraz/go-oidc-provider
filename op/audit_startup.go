@@ -8,6 +8,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // emitStartupProfile records the constructed Provider's security
@@ -55,6 +56,7 @@ func (c *config) startupProfileExtras() map[string]any {
 
 		"access_token_ttl_seconds":     int64(c.accessTokenTTL.Seconds()),
 		"access_token_format":          c.accessTokenFormat.String(),
+		"access_token_revocation":      c.accessTokenRevocationLabel(),
 		"refresh_token_ttl_seconds":    int64(c.refreshTokenTTL.Seconds()),
 		"refresh_grace_period_seconds": int64(c.resolvedRefreshGrace().Seconds()),
 		"refresh_rotation":             !c.refreshTokenRotationDisabled(),
@@ -89,20 +91,50 @@ func (c *config) declaredProfileNames() []string {
 // point: it is the resolved feature set, not the literal [WithFeature]
 // call list.
 func (c *config) declaredFeatureNames() []string {
-	out := make([]string, 0, len(c.features)+3)
+	extensions := extensionFeatures()
+	out := make([]string, 0, len(c.features)+len(extensions))
 	for _, f := range c.features {
 		out = append(out, f.String())
 	}
-	if len(c.authorizationDetailTypes) > 0 {
-		out = append(out, "rar")
-	}
-	if c.grantManagementEnabled {
-		out = append(out, "grant_management")
-	}
-	if c.dcr != nil {
-		out = append(out, "dynamic_registration")
+	for _, e := range extensions {
+		if e.enabled(c) {
+			out = append(out, e.name)
+		}
 	}
 	return out
+}
+
+// extensionFeature is a protocol extension switched on by its own option
+// instead of [WithFeature].
+type extensionFeature struct {
+	name    string
+	enabled func(*config) bool
+}
+
+// extensionFeatures lists every such extension in the order the startup
+// record reports them.
+func extensionFeatures() []extensionFeature {
+	return []extensionFeature{
+		{"rar", func(c *config) bool { return len(c.authorizationDetailTypes) > 0 }},
+		{"grant_management", func(c *config) bool { return c.grantManagementEnabled }},
+		{"dynamic_registration", func(c *config) bool { return c.dcr != nil }},
+		{"shared_signals", func(c *config) bool { return c.sharedSignals }},
+		{"client_id_metadata_document", func(c *config) bool { return c.cimd != nil }},
+	}
+}
+
+// accessTokenRevocationLabel names the JWT access-token revocation
+// strategy in the snake_case the record's other values use.
+func (c *config) accessTokenRevocationLabel() string {
+	switch c.atRevocation {
+	case store.RevocationStrategyGrantTombstone:
+		return "grant_tombstone"
+	case store.RevocationStrategyJTIRegistry:
+		return "jti_registry"
+	case store.RevocationStrategyNone:
+		return "none"
+	}
+	return c.atRevocation.String()
 }
 
 // declaredGrantNames lists the grant_type wires the OP serves: the

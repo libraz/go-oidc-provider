@@ -98,12 +98,13 @@ var substringAllowlist = []string{
 	"revocation_endpoint",
 	// Configuration values carried by the startup.profile record.
 	// They describe the issuance policy — a lifetime in seconds, a
-	// wire-format name — and never a token. Redacting them would
+	// wire-format or strategy name — and never a token. Redacting them would
 	// leave an operator unable to read the OP's posture out of the
 	// one record written for that purpose.
 	"access_token_ttl_seconds",
 	"refresh_token_ttl_seconds",
 	"access_token_format",
+	"access_token_revocation",
 	// Cascade tallies carried by the device-code revocation record.
 	// Their values are a count or a boolean describing how far the
 	// revocation reached — never a credential. Public godoc names

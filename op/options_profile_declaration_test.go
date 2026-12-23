@@ -2,6 +2,7 @@ package op_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"slices"
@@ -123,9 +124,11 @@ func captureStartupProfile(t *testing.T, extra ...op.Option) startupRecord {
 	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	opts := append(validBaseOptsWithInmem(t), op.WithAuditLogger(logger))
 	opts = append(opts, extra...)
-	if _, err := op.New(opts...); err != nil {
+	provider, err := op.New(opts...)
+	if err != nil {
 		t.Fatalf("op.New: %v", err)
 	}
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 	for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
 		if line == "" {
 			continue

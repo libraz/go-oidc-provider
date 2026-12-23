@@ -746,14 +746,19 @@ const (
 	// Extras carry the declared axes — profiles (in declaration order),
 	// features and grants (in resolved order, including the flags a
 	// profile auto-enabled and the default grant set), each a string
-	// slice of the canonical identifiers — followed by the resolved
+	// slice of the canonical identifiers. An extension switched on by its
+	// own option is a feature too: rar, grant_management,
+	// dynamic_registration, shared_signals, client_id_metadata_document.
+	// They are followed by the resolved
 	// policy: pkce_required, par_required,
 	// state_or_nonce_required, nonce_required, sender_constrained
 	// ("dpop", "mtls", "dpop+mtls", or "" when bearer tokens are
 	// permitted), client_auth_methods (the set the runtime actually
 	// enforces, which may be narrower than the profile permits; empty
 	// means no profile narrowed it), access_token_ttl_seconds,
-	// access_token_format, refresh_token_ttl_seconds,
+	// access_token_format, access_token_revocation ("grant_tombstone",
+	// "jti_registry", or "none" when an issued JWT stays valid until it
+	// expires), refresh_token_ttl_seconds,
 	// refresh_grace_period_seconds, refresh_rotation (false when the
 	// profile keeps one refresh token for its lifetime instead of
 	// rotating it on every use), dpop_nonce_required,

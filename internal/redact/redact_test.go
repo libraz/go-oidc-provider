@@ -62,6 +62,7 @@ func TestIsSensitive(t *testing.T) {
 		{"access_token_ttl_seconds", false},
 		{"refresh_token_ttl_seconds", false},
 		{"access_token_format", false},
+		{"access_token_revocation", false},
 		// Benign keys are still benign.
 		{"client_id", false},
 		{"sub", false},

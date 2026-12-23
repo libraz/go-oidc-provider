@@ -48,12 +48,31 @@ var composeAdditive = map[string]string{
 func TestOptions_EveryOptionIsClassified(t *testing.T) {
 	t.Parallel()
 
+	for _, fn := range optionConstructors(t) {
+		name := fn.Name.Name
+		claims := callsClaim(fn.Body)
+		_, listed := composeAdditive[name]
+		switch {
+		case claims && listed:
+			t.Errorf("%s claims a setting but is listed in composeAdditive", name)
+		case claims, listed:
+		case fn.Type.Params.NumFields() == 0:
+		default:
+			t.Errorf("%s takes an argument but neither claims a setting nor is listed in composeAdditive", name)
+		}
+	}
+}
+
+// optionConstructors returns every exported function of the package that
+// returns an Option.
+func optionConstructors(t *testing.T) []*ast.FuncDecl {
+	t.Helper()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read package dir: %v", err)
 	}
 	fset := token.NewFileSet()
-	var files []*ast.File
+	var out []*ast.FuncDecl
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
 			continue
@@ -62,32 +81,16 @@ func TestOptions_EveryOptionIsClassified(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", e.Name(), err)
 		}
-		files = append(files, f)
-	}
-	seen := 0
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || !fn.Name.IsExported() || !returnsOption(fn) {
-				continue
-			}
-			seen++
-			name := fn.Name.Name
-			claims := callsClaim(fn.Body)
-			_, listed := composeAdditive[name]
-			switch {
-			case claims && listed:
-				t.Errorf("%s claims a setting but is listed in composeAdditive", name)
-			case claims, listed:
-			case fn.Type.Params.NumFields() == 0:
-			default:
-				t.Errorf("%s takes an argument but neither claims a setting nor is listed in composeAdditive", name)
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.IsExported() && returnsOption(fn) {
+				out = append(out, fn)
 			}
 		}
 	}
-	if seen < 50 {
-		t.Fatalf("found only %d option constructors; the walk is not seeing the package", seen)
+	if len(out) < 50 {
+		t.Fatalf("found only %d option constructors; the walk is not seeing the package", len(out))
 	}
+	return out
 }
 
 func returnsOption(fn *ast.FuncDecl) bool {
