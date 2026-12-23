@@ -3,7 +3,8 @@
 // validation stay at the call site; this package owns only TTL/LRU accounting,
 // expired-entry removal, per-key singleflight, short negative caching, and the
 // forced-refresh entry point a protocol layer needs when the cached value is
-// fresh but demonstrably out of date.
+// fresh but demonstrably out of date. A loader that panics ends the process:
+// singleflight re-raises it on a goroutine no caller can recover.
 package remotecache
 
 import (
@@ -85,6 +86,9 @@ type Cache[V any] struct {
 	shouldCacheError func(error) bool
 	negativeOnly     bool
 	flight           singleflight.Group
+
+	// stores counts the values stored, to order them against load starts.
+	stores uint64
 }
 
 type entry[V any] struct {
@@ -94,6 +98,7 @@ type entry[V any] struct {
 	negative bool
 	hasStale bool
 	expiry   time.Time
+	stored   uint64
 	element  *list.Element
 }
 
@@ -177,14 +182,15 @@ func (c *Cache[V]) loadTTL(ctx context.Context, key, flight string, loader TTLLo
 			return loadResult[V]{value: cached.value, err: cached.err}, nil
 		}
 		stale := c.removeExpired(key)
+		began := c.storeMark()
 		value, ttl, err := loader(loadCtx, stale.value, stale.ok)
 		if err != nil {
 			if c.cacheableError(err) {
-				c.putNegative(key, err, stale.value, stale.ok)
+				c.putNegative(key, err, stale.value, stale.ok, began)
 			}
 			return loadResult[V]{err: err}, nil
 		}
-		c.putPositive(key, value, ttl)
+		c.putPositive(key, value, ttl, began)
 		return loadResult[V]{value: value}, nil
 	}))
 }
@@ -236,15 +242,16 @@ func (c *Cache[V]) refreshTTL(ctx context.Context, key, flight string, loader TT
 	loadCtx := detach(ctx)
 	return c.await(ctx, c.flight.DoChan(flight+refreshFlightSuffix, func() (any, error) {
 		current := c.peek(key)
+		began := c.storeMark()
 		value, ttl, err := loader(loadCtx, current.value, current.ok)
 		if err != nil {
 			if !current.ok && c.cacheableError(err) {
 				var zero V
-				c.putNegative(key, err, zero, false)
+				c.putNegative(key, err, zero, false, began)
 			}
 			return loadResult[V]{err: err}, nil
 		}
-		c.putPositive(key, value, ttl)
+		c.putPositive(key, value, ttl, began)
 		return loadResult[V]{value: value}, nil
 	}))
 }
@@ -322,7 +329,7 @@ func (c *Cache[V]) PeekFresh(key string) (V, bool) {
 
 // Put stores a positive value using the configured positive TTL.
 func (c *Cache[V]) Put(key string, value V) {
-	c.putPositive(key, value, 0)
+	c.putPositive(key, value, 0, c.storeMark())
 }
 
 // Delete removes key from both the map and LRU list.
@@ -383,24 +390,37 @@ func (c *Cache[V]) peek(key string) staleResult[V] {
 // [TTLLoader] returns is derived from a remote, client-controlled document, and
 // a protocol layer that forgot to bound it would otherwise let that document
 // choose how long the cache retains it.
-func (c *Cache[V]) putPositive(key string, value V, ttl time.Duration) {
+func (c *Cache[V]) putPositive(key string, value V, ttl time.Duration, began uint64) {
 	if c.negativeOnly {
 		return
 	}
 	if ttl <= 0 || ttl > c.ttl {
 		ttl = c.ttl
 	}
-	c.put(key, value, nil, false, false, ttl)
+	c.put(key, value, nil, false, false, ttl, began)
 }
 
-func (c *Cache[V]) putNegative(key string, err error, stale V, hasStale bool) {
-	c.put(key, stale, err, true, hasStale, c.negativeTTL)
+func (c *Cache[V]) putNegative(key string, err error, stale V, hasStale bool, began uint64) {
+	c.put(key, stale, err, true, hasStale, c.negativeTTL, began)
 }
 
-func (c *Cache[V]) put(key string, value V, err error, negative, hasStale bool, ttl time.Duration) {
+// storeMark returns the mark a load takes before it starts; see [Cache.put].
+func (c *Cache[V]) storeMark() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stores
+}
+
+// put stores the outcome of a load begun at mark began. Two loads of one key
+// can overlap, so an unexpired value stored since began stays, and a failure
+// never replaces an unexpired value.
+func (c *Cache[V]) put(key string, value V, err error, negative, hasStale bool, ttl time.Duration, began uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.clock.Now()
+	if e, ok := c.entries[key]; ok && !e.negative && now.Before(e.expiry) && (negative || e.stored > began) {
+		return
+	}
 	c.pruneExpiredLocked(now)
 	c.deleteLocked(key)
 	for len(c.entries) >= c.maxEntries {
@@ -417,6 +437,10 @@ func (c *Cache[V]) put(key string, value V, err error, negative, hasStale bool, 
 		negative: negative,
 		hasStale: hasStale,
 		expiry:   now.Add(ttl),
+	}
+	if !negative {
+		c.stores++
+		e.stored = c.stores
 	}
 	e.element = c.lru.PushFront(e)
 	c.entries[key] = e
