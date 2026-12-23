@@ -26,6 +26,9 @@ type ErrorBody struct {
 // optional human-readable hint. The function does not log; callers must
 // record the failure in their own audit pipeline.
 //
+// Control characters are removed from description ([StripControls]); a value
+// taken from the request passes through [EchoValue] before it gets here.
+//
 // The Cache-Control: no-store header is applied unconditionally because
 // even errors must not be cached: an attacker who tricks a cache into
 // storing an error response can replay it to legitimate users (RFC 6749
@@ -37,7 +40,7 @@ func WriteError(w http.ResponseWriter, status int, code, description string) err
 	StampNoStore(w)
 	return WriteJSON(w, status, ErrorBody{
 		Error:            code,
-		ErrorDescription: description,
+		ErrorDescription: StripControls(description),
 	})
 }
 

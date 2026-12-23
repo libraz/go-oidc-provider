@@ -12,20 +12,20 @@ import (
 )
 
 // TestServe_ACRRejectionDescriptionStaysPrintable pins that an unsupported
-// acr is named in error_description only when every character of it may
+// acr is named in error_description with "?" for each character that may not
 // appear there (RFC 6749 §5.2).
 func TestServe_ACRRejectionDescriptionStaysPrintable(t *testing.T) {
 	t.Parallel()
-	const withheld = "an acr_values entry is not advertised in acr_values_supported"
 	cases := map[string]string{
-		"urn:gold":      "acr_values entry urn:gold is not advertised in acr_values_supported",
-		`urn:"gold"`:    withheld,
-		`urn:\\gold`:    withheld,
-		"urn:\x1b[31m":  withheld,
-		"urn:g\u00f6ld": withheld,
+		"urn:gold":      "urn:gold",
+		`urn:"gold"`:    "urn:?gold?",
+		`urn:\\gold`:    "urn:??gold",
+		"urn:\x1b[31m":  "urn:?[31m",
+		"urn:g\u00f6ld": "urn:g?ld",
 	}
 	clock := fixedClock{now: time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)}
-	for value, want := range cases {
+	for value, named := range cases {
+		want := "acr_values entry " + named + " is not advertised in acr_values_supported"
 		t.Run(value, func(t *testing.T) {
 			t.Parallel()
 			deps := newDeps(newTestStore(t, clock), clock)

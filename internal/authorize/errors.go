@@ -24,7 +24,8 @@ package authorize
 
 import (
 	"errors"
-	"strings"
+
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
 // Error is a wire-coded validation failure. Code is the OAuth error
@@ -328,14 +329,9 @@ func grantIDRequiredFor(action string) *Error {
 }
 
 // ACRValueUnsupportedDescription is the error_description for a requested
-// acr the OP has not advertised in acr_values_supported. It names the value
-// unless that holds a character RFC 6749 §4.1.2.1 bars from
-// error_description.
+// acr the OP has not advertised in acr_values_supported.
 func ACRValueUnsupportedDescription(value string) string {
-	if strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r > 0x7e || r == '"' || r == '\\' }) {
-		return "an acr_values entry is not advertised in acr_values_supported"
-	}
-	return "acr_values entry " + value + " is not advertised in acr_values_supported"
+	return "acr_values entry " + httpx.EchoValue(value) + " is not advertised in acr_values_supported"
 }
 
 // acrValueUnsupported builds the rejection for an acr_values entry the OP

@@ -102,6 +102,7 @@ func renderJSONError(w http.ResponseWriter, status int, code, description string
 func renderBrowserError(w http.ResponseWriter, r *http.Request, driver interaction.Driver, status int, code, description, state string) {
 	stampCeremonyHeaders(w)
 	httpx.StampNoStore(w)
+	description = httpx.StripControls(description)
 	if driver != nil && wantsHTMLResponse(r) {
 		if er, ok := driver.(interaction.ErrorRenderer); ok {
 			rw := &committingResponseWriter{ResponseWriter: w}

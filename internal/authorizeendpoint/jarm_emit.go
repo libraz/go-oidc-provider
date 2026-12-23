@@ -335,6 +335,7 @@ func emitAuthorizeError(
 	req *authorize.Request,
 	code, description string,
 ) {
+	description = httpx.StripControls(description)
 	if jarmFeatureRequested(req) && deps.JARM == nil {
 		// The request asked for JARM but the feature is off. Surface
 		// "unsupported_response_mode" unwrapped — JARM can't be used to
