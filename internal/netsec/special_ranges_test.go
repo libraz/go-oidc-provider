@@ -56,12 +56,17 @@ func TestClassifyAddr_PublicNeighbours(t *testing.T) {
 func TestClassifyAddr_MetadataSurvivesOptIn(t *testing.T) {
 	t.Parallel()
 
-	ips := make([]string, 0, 4+len(cloudMetadataIPs))
-	ips = append(ips, "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::1")
-	for _, addr := range cloudMetadataIPs {
-		ips = append(ips, addr.String())
+	// Written out, not read from cloudMetadataIPs, so an entry lost there fails.
+	endpoints := []string{
+		"169.254.169.254", "fd00:ec2::254", "169.254.170.2", "169.254.170.23", "fd00:ec2::23", "fd20:ce::254",
+		"169.254.169.252", "168.63.129.16", "fd00:c1::a9fe:a9fe", "192.0.0.192", "100.100.100.200",
+		"169.254.0.23", "169.254.42.42", "fd00:42::42",
 	}
-	for _, ip := range ips {
+	if len(cloudMetadataIPs) != len(endpoints) {
+		t.Errorf("the deny list holds %d addresses, this test %d", len(cloudMetadataIPs), len(endpoints))
+	}
+	spellings := []string{"::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::1"}
+	for _, ip := range append(spellings, endpoints...) {
 		for _, opts := range []Options{{}, {AllowPrivate: true}, {AllowLoopback: true}} {
 			if got := opts.classifyAddr(mustIP(t, ip)); got != addrDeniedMetadata {
 				t.Errorf("classifyAddr(%s) = %v, want addrDeniedMetadata", ip, got)
