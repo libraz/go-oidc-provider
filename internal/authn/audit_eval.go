@@ -9,6 +9,7 @@ import (
 	opaudit "github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn/audit"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 )
 
 // This file is the orchestrator's "audit" responsibility seam: the
@@ -197,7 +198,7 @@ const (
 func (o *Orchestrator) reportBeginFailure(ctx context.Context, st State, kind string, err error) {
 	var reason string
 	switch {
-	case errors.Is(err, context.Canceled):
+	case endpointsupport.CallerLeft(ctx, err):
 		return
 	case errors.Is(err, ErrFactorNotEnrolled):
 		reason = beginFailedNotEnrolled

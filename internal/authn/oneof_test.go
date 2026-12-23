@@ -128,10 +128,14 @@ func (f *oneOfFixture) start(t *testing.T) (authn.State, interaction.Step, error
 }
 
 func submitValues(o *authn.Orchestrator, st authn.State, prompt *interaction.Prompt, values map[string]string) (authn.State, interaction.Step, error) {
-	return o.Tick(context.Background(), st, authn.Input{
+	return o.Tick(context.Background(), st, submission(prompt, values))
+}
+
+func submission(prompt *interaction.Prompt, values map[string]string) authn.Input {
+	return authn.Input{
 		Submission: &interaction.FormSubmission{StateRef: prompt.StateRef, Values: values},
 		Now:        fakeNow(),
-	})
+	}
 }
 
 func stepBeginFailedEvents(events []opaudit.Event) []opaudit.Event {

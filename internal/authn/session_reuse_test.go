@@ -263,7 +263,7 @@ func TestRunLoginFlowStep_BeginFailedAudit(t *testing.T) {
 		{name: "locked", err: fmt.Errorf("locked: %w", authn.ErrFactorLocked), reason: "locked"},
 		{name: "error", err: errors.New("backend down"), reason: "error"},
 		{name: "primary error", primary: true, err: errors.New("backend down"), reason: "error"},
-		{name: "canceled", err: context.Canceled},
+		{name: "store cancelled itself", err: context.Canceled, reason: "error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -308,12 +308,6 @@ func TestRunLoginFlowStep_BeginFailedAudit(t *testing.T) {
 			}
 
 			events := stepBeginFailedEvents(emitter.snapshot())
-			if tc.reason == "" {
-				if len(events) != 0 {
-					t.Errorf("events = %+v, want none for a cancelled request", events)
-				}
-				return
-			}
 			assertBeginFailed(t, events, kind, tc.reason)
 			if events[0].ActorID != actor || events[0].ClientID != "client-test" {
 				t.Errorf("actor/client = %q/%q, want %q/client-test", events[0].ActorID, events[0].ClientID, actor)
