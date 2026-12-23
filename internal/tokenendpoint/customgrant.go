@@ -71,8 +71,14 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 		return
 	}
 	issued, err := issueCustomGrantTokens(ctx, deps, client, dispatchIn, resp, binding)
+	if errors.Is(err, customgrant.ErrSourceExpired) {
+		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "source_expired")
+		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
+			"the presented credential expired during the request")
+		return
+	}
 	if err != nil {
-		// Everything past the dispatcher is the OP's own response
+		// Everything else past the dispatcher is the OP's own response
 		// construction — JWT signing, claim-collision rejection, jti
 		// generation, token-store I/O. None of it is a defect of the
 		// grant the client presented, so none of it may collapse onto
@@ -160,8 +166,8 @@ type customGrantIssued struct {
 // parallel implementation that has to be kept in step with them by
 // hand.
 //
-// Any error is the OP's own failure to construct the response; the
-// caller surfaces every one of them as server_error.
+// Except for [customgrant.ErrSourceExpired], an error is the OP's own
+// failure to construct the response, surfaced as server_error.
 func issueCustomGrantTokens(
 	ctx context.Context,
 	deps Deps,
@@ -365,6 +371,12 @@ func resolveCustomGrantAccessToken(
 		audience = []string{client.ID}
 	}
 	ttl := customGrantTTL(deps, resp.BoundAccessToken.TTL)
+	now := deps.now().UTC()
+	if notAfter := resp.BoundAccessToken.NotAfter; !notAfter.IsZero() {
+		if ttl = min(ttl, notAfter.Sub(now)); ttl < time.Second {
+			return "", 0, customgrant.ErrSourceExpired
+		}
+	}
 	// The handler's subject is already the wire value — a custom grant
 	// resolves identity itself and the OP does not project it a second
 	// time — so the raw and public subjects are the same string.
@@ -382,7 +394,7 @@ func resolveCustomGrantAccessToken(
 		grantID,
 		resp.Scope,
 		singleAudienceResource(audience),
-		deps.now().UTC(),
+		now,
 		0,
 		binding,
 		nil,

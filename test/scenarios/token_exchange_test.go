@@ -821,28 +821,47 @@ func TestScenario_TX_016_DelegationKeepsSubjectTokenActors(t *testing.T) {
 	}
 }
 
-// TestScenario_TX_004_SubjectTokenWithinLeewayExchanged pins that a
-// subject_token a few seconds past exp, which /userinfo and /introspect
-// still honour under the default leeway, is honoured by exchange too,
-// and that the derived token gets the minimal lifetime rather than a
-// fresh one.
-func TestScenario_TX_004_SubjectTokenWithinLeewayExchanged(t *testing.T) {
+// TestScenario_TX_004_TokenRefusedFromItsExpiry pins that a subject_token or
+// actor_token is refused from its exp on, although /userinfo still honours an
+// access token for the length of its leeway.
+func TestScenario_TX_004_TokenRefusedFromItsExpiry(t *testing.T) {
 	t.Parallel()
-	p := newTXProvider(t, txAllowAllPolicy{})
-	claims := p.defaultSubjectClaims("tx-004l-jti")
-	now := txClockNow()
-	claims.IssuedAt = now.Add(-time.Hour).Unix()
-	claims.ExpiresAt = now.Add(-10 * time.Second).Unix()
-	form := url.Values{
-		"subject_token":      []string{p.mintSubjectToken(t, claims)},
-		"subject_token_type": []string{"urn:ietf:params:oauth:token-type:access_token"},
-	}
-	status, body := p.postTokenExchange(t, form)
-	if status != http.StatusOK {
-		t.Fatalf("status=%d want 200, body=%v", status, body)
-	}
-	if got, _ := body["expires_in"].(float64); got != 1 {
-		t.Errorf("expires_in=%v want 1 for a source already past its exp", body["expires_in"])
+	now := txClockNow().Truncate(time.Second)
+	for _, role := range []string{"subject_token", "actor_token"} {
+		for _, tc := range []struct {
+			name string
+			exp  time.Time
+			want int
+		}{
+			{"one second before", now.Add(time.Second), http.StatusOK},
+			{"at", now, http.StatusBadRequest},
+			{"ten seconds after", now.Add(-10 * time.Second), http.StatusBadRequest},
+		} {
+			t.Run(role+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(newAdvanceableClock(now)))
+				subject := p.defaultSubjectClaims("tx-004-subject")
+				actor := p.defaultSubjectClaims("tx-004-actor")
+				actor.Subject = "actor-tx-004"
+				if role == "subject_token" {
+					subject.IssuedAt, subject.ExpiresAt = now.Add(-time.Hour).Unix(), tc.exp.Unix()
+				} else {
+					actor.IssuedAt, actor.ExpiresAt = now.Add(-time.Hour).Unix(), tc.exp.Unix()
+				}
+				status, body := p.postTokenExchange(t, url.Values{
+					"subject_token":      {p.mintSubjectToken(t, subject)},
+					"subject_token_type": {txTokenTypeAT},
+					"actor_token":        {p.mintSubjectToken(t, actor)},
+					"actor_token_type":   {txTokenTypeAT},
+				})
+				if status != tc.want {
+					t.Fatalf("status=%d body=%v want %d", status, body, tc.want)
+				}
+				if status != http.StatusOK && body["error"] != "invalid_grant" {
+					t.Errorf("error=%v want invalid_grant", body["error"])
+				}
+			})
+		}
 	}
 }
 
@@ -1323,4 +1342,99 @@ func TestScenario_TX_030_AuthorizationDetailsRefused(t *testing.T) {
 	if status, body := p.postTokenExchange(t, form); status != http.StatusOK {
 		t.Errorf("without the parameter: status=%d body=%v want 200", status, body)
 	}
+}
+
+// tickingClock advances by step on every reading, as if each check a request
+// passes through took that long.
+type tickingClock struct {
+	*advanceableClock
+	step time.Duration
+}
+
+func (c tickingClock) Now() time.Time {
+	c.Advance(c.step)
+	return c.advanceableClock.Now()
+}
+
+// TestScenario_TX_031_DerivedTokenNeverOutlivesSource pins that repeated
+// exchange cannot carry a token past the first subject_token's exp, and that
+// time spent inside the request does not extend the derived token either.
+//
+// Spec: RFC 8693 §2.1, §5.
+func TestScenario_TX_031_DerivedTokenNeverOutlivesSource(t *testing.T) {
+	t.Parallel()
+	expOf := func(t *testing.T, body map[string]any) int64 {
+		t.Helper()
+		at, _ := body["access_token"].(string)
+		exp, _ := scenariokit.DecodeJWSClaims(t, at)["exp"].(float64)
+		return int64(exp)
+	}
+	t.Run("repeated self-exchange", func(t *testing.T) {
+		t.Parallel()
+		clock := newAdvanceableClock(txClockNow().Truncate(time.Second))
+		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(clock))
+		claims := p.defaultSubjectClaims("tx-031-chain")
+		claims.ClientID = p.caller.ID
+		claims.IssuedAt, claims.ExpiresAt = clock.Now().Unix(), clock.Now().Add(time.Minute).Unix()
+		token := p.mintSubjectToken(t, claims)
+		for clock.Now().Unix() < claims.ExpiresAt {
+			status, body := p.postTokenExchange(t, url.Values{"subject_token": {token}, "subject_token_type": {txTokenTypeAT}})
+			if status != http.StatusOK {
+				t.Fatalf("%ds before exp: status=%d body=%v want 200", claims.ExpiresAt-clock.Now().Unix(), status, body)
+			}
+			if exp := expOf(t, body); exp > claims.ExpiresAt {
+				t.Fatalf("derived exp=%d outlives the source exp=%d", exp, claims.ExpiresAt)
+			}
+			token, _ = body["access_token"].(string)
+			clock.Advance(20 * time.Second)
+		}
+		status, body := p.postTokenExchange(t, url.Values{"subject_token": {token}, "subject_token_type": {txTokenTypeAT}})
+		if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+			t.Errorf("at the source exp: status=%d body=%v want 400 invalid_grant", status, body)
+		}
+	})
+	t.Run("slow request", func(t *testing.T) {
+		t.Parallel()
+		base := newAdvanceableClock(txClockNow().Truncate(time.Second))
+		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(tickingClock{base, 1100 * time.Millisecond}))
+		claims := p.defaultSubjectClaims("tx-031-slow")
+		claims.IssuedAt, claims.ExpiresAt = base.Now().Unix(), base.Now().Add(2*time.Minute).Unix()
+		status, body := p.postTokenExchange(t, url.Values{
+			"subject_token": {p.mintSubjectToken(t, claims)}, "subject_token_type": {txTokenTypeAT},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("status=%d body=%v want 200", status, body)
+		}
+		if exp := expOf(t, body); exp > claims.ExpiresAt {
+			t.Errorf("derived exp=%d outlives the source exp=%d", exp, claims.ExpiresAt)
+		}
+	})
+	t.Run("source expires during the request", func(t *testing.T) {
+		t.Parallel()
+		for remaining := time.Second; remaining <= 20*time.Second; remaining += time.Second {
+			base := newAdvanceableClock(txClockNow().Truncate(time.Second))
+			p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(tickingClock{base, 1100 * time.Millisecond}))
+			claims := p.defaultSubjectClaims("tx-031-midway")
+			claims.IssuedAt, claims.ExpiresAt = base.Now().Unix(), base.Now().Add(remaining).Unix()
+			status, body := p.postTokenExchange(t, url.Values{
+				"subject_token": {p.mintSubjectToken(t, claims)}, "subject_token_type": {txTokenTypeAT},
+			})
+			if status != http.StatusOK && (status != http.StatusBadRequest || body["error"] != "invalid_grant") {
+				t.Errorf("%v left: status=%d body=%v want 200 or 400 invalid_grant", remaining, status, body)
+			}
+		}
+	})
+	t.Run("less than a second left", func(t *testing.T) {
+		t.Parallel()
+		clock := newAdvanceableClock(txClockNow().Truncate(time.Second).Add(500 * time.Millisecond))
+		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(clock))
+		claims := p.defaultSubjectClaims("tx-031-fraction")
+		claims.IssuedAt, claims.ExpiresAt = clock.Now().Add(-time.Minute).Unix(), clock.Now().Unix()+1
+		status, body := p.postTokenExchange(t, url.Values{
+			"subject_token": {p.mintSubjectToken(t, claims)}, "subject_token_type": {txTokenTypeAT},
+		})
+		if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+			t.Errorf("status=%d body=%v want 400 invalid_grant", status, body)
+		}
+	})
 }

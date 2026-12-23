@@ -514,6 +514,11 @@ func TestIDJAG_SubjectTokenRejected(t *testing.T) {
 	if _, err := f.h.Handle(context.Background(), noGrant); wireCode(t, err) != "invalid_grant" {
 		t.Errorf("unconsented subject: %v, want invalid_grant", err)
 	}
+	expired := f.request(t)
+	expired.Form["subject_token"] = []string{f.idToken(t, idjagClientID, 0)}
+	if _, err := f.h.Handle(context.Background(), expired); wireCode(t, err) != "invalid_grant" {
+		t.Errorf("id_token at its exp: %v, want invalid_grant", err)
+	}
 	if f.policy.last() != nil {
 		t.Error("policy ran for a rejected subject_token")
 	}

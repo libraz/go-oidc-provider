@@ -58,6 +58,7 @@ func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg,
 const (
 	reasonRegistryError = "registry_error"
 	reasonStoreError    = "store_error"
+	reasonExpired       = "expired"
 	reasonMissingClaim  = "missing_claim"
 	reasonMalformed     = "malformed"
 )

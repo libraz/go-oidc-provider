@@ -271,6 +271,11 @@ type BoundAccessToken struct {
 	// truncated to it.
 	TTL time.Duration
 
+	// NotAfter is the instant the token must have expired by, whatever TTL
+	// says: time passes between the handler choosing TTL and the wire layer
+	// signing. Zero means no such bound.
+	NotAfter time.Time
+
 	// ExtraClaims are merged onto the standard JWT set the wire
 	// layer writes. Names that collide with the standard set are
 	// rejected by [tokens.SignAccessToken] (the wire layer surfaces

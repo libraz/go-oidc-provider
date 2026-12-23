@@ -91,6 +91,11 @@ var (
 	// on arrival, which is a bug of the handler.
 	ErrUnusableTTL = errors.New("custom_grant: handler returned a token lifetime below one second")
 
+	// ErrSourceExpired signals that [BoundAccessToken.NotAfter] passed, or
+	// came within a second, before the token was signed. Maps to
+	// invalid_grant: the credential the request presented ran out.
+	ErrSourceExpired = errors.New("custom_grant: the presented credential expired during the request")
+
 	// ErrScopeNotAllowed signals the handler's response contained
 	// a scope outside the authenticated client's registered set.
 	// Maps to invalid_scope.

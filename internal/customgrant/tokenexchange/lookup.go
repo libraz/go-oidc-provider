@@ -43,8 +43,19 @@ var errTokenInvalid = errors.New("tokenexchange: token failed verification")
 var errIDTokenExpired = errors.New("tokenexchange: id_token expired")
 
 // lookupToken resolves a subject_token or actor_token presented as
-// raw bytes plus the URN naming its type.
+// raw bytes plus the URN naming its type. Whatever the type, the token is
+// refused from its expiry on; the access-token verifier alone would still
+// accept it for the leeway other endpoints grant.
 func (h *Handler) lookupToken(ctx context.Context, raw, urn string) (lookupResult, error) {
+	result, err := h.lookupByType(ctx, raw, urn)
+	if err == nil && !h.now().Before(result.view.ExpiresAt) {
+		return lookupResult{reason: reasonExpired}, fmt.Errorf("%w: expired", errTokenInvalid)
+	}
+	return result, err
+}
+
+// lookupByType dispatches to the verifier for urn.
+func (h *Handler) lookupByType(ctx context.Context, raw, urn string) (lookupResult, error) {
 	switch urn {
 	case TokenTypeAccessToken:
 		return h.lookupAccessToken(ctx, raw)
@@ -294,7 +305,7 @@ func classifyOpaqueErr(err error) string {
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenRevoked):
 		return "revoked"
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenExpired):
-		return "expired"
+		return reasonExpired
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenClientGone):
 		return "client_deleted"
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenSubject):
@@ -309,7 +320,7 @@ func classifyOpaqueErr(err error) string {
 func classifyVerifyErr(err error) string {
 	switch {
 	case errors.Is(err, tokens.ErrAccessTokenExpired):
-		return "expired"
+		return reasonExpired
 	case errors.Is(err, tokens.ErrAccessTokenSignature):
 		return "signature"
 	case errors.Is(err, tokens.ErrAccessTokenMalformed):
@@ -454,9 +465,9 @@ func decodeAndValidateIDTokenClaims(payload []byte, now time.Time, leeway time.D
 }
 
 // validateIDTokenClaims enforces the OIDC Core 1.0 §2 required claim
-// set and its time bounds, with the same leeway the access-token
-// verifier applies to exp and iat. Token exchange cannot apply its
-// mandatory source-token TTL cap unless exp is present.
+// set and its time bounds. leeway tolerates an iat or nbf ahead of the
+// clock; exp has none, since this OP issued the token. Token exchange
+// cannot apply its mandatory source-token TTL cap unless exp is present.
 func validateIDTokenClaims(claims idTokenClaims, audience []string, now time.Time, leeway time.Duration) error {
 	switch {
 	case claims.Issuer == "":
@@ -472,7 +483,7 @@ func validateIDTokenClaims(claims idTokenClaims, audience []string, now time.Tim
 	case len(audience) > 1 && claims.AuthorizedParty == "":
 		return errors.New("azp claim missing for multiple audiences")
 	}
-	if !now.Before(claims.expiresAt.Add(leeway)) {
+	if !now.Before(claims.expiresAt) {
 		return errIDTokenExpired
 	}
 	if claims.issuedAt.After(now.Add(leeway)) {
@@ -489,7 +500,7 @@ func validateIDTokenClaims(claims idTokenClaims, audience []string, now time.Tim
 
 func classifyIDTokenClaimsErr(err error) string {
 	if errors.Is(err, errIDTokenExpired) {
-		return "expired"
+		return reasonExpired
 	}
 	return reasonMissingClaim
 }

@@ -108,18 +108,10 @@ type Config struct {
 	// remaining and handler-requested bounds.
 	MaxAccessTTL time.Duration
 
-	// Leeway is the symmetric tolerance the subject-token / actor-token
-	// verifier applies to the "exp" and "iat" comparisons. Zero falls
-	// back to [tokens.DefaultLeeway], which is the same value
-	// /userinfo, /introspect and /revoke resolve to.
-	//
-	// The agreement is the point. A subject_token presented here is an
-	// access token the RP could equally have presented to any of those
-	// three, and its validity belongs to the token rather than to the
-	// endpoint reading it — so a narrower tolerance here would make
-	// exchange the one surface that rejects a token every other surface
-	// still honours, on exactly the clock skew the tolerance exists to
-	// absorb.
+	// Leeway is the tolerance applied when a subject_token or actor_token
+	// states an iat or nbf ahead of the clock. Zero falls back to
+	// [tokens.DefaultLeeway]. It never applies to exp: this OP issued the
+	// token, and accepting it later would let the derived one outlive it.
 	Leeway time.Duration
 }
 
@@ -228,9 +220,6 @@ func (h *Handler) Handle(ctx context.Context, req customgrant.Request) (customgr
 	if err != nil {
 		return customgrant.Response{}, err
 	}
-	if err := h.requireRemainingLifetime(ctx, req.Client, subjectView); err != nil {
-		return customgrant.Response{}, err
-	}
 	actChain, err := h.boundedActChain(ctx, req.Client, subjectView, actorView)
 	if err != nil {
 		return customgrant.Response{}, err
@@ -294,21 +283,6 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 		return nil, serverError()
 	}
 	return grant, nil
-}
-
-// requireRemainingLifetime refuses a subject_token that is past its
-// expiry by more than the leeway every other reader of the same token
-// tolerates. It runs before the policy so the policy never sees a token
-// the exchange will not honour.
-func (h *Handler) requireRemainingLifetime(ctx context.Context, client *store.Client, subjectView TokenView) error {
-	if !subjectView.ExpiresAt.IsZero() && h.now().Before(subjectView.ExpiresAt.Add(h.leeway)) {
-		return nil
-	}
-	h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
-		"token-exchange rejected: subject_token failed verification",
-		customgrant.ClientIDOf(client), "",
-		map[string]any{"reason": "expired", "is_subject": true})
-	return invalidGrant("subject_token has no positive remaining lifetime")
 }
 
 // boundedActChain builds the act chain the issued token will carry and
@@ -509,6 +483,13 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 		return customgrant.Response{}, invalidTarget("granted audience exceeds the requested audience")
 	}
 	ttl, ttlReason := h.computeTTL(grantedTTL, subjectView.ExpiresAt)
+	if ttlReason == ttlReasonSubjectRemaining && ttl < time.Second {
+		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
+			"token-exchange rejected: subject_token has less than a second left",
+			customgrant.ClientIDOf(req.Client), "",
+			map[string]any{"reason": reasonExpired, "is_subject": true})
+		return customgrant.Response{}, invalidGrant("subject_token has no usable remaining lifetime")
+	}
 	if ttlReason != "" {
 		h.emit(ctx, auditTTLCapped, audit.LevelInfo,
 			"token-exchange TTL capped",
@@ -578,6 +559,7 @@ func (h *Handler) assembleResponse(req customgrant.Request, subjectView TokenVie
 			Subject:     subjectView.Subject,
 			Audience:    boundAud,
 			TTL:         ttl,
+			NotAfter:    subjectView.ExpiresAt,
 			ExtraClaims: mergedExtras,
 		},
 		AccessTokenTTL:  ttl,
@@ -688,15 +670,14 @@ func (h *Handler) translatePolicyErr(ctx context.Context, client *store.Client, 
 	return invalidGrant("token-exchange policy denied the request")
 }
 
-// minDerivedTTL is the lifetime issued from a subject_token accepted
-// inside the leeway after its exp: the smallest value the whole-second
-// expires_in can carry, so the derived token ends with its source's
-// tolerated window rather than starting a fresh one.
-const minDerivedTTL = time.Second
+// ttlReasonSubjectRemaining is the cap reason of a lifetime bounded by the
+// subject_token's own expiry.
+const ttlReasonSubjectRemaining = "subject_token_remaining"
 
 // computeTTL returns the bounded TTL alongside the cap reason (empty
-// when no cap applied). The result is positive: a subject_token past
-// its exp but inside the leeway yields [minDerivedTTL].
+// when no cap applied). A derived token never outlives its source, so the
+// result has no floor: it is below one second when the subject_token ran
+// out, or nearly did, while the request was processed.
 func (h *Handler) computeTTL(requested time.Duration, subjectExpiresAt time.Time) (time.Duration, string) {
 	now := h.now()
 	if requested <= 0 {
@@ -704,10 +685,10 @@ func (h *Handler) computeTTL(requested time.Duration, subjectExpiresAt time.Time
 	}
 	out := requested
 	reason := ""
-	subjRemaining := max(subjectExpiresAt.Sub(now), minDerivedTTL)
+	subjRemaining := subjectExpiresAt.Sub(now)
 	if out <= 0 || subjRemaining < out {
 		out = subjRemaining
-		reason = "subject_token_remaining"
+		reason = ttlReasonSubjectRemaining
 	}
 	if h.maxAccessTTL > 0 && out > h.maxAccessTTL {
 		out = h.maxAccessTTL

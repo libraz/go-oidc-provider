@@ -319,3 +319,15 @@ rows:
       400 invalid_request: the exchange cannot grant them, and the issued
       token must not silently lack them.
     status: active
+
+  - id: TX-031
+    severity: P0
+    spec: RFC 8693 §2.1, §5
+    behaviour: |
+      A token issued by exchange never outlives its subject_token. The
+      provider issued both, so no leeway applies: a subject_token or
+      actor_token is 400 invalid_grant from its exp on, as is a
+      subject_token with less than one whole second left. The issued exp is
+      at most the subject_token's exp however long the request takes, so
+      repeated exchange cannot extend the original lifetime.
+    status: active

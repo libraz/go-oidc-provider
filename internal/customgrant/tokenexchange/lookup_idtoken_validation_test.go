@@ -352,55 +352,23 @@ func TestLookupIDToken_GrantGatesTheExchange(t *testing.T) {
 	}
 }
 
-// TestRequireRemainingLifetime_HonoursLeeway pins the exchange's
-// validity window to the leeway-tolerant one the other token readers
-// apply, and the derived lifetime to what is left of that window.
-func TestRequireRemainingLifetime_HonoursLeeway(t *testing.T) {
+// TestComputeTTL_CappedAtSourceExpiry pins that the derived lifetime is what
+// is left of the source token's own, with no floor under it.
+func TestComputeTTL_CappedAtSourceExpiry(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(1_700_000_000, 0).UTC()
-	const leeway = 30 * time.Second
-	tests := []struct {
-		name      string
-		expiresAt time.Time
-		wantTTL   time.Duration
-	}{
-		{name: "unknown expiry"},
-		{name: "past the leeway", expiresAt: now.Add(-leeway)},
-		{name: "within the leeway", expiresAt: now.Add(-10 * time.Second), wantTTL: minDerivedTTL},
-		{name: "expires now", expiresAt: now, wantTTL: minDerivedTTL},
-		{name: "before exp", expiresAt: now.Add(time.Minute), wantTTL: time.Minute},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := &Handler{
-				clock:        fixedClock{now: now},
-				maxAccessTTL: time.Hour,
-				leeway:       leeway,
-			}
-			view := TokenView{Subject: "user-123", ExpiresAt: tc.expiresAt}
-			err := h.requireRemainingLifetime(t.Context(), &store.Client{ID: "caller-client"}, view)
-			if tc.wantTTL == 0 {
-				if code := oauthCodeOf(t, err); code != "invalid_grant" {
-					t.Errorf("error code=%q want invalid_grant", code)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("requireRemainingLifetime: %v", err)
-			}
-			if ttl, _ := h.computeTTL(0, tc.expiresAt); ttl != tc.wantTTL {
-				t.Errorf("computeTTL=%v want %v", ttl, tc.wantTTL)
-			}
-		})
+	h := &Handler{clock: fixedClock{now: now}, maxAccessTTL: time.Hour}
+	for _, remaining := range []time.Duration{time.Minute, time.Second, time.Millisecond, 0, -time.Second} {
+		if ttl, reason := h.computeTTL(0, now.Add(remaining)); ttl != remaining || reason != "subject_token_remaining" {
+			t.Errorf("computeTTL with %v remaining = (%v, %q), want (%v, subject_token_remaining)", remaining, ttl, reason, remaining)
+		}
 	}
 }
 
-// TestLookupIDToken_HonoursLeeway pins the id_token path to the same
-// exp / iat tolerance the access-token verifier applies.
-func TestLookupIDToken_HonoursLeeway(t *testing.T) {
+// TestLookupIDToken_ExpiresAtExp pins that an id_token is refused from its
+// exp on, while iat keeps the leeway the access-token verifier applies.
+func TestLookupIDToken_ExpiresAtExp(t *testing.T) {
 	t.Parallel()
 
 	entry, err := keys.GenerateES256("tx-id-token-leeway-kid")
@@ -427,9 +395,10 @@ func TestLookupIDToken_HonoursLeeway(t *testing.T) {
 		exp     time.Time
 		wantErr bool
 	}{
-		{name: "exp within leeway", iat: now.Add(-time.Hour), exp: now.Add(-10 * time.Second)},
+		{name: "one second before exp", iat: now.Add(-time.Hour), exp: now.Add(time.Second)},
+		{name: "at exp", iat: now.Add(-time.Hour), exp: now, wantErr: true},
 		{name: "iat within leeway", iat: now.Add(10 * time.Second), exp: now.Add(time.Hour)},
-		{name: "exp past leeway", iat: now.Add(-time.Hour), exp: now.Add(-31 * time.Second), wantErr: true},
+		{name: "past exp", iat: now.Add(-time.Hour), exp: now.Add(-10 * time.Second), wantErr: true},
 		{name: "iat past leeway", iat: now.Add(31 * time.Second), exp: now.Add(time.Hour), wantErr: true},
 	}
 	for _, tc := range tests {
