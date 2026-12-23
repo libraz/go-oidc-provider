@@ -107,6 +107,43 @@ var clientRegistryCases = []subtest{
 	{"UpdateUnchanged", clientUpdateUnchanged},
 	{"PreviousSecretRoundTrip", clientPreviousSecretRoundTrip},
 	{"TLSClientAuthMatcherRoundTrip", clientTLSClientAuthMatcherRoundTrip},
+	{"SignedResponseAlgRoundTrip", clientSignedResponseAlgRoundTrip},
+}
+
+// clientSignedResponseAlgRoundTrip pins that the signed-response algs come
+// back as written, each under its own name, and that an update clears them.
+func clientSignedResponseAlgRoundTrip(t *testing.T, f Factory) {
+	b := f(t)
+	registry := requireRegistry(t, b.Store)
+	ctx := context.Background()
+	assertAlgs := func(step, idToken, introspection, userInfo string) *store.Client {
+		t.Helper()
+		got, err := b.Store.Clients().GetClient(ctx, "signed-responses")
+		if err != nil {
+			t.Fatalf("GetClient after %s: %v", step, err)
+		}
+		if got.IDTokenSignedResponseAlg != idToken || got.IntrospectionSignedResponseAlg != introspection ||
+			got.UserInfoSignedResponseAlg != userInfo {
+			t.Fatalf("algs after %s = id_token %q, introspection %q, userinfo %q, want %q, %q, %q", step,
+				got.IDTokenSignedResponseAlg, got.IntrospectionSignedResponseAlg, got.UserInfoSignedResponseAlg,
+				idToken, introspection, userInfo)
+		}
+		return got
+	}
+	if err := registry.RegisterClient(ctx, &store.Client{
+		ID:                             "signed-responses",
+		IDTokenSignedResponseAlg:       "ES256",
+		IntrospectionSignedResponseAlg: "PS256",
+		UserInfoSignedResponseAlg:      "RS256",
+	}); err != nil {
+		t.Fatalf("RegisterClient: %v", err)
+	}
+	got := assertAlgs("register", "ES256", "PS256", "RS256")
+	got.IDTokenSignedResponseAlg, got.IntrospectionSignedResponseAlg, got.UserInfoSignedResponseAlg = "", "", ""
+	if err := registry.UpdateClient(ctx, got); err != nil {
+		t.Fatalf("UpdateClient: %v", err)
+	}
+	assertAlgs("clear", "", "", "")
 }
 
 // clientTLSClientAuthMatcherRoundTrip pins that the five RFC 8705 §2.1.2

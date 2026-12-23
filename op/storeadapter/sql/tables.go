@@ -273,6 +273,7 @@ var schemaReleases = []schemaRelease{
 	{"v1.6.0", "000007_v1.6.0", []tableColumns{
 		{"device_codes", []string{"acr", "amr"}},
 		{"ciba_requests", []string{"amr"}},
+		{"clients", []string{"userinfo_signed_response_alg"}},
 	}, nil},
 }
 

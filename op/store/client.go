@@ -230,6 +230,13 @@ type Client struct {
 	// not honour.
 	IntrospectionSignedResponseAlg string
 
+	// UserInfoSignedResponseAlg is the JWS alg the UserInfo response to
+	// this client is signed with (OIDC Dynamic Client Registration 1.0
+	// §2). Empty means the client did not request a signed response.
+	//
+	// Stable since v1.6.
+	UserInfoSignedResponseAlg string
+
 	// SectorIdentifierURI is the optional pairwise sector identifier
 	// from OIDC Core §5. The library does not fetch it eagerly; it is
 	// stored verbatim so the eventual pairwise computation can resolve

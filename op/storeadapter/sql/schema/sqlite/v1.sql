@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS oidc_clients (
     subject_type TEXT NOT NULL DEFAULT '',
     id_token_signed_response_alg TEXT NOT NULL DEFAULT '',
     introspection_signed_response_alg TEXT NOT NULL DEFAULT '',
+    userinfo_signed_response_alg TEXT NOT NULL DEFAULT '',
     sector_identifier_uri TEXT NOT NULL DEFAULT '',
     client_name TEXT NOT NULL DEFAULT '',
     client_uri TEXT NOT NULL DEFAULT '',

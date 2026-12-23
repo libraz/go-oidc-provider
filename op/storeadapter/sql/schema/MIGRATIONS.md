@@ -25,7 +25,7 @@ compatibility](#deployment-order-and-writer-compatibility).
 - [v1.3.0](#v130): apply `000004` (MySQL only); apply the `MODIFY` statements before provisioning identifiers that differ only in case or accents.
 - [v1.4.0](#v140): apply `000005` before starting a binary that uses the new columns; old and new writers may then run side by side.
 - [v1.5.0](#v150): apply `000006`; adds the client previous-secret columns, the SSF tables and a sessions index.
-- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables, and on MySQL widens eight columns and pins two collations.
+- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables and one column to the clients table, and on MySQL widens eight columns and pins two collations.
 
 There are two ways to apply them, and a database can move from the first to the
 second without a reset.
@@ -310,7 +310,9 @@ File: `000007_v1.6.0.up.sql`.
 Every dialect gains `acr` and `amr` on `oidc_device_codes` and `amr` on
 `oidc_ciba_requests`. They hold how the user who approved the request
 authenticated, for the token endpoint to issue. Existing rows read as an
-approval that stated neither.
+approval that stated neither. `oidc_clients` gains
+`userinfo_signed_response_alg`, the algorithm the client asked its UserInfo
+responses to be signed with. Existing rows read as not requested.
 
 On MySQL the file also changes existing columns. No row changes value:
 
@@ -336,15 +338,18 @@ On MySQL 8.4 the statements for the device codes, CIBA requests, authorization
 codes, refresh tokens and users copy the table: reads continue, and writes to
 that table wait until its copy ends. The three that only lengthen `acr`, on the
 opaque access tokens, grants and sessions, run in place and let writes through.
+The new clients column is added instantly.
 Run the file in a quiet period, purge expired rows first, and make sure no
 long transaction is open. SQLite and PostgreSQL only add columns.
 
 If the MySQL file stops part-way, `amr` on `oidc_device_codes` shows that
 statement 1 is done and `amr` on `oidc_ciba_requests` that statement 2 is;
-statements 3 to 8 can be run again.
+statements 3 to 8 can be run again. Statement 9, the clients column, is the
+last.
 
 v1.5 and v1.6 binaries may run side by side once `000007` is applied. An
-approval written or redeemed by a v1.5 node carries no `acr` or `amr`.
+approval written or redeemed by a v1.5 node carries no `acr` or `amr`, and a
+v1.5 node neither records nor honours `userinfo_signed_response_alg`.
 
 ## Deployment order and writer compatibility
 

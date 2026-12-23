@@ -69,11 +69,21 @@ func assertClientCASState(t *testing.T, cas store.ClientRegistryCAS, b Backend, 
 
 func clientCASApplies(t *testing.T, f Factory) {
 	cas, b, previous := seedClientCAS(t, f)
+	ctx := context.Background()
 	next := newRAT(b.Now().Add(time.Minute), casClientID, "hash-after")
-	if err := cas.CompareAndSwapClient(context.Background(), casClient("after"), previous, next); err != nil {
+	updated := casClient("after")
+	updated.UserInfoSignedResponseAlg = "ES256"
+	if err := cas.CompareAndSwapClient(ctx, updated, previous, next); err != nil {
 		t.Fatalf("CompareAndSwapClient: %v", err)
 	}
 	assertClientCASState(t, cas, b, "after", "hash-after")
+	got, err := cas.GetClient(ctx, casClientID)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	if got.UserInfoSignedResponseAlg != "ES256" {
+		t.Fatalf("UserInfoSignedResponseAlg after the swap = %q, want ES256", got.UserInfoSignedResponseAlg)
+	}
 }
 
 func clientCASConflict(t *testing.T, f Factory) {

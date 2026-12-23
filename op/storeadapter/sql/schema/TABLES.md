@@ -99,6 +99,7 @@ Substore: `Store.Clients()`
 - `subject_type`
 - `id_token_signed_response_alg`
 - `introspection_signed_response_alg`
+- `userinfo_signed_response_alg` (v1.6.0)
 - `sector_identifier_uri`
 - `client_name`
 - `client_uri`
