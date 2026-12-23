@@ -8,7 +8,8 @@
 // with the examples/ directory and a missing smoke is visible at a glance.
 // Examples fall into four shapes, one helper each:
 //
-//   - runDiscovery       — boots an OP and serves a discovery document.
+//   - runDiscoveryAssert — boots an OP and checks what its discovery
+//     document contains.
 //   - runAuthorizeInteraction — boots an OP and drives /authorize far enough
 //     to see the interaction the example wires up.
 //   - runSelfVerify      — runs an in-process grant round-trip and prints
@@ -153,19 +154,6 @@ func (p *proc) kill() {
 	}
 }
 
-// runDiscovery boots the example and asserts its discovery document answers
-// 200 with an issuer — the cheapest proof the OP wired up and serves.
-func runDiscovery(t *testing.T, dir, baseURL string) {
-	t.Helper()
-	p := buildAndStart(t, dir)
-	defer p.kill()
-
-	body := waitDiscovery(t, p, baseURL)
-	if !strings.Contains(body, `"issuer"`) {
-		t.Fatalf("discovery document missing issuer:\n%s", body)
-	}
-}
-
 // runDiscoveryAssert boots the example and asserts its discovery document
 // contains every want substring and none of the notWant substrings — used
 // where the discovery document itself is the feature (the public scope
@@ -219,7 +207,8 @@ func authorizeParams(clientID, redirectURI, scope string) url.Values {
 // Discovery alone cannot see this: an OP with no login flow wired still
 // publishes a complete document and only fails at /authorize, with
 // error=server_error on the redirect back to the RP. Any example whose header
-// doc promises a browser walkthrough belongs here rather than on runDiscovery.
+// doc promises a browser walkthrough belongs here rather than on
+// runDiscoveryAssert.
 func runAuthorizeInteraction(t *testing.T, dir, baseURL string, params url.Values, want []string) {
 	t.Helper()
 	p := buildAndStart(t, dir)
