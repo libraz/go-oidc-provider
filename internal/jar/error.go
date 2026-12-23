@@ -41,7 +41,7 @@ var (
 
 	// ErrAudMismatch signals that the request object's "aud" claim is
 	// missing or does not contain the OP issuer URL. FAPI 2.0 Message
-	// Signing §5.6 mandates the audience check.
+	// Signing §5.3.1 mandates the audience check.
 	ErrAudMismatch = errors.New("jar: aud does not match OP issuer")
 
 	// ErrExpired signals that the "exp" claim is missing or already

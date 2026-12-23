@@ -11,7 +11,7 @@ import (
 
 // staleIATClaims returns a claim set whose "iat" / "nbf" sit 30 minutes
 // in the past while "exp" is still 5 minutes ahead. The shape is
-// conformant under FAPI 2.0 Message Signing §5.6 (the object's whole
+// conformant under FAPI 2.0 Message Signing §5.3.1 (the object's whole
 // validity window is well inside 60 minutes) and stale under the
 // library default, so the two verifiers below disagree about it — which
 // is the entire point of making the age cap configurable.

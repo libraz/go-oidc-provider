@@ -167,7 +167,7 @@ func (f *fapiPARFixture) push(tb testing.TB, requestObject string) *http.Respons
 }
 
 // TestPAR_FAPIProfile_AcceptsRequestObjectOlderThanDefaultMaxAge pins
-// the FAPI 2.0 Message Signing §5.6 window against the verifier's own,
+// the FAPI 2.0 Message Signing §5.3.1 window against the verifier's own,
 // tighter default: a request object minted 30 minutes ago is inside the
 // 60 minutes the profile grants and MUST be accepted. With the age cap
 // left at the library default the push fails with

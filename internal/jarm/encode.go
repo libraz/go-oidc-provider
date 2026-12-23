@@ -144,7 +144,7 @@ func (s *Signer) Sign(p Payload) (string, error) {
 	}
 	now := s.clock.Now().UTC()
 	// "nbf" is set equal to "iat" so JARM consumers running under
-	// FAPI 2.0 Message Signing §5.6 can apply a uniform nbf-or-fail
+	// FAPI 2.0 Message Signing §5.4.1 can apply a uniform nbf-or-fail
 	// rule. RFC 9101 / draft-ietf-oauth-jwsreq
 	// neither mandate nbf on response objects nor forbid it; pinning
 	// the value to iat keeps the wire shape compatible with relaxed
@@ -160,7 +160,7 @@ func (s *Signer) Sign(p Payload) (string, error) {
 	if p.State != "" {
 		// "state" is carried as a signed claim; the JWS signature already
 		// binds it, so no separate s_hash is emitted. JARM / FAPI 2.0
-		// Message Signing §5.6 do not define s_hash in the authorization
+		// Message Signing §5.4.1 do not define s_hash in the authorization
 		// response, and emitting it trips conformance "unexpected
 		// parameter" checks.
 		claims["state"] = p.State

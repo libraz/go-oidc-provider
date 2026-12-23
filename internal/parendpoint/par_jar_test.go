@@ -123,7 +123,7 @@ func (f *jarFixture) happyClaims() map[string]any {
 		"exp": f.clock.now.Add(5 * time.Minute).Unix(),
 		"iat": f.clock.now.Unix(),
 		// nbf is required by default; pin it to iat
-		// so the FAPI 2.0 Message Signing §5.6 posture is satisfied
+		// so the FAPI 2.0 Message Signing §5.3.1 posture is satisfied
 		// uniformly across the test suite. jti is required by default
 		// per RFC 9101 §10.8; the helper mints a fresh value per call
 		// so successive request objects do not collide on the
@@ -249,7 +249,7 @@ func TestPAR_JAR_FeatureDisabledRejectsRequest(t *testing.T) {
 // [parendpoint.Deps.RequireSignedRequestObject] makes a plain
 // (form-only) /par request fail with invalid_request_object even
 // when JAR is otherwise wired. This is the FAPI 2.0 Message
-// Signing §5.6 "signed_non_repudiation" rule: the OP must refuse
+// Signing §5.3.1 "signed_non_repudiation" rule: the OP must refuse
 // to mint a request_uri for an unsigned request.
 func TestPAR_JAR_RequireSigned_RejectsPlainForm(t *testing.T) {
 	t.Parallel()

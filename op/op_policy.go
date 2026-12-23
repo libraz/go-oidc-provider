@@ -93,7 +93,7 @@ func (c *config) requireHTTPSRedirectMetadata() bool {
 // requireSignedRequestObject reports whether the active
 // [profile.Profile] set mandates that every /authorize and /par
 // request carry a signed JAR request object. FAPI 2.0 Message
-// Signing §5.6 (the "signed_non_repudiation" request method) is
+// Signing §5.3.1 (the "signed_non_repudiation" request method) is
 // the only profile today that imposes this; FAPI 2.0 Baseline
 // permits plain form requests. The build-time profile validator
 // requires [feature.JAR] to be enabled when

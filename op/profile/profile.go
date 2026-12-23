@@ -161,7 +161,7 @@ func RequiresSenderConstrainedTokens(p Profile) bool {
 
 // RequiresSignedRequestObject reports whether p mandates a signed JAR
 // request object on every /authorize and /par request (FAPI 2.0 Message
-// Signing §5.6). FAPI-CIBA's signed-request mandate applies to
+// Signing §5.3.1). FAPI-CIBA's signed-request mandate applies to
 // /bc-authorize only; see [RequiresSignedBackchannelRequest].
 func RequiresSignedRequestObject(p Profile) bool {
 	return p == FAPI2MessageSigning

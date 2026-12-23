@@ -9,7 +9,7 @@ import (
 
 // TestSigner_StampsNbf pins the response-object claim set: every JARM
 // response carries an "nbf" claim equal to "iat" so consumers under
-// FAPI 2.0 Message Signing §5.6 can enforce a uniform nbf-or-fail
+// FAPI 2.0 Message Signing §5.4.1 can enforce a uniform nbf-or-fail
 // rule on response objects.
 func TestSigner_StampsNbf(t *testing.T) {
 	t.Parallel()

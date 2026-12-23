@@ -152,7 +152,7 @@ type Deps struct {
 
 	// RequireSignedRequestObject, when true, makes /par reject any
 	// request that omits the "request" parameter. FAPI 2.0 Message
-	// Signing §5.6 mandates "signed_non_repudiation": every
+	// Signing §5.3.1 mandates "signed_non_repudiation": every
 	// authorization request the OP accepts must carry a signed
 	// request object. The flag is profile-conditional; Baseline /
 	// non-FAPI deployments leave it false so a plain form POST is

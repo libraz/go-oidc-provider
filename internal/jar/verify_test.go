@@ -582,7 +582,7 @@ func TestVerify_FAPI2_RejectsMissingNbf(t *testing.T) {
 }
 
 // TestVerify_FAPI2_RejectsExpOver60Minutes asserts the FAPI 2.0
-// Message Signing §5.6 rule that exp must not be more than 60 minutes
+// Message Signing §5.3.1 rule that exp must not be more than 60 minutes
 // in the future. The OFCS module
 // "ensure-request-object-with-exp-over-60-fails" pushes exp to 70
 // minutes ahead and expects rejection.
@@ -622,7 +622,7 @@ func TestVerify_FAPI2_AcceptsExpJustUnder60Minutes(t *testing.T) {
 }
 
 // TestVerify_FAPI2_RejectsNbfOver60MinutesPast asserts the FAPI 2.0
-// Message Signing §5.6 staleness bound: nbf must not be more than
+// Message Signing §5.3.1 staleness bound: nbf must not be more than
 // 60 minutes in the past. The OFCS module
 // "ensure-request-object-with-nbf-over-60-fails" pushes nbf to 70
 // minutes ago and expects rejection. iat is held inside DefaultMaxAge

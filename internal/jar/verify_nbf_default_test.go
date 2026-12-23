@@ -10,7 +10,7 @@ import (
 )
 
 // TestVerify_RequireNbfRejectsMissing pins the FAPI 2.0 Message
-// Signing §5.6 stance: when a profile (FAPI) flips
+// Signing §5.3.1 stance: when a profile (FAPI) flips
 // [VerifierConfig.RequireNbf] to true, request objects that omit
 // "nbf" are rejected. Non-FAPI deployments retain the RFC 9101 §6.1
 // "nbf optional" default and are exercised by [TestVerify_NoNbf]

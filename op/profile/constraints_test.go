@@ -234,7 +234,7 @@ func TestPARLifetimeCeiling(t *testing.T) {
 
 // TestMaxRequestObjectAge pins the request-object age cap each profile
 // carries. The FAPI family grants a 60-minute validity window
-// (FAPI 2.0 Message Signing §5.6); a verifier left on its own, shorter
+// (FAPI 2.0 Message Signing §5.3.1); a verifier left on its own, shorter
 // default would reject a conformant request object part-way through
 // that window, so the profile has to publish the number.
 func TestMaxRequestObjectAge(t *testing.T) {
