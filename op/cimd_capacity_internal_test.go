@@ -2,8 +2,8 @@ package op
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,13 +41,19 @@ func TestCIMD_SectorFetchDrawsOnDocumentBudget(t *testing.T) {
 		}
 	}()
 
-	docs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var clientID string
+	docs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"client_id":"http://%s%s","client_name":"c","redirect_uris":["https://rp.example.com/cb"],`+
-			`"token_endpoint_auth_method":"none","sector_identifier_uri":"https://%s/sector.json"}`,
-			r.Host, r.URL.Path, sectorHost.Addr())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"client_id":                  clientID,
+			"client_name":                "c",
+			"redirect_uris":              []string{"https://rp.example.com/cb"},
+			"token_endpoint_auth_method": "none",
+			"sector_identifier_uri":      "https://" + sectorHost.Addr().String() + "/sector.json",
+		})
 	}))
 	t.Cleanup(docs.Close)
+	clientID = docs.URL + "/client.json"
 
 	cfg := &config{
 		store:                     inmem.New(),
@@ -58,7 +64,7 @@ func TestCIMD_SectorFetchDrawsOnDocumentBudget(t *testing.T) {
 	buildClientStore(cfg, scoperegistry.New(nil))
 
 	gate := remotecache.SharedLoadGate(cimd.MaxInflight)
-	var held []func()
+	held := make([]func(), 0, cimd.MaxInflight-1)
 	free := func() {
 		for _, release := range held {
 			release()
@@ -74,7 +80,7 @@ func TestCIMD_SectorFetchDrawsOnDocumentBudget(t *testing.T) {
 		held = append(held, release)
 	}
 
-	if _, err := cfg.clientStore().GetClient(context.Background(), docs.URL+"/client.json"); !errors.Is(err, cimd.ErrUnavailable) {
+	if _, err := cfg.clientStore().GetClient(context.Background(), clientID); !errors.Is(err, cimd.ErrUnavailable) {
 		t.Errorf("GetClient with one slot left = %v, want %v", err, cimd.ErrUnavailable)
 	}
 	if n := dialed.Load(); n != 0 {
@@ -84,7 +90,7 @@ func TestCIMD_SectorFetchDrawsOnDocumentBudget(t *testing.T) {
 	// With slots free the same document does reach its sector host, which
 	// closes the connection.
 	free()
-	if _, err := cfg.clientStore().GetClient(context.Background(), docs.URL+"/client.json"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := cfg.clientStore().GetClient(context.Background(), clientID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("GetClient with free slots = %v, want %v", err, store.ErrNotFound)
 	}
 	if dialed.Load() == 0 {
