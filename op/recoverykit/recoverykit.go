@@ -40,14 +40,17 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn/recovery"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 var (
-	// ErrSubjectRequired is returned by [Generate] and [Kit.Generate] when
-	// the subject is empty.
-	ErrSubjectRequired = errors.New("recoverykit: subject is required")
+	// ErrSubjectRequired is returned by every call that mints a batch when
+	// the subject is empty, or begins or ends with a Unicode White_Space
+	// character: no sign-in accepts such a subject, and a store that pads
+	// on comparison reads it as the one without the space.
+	ErrSubjectRequired = errors.New("recoverykit: subject is required and must not begin or end with white space")
 
 	// ErrStoreRequired is returned by [Replace] and [Kit.Replace] when the
 	// recovery store is nil, including a typed nil.
@@ -118,7 +121,7 @@ func Generate(ctx context.Context, subject string) (*Result, error) {
 // [store.RecoveryBatch.GeneratedAt] from the Kit's clock. See the
 // package-level [Generate] for when to prefer it over [Kit.Replace].
 func (k Kit) Generate(ctx context.Context, subject string) (*Result, error) {
-	if subject == "" {
+	if !validSubject(subject) {
 		return nil, ErrSubjectRequired
 	}
 	res, err := k.verifier().Generate(ctx, subject)
@@ -146,11 +149,18 @@ func (k Kit) Replace(ctx context.Context, recoveryStore store.RecoveryStore, sub
 	if nilcheck.IsNil(recoveryStore) {
 		return nil, ErrStoreRequired
 	}
+	if !validSubject(subject) {
+		return nil, ErrSubjectRequired
+	}
 	res, err := k.verifier().Replace(ctx, recoveryStore, subject)
 	if err != nil {
 		return nil, err
 	}
 	return &Result{Batch: res.Batch, Codes: res.PlaintextCodes}, nil
+}
+
+func validSubject(subject string) bool {
+	return subject != "" && !identifier.HasOuterSpace(subject)
 }
 
 // verifier builds the internal generator bound to the Kit's clock. A nil

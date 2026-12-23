@@ -610,6 +610,28 @@ func TestCallShapeGuards(t *testing.T) {
 	}
 }
 
+// TestSubjectOuterSpace pins that nobody is registered under a subject no
+// sign-in accepts.
+func TestSubjectOuterSpace(t *testing.T) {
+	t.Parallel()
+	reg, _ := newRegistrar(t)
+	ctx := context.Background()
+	_, session, err := reg.Begin(ctx, testUser())
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	for _, subject := range []string{testSubject + " ", " " + testSubject, testSubject + "\u00A0"} {
+		user := testUser()
+		user.Subject = subject
+		if _, _, err := reg.Begin(ctx, user); !errors.Is(err, passkeykit.ErrSubjectRequired) {
+			t.Errorf("Begin(%q): err = %v, want ErrSubjectRequired", subject, err)
+		}
+		if _, err := reg.Finish(ctx, session, user, []byte(`{}`)); !errors.Is(err, passkeykit.ErrSubjectRequired) {
+			t.Errorf("Finish(%q): err = %v, want ErrSubjectRequired", subject, err)
+		}
+	}
+}
+
 // backdateSession shifts a session's expiry by rewriting its serialised
 // form. The field is not settable through the public surface — which is
 // the point of the type — so the test reaches it the same way a tampered

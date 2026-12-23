@@ -282,6 +282,22 @@ func TestNewEnrolment_RejectsEmptySubject(t *testing.T) {
 	}
 }
 
+// TestNewEnrolment_RejectsSubjectOuterSpace pins that nobody is enrolled
+// under a subject no sign-in accepts.
+func TestNewEnrolment_RejectsSubjectOuterSpace(t *testing.T) {
+	t.Parallel()
+
+	codec := newCodec(t)
+	for _, subject := range []string{"sub-1 ", " sub-1", "sub-1\u00A0", " "} {
+		if _, err := totpkit.NewEnrolment(codec, subject, "Example", "alice@example.com"); !errors.Is(err, totpkit.ErrInvalidSubject) {
+			t.Errorf("subject %q: err = %v, want ErrInvalidSubject", subject, err)
+		}
+	}
+	if _, err := totpkit.NewEnrolment(codec, "sub 1", "Example", "alice@example.com"); err != nil {
+		t.Errorf("inner space: %v", err)
+	}
+}
+
 // TestNewEnrolment_NilCodec covers the explicit nil-guard so a
 // programming mistake at the controller boundary surfaces as a
 // configuration sentinel rather than a nil-pointer panic.
