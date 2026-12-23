@@ -28,7 +28,7 @@
 //     which re-checks the resolved address at the moment the kernel
 //     hands the socket to the runtime.
 //
-// The cloud-metadata addresses (169.254.169.254, fd00:ec2::254) are
+// The cloud-metadata addresses (see [IsCloudMetadataIP]) are
 // rejected even when [Options.AllowPrivate] is true. The opt-in is
 // scoped to lab / on-prem private networks; unrestricting metadata
 // addresses would expose every cloud deployment to credential

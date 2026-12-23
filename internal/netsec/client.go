@@ -35,8 +35,9 @@ const (
 // errors.
 var (
 	// ErrPrivateNetworkBlocked signals the URL or one of its resolved
-	// addresses lands in the deny-list. Loopback, link-local, RFC
-	// 1918 / ULA, and unspecified addresses surface as this error.
+	// addresses lands in the deny-list ([IsPrivateIP]): loopback,
+	// link-local, RFC 1918 / ULA, shared (CGNAT) and the other
+	// special-purpose ranges.
 	ErrPrivateNetworkBlocked = errors.New("netsec: target resolves to a deny-listed network")
 
 	// ErrCloudMetadataBlocked signals the URL targets a cloud-provider
