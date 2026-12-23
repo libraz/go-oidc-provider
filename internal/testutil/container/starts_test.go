@@ -108,10 +108,11 @@ func localName(spec *ast.ImportSpec, importPath string) string {
 }
 
 // isStart reports whether sel names something of a testcontainers package
-// other than a With* option. Taking a function's value counts as well.
+// other than an option: With*, or StopTimeout, which Terminate takes. Taking a
+// function's value counts as well.
 func isStart(sel *ast.SelectorExpr, engines map[string]bool) bool {
 	pkg, ok := sel.X.(*ast.Ident)
-	return ok && engines[pkg.Name] && !strings.HasPrefix(sel.Sel.Name, "With")
+	return ok && engines[pkg.Name] && !strings.HasPrefix(sel.Sel.Name, "With") && sel.Sel.Name != "StopTimeout"
 }
 
 // requiredStarts returns the starts in n's statement list written as
@@ -182,6 +183,7 @@ func TestCheckStarts(t *testing.T) {
 		clean               bool
 	}{
 		{"Required", `redismod "` + redis + `"`, "\tctr, err := redismod.Run(ctx, image, redismod.WithLogLevel(1))\n" + ok, true},
+		{"StopOption", `tc "` + testcontainersPath + `"`, "\t_ = ctr.Terminate(ctx, tc.StopTimeout(0))\n", true},
 		{"NoRequire", `redismod "` + redis + `"`, "\tctr, err := redismod.Run(ctx, image)\n", false},
 		{"OtherAlias", `tcredis "` + redis + `"`, "\tctr, err := tcredis.Run(ctx, image)\n", false},
 		{"DefaultName", `"` + redis + `"`, "\tctr, err := redis.Run(ctx, image)\n", false},
