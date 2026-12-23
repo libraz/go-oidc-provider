@@ -544,6 +544,17 @@ rows:
       tokens issued before follow the grant at /userinfo.
     status: active
 
+  - id: CL-84
+    severity: P1
+    spec: OIDC Core §5.5
+    behaviour: |
+      A grant holds a bounded number of claims approved by name. A name
+      the newer ones push out stops at once in the id_token and at
+      /userinfo, also for codes and tokens issued before, and the user
+      is asked again when a client next requests it. The names of one
+      client leave those of another alone.
+    status: active
+
   - id: CL-90
     severity: P1
     spec: OIDC Core §5.5
