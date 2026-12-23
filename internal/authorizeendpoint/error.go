@@ -247,7 +247,8 @@ func parseQValue(s string) (float64, error) {
 // carried (a static analytics suffix is a common registration). It is
 // the single query-merge used by every redirect-mode authorization
 // response, success and error alike, so the two cannot drift on
-// encoding or on the treatment of a pre-existing query.
+// encoding or on the treatment of a pre-existing query. A registered value
+// that is no URI is escaped first, see [httpx.EscapeURI].
 //
 // Empty values are skipped: an absent state or iss must not surface as
 // a stray "state=" on the wire.
@@ -261,7 +262,7 @@ func mergeRedirectParams(redirectURI string, params url.Values) (string, error) 
 			present.Set(name, v)
 		}
 	}
-	return httpx.AddQuery(redirectURI, present), nil
+	return httpx.AddQuery(httpx.EscapeURI(redirectURI), present), nil
 }
 
 // stampCeremonyHeaders writes the hardening headers every dynamic

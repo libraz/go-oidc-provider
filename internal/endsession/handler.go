@@ -695,8 +695,9 @@ func buildPostLogoutRedirect(postLogout, state string) (string, bool) {
 	if !authorize.SafeRedirectTarget(postLogout) {
 		return "", false
 	}
+	target := httpx.EscapeURI(postLogout)
 	if state == "" {
-		return postLogout, true
+		return target, true
 	}
-	return httpx.AddQuery(postLogout, url.Values{"state": {state}}), true
+	return httpx.AddQuery(target, url.Values{"state": {state}}), true
 }

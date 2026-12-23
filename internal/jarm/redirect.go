@@ -44,7 +44,7 @@ func mergeQueryJWT(redirectURI, jwtToken string) (string, error) {
 	if _, err := url.Parse(redirectURI); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidRedirect, err)
 	}
-	return httpx.AddQuery(redirectURI, url.Values{"response": {jwtToken}}), nil
+	return httpx.AddQuery(httpx.EscapeURI(redirectURI), url.Values{"response": {jwtToken}}), nil
 }
 
 // mergeFragmentJWT appends "response=<jwt>" to the URL fragment of
@@ -72,6 +72,6 @@ func mergeFragmentJWT(redirectURI, jwtToken string) (string, error) {
 		}
 	}
 	values.Set("response", jwtToken)
-	target, _, _ := strings.Cut(redirectURI, "#")
+	target, _, _ := strings.Cut(httpx.EscapeURI(redirectURI), "#")
 	return target + "#" + values.Encode(), nil
 }

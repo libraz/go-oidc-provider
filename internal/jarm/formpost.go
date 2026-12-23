@@ -69,7 +69,7 @@ func WriteParamsFormPost(w http.ResponseWriter, redirectURI string, params url.V
 		"default-src 'none'; script-src "+formPostScriptHash+"; base-uri 'none'; frame-ancestors 'none'")
 	header.Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusOK)
-	body := buildParamsFormPostBody(redirectURI, params)
+	body := buildParamsFormPostBody(httpx.EscapeURI(redirectURI), params)
 	if _, err := w.Write([]byte(body)); err != nil {
 		return fmt.Errorf("jarm: write form_post params body: %w", err)
 	}

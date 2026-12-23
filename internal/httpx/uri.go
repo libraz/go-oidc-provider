@@ -1,0 +1,43 @@
+package httpx
+
+import "strings"
+
+const upperHex = "0123456789ABCDEF"
+
+// IsURI reports whether s holds only what RFC 3986 lets a URI carry: ASCII
+// without space, controls and "<>\^`{|}, and "%" only before two hex digits.
+func IsURI(s string) bool {
+	for i := range len(s) {
+		if s[i] == '%' {
+			if i+2 >= len(s) || !isHex(s[i+1]) || !isHex(s[i+2]) {
+				return false
+			}
+		} else if !isURIByte(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// EscapeURI percent-encodes each byte of raw that a URI cannot carry and keeps
+// every other one, so a value that [IsURI] accepts comes back unchanged. A
+// browser would read some of them as another character, "\\" as "/".
+func EscapeURI(raw string) string {
+	var b strings.Builder
+	for i := range len(raw) {
+		if c := raw[i]; c == '%' || isURIByte(c) {
+			b.WriteByte(c)
+		} else {
+			b.WriteString(string([]byte{'%', upperHex[c>>4], upperHex[c&0xf]}))
+		}
+	}
+	return b.String()
+}
+
+func isURIByte(c byte) bool {
+	return c > ' ' && c < 0x7f && !strings.ContainsRune("\"%<>\\^`{|}", rune(c))
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
