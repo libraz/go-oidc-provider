@@ -5,6 +5,9 @@ package browserverify
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,16 +125,54 @@ func awaitHTMLStateChange(ctx context.Context, answered string) error {
 	return fmt.Errorf("the %s page did not advance; at %q with body:\n%s", answered, href, body)
 }
 
-// TestBehavior01MinimalLogout would assert that RP-Initiated Logout
-// invalidates the OP session (the next authorization re-prompts for a
-// password). It is not browser-drivable against the current examples: a
-// valid /end_session request needs an id_token_hint (or a registered
-// post_logout_redirect_uri), and the demo RP holds the ID Token
-// server-side and exposes no logout link, so the browser cannot present
-// one. A bare GET /end_session?client_id=... is rejected without clearing
-// the session (confirmed empirically). RP-Initiated Logout is covered at
-// the unit/integration layer in internal/endsession; an e2e gate here would
-// need an example that wires a post_logout_redirect_uri and a logout button.
+// TestBehavior01MinimalLogout submits a logout form from a page on another
+// site and confirms the sign-out. Only a real browser withholds the OP's
+// SameSite=Lax session cookie from that POST and sends it on the GET the OP
+// answers with, so only here does the confirmation page prove it saw the
+// session. localhost and 127.0.0.1 are different sites.
 func TestBehavior01MinimalLogout(t *testing.T) {
-	t.Skip("not e2e-drivable: /end_session needs an id_token_hint the demo RP does not expose to the browser; covered by internal/endsession unit tests")
+	chrome := requireChrome(t)
+	executedBrowserCases.Add(1)
+	spec := exampleSpec{dir: "../../01-minimal", username: "demo", password: "demo", wantSub: "demo-user"}
+
+	stop, _ := startExample(t, spec.dir)
+	defer stop()
+	waitForReady(t, defaultRPBase+"/")
+
+	rp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `<!DOCTYPE html><form method="post" action="%s/oidc/end_session"><button id="logout">Sign out</button></form>`, defaultOPIssuer)
+	}))
+	defer rp.Close()
+	rpURL := strings.Replace(rp.URL, "127.0.0.1", "localhost", 1)
+
+	ctx, cancel := newBrowserCtx(chrome)
+	defer cancel()
+	if err := htmlLogin(ctx, spec); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	if err := chromedp.Do(ctx,
+		chromedp.Navigate(rpURL),
+		chromedp.Click(chromedp.CSS("#logout")),
+		chromedp.WaitReady(chromedp.CSS(`input[name="chooser_group_id"]`)),
+	); err != nil {
+		href, body := spaDump(ctx)
+		t.Fatalf("cross-site logout form: %v; at %q with body:\n%s", err, href, body)
+	}
+	group, err := chromedp.Run(ctx, chromedp.Value(chromedp.CSS(`input[name="chooser_group_id"]`), chromedp.NodeReady))
+	if err != nil {
+		t.Fatalf("read the confirmation form: %v", err)
+	}
+	if group == "" {
+		t.Fatal("the confirmation page did not see the session")
+	}
+	if err := chromedp.Do(ctx,
+		chromedp.Click(chromedp.CSS(`button[type="submit"]`)),
+		chromedp.WaitNotPresent(chromedp.CSS(`input[name="chooser_group_id"]`)),
+		chromedp.Navigate(defaultRPBase+"/login"),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="password"]`)),
+	); err != nil {
+		href, body := spaDump(ctx)
+		t.Fatalf("a login after the sign-out does not ask for the password: %v; at %q with body:\n%s", err, href, body)
+	}
 }
