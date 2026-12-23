@@ -160,3 +160,15 @@ func TestRevoke_CascadeFailureAfterTheRecordExpired(t *testing.T) {
 	}
 	assertNothingLive(t, s, clock.now)
 }
+
+// A Deps that cannot revoke JWT access tokens is a mistake in the wiring, so
+// it is reported for a device code that never existed too.
+func TestRevoke_UnknownCodeWithoutATombstoneStore(t *testing.T) {
+	t.Parallel()
+	_, _, deps, _ := redeemedDevice(t)
+	deps.GrantRevocations = nil
+	err := devicecodekit.Revoke(t.Context(), deps, "dev-never-issued", devicecodekit.DenyReasonUserRevokedDevice)
+	if !errors.Is(err, devicecodekit.ErrMissingRevocationBackend) {
+		t.Errorf("Revoke = %v, want ErrMissingRevocationBackend", err)
+	}
+}
