@@ -93,11 +93,19 @@ func key(pk string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{attrPK: avS(pk)}
 }
 
+// maxPartitionKeyBytes is DynamoDB's limit for a partition key value. A
+// request that names a longer one is refused by the service, so the lookups
+// and deletes below answer that nothing is stored under it.
+const maxPartitionKeyBytes = 2048
+
 // get reads one item by primary key. The read is strongly consistent:
 // every caller is making a security decision on the result, and an
 // eventually consistent read can return an authorization code that was
 // already redeemed.
 func (s *Store) get(ctx context.Context, table, pk string) (item, error) {
+	if len(pk) > maxPartitionKeyBytes {
+		return nil, store.ErrNotFound
+	}
 	out, err := s.api.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      aws.String(table),
 		Key:            key(pk),
@@ -514,6 +522,9 @@ func (s *Store) deleteKey(ctx context.Context, table, pk string) (bool, error) {
 // deleteReturningOld removes one item and returns what it held, or nil
 // when there was nothing to remove.
 func (s *Store) deleteReturningOld(ctx context.Context, table, pk string) (map[string]types.AttributeValue, error) {
+	if len(pk) > maxPartitionKeyBytes {
+		return nil, nil
+	}
 	out, err := s.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
 		TableName:    aws.String(table),
 		Key:          key(pk),
@@ -601,6 +612,9 @@ func (s *Store) scanPages(ctx context.Context, limit int32, in dynamodb.ScanInpu
 // on an individual result re-read it by primary key first, and a caller
 // that must not miss a recent write pairs it with a consistent read.
 func (s *Store) queryIndex(ctx context.Context, table, index, attr, value string) ([]item, error) {
+	if len(value) > maxPartitionKeyBytes {
+		return nil, nil
+	}
 	return s.queryPages(ctx, 0, dynamodb.QueryInput{
 		TableName:                 aws.String(table),
 		IndexName:                 aws.String(index),
@@ -613,6 +627,9 @@ func (s *Store) queryIndex(ctx context.Context, table, index, attr, value string
 // queryPartition enumerates every item sharing a partition key, in sort
 // order. It backs the composite-key tables (recovery-code slots).
 func (s *Store) queryPartition(ctx context.Context, table, pk string) ([]item, error) {
+	if len(pk) > maxPartitionKeyBytes {
+		return nil, nil
+	}
 	return s.queryPages(ctx, 0, dynamodb.QueryInput{
 		TableName:                 aws.String(table),
 		KeyConditionExpression:    aws.String("#k = :v"),
