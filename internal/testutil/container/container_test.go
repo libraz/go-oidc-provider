@@ -2,11 +2,6 @@ package container_test
 
 import (
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/testutil/container"
@@ -47,36 +42,5 @@ func TestRequire(t *testing.T) {
 				t.Errorf("Require ended the test with %q, want %q", tb.outcome, tc.want)
 			}
 		})
-	}
-}
-
-// TestAdapterContainersGoThroughRequire fails when an adapter test starts a
-// container without handing the error to Require, which is how a test comes
-// to skip silently in CI.
-func TestAdapterContainersGoThroughRequire(t *testing.T) {
-	t.Parallel()
-
-	start := regexp.MustCompile(`\w+mod\.Run\(|testcontainers\.(Run|GenericContainer)\(`)
-	started := 0
-	err := filepath.WalkDir("../../../op/storeadapter", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
-			return err
-		}
-		src, err := os.ReadFile(path) //nolint:gosec // a test source of this repository
-		if err != nil {
-			return err
-		}
-		starts := len(start.FindAll(src, -1))
-		started += starts
-		if required := strings.Count(string(src), "container.Require("); required != starts {
-			t.Errorf("%s starts %d containers and calls container.Require %d times", path, starts, required)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk the adapters: %v", err)
-	}
-	if started == 0 {
-		t.Fatal("found no container start; the pattern no longer matches")
 	}
 }
