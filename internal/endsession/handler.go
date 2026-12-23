@@ -256,8 +256,8 @@ type flow struct {
 //     Logout 1.0 §5's "the OP SHOULD confirm" plus an OWASP-grade
 //     CSRF defense.
 //
-// A POST from another site arrives without the SameSite=Lax session cookie
-// and is first turned into a GET; see [redirectToGET].
+// A request the browser may have withheld the session cookie from is answered
+// by [answerWithheldCookie] before any of this.
 func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	values, ok := readValues(w, r)
 	if !ok {
@@ -283,8 +283,7 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !validatePostLogout(w, f.client, f.req.postLogout) {
 		return
 	}
-	if crossSitePOSTWithoutCookie(r, deps.Issuer) {
-		redirectToGET(w, r, f, values)
+	if answerWithheldCookie(w, r, deps, f, values) {
 		return
 	}
 	f.session = readSessionLookup(r, deps)

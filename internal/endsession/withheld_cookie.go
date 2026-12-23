@@ -10,19 +10,41 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
-// crossSitePOSTWithoutCookie reports whether r is a browser POST from
-// another site that carries no session cookie. The cookie is SameSite=Lax,
-// so its absence there says nothing about whether a session exists.
+// answerWithheldCookie handles a request whose missing session cookie proves
+// nothing: the cookie is SameSite=Lax, so a browser leaves it out of a POST
+// from another site and out of a load inside a frame there. It reports
+// whether it wrote the response.
 //
-// Sec-Fetch-Site decides when the browser sends it; Origin is compared with
-// the issuer otherwise, because [Deps.Origins] also lists client origins. A
-// request with neither header is not from a browser page.
-func crossSitePOSTWithoutCookie(r *http.Request, issuer string) bool {
-	if r.Method != http.MethodPost {
+// The POST continues as a top-level GET, which carries the cookie. A GET that
+// is not a top-level navigation is refused: no redirect would change what the
+// browser sends.
+func answerWithheldCookie(w http.ResponseWriter, r *http.Request, deps Deps, f flow, values url.Values) bool {
+	if !cookieMayBeWithheld(r, deps.Issuer) {
 		return false
 	}
+	if r.Method == http.MethodPost {
+		redirectToGET(w, r, f, values)
+	} else {
+		writeLogoutError(w, http.StatusBadRequest, descNotTopLevel)
+	}
+	return true
+}
+
+// cookieMayBeWithheld reports whether r lacks the session cookie for a reason
+// other than there being none.
+//
+// For a GET, Sec-Fetch-Dest decides: a frame of the OP's own site can still
+// sit inside another site's page. For a POST, Sec-Fetch-Site decides when the
+// browser sends it; Origin is compared with the issuer otherwise, because
+// [Deps.Origins] also lists client origins. A request without these headers is
+// not taken for a browser page.
+func cookieMayBeWithheld(r *http.Request, issuer string) bool {
 	if _, err := r.Cookie(cookie.SessionProfile.Name); err == nil {
 		return false
+	}
+	if r.Method != http.MethodPost {
+		dest := strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))
+		return dest != "" && !strings.EqualFold(dest, "document")
 	}
 	if site := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); site != "" {
 		return !strings.EqualFold(site, "same-origin") && !strings.EqualFold(site, "none")

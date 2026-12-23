@@ -64,6 +64,10 @@ const (
 	// the response is not an oracle for which limit fired.
 	descRequestTooLarge = "logout request exceeds permitted size"
 
+	// descNotTopLevel is rendered on a GET without a session cookie that a
+	// frame or a script loaded.
+	descNotTopLevel = "logout must be opened as a top-level page"
+
 	// descInternalError is rendered when the OP cannot build the
 	// confirmation page — no entropy source for the CSRF token, or a
 	// cookie profile that fails to validate — when the session store
