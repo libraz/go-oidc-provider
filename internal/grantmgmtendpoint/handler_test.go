@@ -571,6 +571,34 @@ func TestHandler_GrantNotFound_Returns404(t *testing.T) {
 	}
 }
 
+// rejectingGrantStore answers like a database that refuses the ID as a value.
+type rejectingGrantStore struct{ store.GrantStore }
+
+func (rejectingGrantStore) Find(context.Context, string) (*store.Grant, error) {
+	return nil, errors.New("invalid byte sequence")
+}
+
+// TestHandler_UnstorableGrantID_Returns404 pins that a grant_id no store can
+// hold names no grant, rather than failing in the store.
+func TestHandler_UnstorableGrantID_Returns404(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, func(d *grantmgmtendpoint.Deps) {
+		d.QueryEnabled = true
+		d.RevokeEnabled = true
+		d.Grants = rejectingGrantStore{d.Grants}
+	})
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		for _, id := range []string{"a%00b", "a%ffb", strings.Repeat("g", 256)} {
+			resp := f.do(t, method, id)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("%s %.10q: status=%d want 404", method, id, resp.StatusCode)
+			}
+		}
+	}
+}
+
 // TestHandler_RevokeSecurityCascadeFailure_Returns500 pins the fail-closed
 // ordering: no security-revocation failure may be hidden behind a successful
 // grant delete and 204 response. Keeping the grant makes the DELETE retryable.

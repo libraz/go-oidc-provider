@@ -36,6 +36,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -206,7 +207,7 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 		endpointsupport.WriteOAuthError(w, http.StatusNotFound, endpointsupport.ErrInvalidRequest, "grant_id is required")
 		return nil, nil, false
 	}
-	g, err := deps.Grants.Find(r.Context(), grantID)
+	g, err := findGrant(r.Context(), deps.Grants, grantID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		// The store could not answer whether the grant exists. Reporting
 		// 404 here would tell a client trying to contain a compromise that
@@ -223,6 +224,15 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 		return nil, nil, false
 	}
 	return client, g, true
+}
+
+// findGrant looks grantID up, which comes from the request path. One no store
+// can hold names no grant.
+func findGrant(ctx context.Context, grants store.GrantStore, grantID string) (*store.Grant, error) {
+	if !identifier.Storable(grantID) {
+		return nil, store.ErrNotFound
+	}
+	return grants.Find(ctx, grantID)
 }
 
 func serveQuery(w http.ResponseWriter, r *http.Request, deps Deps) {
