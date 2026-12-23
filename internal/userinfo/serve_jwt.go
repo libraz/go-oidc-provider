@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
-	"strings"
 
 	"github.com/go-jose/go-jose/v4/jwt"
 
@@ -20,29 +18,6 @@ import (
 // JWT-shaped userinfo response (signed-only or signed-then-encrypted).
 // OIDC Core 1.0 §5.3.2 specifies "application/jwt" for both shapes.
 const userInfoJWTContentType = "application/jwt"
-
-// wantsJWTShape reports whether the request opted into the JWT-shape
-// userinfo response via its Accept header (OIDC Core 1.0 §5.3.1.1: a
-// client signals the JWT shape by listing application/jwt in Accept).
-// The check is media-type aware so an Accept value carrying parameters
-// (charset, q-values) is recognised; "*/*" alone is NOT treated as a
-// JWT-shape opt-in because the JSON shape is the OIDC default.
-func wantsJWTShape(r *http.Request) bool {
-	header := r.Header.Get("Accept")
-	if header == "" {
-		return false
-	}
-	for _, raw := range strings.Split(header, ",") {
-		mediatype, _, err := mime.ParseMediaType(strings.TrimSpace(raw))
-		if err != nil {
-			continue
-		}
-		if mediatype == userInfoJWTContentType {
-			return true
-		}
-	}
-	return false
-}
 
 // writeUserInfoJWT signs the userinfo claim map with the OP's active
 // signing key, optionally wraps the JWS in a JWE addressed to the

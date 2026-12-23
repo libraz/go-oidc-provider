@@ -255,8 +255,8 @@ func respondBearerRejected(w http.ResponseWriter, err error) {
 // AT-bound client registered userinfo_encrypted_response_alg / _enc.
 //
 // On the JWT-shape path the handler MUST resolve the AT-bound client
-// before signing so a deleted client surfaces as invalid_token rather
-// than a body the RP cannot route. A nil [HandlerDeps.Clients] (the
+// before answering so a deleted client surfaces as invalid_token rather
+// than a body it may have registered to receive encrypted. A nil [HandlerDeps.Clients] (the
 // embedder did not wire a client store, e.g. legacy tests) collapses
 // onto the JSON shape because there is no metadata to consult.
 //
@@ -273,7 +273,8 @@ func dispatchUserInfoResponse(
 	body map[string]any,
 	resolved *store.Client,
 ) {
-	wantsJWT := wantsJWTShape(r)
+	// "*/*" alone keeps the JSON default (OIDC Core §5.3.2).
+	wantsJWT := endpointsupport.PrefersJWT(r.Header.Get("Accept"), userInfoJWTContentType)
 	client, ok := resolved, resolved != nil
 	if !ok {
 		var err error
@@ -284,15 +285,15 @@ func dispatchUserInfoResponse(
 			return
 		}
 	}
-	encryptionRegistered := ok && client != nil && client.UserInfoEncryptedResponseAlg != ""
-	if !wantsJWT && !encryptionRegistered {
-		writeJSON(w, body)
+	if !ok {
+		// The client is gone, and with it the record of whether it had
+		// registered an encrypted response.
+		respondGenericInvalidToken(w)
 		return
 	}
-	if !ok {
-		// Client was deleted between AT issuance and the JWT-shape
-		// userinfo call.
-		respondGenericInvalidToken(w)
+	encryptionRegistered := client != nil && client.UserInfoEncryptedResponseAlg != ""
+	if !wantsJWT && !encryptionRegistered {
+		writeJSON(w, body)
 		return
 	}
 	// JWT-shape path requires the client metadata. Without it the
