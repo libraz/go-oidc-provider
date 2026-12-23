@@ -109,7 +109,8 @@ func (a *Authenticator) WithConfig(cfg Config) *Authenticator {
 
 // WithLockout returns a copy of a that records wrong passwords on the
 // supplied cross-factor [lockout.Counter] and refuses a locked subject
-// even when the password is correct. A nil counter disables the gate.
+// even when the password is correct, including when the lock engages
+// while the password is being verified. A nil counter disables the gate.
 // A successful login does not reset the counter, so a known password
 // cannot refill the budget a second factor shares. The receiver is not
 // mutated; the caller MUST use the returned pointer.
@@ -238,6 +239,14 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 		if counted && errors.Is(verifyErr, ErrPasswordMismatch) {
 			return "", a.recordMismatch(ctx, user.Subject)
 		}
+		return "", ErrInvalidCredentials
+	}
+	// Concurrent wrong guesses may have engaged the lock during the verify.
+	locked, err = a.lockedSubject(ctx, counted, user)
+	if err != nil {
+		return "", err
+	}
+	if locked {
 		return "", ErrInvalidCredentials
 	}
 	if scheme != nil {

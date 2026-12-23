@@ -1,7 +1,10 @@
 package authn
 
 import (
+	"context"
+
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
+	"github.com/libraz/go-oidc-provider/op/interaction"
 )
 
 // The authenticator contract types are declared in the public package
@@ -63,6 +66,16 @@ type UserVerificationReporter interface {
 // EnrollmentProber is an optional interface an [Authenticator] MAY
 // implement to report whether a subject can complete it at all.
 type EnrollmentProber = opauthn.EnrollmentProber
+
+// StepResumer is an optional interface an [Authenticator] MAY implement
+// to re-show a ceremony already in flight when its step is entered again
+// without a submission, as on a page reload.
+type StepResumer interface {
+	// Resume returns the prompt to re-show, with its scratch, for the
+	// ceremony scratch belongs to. A Step without a Prompt means there is
+	// nothing to resume and Begin runs instead.
+	Resume(ctx context.Context, in BeginInput, scratch []byte) (interaction.Step, error)
+}
 
 // Redirector is the protocol side of a redirect step: it builds the
 // upstream authorization URL and completes the step from the callback.

@@ -21,9 +21,11 @@ var (
 // locked subject is refused with [ErrFactorLocked] before Begin and
 // Continue run, a Continue that reports [ErrFactorRetry] counts one
 // failure (a retry carrying a re-prompt included), and a Continue that
-// completes resets the count. The optional [EnrollmentProber] and
-// [UserVerificationReporter] of auth stay visible on the result. A nil c
-// returns auth unchanged.
+// completes resets the count, or is refused with [ErrFactorLocked] when a
+// lock engaged while it ran. The optional [EnrollmentProber] and
+// [UserVerificationReporter] of auth stay visible on the result, and a
+// [StepResumer] is reached through the same gate. A nil c returns auth
+// unchanged.
 func WithLockoutCounter(auth Authenticator, c *lockout.Counter) Authenticator { //nolint:ireturn,nolintlint // the wrapper's shape depends on which optional interfaces auth implements.
 	if c == nil {
 		return auth
@@ -68,6 +70,19 @@ func (s *lockoutStep) Begin(ctx context.Context, in BeginInput) (interaction.Ste
 	return s.Authenticator.Begin(ctx, in)
 }
 
+// Resume implements [StepResumer] for every wrapped authenticator; one
+// that is not a StepResumer has nothing to resume.
+func (s *lockoutStep) Resume(ctx context.Context, in BeginInput, scratch []byte) (interaction.Step, error) {
+	resumer, ok := s.Authenticator.(StepResumer)
+	if !ok {
+		return interaction.Step{}, nil
+	}
+	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
+		return interaction.Step{}, err
+	}
+	return resumer.Resume(ctx, in, scratch)
+}
+
 // Continue implements [Authenticator].
 func (s *lockoutStep) Continue(ctx context.Context, in ContinueInput) (interaction.Step, error) {
 	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
@@ -82,27 +97,31 @@ func (s *lockoutStep) Continue(ctx context.Context, in ContinueInput) (interacti
 
 // guardLockout refuses a subject the cross-factor counter has locked.
 func guardLockout(ctx context.Context, c *lockout.Counter, subject string) error {
-	err := c.GuardBegin(ctx, subject)
+	return lockoutRefusal("guard", c.GuardBegin(ctx, subject))
+}
+
+// lockoutRefusal maps [lockout.ErrLocked] onto [ErrFactorLocked] and wraps
+// any other error with the counter operation that raised it.
+func lockoutRefusal(op string, err error) error {
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, lockout.ErrLocked):
 		return ErrFactorLocked
 	default:
-		return fmt.Errorf("authn: lockout guard: %w", err)
+		return fmt.Errorf("authn: lockout %s: %w", op, err)
 	}
 }
 
 // settleLockout feeds one factor outcome to the counter: a completion
 // resets it, an [ErrFactorRetry] counts one failure. It returns the
-// terminal error that replaces the factor's own when the counted failure
-// engaged the lock, or a counter error.
+// terminal error that replaces the factor's own outcome when a completion
+// meets a lock in force or the counted failure engaged one, or a counter
+// error.
 func settleLockout(ctx context.Context, c *lockout.Counter, subject string, completed bool, err error) error {
 	switch {
 	case completed:
-		if rerr := c.Reset(ctx, subject); rerr != nil {
-			return fmt.Errorf("authn: lockout reset: %w", rerr)
-		}
+		return lockoutRefusal("reset", c.Reset(ctx, subject))
 	case err != nil && classifyFactorError(err) == credentialRejected:
 		out, lerr := c.RecordFailure(ctx, subject)
 		if lerr != nil {

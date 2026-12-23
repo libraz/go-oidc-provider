@@ -29,13 +29,20 @@ func (c *Counter) Guard(ctx context.Context, subject string, fe FactorErrors) er
 	if c == nil {
 		return nil
 	}
-	if err := c.GuardBegin(ctx, subject); err != nil {
-		if errors.Is(err, ErrLocked) {
-			return fe.Locked
-		}
-		return fmt.Errorf("%s: lockout guard: %w", fe.Name, err)
+	return fe.refusal("guard", c.GuardBegin(ctx, subject))
+}
+
+// refusal maps [ErrLocked] onto the factor's Locked sentinel and wraps
+// any other error with the counter operation that raised it.
+func (fe FactorErrors) refusal(op string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrLocked):
+		return fe.Locked
+	default:
+		return fmt.Errorf("%s: lockout %s: %w", fe.Name, op, err)
 	}
-	return nil
 }
 
 // RecordWrong records one wrong guess and returns the factor's terminal
@@ -60,14 +67,13 @@ func (c *Counter) RecordWrong(ctx context.Context, subject string, fe FactorErro
 	return nil
 }
 
-// ResetOnSuccess clears the counter after a successful verification. A
-// nil receiver clears nothing.
+// ResetOnSuccess maps [Counter.Reset] onto the factor's sentinels: it
+// clears the counter after a successful verification, or returns the
+// Locked sentinel when a lock is in force and the success must be
+// refused. A nil receiver clears nothing.
 func (c *Counter) ResetOnSuccess(ctx context.Context, subject string, fe FactorErrors) error {
 	if c == nil {
 		return nil
 	}
-	if err := c.Reset(ctx, subject); err != nil {
-		return fmt.Errorf("%s: lockout reset: %w", fe.Name, err)
-	}
-	return nil
+	return fe.refusal("reset", c.Reset(ctx, subject))
 }

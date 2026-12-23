@@ -383,8 +383,9 @@ func TestCounter_ConcurrentResetAndFailurePreservesFailure(t *testing.T) {
 	}()
 
 	barrier.releaseBoth(t)
-	if err := <-resetErr; err != nil {
-		t.Fatalf("Reset: %v", err)
+	rerr := <-resetErr
+	if rerr != nil && !errors.Is(rerr, lockout.ErrLocked) {
+		t.Fatalf("Reset: %v", rerr)
 	}
 	if err := <-failureErr; err != nil {
 		t.Fatalf("RecordFailure: %v", err)
@@ -402,6 +403,9 @@ func TestCounter_ConcurrentResetAndFailurePreservesFailure(t *testing.T) {
 	}
 	if got.FailedCount == 30 && got.LockedUntil.IsZero() {
 		t.Fatal("threshold-crossing failure won CAS but its lock stamp was erased")
+	}
+	if locked := got.FailedCount == 30; locked != errors.Is(rerr, lockout.ErrLocked) {
+		t.Fatalf("Reset = %v with FailedCount = %d; want ErrLocked exactly when the failure engaged the lock first", rerr, got.FailedCount)
 	}
 }
 

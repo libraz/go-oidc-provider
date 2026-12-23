@@ -4,7 +4,9 @@
 // budget. The helper sits in front of the per-factor verifiers; each
 // factor's adapter consults [Counter.IsLocked] before driving its own
 // verifier and [Counter.RecordFailure] after a recoverable wrong-code
-// outcome.
+// outcome. A success counts only if the subject is unlocked at that
+// moment: the adapter passes it through [Counter.Reset], or through a
+// fresh [Counter.IsLocked] when it does not clear the count.
 //
 // The thresholds match the per-factor counter (24-hour rolling window,
 // 1-hour lockout at FailedCount >= 30, 24-hour lockout + reset signal at
@@ -42,7 +44,7 @@ const (
 // Sentinel errors. Returned values are wrapped through [errors.Is] so
 // the per-factor adapter can dispatch on them without string matching.
 var (
-	// ErrLocked is returned by [Counter.GuardBegin] / [Counter.RecordFailure]
+	// ErrLocked is returned by [Counter.GuardBegin] / [Counter.Reset]
 	// when the cross-factor LockedUntil stamp is in the future. The
 	// per-factor adapter surfaces it to the orchestrator; legacy
 	// per-factor lock errors continue to flow alongside (a record
@@ -361,20 +363,23 @@ func applyFailure(next *store.AuthnLockoutRecord, now time.Time) Outcome {
 	return out
 }
 
-// Reset clears the cross-factor counter for subject. The per-factor
-// adapter calls it after a successful Continue so the legitimate user
-// is not punished by accumulated attempts when their authentication
-// finally succeeds.
+// Reset accepts a successful verification for subject and clears the
+// cross-factor counter. While a lock is in force it returns [ErrLocked]
+// and leaves the record intact, so a correct guess that raced the
+// failures which engaged the lock is refused; the caller MUST NOT accept
+// the success on any error.
 //
-// A missing record is treated as "nothing to clear" and returns nil. Reset
-// deliberately attempts its compare-and-swap only once: if a failure commits
-// after Reset's read, the stale reset is discarded instead of retrying and
-// erasing that failure. Conversely, if Reset commits first, RecordFailure
-// retries against the cleared state.
+// A missing record is "nothing to clear" and returns nil. The
+// compare-and-swap is attempted once: when another writer commits first,
+// the lock is evaluated again on the new record and its count is kept, so
+// a concurrent failure is never erased.
 func (c *Counter) Reset(ctx context.Context, subject string) error {
 	rec, err := c.read(ctx, subject, true)
 	if err != nil || rec == nil {
 		return err
+	}
+	if rec.LockedUntil.After(c.clock.Now()) {
+		return ErrLocked
 	}
 	if rec.FailedCount == 0 && rec.FirstFailureAt.IsZero() && rec.LockedUntil.IsZero() {
 		return nil
@@ -382,8 +387,11 @@ func (c *Counter) Reset(ctx context.Context, subject string) error {
 	rec.FailedCount = 0
 	rec.FirstFailureAt = time.Time{}
 	rec.LockedUntil = time.Time{}
-	_, err = c.store.CompareAndSwap(ctx, rec.Version, rec)
-	return err
+	swapped, err := c.store.CompareAndSwap(ctx, rec.Version, rec)
+	if err != nil || swapped {
+		return err
+	}
+	return c.GuardBegin(ctx, subject)
 }
 
 // reportEngaged emits [auditevent.AuditLockoutEngaged] when a committed

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 )
@@ -69,7 +70,7 @@ func TestCounter_NilReceiverIsInert(t *testing.T) {
 
 func TestCounter_FactorHelpersMapToFactorSentinels(t *testing.T) {
 	t.Parallel()
-	c, _ := newFixture(t)
+	c, clock := newFixture(t)
 	ctx := context.Background()
 
 	var got error
@@ -82,8 +83,12 @@ func TestCounter_FactorHelpersMapToFactorSentinels(t *testing.T) {
 	if err := c.Guard(ctx, "alice", testFactor); !errors.Is(err, errFactorLocked) {
 		t.Fatalf("Guard while locked = %v, want the factor's Locked sentinel", err)
 	}
+	if err := c.ResetOnSuccess(ctx, "alice", testFactor); !errors.Is(err, errFactorLocked) {
+		t.Fatalf("ResetOnSuccess while locked = %v, want the factor's Locked sentinel", err)
+	}
+	clock.advance(lockout.DurationShort + time.Second)
 	if err := c.ResetOnSuccess(ctx, "alice", testFactor); err != nil {
-		t.Fatalf("ResetOnSuccess: %v", err)
+		t.Fatalf("ResetOnSuccess after the lock expired: %v", err)
 	}
 	if err := c.Guard(ctx, "alice", testFactor); err != nil {
 		t.Fatalf("Guard after reset = %v", err)
