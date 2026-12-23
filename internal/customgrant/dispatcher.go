@@ -397,7 +397,8 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 // Scope is a subset of the client's allowed set, Audience (on both
 // the response and the bound mint) is a subset of the client's
 // registered resources. The function mutates *resp in place when a
-// value is truncated so the caller writes the validated shape. A
+// value is truncated or an audience canonicalised, so the caller writes
+// the validated shape. A
 // response that issues no access token of this OP
 // ([Response.IssuesAccessToken] false) skips the Scope / Audience
 // checks: those name another authorization server's namespace.
@@ -417,6 +418,7 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	if !resourceindicator.SubsetLabel(resp.Audience, client.Resources) {
 		return ErrAudienceNotAllowed
 	}
+	resp.Audience = canonicalAudience(resp.Audience)
 	return nil
 }
 
@@ -458,7 +460,20 @@ func (d *Dispatcher) validateBoundAccessToken(client *store.Client, resp *Respon
 	if !resourceindicator.SubsetLabel(resp.BoundAccessToken.Audience, client.Resources) {
 		return ErrAudienceNotAllowed
 	}
+	resp.BoundAccessToken.Audience = canonicalAudience(resp.BoundAccessToken.Audience)
 	return nil
+}
+
+// canonicalAudience returns audience in the form the built-in grants issue,
+// each label once. The handler's slice is left untouched.
+func canonicalAudience(audience []string) []string {
+	var out []string
+	for _, label := range audience {
+		if label = resourceindicator.NormalizeLabel(label); !slices.Contains(out, label) {
+			out = append(out, label)
+		}
+	}
+	return out
 }
 
 // formPolicy is a [ParamPolicy] indexed for per-request lookups.
