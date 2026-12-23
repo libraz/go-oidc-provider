@@ -302,8 +302,13 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 		// session cookie is deliberately left in place for the same
 		// reason admitSessionLookup leaves it: it is the only handle the
 		// browser has for retrying the logout the OP just failed.
+		// The confirmation cookie stays too, so the same form can be sent
+		// again.
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return
+	}
+	if _, err := r.Cookie(cookie.LogoutCSRFProfile.Name); err == nil {
+		cookie.ClearOn(w, cookie.LogoutCSRFProfile)
 	}
 	emitResponse(w, r, deps, f)
 }
@@ -368,7 +373,6 @@ func enforceCSRFGate(w http.ResponseWriter, r *http.Request, deps Deps, f flow) 
 		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
 		return false
 	}
-	cookie.ClearOn(w, cookie.LogoutCSRFProfile)
 	return true
 }
 

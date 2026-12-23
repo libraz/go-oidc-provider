@@ -210,3 +210,46 @@ func TestHandler_GroupOnlyCurrentScopeLeavesSiblings(t *testing.T) {
 		t.Errorf("session.destroyed emitted for %s", ev.SessionID)
 	}
 }
+
+// TestHandler_FailedLogoutKeepsTheConfirmation re-submits the same form
+// after a 503, and clears the confirmation once the logout succeeds.
+func TestHandler_FailedLogoutKeepsTheConfirmation(t *testing.T) {
+	t.Parallel()
+
+	var fault *deleteFaultSessionStore
+	h := newHarness(t, withSessionStoreWrapper(func(s store.SessionStore) store.SessionStore {
+		fault = &deleteFaultSessionStore{SessionStore: s}
+		return fault
+	}))
+	sessionCookie, sessionID := h.issueSession(t)
+	page := h.doGET(t, url.Values{}, sessionCookie)
+	token := readConfirmCookie(page)
+	form := url.Values{}
+	for _, m := range hiddenFieldRE.FindAllStringSubmatch(readBody(t, page), -1) {
+		form.Set(m[1], m[2])
+	}
+	clearsConfirmation := func(resp *http.Response) bool {
+		for _, c := range resp.Cookies() {
+			if c.Name == cookie.LogoutCSRFProfile.Name && c.MaxAge < 0 {
+				return true
+			}
+		}
+		return false
+	}
+
+	fault.arm(context.DeadlineExceeded)
+	failed := postConfirmation(h, form, token, sessionCookie)
+	failed.Body.Close()
+	if failed.StatusCode != http.StatusServiceUnavailable || clearsConfirmation(failed) {
+		t.Fatalf("status=%d cookies=%v, want 503 with the confirmation cookie kept", failed.StatusCode, failed.Cookies())
+	}
+	fault.arm(nil)
+	done := postConfirmation(h, form, token, sessionCookie)
+	defer done.Body.Close()
+	if done.StatusCode != http.StatusOK || !clearsConfirmation(done) {
+		t.Errorf("status=%d cookies=%v, want 200 with the confirmation cookie cleared", done.StatusCode, done.Cookies())
+	}
+	if sessionLive(t, h, sessionID) {
+		t.Error("session is live after the repeated confirmation")
+	}
+}
