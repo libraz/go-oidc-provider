@@ -60,6 +60,10 @@ func WriteOAuthError(w http.ResponseWriter, status int, code, description string
 	_ = httpx.WriteError(w, status, code, description)
 }
 
+// BasicChallenge is the WWW-Authenticate value sent with invalid_client to
+// a request that used the Authorization header (RFC 6749 §5.2).
+const BasicChallenge = `Basic realm="oidc"`
+
 // WriteInvalidClient is the dedicated 401 path for the "invalid_client"
 // code. Per RFC 6749 §5.2 a request that authenticated via HTTP Basic
 // MUST receive a WWW-Authenticate challenge so RP libraries that follow
@@ -68,7 +72,7 @@ func WriteOAuthError(w http.ResponseWriter, status int, code, description string
 // handlers.
 func WriteInvalidClient(w http.ResponseWriter, basic bool, description string) {
 	if basic {
-		w.Header().Set("WWW-Authenticate", `Basic realm="oidc"`)
+		w.Header().Set("WWW-Authenticate", BasicChallenge)
 	}
 	WriteOAuthError(w, http.StatusUnauthorized, ErrInvalidClient, description)
 }

@@ -376,6 +376,6 @@ func RequireConfidentialClient(
 	if onFailure != nil {
 		onFailure(creds, clientauth.ErrCredentialsInvalid)
 	}
-	WriteInvalidClient(w, false, description)
+	WriteInvalidClient(w, creds != nil && creds.Method == clientauth.MethodSecretBasic, description)
 	return false
 }

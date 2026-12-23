@@ -202,7 +202,7 @@ func BindingLabel(dpopJKT, mtlsThumbprint string) string {
 // appear in the client's registered Resources allowlist
 // ([resourceindicator.Contains], so historical registrations that
 // pre-date canonicalisation still match). The issuance pipeline honours
-// a single audience entry, so more than one non-empty value is rejected
+// a single audience entry, so more than one distinct resource is rejected
 // with invalid_target rather than silently truncated; endpointName
 // completes that message ("... are not supported on the <endpointName>").
 // It writes the response and returns false on rejection.
@@ -233,7 +233,9 @@ func ParseSingleResource(
 				"resource is not registered for this client")
 			return nil, false
 		}
-		out = append(out, canonical)
+		if !slices.Contains(out, canonical) {
+			out = append(out, canonical)
+		}
 	}
 	if len(out) > 1 {
 		WriteOAuthError(w, http.StatusBadRequest, ErrInvalidTarget,
