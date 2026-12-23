@@ -159,7 +159,7 @@ op.WithProfile(profile.OIDCCore)      // confidential client の PKCE を任意�
 | アダプタ | モジュール | 用途 |
 |---|---|---|
 | `inmem` | main module | 開発・テスト向けのリファレンス実装。 |
-| `sql` | 別モジュール | SQLite / MySQL 8.0+ / PostgreSQL 14+ 向けの `database/sql` アダプタ。エンジンごとのリファレンス DDL と、リリースごとの migration ファイル（`Store.Migrations()` または `op-schema export`）を同梱。 |
+| `sql` | 別モジュール | SQLite / MySQL 8.0.20+ / PostgreSQL 14+ 向けの `database/sql` アダプタ。エンジンごとのリファレンス DDL と、リリースごとの migration ファイル（`Store.Migrations()` または `op-schema export`）を同梱。 |
 | `redis` | 別モジュール | 揮発性サブストア専用。TLS と AUTH が無いと起動を拒否する。 |
 | `dynamodb` | 別モジュール | サブストアごとに 1 テーブル、トランザクション対応。 |
 | `composite` | main module | ホット/コールドの振り分け役。永続サブストアと揮発性サブストアを別々のバックエンドへ。 |
@@ -170,7 +170,7 @@ op.WithProfile(profile.OIDCCore)      // confidential client の PKCE を任意�
 
 ## サンプル
 
-[`examples/`](examples/README.md) に動作デモが 50 本あります。オプションや機能 1 つにつき 1 本という構成で、それぞれがドキュメントサイトの [ユースケースページ](https://go-oidc-provider.libraz.net/ja/use-cases/) に対応します。
+[`examples/`](examples/README.md) に動作デモが 51 本あります。オプションや機能 1 つにつき 1 本という構成で、それぞれがドキュメントサイトの [ユースケースページ](https://go-oidc-provider.libraz.net/ja/use-cases/) に対応します。
 
 ```sh
 (cd examples/01-minimal && GOWORK=off go run -tags example .)
