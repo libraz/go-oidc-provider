@@ -99,6 +99,7 @@ func ValidateClientMetadataDocument(raw []byte, documentURL string, opts Metadat
 	if err := applyMetadataDocumentRules(&m, opts); err != nil {
 		return nil, err
 	}
+	m = leaveOutUnasked(m, opts.JWEPolicy, profile)
 	canonical, err := validatePolicy(
 		m,
 		m.GrantTypes,

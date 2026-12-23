@@ -116,6 +116,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
+	metadata = leaveOutUnasked(metadata, deps.JWEPolicy, deps.profilePolicy())
 	if err := validateGrantOffer(metadata.GrantTypes, deps.AllowedGrantTypes); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return

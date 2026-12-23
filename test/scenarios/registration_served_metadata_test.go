@@ -1,6 +1,6 @@
 package scenarios_test
 
-// Catalog: test/scenarios/catalog/dynamic_registration.yaml (DCR-VAL-15, DCR-VAL-16)
+// Catalog: test/scenarios/catalog/dynamic_registration.yaml (DCR-VAL-15, DCR-VAL-16, DCR-VAL-18)
 //          test/scenarios/catalog/registration_management.yaml (RM-PUT-19)
 
 import (
@@ -55,7 +55,8 @@ func rsaClientJWKS(key *rsa.PublicKey) map[string]any {
 }
 
 // TestScenario_DCR_VAL_15_AlgMembersFollowDiscovery registers every alg member
-// at OPs with different features: accepted exactly when discovery lists it.
+// at OPs with different features: accepted exactly when discovery lists it, but
+// one for request objects is left out instead of refused.
 //
 // Spec: RFC 7591 §2 / RFC 8414 §2.
 func TestScenario_DCR_VAL_15_AlgMembersFollowDiscovery(t *testing.T) {
@@ -100,6 +101,13 @@ func TestScenario_DCR_VAL_15_AlgMembersFollowDiscovery(t *testing.T) {
 			if advertised {
 				if resp.StatusCode != http.StatusCreated {
 					t.Errorf("%s: %s is advertised, registration = %d %v", name, member, resp.StatusCode, body)
+				}
+				continue
+			}
+			if strings.HasPrefix(member, "request_object_") {
+				// Declares what the client would send, so it is left out.
+				if _, reported := body[member]; resp.StatusCode != http.StatusCreated || reported {
+					t.Errorf("%s: %s is not advertised, registration = %d %v; want 201 without it", name, member, resp.StatusCode, body)
 				}
 				continue
 			}
@@ -160,6 +168,44 @@ func TestScenario_DCR_VAL_16_GrantsFollowTheOP(t *testing.T) {
 	}
 }
 
+// TestScenario_DCR_VAL_18_MembersWithoutEffect registers members the OP does
+// not implement, or that name their own default: accepted, not stored, and
+// absent from the response.
+//
+// Spec: RFC 7591 §2 / §3.2.1.
+func TestScenario_DCR_VAL_18_MembersWithoutEffect(t *testing.T) {
+	t.Parallel()
+
+	f := newDCRFixture(t)
+	members := map[string]any{
+		"frontchannel_logout_uri": "https://rp.test.invalid/frontchannel", "response_modes": []string{"query"},
+		"userinfo_signed_response_alg": "none", "contacts": []string{},
+		"tls_client_certificate_bound_access_tokens": false,
+	}
+	sent := maps.Clone(members)
+	sent["redirect_uris"] = []string{"https://rp.test.invalid/cb"}
+	id, _, _, body := f.register(t, sent)
+	for member := range members {
+		if got, reported := body[member]; reported {
+			t.Errorf("%s = %v in the response, want it left out", member, got)
+		}
+	}
+	record, err := f.tk.Store.GetClient(t.Context(), id)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	if record.UserInfoSignedResponseAlg != "" || len(record.Contacts) != 0 {
+		t.Errorf("stored userinfo_signed_response_alg = %q, contacts = %v; want neither", record.UserInfoSignedResponseAlg, record.Contacts)
+	}
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatalf("marshal record: %v", err)
+	}
+	if strings.Contains(strings.ToLower(string(raw)), "frontchannel") {
+		t.Errorf("the record holds the front-channel logout URI: %s", raw)
+	}
+}
+
 // TestScenario_RM_PUT_19_ClientOutlivesAGrant manages a client after its OP
 // dropped the grant and the features the client was registered with.
 //
@@ -174,7 +220,7 @@ func TestScenario_RM_PUT_19_ClientOutlivesAGrant(t *testing.T) {
 	created := rmRegisterClient(t, tk, map[string]any{
 		"redirect_uris": []string{"https://rp.test.invalid/cb"}, "jwks": rsaClientJWKS(&newRSAKey(t).PublicKey),
 		"grant_types":                     []string{"authorization_code"},
-		"id_token_encrypted_response_alg": "RSA-OAEP-256", "id_token_encrypted_response_enc": "A256GCM",
+		"userinfo_encrypted_response_alg": "RSA-OAEP-256", "userinfo_encrypted_response_enc": "A256GCM",
 		"introspection_signed_response_alg": "ES256",
 	})
 	base := withoutLoginOver(t, tk.Store, op.WithGrants(grant.ClientCredentials), op.WithDynamicRegistration(op.DynamicRegistration{}))
@@ -196,9 +242,8 @@ func TestScenario_RM_PUT_19_ClientOutlivesAGrant(t *testing.T) {
 		delete(stored, member)
 	}
 	for member, change := range map[string]map[string]any{
-		"grant_types":                     {"grant_types": []string{"authorization_code", "refresh_token"}},
-		"userinfo_encrypted_response_alg": {"userinfo_encrypted_response_alg": "RSA-OAEP-256", "userinfo_encrypted_response_enc": "A256GCM"},
-		"userinfo_signed_response_alg":    {"userinfo_signed_response_alg": "ES256"},
+		"grant_types":                          {"grant_types": []string{"authorization_code", "client_credentials"}},
+		"authorization_encrypted_response_alg": {"authorization_encrypted_response_alg": "RSA-OAEP-256", "authorization_encrypted_response_enc": "A256GCM"},
 	} {
 		changed := maps.Clone(stored)
 		maps.Copy(changed, change)
@@ -209,6 +254,14 @@ func TestScenario_RM_PUT_19_ClientOutlivesAGrant(t *testing.T) {
 	status, updated := do(http.MethodPut, stored)
 	if status != http.StatusOK {
 		t.Fatalf("PUT as stored = %d %v, want 200", status, updated)
+	}
+	if rotated, _ := updated["registration_access_token"].(string); rotated != "" {
+		rat = rotated
+	}
+	stored["grant_types"], stored["request_object_signing_alg"] = []string{"authorization_code", "refresh_token"}, "RS256"
+	status, updated = do(http.MethodPut, stored)
+	if grants, _ := updated["grant_types"].([]any); status != http.StatusOK || len(grants) != 1 || updated["request_object_signing_alg"] != nil {
+		t.Fatalf("PUT adding refresh_token and request_object_signing_alg = %d %v, want 200 without them", status, updated)
 	}
 	if rotated, _ := updated["registration_access_token"].(string); rotated != "" {
 		rat = rotated

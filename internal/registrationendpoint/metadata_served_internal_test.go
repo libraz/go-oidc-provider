@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/discovery"
+	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
 // unservedElsewhere names the alg members servedMembers does not hold.
@@ -140,5 +141,36 @@ func TestValidateGrantOffer(t *testing.T) {
 		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+func TestLeaveOutUnasked(t *testing.T) {
+	t.Parallel()
+	bare := &discovery.Document{GrantTypesSupported: []string{"authorization_code"}}
+	full := &discovery.Document{GrantTypesSupported: []string{"authorization_code", "refresh_token"}, RequestObjectSigningAlgValuesSupported: []string{"ES256"}}
+	sent := ClientMetadata{
+		GrantTypes: []string{"authorization_code", "refresh_token"}, RequestObjectSigningAlg: "RS256",
+		RequestObjectEncryptionAlg: "RSA-OAEP-256", RequestObjectEncryptionEnc: "A256GCM", UserInfoEncryptedResponseAlg: "RSA-OAEP-256",
+	}
+	left := ClientMetadata{GrantTypes: []string{"authorization_code"}, UserInfoEncryptedResponseAlg: "RSA-OAEP-256"}
+	unsigned := ClientMetadata{RequestObjectSigningAlg: "none", RequestObjectEncryptionAlg: "RSA1_5", RequestObjectEncryptionEnc: "A256GCM"}
+	alone := ClientMetadata{GrantTypes: []string{"refresh_token"}}
+	for name, tc := range map[string]struct {
+		sent    ClientMetadata
+		profile profilePolicy
+		want    ClientMetadata
+	}{
+		"not served":          {sent, profilePolicy{discovery: bare}, left},
+		"served":              {sent, profilePolicy{discovery: full}, sent},
+		"stored":              {sent, profilePolicy{discovery: bare, stored: &sent}, sent},
+		"admitted nowhere":    {unsigned, profilePolicy{discovery: bare}, unsigned},
+		"refresh_token alone": {alone, profilePolicy{discovery: bare}, alone},
+	} {
+		if got := leaveOutUnasked(tc.sent, jose.JWEPolicy{}, tc.profile); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %+v, want %+v", name, got, tc.want)
+		}
+	}
+	if len(sent.GrantTypes) != 2 {
+		t.Error("the caller's grant_types were changed")
 	}
 }

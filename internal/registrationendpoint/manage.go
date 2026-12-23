@@ -111,7 +111,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	canonical, err := validatePolicy(
-		metadata,
+		leaveOutUnasked(metadata, deps.JWEPolicy, policy),
 		withStored(deps.AllowedGrantTypes, existing.GrantTypes),
 		deps.AllowedResponseTypes,
 		ratAllowedScopes(rat), // immutable IAT ceiling; empty legacy RAT means unrestricted.

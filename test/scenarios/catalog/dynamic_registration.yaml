@@ -531,7 +531,9 @@ rows:
       discovery document lists values for its feature. Otherwise the
       registration is refused with invalid_client_metadata naming the
       member; it is never dropped. The response fills in no default for
-      such a member either.
+      such a member either. An algorithm of request objects that no
+      endpoint takes is left out instead: it only declares what the client
+      would send.
     status: active
 
   - id: DCR-VAL-16
@@ -543,6 +545,27 @@ rows:
       authorization_code a registration that names no grant_types is
       refused too, and the description says that the OP offers no grant a
       registered client can use.
+    status: active
+
+  - id: DCR-VAL-17
+    severity: P1
+    spec: RFC 7591 §3.2.1
+    behaviour: |
+      A client that names refresh_token beside another grant, or an
+      algorithm of request objects, registers at an OP that offers
+      neither. The members are left out, and the response shows what the
+      client got and can be sent back as an update.
+    status: active
+
+  - id: DCR-VAL-18
+    severity: P2
+    spec: RFC 7591 §2 / §3.2.1
+    behaviour: |
+      frontchannel_logout_uri and response_modes, which the OP does not
+      implement, and members that name their default
+      (userinfo_signed_response_alg none, an empty contacts list,
+      tls_client_certificate_bound_access_tokens false) are accepted, not
+      stored and absent from the response.
     status: active
 
   - id: DCR-ERR-01

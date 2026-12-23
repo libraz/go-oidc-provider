@@ -220,7 +220,8 @@ rows:
       A client registered before the OP dropped a grant or a feature can
       still be read, updated with its stored values and deleted. An update
       that adds or changes a member the OP no longer serves is refused with
-      invalid_client_metadata.
+      invalid_client_metadata, except for those a registration leaves out
+      (DCR-VAL-17).
     status: active
 
   - id: RM-DEL-01
