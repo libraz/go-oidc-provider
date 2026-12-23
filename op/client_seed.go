@@ -514,6 +514,13 @@ func (c ConfidentialClient) seed() (store.Client, error) {
 // each from a public-member allowlist, and returns the bytes ready to
 // embed here. Symmetric and unsupported key types are rejected.
 //
+// RFC 10070 §4 requires the issuer identifier to be the only audience of a
+// client assertion, and the FAPI 2.0 profiles enforce this. Other
+// configurations also accept the token endpoint URL, the endpoint's own URL
+// at PAR and CIBA, and an array containing an accepted value, so that
+// existing clients keep working. New clients should send the issuer as a
+// single string.
+//
 //	pub, err := op.LoadPublicJWKS("conformance/keys/fapi-client.jwks.json")
 //	if err != nil { ... }
 //	op.WithStaticClients(
