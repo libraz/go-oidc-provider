@@ -8,7 +8,6 @@ import (
 	databasesql "database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +15,7 @@ import (
 	mysqldriver "github.com/go-sql-driver/mysql"
 	mysqlmod "github.com/testcontainers/testcontainers-go/modules/mysql"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
@@ -84,12 +84,7 @@ func newMySQLDBFactory(t *testing.T, clientFoundRows bool, opts ...func(*mysqldr
 		mysqlmod.WithPassword("oidcpw"),
 		mysqlmod.WithDatabase("oidc_admin"),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("mysql container required for release contract: %v", err)
-		}
-		t.Skipf("mysql container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "mysql", err)
 	t.Cleanup(func() {
 		_ = ctr.Terminate(context.Background())
 	})

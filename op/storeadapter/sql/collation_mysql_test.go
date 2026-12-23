@@ -7,13 +7,13 @@ import (
 	"context"
 	databasesql "database/sql"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	mysqlmod "github.com/testcontainers/testcontainers-go/modules/mysql"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
@@ -36,12 +36,7 @@ func TestMySQL_UsernameCollation(t *testing.T) {
 		mysqlmod.WithPassword("oidcpw"),
 		mysqlmod.WithDatabase("oidc_admin"),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("mysql container required for release contract: %v", err)
-		}
-		t.Skipf("mysql container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "mysql", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	adminDSN, err := ctr.ConnectionString(ctx, "parseTime=true", "multiStatements=true")
@@ -214,12 +209,7 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 		mysqlmod.WithPassword("oidcpw"),
 		mysqlmod.WithDatabase("oidc_admin"),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("mysql container required for release contract: %v", err)
-		}
-		t.Skipf("mysql container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "mysql", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	adminDSN, err := ctr.ConnectionString(ctx, "parseTime=true", "multiStatements=true")

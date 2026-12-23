@@ -13,6 +13,7 @@ import (
 	redismod "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -39,9 +40,7 @@ func TestSessionStore_Save_ChooserGroupKeyGetsTTL(t *testing.T) {
 			wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	endpoint, err := ctr.Endpoint(ctx, "")
@@ -103,9 +102,7 @@ func TestSessionStore_Save_ChooserGroupTTLNeverShrinks(t *testing.T) {
 			wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	endpoint, err := ctr.Endpoint(ctx, "")
@@ -186,9 +183,7 @@ func TestSessionStore_Touch_ExtendsChooserGroupTTL(t *testing.T) {
 			wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	endpoint, err := ctr.Endpoint(ctx, "")

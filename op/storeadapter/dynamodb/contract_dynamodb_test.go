@@ -5,7 +5,6 @@ package oidcdynamo_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	dynamodbmod "github.com/testcontainers/testcontainers-go/modules/dynamodb"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
 	oidcdynamo "github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb"
@@ -44,12 +44,7 @@ func newEmulatorClient(t *testing.T) *awsdynamodb.Client {
 	ctx := context.Background()
 
 	ctr, err := dynamodbmod.Run(ctx, dynamoImage)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("dynamodb-local container required for release contract: %v", err)
-		}
-		t.Skipf("dynamodb-local container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "dynamodb-local", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 
 	endpoint, err := ctr.ConnectionString(ctx)

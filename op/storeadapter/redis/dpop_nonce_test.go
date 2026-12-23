@@ -5,7 +5,6 @@ package oidcredis_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	redismod "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op"
 	oidcredis "github.com/libraz/go-oidc-provider/op/storeadapter/redis"
 )
@@ -36,12 +36,7 @@ func newNonceRig(t *testing.T) *nonceRig {
 		testcontainers.WithCmdArgs("--requirepass", pw),
 		testcontainers.WithWaitStrategy(wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second)),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("redis container required for release contract: %v", err)
-		}
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 	endpoint, err := ctr.Endpoint(context.Background(), "")
 	if err != nil {

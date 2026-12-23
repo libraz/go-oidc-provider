@@ -5,7 +5,6 @@ package oidcredis_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	redismod "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
 	oidcredis "github.com/libraz/go-oidc-provider/op/storeadapter/redis"
 )
@@ -62,12 +62,7 @@ func newRedisFactory(t *testing.T) contract.Factory {
 				WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("redis container required for release contract: %v", err)
-		}
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() {
 		_ = ctr.Terminate(context.Background())
 	})

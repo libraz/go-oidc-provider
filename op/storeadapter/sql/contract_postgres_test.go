@@ -7,7 +7,6 @@ import (
 	databasesql "database/sql"
 	"fmt"
 	"net/url"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	postgresmod "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
@@ -80,12 +80,7 @@ func newPostgresDBFactory(t *testing.T, opts ...func(dsn string) string) func(*t
 				WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("postgres container required for release contract: %v", err)
-		}
-		t.Skipf("postgres container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "postgres", err)
 	t.Cleanup(func() {
 		_ = ctr.Terminate(context.Background())
 	})

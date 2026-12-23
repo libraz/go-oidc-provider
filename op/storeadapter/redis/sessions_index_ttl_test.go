@@ -6,7 +6,6 @@ package oidcredis
 import (
 	"context"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	redismod "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -31,12 +31,7 @@ func TestSessionStore_Save_IndexesOutliveTheSession(t *testing.T) {
 			wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second),
 		),
 	)
-	if err != nil {
-		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
-			t.Fatalf("redis container unavailable: %v", err)
-		}
-		t.Skipf("redis container unavailable (Docker not running?): %v", err)
-	}
+	container.Require(t, "redis", err)
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
 	endpoint, err := ctr.Endpoint(ctx, "")
 	if err != nil {
