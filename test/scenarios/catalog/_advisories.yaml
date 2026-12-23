@@ -107,6 +107,53 @@ advisories:
       registration and TestRequest_Validate_LoopbackWildcardRejectsUserinfoSmuggling
       at /authorize.
 
+  - id: GHSA-8ww5-r5jp-fv6r
+    severity: P1
+    source: https://github.com/element-hq/matrix-authentication-service/security/advisories/GHSA-8ww5-r5jp-fv6r
+    threat: T-01
+    status: covered
+    notes: |
+      A redirect_uri with a script scheme ran in the browser on the
+      authorization server's origin. Structural property: a target the browser
+      would execute is refused on an OP page in every response mode, even when
+      the client store lists it. Pinned by
+      TestAuthorize_ScriptRedirectTargetIsNeverRendered; dynamic registration
+      refuses such a scheme as well.
+  - id: GHSA-gp2m-377p-m4j3
+    severity: P1
+    source: https://github.com/authlib/authlib/security/advisories/GHSA-gp2m-377p-m4j3
+    threat: T-01
+    status: covered
+    notes: |
+      A redirect_uri with a script scheme ran in the browser on the
+      authorization server's origin. Structural property: a target the browser
+      would execute is refused on an OP page in every response mode, even when
+      the client store lists it. Pinned by
+      TestAuthorize_ScriptRedirectTargetIsNeverRendered; same class as
+      GHSA-8ww5-r5jp-fv6r.
+  - id: GHSA-v7p7-787j-8hcm
+    severity: P1
+    source: https://github.com/doorkeeper-gem/doorkeeper/security/advisories/GHSA-v7p7-787j-8hcm
+    threat: T-01
+    status: covered
+    notes: |
+      A redirect_uri with a script scheme ran in the browser on the
+      authorization server's origin. Structural property: a target the browser
+      would execute is refused on an OP page in every response mode, even when
+      the client store lists it. Pinned by
+      TestAuthorize_ScriptRedirectTargetIsNeverRendered; same class as
+      GHSA-8ww5-r5jp-fv6r.
+  - id: CVE-2026-137431
+    severity: P2
+    source: https://github.com/advisories/GHSA-5mx3-mc8q-38c9
+    threat: T-01
+    status: covered
+    notes: |
+      A deny list of response parameters in redirect_uri was bypassed by
+      prefixing the name with "?". This OP keeps no deny list: a redirect_uri
+      registered with a query matches only byte for byte. Pinned by
+      TestRequest_Validate_RegisteredQueryAdmitsNoExtraParameter. Aliases:
+      GHSA-5mx3-mc8q-38c9.
   # --- T-02 State / nonce / PKCE required ---------------------------
   - id: CVE-2024-10318
     severity: P0
@@ -291,6 +338,27 @@ advisories:
       verification accepted tokens for another resource server. Pinned by
       the same op/rs audience tests.
 
+  - id: CVE-2026-141587
+    severity: P2
+    source: https://github.com/advisories/GHSA-v2wj-h3rv-r3cx
+    threat: T-04
+    status: covered
+    notes: |
+      A multi-issuer JWT verifier selected the key by one reading of iss and
+      exposed another, because one decoder folds member-name case and the
+      other does not. Structural property: the issuer that selects the key and
+      the iss handed to the JWT bearer resolver come from the same exact-name
+      member. Pinned by TestVerify_IssuerIsReadByExactName. Aliases:
+      GHSA-v2wj-h3rv-r3cx.
+  - id: CVE-2026-19194
+    severity: P2
+    source: https://github.com/advisories/GHSA-qj95-qjqr-92xf
+    threat: T-04
+    status: covered
+    notes: |
+      Same class as CVE-2026-141587: two readings of iss in one verifier.
+      Pinned by TestVerify_IssuerIsReadByExactName. Aliases:
+      GHSA-qj95-qjqr-92xf.
   # --- T-05 Algorithm downgrade -------------------------------------
   - id: CVE-2015-2951
     severity: P0
@@ -1661,6 +1729,16 @@ advisories:
       TestAdvisory_BodyClientIDMismatchAcrossGrantsAndEndpoints across
       refresh_token, client_credentials, PAR, introspection and revocation.
 
+  - id: CVE-2026-125931
+    severity: P1
+    source: https://github.com/advisories/GHSA-fj83-xvpj-3hjr
+    threat: T-13
+    status: covered
+    notes: |
+      An approval step granted scopes beyond the authorization request.
+      Structural property: a custom interaction cannot approve a scope the
+      request did not carry; the attempt ends and nothing is recorded. Pinned
+      by TestInteractionScope_BoundedByRequest. Aliases: GHSA-fj83-xvpj-3hjr.
   # --- T-14 TLS / mTLS boundary ------------------------------------
   - id: GHSA-2ffq-g2xg-c22p
     severity: P2
@@ -1971,6 +2049,39 @@ advisories:
       Aliases: GHSA-gfrc-g87h-7h5w.
       The mitigation belongs to the embedder. Reviewed and excluded.
 
+  - id: CVE-2026-137560
+    severity: P1
+    source: https://github.com/advisories/GHSA-9q9p-8vpf-7266
+    threat: T-16
+    status: covered
+    notes: |
+      Verification with a client-supplied RSA key of unbounded modulus size
+      exhausts CPU. Structural property: registration refuses an RSA
+      credential or attestation key above the modulus limit, login refuses a
+      stored one before verifying, and a JWK Set drops an oversized RSA
+      member. Pinned by TestFinishRegistration_BoundsCredentialKey and
+      TestDecodeJWKSet_DropsOversizedRSAKey. Same class as CVE-2026-151776 and
+      CVE-2026-156512. Aliases: GHSA-9q9p-8vpf-7266.
+  - id: GHSA-h69j-mjwp-pxw5
+    severity: P1
+    source: https://github.com/sebadob/rauthy/security/advisories/GHSA-h69j-mjwp-pxw5
+    threat: T-16
+    status: covered
+    notes: |
+      A discoverable passkey login established a session for a disabled
+      account that the password path refused. Structural property: no factor
+      completes a sign-in for a subject the user store does not report. Pinned
+      by TestActiveSubject_EveryFactor.
+  - id: GHSA-pm4w-cq4x-rv8q
+    severity: P2
+    source: https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-pm4w-cq4x-rv8q
+    threat: T-16
+    status: covered
+    notes: |
+      A passkey ceremony told accounts with a passkey from accounts without
+      one. Structural property: a passwordless prompt and its refusal are the
+      same whoever login_hint or the user handle names. Pinned by
+      TestPasskeyPrompt_DoesNotTellWhoIsEnrolled.
   # --- T-17 email-OTP -----------------------------------------------
   - id: CVE-2026-22751
     severity: P2
@@ -2074,6 +2185,28 @@ advisories:
       the latest — rather than being reclaimable early.
       Aliases: none known at scan time.
 
+  - id: GHSA-qqfr-626g-64rp
+    severity: P1
+    source: https://github.com/DuendeSoftware/products/security/advisories/GHSA-qqfr-626g-64rp
+    threat: T-19
+    status: covered
+    notes: |
+      A DPoP proof validator took key material from the x5c chain of the
+      proof's jwk. Structural property: the proof is verified with, and the
+      thumbprint computed from, the members of the jwk itself; an x5c chain
+      never substitutes either. Pinned by
+      TestVerify_JWKCertificateChainNeverSubstitutesTheKey.
+  - id: GHSA-rhcf-m7hh-vpm7
+    severity: P1
+    source: https://github.com/DuendeSoftware/products/security/advisories/GHSA-rhcf-m7hh-vpm7
+    threat: T-19
+    status: covered
+    notes: |
+      Same class as GHSA-qqfr-626g-64rp: the verification key and the
+      thumbprint of a DPoP proof could come from different members. Structural
+      property: the proof is verified with, and the thumbprint computed from,
+      the members of the jwk itself; an x5c chain never substitutes either.
+      Pinned by TestVerify_JWKCertificateChainNeverSubstitutesTheKey.
   # --- T-20 PKCE Downgrade / input quality ---------------------------
   - id: CVE-2026-26247
     severity: P1
@@ -2236,6 +2369,36 @@ advisories:
       prompt to show the client and scopes from FindByUserCode. Embedder-
       owned. Reviewed and excluded.
 
+  - id: GHSA-vrfp-679c-xc3x
+    severity: P1
+    source: https://github.com/pocket-id/pocket-id/security/advisories/GHSA-vrfp-679c-xc3x
+    threat: T-22
+    status: out-of-scope
+    out_of_scope_reason: |
+      A device code could be approved by a cross-site request. This OP exposes
+      no approval page: the embedder owns it, and the
+      devicecodekit.ApproveUserCode contract requires a CSRF-checked
+      state-changing request. The mitigation belongs to the embedder. Reviewed
+      and excluded.
+  - id: CVE-2026-123545
+    severity: P1
+    source: https://github.com/advisories/GHSA-545c-rm35-2jj2
+    threat: T-22
+    status: out-of-scope
+    out_of_scope_reason: |
+      Cross-site approval of a device code, the same boundary as
+      GHSA-vrfp-679c-xc3x: the approval page and its CSRF check are
+      embedder-owned. Aliases: GHSA-545c-rm35-2jj2. Reviewed and excluded.
+  - id: GHSA-hhp2-g54m-r2rx
+    severity: P2
+    source: https://github.com/sebadob/rauthy/security/advisories/GHSA-hhp2-g54m-r2rx
+    threat: T-22
+    status: out-of-scope
+    out_of_scope_reason: |
+      A device grant skipped the MFA policy of the account. Device
+      verification runs no OP interaction: the embedder authenticates the user
+      and applies its own policy before calling devicecodekit.ApproveUserCode,
+      the same boundary as CVE-2026-105305. Reviewed and excluded.
   # --- T-23 Dynamic Client Registration / RAT ----------------------
   - id: CVE-2026-22752
     severity: P0

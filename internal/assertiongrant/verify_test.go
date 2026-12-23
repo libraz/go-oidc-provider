@@ -596,6 +596,9 @@ func TestVerify_TransientKeySourceOutageIsNotAnAssertionDefect(t *testing.T) {
 // TestVerify_IssuerIsReadByExactName pins that the issuer choosing the
 // keys and the iss the resolver sees are the same member: claim names are
 // case-sensitive (RFC 7519 §4), so "ISS" is an unrelated claim.
+//
+// Tracks: CVE-2026-141587, CVE-2026-19194 (a multi-issuer verifier selected
+// the key by one reading of iss and exposed another)
 func TestVerify_IssuerIsReadByExactName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

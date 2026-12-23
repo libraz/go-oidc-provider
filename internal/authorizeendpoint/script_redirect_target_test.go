@@ -14,6 +14,9 @@ import (
 // own ClientStore might return it. Every response mode must refuse the
 // request on an OP page: no redirect and no form posting to the target.
 // prompt=none makes an accepted request answer at once.
+//
+// Tracks: GHSA-8ww5-r5jp-fv6r, GHSA-gp2m-377p-m4j3, GHSA-v7p7-787j-8hcm
+// (a script-scheme redirect_uri ran on the authorization server's origin)
 func TestAuthorize_ScriptRedirectTargetIsNeverRendered(t *testing.T) {
 	t.Parallel()
 
