@@ -3,6 +3,7 @@
 package browserverify
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -47,43 +48,12 @@ func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 		"authorization_details": {`[{"type":"` + detailType + `","reference":"` + reference + `","payee":"` + payee + `"}]`},
 	}.Encode()
 
-	// innerText, unlike textContent, leaves out what the page does not show.
-	const probe = `JSON.stringify({
-  text: document.querySelector('#prompt-form').innerText,
-  headings: Array.from(document.querySelectorAll('#prompt-form h2'), (h) => h.innerText),
-  injected: document.querySelector('#injected') !== null,
-})`
-
-	type consentPage struct {
-		Text     string   `json:"text"`
-		Headings []string `json:"headings"`
-		Injected bool     `json:"injected"`
-	}
 	drive := func() (page consentPage, granted string, err error) {
 		ctx, cancel := newBrowserCtx(chrome)
 		defer cancel()
 
-		if err := chromedp.Do(ctx,
-			chromedp.Navigate(authorizeURL),
-			chromedp.WaitVisible(chromedp.CSS(`#prompt-form input[name="password"]`)),
-			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="username"]`), "demo"),
-			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="password"]`), "demo"),
-		); err != nil {
-			return page, "", fmt.Errorf("password prompt: %w", err)
-		}
-		if err := spaSubmit(ctx); err != nil {
+		if page, err = openSPAConsent(ctx, authorizeURL); err != nil {
 			return page, "", err
-		}
-		if err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#prompt-form ul.scopes`))); err != nil {
-			href, body := spaDump(ctx)
-			return page, "", fmt.Errorf("consent page: %w; at %q with body:\n%s", err, href, body)
-		}
-		raw, err := chromedp.Run(ctx, chromedp.Evaluate[string](probe))
-		if err != nil {
-			return page, "", fmt.Errorf("read the consent page: %w", err)
-		}
-		if err := json.Unmarshal([]byte(raw), &page); err != nil {
-			return page, "", fmt.Errorf("decode the consent page: %w", err)
 		}
 		if err := spaSubmit(ctx); err != nil {
 			return page, "", err
@@ -130,4 +100,93 @@ func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 	if len(details) != 1 || details[0]["type"] != detailType || details[0]["reference"] != reference || details[0]["payee"] != payee {
 		t.Errorf("granted elements = %v, want the requested one", details)
 	}
+}
+
+// The page names the host the user is returned to. A direction control in it
+// would make that host read as another one, so the bundle replaces it. The
+// walk stops at the consent page: the host does not exist.
+func TestSPAConsentShowsRedirectHost(t *testing.T) {
+	chrome := requireChrome(t)
+	executedBrowserCases.Add(1)
+
+	stop, _ := startExample(t, "../consentdetails")
+	defer stop()
+	waitForReady(t, defaultOPIssuer+"/.well-known/openid-configuration")
+
+	authorizeURL := defaultOPIssuer + "/oidc/auth?" + url.Values{
+		"client_id":             {"https://rp.example/client"},
+		"response_type":         {"code"},
+		"redirect_uri":          {"https://ex%E2%80%AEample.invalid/cb"},
+		"scope":                 {"openid profile"},
+		"state":                 {"browserverify-state"},
+		"code_challenge":        {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
+		"code_challenge_method": {"S256"},
+	}.Encode()
+
+	drive := func() (consentPage, error) {
+		ctx, cancel := newBrowserCtx(chrome)
+		defer cancel()
+		return openSPAConsent(ctx, authorizeURL)
+	}
+	page, err := drive()
+	if err != nil {
+		t.Logf("attempt 1/2 failed: %v", err)
+		page, err = drive()
+	}
+	if err != nil {
+		t.Fatalf("browser walkthrough: %v", err)
+	}
+
+	for _, want := range []string{
+		"Client information published by: rp.example",
+		"You will be returned to: ex\uFFFDample.invalid",
+	} {
+		if !strings.Contains(page.Text, want) {
+			t.Errorf("consent page does not show %q; got:\n%+q", want, page.Text)
+		}
+	}
+	if strings.Contains(page.Text, "\u202E") {
+		t.Errorf("consent page shows a raw direction control:\n%+q", page.Text)
+	}
+}
+
+type consentPage struct {
+	Text     string   `json:"text"`
+	Headings []string `json:"headings"`
+	Injected bool     `json:"injected"`
+}
+
+// openSPAConsent signs in at the bundle's password prompt and reads the
+// consent page that follows.
+func openSPAConsent(ctx context.Context, authorizeURL string) (page consentPage, err error) {
+	// innerText, unlike textContent, leaves out what the page does not show.
+	const probe = `JSON.stringify({
+  text: document.querySelector('#prompt-form').innerText,
+  headings: Array.from(document.querySelectorAll('#prompt-form h2'), (h) => h.innerText),
+  injected: document.querySelector('#injected') !== null,
+})`
+
+	if err := chromedp.Do(ctx,
+		chromedp.Navigate(authorizeURL),
+		chromedp.WaitVisible(chromedp.CSS(`#prompt-form input[name="password"]`)),
+		chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="username"]`), "demo"),
+		chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="password"]`), "demo"),
+	); err != nil {
+		return page, fmt.Errorf("password prompt: %w", err)
+	}
+	if err := spaSubmit(ctx); err != nil {
+		return page, err
+	}
+	if err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#prompt-form ul.scopes`))); err != nil {
+		href, body := spaDump(ctx)
+		return page, fmt.Errorf("consent page: %w; at %q with body:\n%s", err, href, body)
+	}
+	raw, err := chromedp.Run(ctx, chromedp.Evaluate[string](probe))
+	if err != nil {
+		return page, fmt.Errorf("read the consent page: %w", err)
+	}
+	if err := json.Unmarshal([]byte(raw), &page); err != nil {
+		return page, fmt.Errorf("decode the consent page: %w", err)
+	}
+	return page, nil
 }

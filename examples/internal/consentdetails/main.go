@@ -30,6 +30,9 @@ const (
 	issuer   = "http://127.0.0.1" + opAddr
 	clientID = "demo-rp"
 
+	// documentClientID names a client whose page shows the redirect host.
+	documentClientID = "https://rp.example/client"
+
 	demoUsername = "demo"
 	demoPassword = "demo"
 	demoSubject  = "demo-user"
@@ -66,6 +69,22 @@ func run() error {
 		TokenEndpointAuthMethod: op.AuthNone.String(),
 		PublicClient:            true,
 		Source:                  store.ClientSourceStatic,
+	}); err != nil {
+		return err
+	}
+
+	// Only a client from a metadata document gets the line that names the
+	// redirect host. The record is stored as it is, so the host can carry a
+	// direction control, which registration refuses.
+	if err := st.RegisterClient(context.Background(), &store.Client{
+		ID:                      documentClientID,
+		RedirectURIs:            []string{"https://ex%E2%80%AEample.invalid/cb"},
+		GrantTypes:              []string{"authorization_code"},
+		ResponseTypes:           []string{"code"},
+		Scopes:                  []string{"openid", "profile"},
+		TokenEndpointAuthMethod: op.AuthNone.String(),
+		PublicClient:            true,
+		Source:                  store.ClientSourceMetadataDocument,
 	}); err != nil {
 		return err
 	}
