@@ -109,7 +109,7 @@ func TestWireErrorWritesOAuthJSONEnvelope(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 			wantBody: map[string]string{
 				"error":             "invalid_request",
-				"error_description": "bad \"subject\"\nnext\tfield",
+				"error_description": "bad \"subject\" next field",
 			},
 			wantString: "invalid_request: bad \"subject\"\nnext\tfield",
 			wantHeaders: map[string]string{
@@ -120,10 +120,10 @@ func TestWireErrorWritesOAuthJSONEnvelope(t *testing.T) {
 			},
 		},
 		{
-			name:       "control characters are escaped not dropped",
+			name:       "control characters are removed",
 			err:        &wireError{code: "invalid_request", description: "a\x01b"},
 			wantStatus: http.StatusBadRequest,
-			wantBody:   map[string]string{"error": "invalid_request", "error_description": "a\x01b"},
+			wantBody:   map[string]string{"error": "invalid_request", "error_description": "ab"},
 			wantString: "invalid_request: a\x01b",
 		},
 		{
