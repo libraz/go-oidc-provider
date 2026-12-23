@@ -42,7 +42,8 @@ import (
 // public certificate and pass as that client. Prefixes that cover every
 // address only together, such as two of length 1, are not detected.
 // An empty HeaderName is rejected at the option site (omit the option to
-// disable the header path).
+// disable the header path), and so is one that is not a valid HTTP field
+// name, such as "X-Client-Cert " with a space: no request could carry it.
 //
 // Every trusted proxy MUST strip the named header from the inbound
 // request and replace it only after validating the external client
@@ -75,6 +76,9 @@ func WithMTLSProxy(p MTLSProxy) Option {
 		}
 		if p.HeaderName == "" {
 			return newConfigurationError("WithMTLSProxy: MTLSProxy.HeaderName must not be empty (omit the option to disable the header path)", nil)
+		}
+		if err := mtls.CheckHeaderName(p.HeaderName); err != nil {
+			return newConfigurationError("WithMTLSProxy: MTLSProxy.HeaderName rejected", err)
 		}
 		c.mtlsProxy = mtlsProxyState{
 			header:  p.HeaderName,

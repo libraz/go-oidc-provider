@@ -32,6 +32,17 @@
 //     presenting the bound certificate (RFC 8705 §3). The cnf of an
 //     introspection response is enforced exactly like the cnf of a JWT.
 //
+// [Config.MTLSProxy] follows the rules of [op.WithMTLSProxy], with three
+// differences:
+//
+//   - The list of trusted proxies must be given. There is no
+//     [op.WithTrustedProxies] to fall back to.
+//   - There is no counterpart of [op.WithMTLSRootCAs]. A certificate is only
+//     compared with the thumbprint in the token, never used to authenticate a
+//     client, so its chain is not checked.
+//   - X-Forwarded-Host and X-Forwarded-Proto are not read, from any peer.
+//     [Verifier.Verify] says what to restore for the DPoP htu check.
+//
 // What is not done: issuing DPoP nonces, caching introspection results,
 // and retrying a step-up challenge on the client's behalf.
 //

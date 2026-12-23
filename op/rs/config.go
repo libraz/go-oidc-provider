@@ -103,9 +103,10 @@ type Config struct {
 	// same value the OP's [op.WithMTLSProxy] takes and
 	// [op.Provider.MTLSProxy] reads back. Nil and the zero value consider
 	// only the certificate of the TLS handshake (r.TLS). [New] refuses a
-	// header without trusted proxies, trusted proxies without a header, and
-	// a list with a prefix of length 0 (0.0.0.0/0 or ::/0), under which a
-	// stolen bound token would work with the public certificate alone.
+	// header without trusted proxies, trusted proxies without a header, a
+	// header that is not a valid HTTP field name, and a list with a prefix
+	// of length 0 (0.0.0.0/0 or ::/0), under which a stolen bound token
+	// would work with the public certificate alone.
 	MTLSProxy *op.MTLSProxy
 
 	// Logger receives the in-process replay-store warning and the causes
@@ -311,18 +312,32 @@ func (c Config) validate(rule schemeRule) error {
 	default:
 		return fmt.Errorf("rs: Config.DPoP has unknown value %d", int(c.DPoP))
 	}
-	if p := c.MTLSProxy; p != nil && p.HeaderName != "" && len(p.TrustedProxies) == 0 {
-		return errors.New("rs: Config.MTLSProxy names a header but no trusted proxies; the header would be trusted from nowhere")
-	}
-	if p := c.MTLSProxy; p != nil && p.HeaderName == "" && len(p.TrustedProxies) > 0 {
-		return errors.New("rs: Config.MTLSProxy lists trusted proxies but no HeaderName; no forwarded certificate would be read")
-	}
-	if p := c.MTLSProxy; p != nil {
-		if _, err := mtls.ParseTrustedProxies(p.TrustedProxies); err != nil {
-			return fmt.Errorf("rs: Config.MTLSProxy: %w", err)
-		}
+	if err := c.validateMTLSProxy(); err != nil {
+		return err
 	}
 	return c.validateURLs(rule)
+}
+
+// validateMTLSProxy holds MTLSProxy to the rules of [op.WithMTLSProxy], the
+// zero value being what [op.Provider.MTLSProxy] returns without that option.
+func (c Config) validateMTLSProxy() error {
+	p := c.MTLSProxy
+	if p == nil || p.HeaderName == "" && len(p.TrustedProxies) == 0 {
+		return nil
+	}
+	if p.HeaderName == "" {
+		return errors.New("rs: Config.MTLSProxy lists trusted proxies but no HeaderName; no forwarded certificate would be read")
+	}
+	if len(p.TrustedProxies) == 0 {
+		return errors.New("rs: Config.MTLSProxy names a header but no trusted proxies; the header would be trusted from nowhere")
+	}
+	if err := mtls.CheckHeaderName(p.HeaderName); err != nil {
+		return fmt.Errorf("rs: Config.MTLSProxy: %w", err)
+	}
+	if _, err := mtls.ParseTrustedProxies(p.TrustedProxies); err != nil {
+		return fmt.Errorf("rs: Config.MTLSProxy: %w", err)
+	}
+	return nil
 }
 
 // validateURLs applies the outbound URL rule to every fetch target known

@@ -27,6 +27,8 @@ func TestNew_HoldsTheMTLSProxyToTheRulesOfTheOP(t *testing.T) {
 		"surrounding space":      {"X-Client-Cert", []string{" 0.0.0.0/0"}, "0.0.0.0/0"},
 		"zoned address":          {"X-Client-Cert", []string{"fe80::1%eth0"}, "zone"},
 		"list without a header":  {"", []string{"10.0.0.0/8"}, "HeaderName"},
+		"header with a space":    {"X-Client-Cert ", []string{"10.0.0.0/8"}, "HeaderName"},
+		"header with a colon":    {"X-Client-Cert:", []string{"10.0.0.0/8"}, "HeaderName"},
 		"private ranges":         {"X-Client-Cert", []string{"10.0.0.0/8", "fd00::/8"}, ""},
 		"read back from no list": {"", nil, ""},
 	} {

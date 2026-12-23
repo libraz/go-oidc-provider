@@ -134,6 +134,16 @@ func TestWithMTLSProxy_RejectsUnresolvableConfiguration(t *testing.T) {
 			"HeaderName must not be empty",
 		},
 		{
+			"header with a space after it",
+			op.WithMTLSProxy(op.MTLSProxy{HeaderName: "X-Client-Cert ", TrustedProxies: []string{"10.0.0.0/8"}}),
+			"HeaderName",
+		},
+		{
+			"header with its colon",
+			op.WithMTLSProxy(op.MTLSProxy{HeaderName: "X-Client-Cert:", TrustedProxies: []string{"10.0.0.0/8"}}),
+			"HeaderName",
+		},
+		{
 			"unparsable entry",
 			op.WithMTLSProxy(op.MTLSProxy{HeaderName: "X-Client-Cert", TrustedProxies: []string{"not-a-cidr"}}),
 			"TrustedProxies rejected",
