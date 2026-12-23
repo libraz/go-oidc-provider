@@ -48,6 +48,11 @@ func WithCookieKeys(keys ...[]byte) Option {
 // a per-step EncryptionKey overrides the global value when present
 // (more-specific-wins). Retain previous keys until every persisted
 // TOTP record has been re-sealed under the active key.
+//
+// Without the authorization_code grant [New] fails with
+// [ErrAuthorizationCodeGrantRequired], unless the
+// [LoginFlow] serves as the claim source of another grant.
+//
 // Stable since v1.0.
 func WithMFAEncryptionKeys(keys ...[]byte) Option {
 	return optionFunc(func(c *config) error {
@@ -72,6 +77,7 @@ func WithMFAEncryptionKeys(keys ...[]byte) Option {
 			cp[i] = b
 		}
 		c.mfaEncryptionKeys = cp
+		c.recordNeedsAuthorizationCode("WithMFAEncryptionKeys")
 		return nil
 	})
 }
@@ -179,6 +185,9 @@ func WithScope(s Scope) Option {
 // force / risk-counter feed; general audit events are emitted by the
 // library to slog and observers MUST NOT duplicate them here.
 //
+// Without the authorization_code grant [New] fails with
+// [ErrAuthorizationCodeGrantRequired].
+//
 // Stable since v1.5.
 func WithLoginAttemptObserver(o LoginAttemptObserver) Option {
 	return optionFunc(func(c *config) error {
@@ -186,6 +195,7 @@ func WithLoginAttemptObserver(o LoginAttemptObserver) Option {
 			return newConfigurationError("WithLoginAttemptObserver received nil LoginAttemptObserver", nil)
 		}
 		c.loginObservers = append(c.loginObservers, o)
+		c.recordNeedsAuthorizationCode("WithLoginAttemptObserver")
 		return nil
 	})
 }
@@ -213,7 +223,7 @@ func WithInteractions(i ...Interaction) Option {
 			}
 		}
 		c.interactions = append(c.interactions, i...)
-		c.recordBrowserSurface("WithInteractions")
+		c.recordNeedsAuthorizationCode("WithInteractions")
 		return nil
 	})
 }
@@ -260,7 +270,7 @@ func WithLoginFlow(flow LoginFlow) Option {
 		}
 		c.loginFlow = flow
 		c.loginFlowSet = true
-		c.recordBrowserSurface("WithLoginFlow")
+		c.recordNeedsAuthorizationCode("WithLoginFlow")
 		return nil
 	})
 }

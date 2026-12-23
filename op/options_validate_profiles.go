@@ -150,8 +150,11 @@ func (c *config) validateProfile(p profile.Profile, enabled map[feature.Flag]str
 		if _, ok := enabled[req]; ok {
 			continue
 		}
+		if needsAuthorizeEndpoint(req) && !grantsRequireAuthorizeEndpoint(c.grants) {
+			continue
+		}
 		return newConfigurationError(withProfileName(p)+
-			" requires WithFeature("+featureOptionName(req)+")", nil)
+			" requires "+withFeatureName(req), nil)
 	}
 	for _, anyOf := range profile.RequiredAnyOf(p) {
 		if anyEnabled(enabled, anyOf) {
@@ -322,6 +325,11 @@ func featureFlagNames(fs []feature.Flag) []string {
 		names[i] = featureOptionName(f)
 	}
 	return names
+}
+
+// withFeatureName renders "WithFeature(feature.X)" for error text.
+func withFeatureName(f feature.Flag) string {
+	return "WithFeature(" + featureOptionName(f) + ")"
 }
 
 // featureOptionName returns the exported identifier an embedder passes

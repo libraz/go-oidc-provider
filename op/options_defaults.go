@@ -78,6 +78,7 @@ func (c *config) applyDefaults() {
 	// SPAUI leaves the driver nil; the authorize endpoint then serves JSON.
 	c.interactionD = c.ui.driver
 	c.resolveGrants()
+	c.dropUnreachableDefaults()
 	c.fillStandardScopes()
 	c.applyRegistrationDefaults()
 	if c.defaultLocale == "" {
@@ -249,6 +250,26 @@ func (c *config) resolveGrants() {
 			continue
 		}
 		c.grants = append(c.grants, opt.grant)
+	}
+}
+
+// dropUnreachableDefaults turns off what a profile or [WithDefaults] turned on
+// but the resolved grant set cannot use, so that the OP neither mounts nor
+// advertises it. What the embedder set explicitly stays, for
+// [config.validateAuthorizationCodeGrantRequired] to refuse.
+func (c *config) dropUnreachableDefaults() {
+	if grantsRequireAuthorizeEndpoint(c.grants) {
+		return
+	}
+	implied := func(option string) bool { return !slices.Contains(c.needAuthorizationCode, option) }
+	c.features = slices.DeleteFunc(c.features, func(f feature.Flag) bool {
+		return needsAuthorizeEndpoint(f) && implied(withFeatureName(f))
+	})
+	if implied("WithClientIDMetadataDocuments") {
+		c.cimd = nil
+	}
+	if implied("WithAuthorizationDetailTypes") && !c.detailTypesUsable() {
+		c.authorizationDetailTypes = nil
 	}
 }
 

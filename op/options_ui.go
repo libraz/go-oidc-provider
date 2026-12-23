@@ -42,7 +42,7 @@ func WithUI(ui UI) Option {
 		}
 		c.ui = mode
 		c.uiSet = true
-		c.recordBrowserSurface("WithUI")
+		c.recordNeedsAuthorizationCode("WithUI")
 		return nil
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/profile"
 )
 
@@ -41,6 +42,7 @@ func ValidateProfileFeatureSetForTest(p profile.Profile, features []feature.Flag
 	c := &config{
 		profiles: []profile.Profile{p},
 		features: features,
+		grants:   []grant.Type{grant.AuthorizationCode},
 	}
 	enabled := make(map[feature.Flag]struct{}, len(features))
 	for _, f := range features {

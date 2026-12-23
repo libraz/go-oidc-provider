@@ -83,9 +83,10 @@ type config struct {
 	// are applied, after every other option.
 	applyingDefaults bool
 
-	// browserSurfaceExplicit lists the browser sign-in options set outside
-	// [WithDefaults]; validateAuthorizationCodeGrantRequired reads it.
-	browserSurfaceExplicit []string
+	// needAuthorizationCode lists the options set outside [WithDefaults]
+	// that have no use without the authorization_code grant;
+	// validateAuthorizationCodeGrantRequired reads it.
+	needAuthorizationCode []string
 
 	// cookieKeys carries the AES-256-GCM keys used by the Cookie codec.
 	// The first entry is the active encryption key; the remainder are

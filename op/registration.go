@@ -485,6 +485,11 @@ type InitialAccessTokenIssued struct {
 // example) are rejected by [New] with a clear error rather than
 // failing the first POST /register.
 //
+// Registered clients may hold only the authorization_code and refresh_token
+// grants; seed the clients of other grants with [WithStaticClients]. The
+// option stays valid without authorization_code, so that clients registered
+// earlier can still be read, updated and deleted.
+//
 // Stable since v1.0.
 func WithDynamicRegistration(o DynamicRegistration) Option {
 	return optionFunc(func(c *config) error {

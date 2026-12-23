@@ -32,8 +32,8 @@ func (c *config) validate() error {
 		c.validateScopes,
 		c.validateIDTokenScopeClaims,
 		c.validateProfiles,
-		c.validateRegistration,
 		c.validateAuthorizationCodeGrantRequired,
+		c.validateRegistration,
 		c.validateInteractions,
 		c.validateLocales,
 		c.validateFirstPartyClients,
@@ -553,21 +553,24 @@ func (c *config) validateLoginFlowRequired() error {
 	return nil
 }
 
-// recordBrowserSurface notes that a browser sign-in option was set outside
-// [WithDefaults]; repeats are dropped.
-func (c *config) recordBrowserSurface(name string) {
-	if c.applyingDefaults || slices.Contains(c.browserSurfaceExplicit, name) {
+// recordNeedsAuthorizationCode notes that an option which has no use without
+// the authorization_code grant was set outside [WithDefaults]; repeats are
+// dropped.
+func (c *config) recordNeedsAuthorizationCode(name string) {
+	if c.applyingDefaults || slices.Contains(c.needAuthorizationCode, name) {
 		return
 	}
-	c.browserSurfaceExplicit = append(c.browserSurfaceExplicit, name)
+	c.needAuthorizationCode = append(c.needAuthorizationCode, name)
 }
 
-// validateAuthorizationCodeGrantRequired refuses an explicit browser
-// sign-in option combined with a grant set that has no /authorize
-// endpoint. [WithGrants] replaces the defaults, so the option would
-// otherwise be dropped without a trace. A login flow that is the claim
-// source for a grant resolving end users (device code, CIBA) is
-// legitimate without authorization_code and is not counted.
+// validateAuthorizationCodeGrantRequired refuses an explicit option whose
+// every use starts at /authorize, or whose clients may hold only the
+// authorization_code grant, when the grant set lacks that grant.
+// [WithGrants] replaces the defaults, so the option would otherwise be
+// dropped without a trace or fail on each request. An option another
+// enabled grant uses is not counted: a login flow and its TOTP keys when
+// the flow is the claim source for device code or CIBA, and authorization
+// detail types on client_credentials and refresh_token.
 func (c *config) validateAuthorizationCodeGrantRequired() error {
 	if grantsRequireAuthorizeEndpoint(c.grants) {
 		return nil
@@ -575,12 +578,16 @@ func (c *config) validateAuthorizationCodeGrantRequired() error {
 	loginFlowIsClaimSource := (nilcheck.IsNil(c.userStore) || c.userStoreDefaulted()) &&
 		c.inferredUserStore() != nil &&
 		grantsResolveEndUser(c.grants)
+	usedElsewhere := map[string]bool{
+		"WithLoginFlow":                loginFlowIsClaimSource,
+		"WithMFAEncryptionKeys":        loginFlowIsClaimSource,
+		"WithAuthorizationDetailTypes": c.detailTypesUsable(),
+	}
 	var names []string
-	for _, n := range c.browserSurfaceExplicit {
-		if n == "WithLoginFlow" && loginFlowIsClaimSource {
-			continue
+	for _, n := range c.needAuthorizationCode {
+		if !usedElsewhere[n] {
+			names = append(names, n)
 		}
-		names = append(names, n)
 	}
 	if len(names) == 0 {
 		return nil
@@ -589,6 +596,13 @@ func (c *config) validateAuthorizationCodeGrantRequired() error {
 		"WithGrants leaves out authorization_code, which these options require: "+strings.Join(names, ", "),
 		ErrAuthorizationCodeGrantRequired,
 	)
+}
+
+// detailTypesUsable reports whether an enabled grant accepts
+// authorization_details.
+func (c *config) detailTypesUsable() bool {
+	return grantsRequireAuthorizeEndpoint(c.grants) ||
+		c.grantEnabled(grant.ClientCredentials) || c.grantEnabled(grant.RefreshToken)
 }
 
 // validateInteractions enforces uniqueness of [Interaction.Name]

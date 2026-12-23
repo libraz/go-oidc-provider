@@ -69,6 +69,10 @@ type LogoutUI struct {
 // The Referrer-Policy of these pages stays same-origin and is not
 // configurable: the confirmation POST depends on a same-origin Origin.
 //
+// It styles the pages of /end_session, which the OP mounts only with the
+// authorization_code grant. Without that grant [New] fails with
+// [ErrAuthorizationCodeGrantRequired].
+//
 // Stable since v1.5.
 func WithLogoutUI(ui LogoutUI) Option {
 	return optionFunc(func(c *config) error {
@@ -102,6 +106,7 @@ func WithLogoutUI(ui LogoutUI) Option {
 			return newConfigurationError("WithLogoutUI: SignedOutTemplate failed to execute", err)
 		}
 		c.logoutUI = ui
+		c.recordNeedsAuthorizationCode("WithLogoutUI")
 		c.logoutUI.ContentSecurityPolicy = policy
 		return nil
 	})

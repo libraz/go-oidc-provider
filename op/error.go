@@ -262,17 +262,21 @@ var ErrLoginFlowRequired = &Error{
 	Description: "the authorization_code grant is enabled but no LoginFlow is registered; supply WithLoginFlow, or drop the grant with WithGrants",
 }
 
-// ErrAuthorizationCodeGrantRequired is returned by [New] when a browser
-// sign-in option ([WithLoginFlow], [WithUI], [WithInteractions],
-// [WithFirstPartyClients]) is set explicitly but the grant set from [WithGrants] lacks authorization_code.
-// [WithGrants] replaces the default set, so the browser flow would be
-// silently unreachable. The error message names the options that matched;
-// match it with [errors.Is].
+// ErrAuthorizationCodeGrantRequired is returned by [New] when an
+// option that needs the authorization_code grant is set explicitly but the
+// grant set from [WithGrants], which replaces the default set, lacks it. These
+// are the options of the browser flow ([WithLoginFlow], [WithUI],
+// [WithInteractions], [WithFirstPartyClients], [WithLogoutUI],
+// [WithLoginAttemptObserver], [WithMFAEncryptionKeys]), of the authorization
+// request ([WithFeature] with feature.PAR or feature.JARM, [WithPARTTL],
+// [WithAuthorizationDetailTypes]), and [WithClientIDMetadataDocuments], whose
+// clients may use no other grant. The error message names the options that
+// matched; match it with [errors.Is].
 //
 // Stable since v1.5.
 var ErrAuthorizationCodeGrantRequired = &Error{
 	Code:        codeConfiguration,
-	Description: "browser sign-in options are set but the authorization_code grant is not enabled; WithGrants replaces the default grant set, so list grant.AuthorizationCode with the other grants, or remove the browser sign-in options",
+	Description: "options are set that need the authorization_code grant, which is not enabled; WithGrants replaces the default grant set, so list grant.AuthorizationCode with the other grants, or remove those options",
 }
 
 // ErrAuthnLockoutStoreRequired is returned by [New] when the [LoginFlow]

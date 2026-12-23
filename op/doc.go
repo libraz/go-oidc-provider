@@ -61,10 +61,12 @@
 // to authenticate. Enable the authorization_code grant without one, however,
 // and [New] refuses to construct: an OP that can start an authorization it has
 // no credential to finish is exactly the zero-value start the boot contract
-// exists to exclude. The reverse is refused too: browser sign-in options set
-// while the authorization_code grant is off ([WithGrants] replaces the
-// defaults) make [New] return [ErrAuthorizationCodeGrantRequired]. [PrimaryPassword] is the usual starting point; further
-// factors attach as [Rule] entries.
+// exists to exclude. The reverse is refused too: options that need the
+// authorization_code grant, such as [WithUI] or
+// [WithClientIDMetadataDocuments], set while it is off ([WithGrants] replaces
+// the defaults) make [New] return [ErrAuthorizationCodeGrantRequired].
+// [PrimaryPassword] is the usual starting point; further factors attach as
+// [Rule] entries.
 //
 // # Where to start
 //

@@ -29,7 +29,9 @@ type ClientIDMetadataDocuments struct {
 // required for these clients and they never receive first-party
 // auto-consent. Discovery advertises client_id_metadata_document_supported.
 //
-// The option may be supplied at most once; a repeat fails [New].
+// The option may be supplied at most once; a repeat fails [New], and so does
+// a grant set without authorization_code
+// ([ErrAuthorizationCodeGrantRequired]).
 //
 // Experimental: tracks an IETF draft, so the surface MAY change in a
 // minor release on a wire-incompatible draft bump.
@@ -39,6 +41,7 @@ func WithClientIDMetadataDocuments(c ClientIDMetadataDocuments) Option {
 			return err
 		}
 		cfg.cimd = &c
+		cfg.recordNeedsAuthorizationCode("WithClientIDMetadataDocuments")
 		return nil
 	})
 }

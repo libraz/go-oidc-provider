@@ -63,6 +63,10 @@ type AuthorizationDetailType struct {
 // Repeated calls append, so embedders MAY layer a base set with a
 // deployment-specific overlay.
 //
+// [New] fails with [ErrAuthorizationCodeGrantRequired] when none of the
+// authorization_code, client_credentials and refresh_token grants is enabled;
+// no other grant accepts the parameter.
+//
 // Stable since v1.0.
 func WithAuthorizationDetailTypes(types ...AuthorizationDetailType) Option {
 	return optionFunc(func(c *config) error {
@@ -81,6 +85,7 @@ func WithAuthorizationDetailTypes(types ...AuthorizationDetailType) Option {
 			}
 			c.authorizationDetailTypes = append(c.authorizationDetailTypes, dt)
 		}
+		c.recordNeedsAuthorizationCode("WithAuthorizationDetailTypes")
 		return nil
 	})
 }

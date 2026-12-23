@@ -18,11 +18,19 @@ import (
 // `WithProfile(FAPI2Baseline)` plus `WithFeature(feature.PAR)` —
 // either order, before or after — without the second call failing
 // because the profile already activated the flag.
+//
+// [feature.PAR] and [feature.JARM] serve the authorization endpoint only. Set
+// here without the authorization_code grant, they make [New] fail with
+// [ErrAuthorizationCodeGrantRequired]; a profile that implies them leaves
+// them off instead.
 // Stable since v1.0.
 func WithFeature(f feature.Flag) Option {
 	return optionFunc(func(c *config) error {
 		if !f.IsValid() {
 			return newConfigurationError("WithFeature received an unknown feature flag", nil)
+		}
+		if needsAuthorizeEndpoint(f) {
+			c.recordNeedsAuthorizationCode(withFeatureName(f))
 		}
 		if featureEnabled(c.features, f) {
 			return nil
@@ -30,6 +38,13 @@ func WithFeature(f feature.Flag) Option {
 		c.features = append(c.features, f)
 		return nil
 	})
+}
+
+// needsAuthorizeEndpoint reports whether f only changes requests to, or
+// responses from, the authorization endpoint. [feature.JAR] is not one:
+// CIBA takes signed requests too.
+func needsAuthorizeEndpoint(f feature.Flag) bool {
+	return f == feature.PAR || f == feature.JARM
 }
 
 // MaxAccessTokenTTL is the implementation-defined upper bound the
@@ -147,6 +162,10 @@ func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 // presentation window; RFC 9126 §2.2 suggests a short value (typically
 // 60 seconds). Under a FAPI profile the lifetime must stay below
 // [profile.PARLifetimeCeiling] (600 seconds); [New] rejects a longer one.
+//
+// Without the authorization_code grant [New] fails with
+// [ErrAuthorizationCodeGrantRequired].
+//
 // Stable since v1.5.
 func WithPARTTL(ttl time.Duration) Option {
 	return optionFunc(func(c *config) error {
@@ -157,6 +176,7 @@ func WithPARTTL(ttl time.Duration) Option {
 			return err
 		}
 		c.parLifetime = ttl
+		c.recordNeedsAuthorizationCode("WithPARTTL")
 		return nil
 	})
 }

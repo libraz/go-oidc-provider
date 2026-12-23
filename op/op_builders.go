@@ -1123,7 +1123,7 @@ func buildDiscoveryInput(cfg *config, scopes *scoperegistry.Registry, locales *i
 		ClaimsSupported:                    cfg.claimsSupported,
 		ACRValuesSupported:                 cfg.acrValuesSupportedCopy(),
 		AuthorizationDetailsTypesSupported: cfg.authorizationDetailTypeNames(),
-		RequirePAR:                         cfg.requirePAR(),
+		RequirePAR:                         cfg.requirePAR() && featureEnabled(cfg.features, feature.PAR),
 		RequireJARMResponseMode:            cfg.requireJARMResponseMode(),
 		RequireSignedRequestObject:         cfg.requireSignedRequestObject(),
 		GrantManagementEnabled:             cfg.grantManagementEnabled,

@@ -241,7 +241,7 @@ func WithFirstPartyClients(ids ...string) Option {
 			seen[id] = struct{}{}
 		}
 		c.firstPartyClients = append(c.firstPartyClients, ids...)
-		c.recordBrowserSurface("WithFirstPartyClients")
+		c.recordNeedsAuthorizationCode("WithFirstPartyClients")
 		return nil
 	})
 }
