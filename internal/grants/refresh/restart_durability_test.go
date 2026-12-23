@@ -53,8 +53,9 @@ func TestExchange_RotationVerdictSurvivesAProcessThatNeverSawTheRotation(t *test
 	}
 
 	// Move past the grace window, so the replay below is unambiguously
-	// a replay rather than a legitimate retry of the rotation.
-	*f.cur = f.cur.Add(24 * time.Hour)
+	// a replay rather than a legitimate retry of the rotation, and stay
+	// inside the token's 24 h lifetime: an expired record reads as absent.
+	*f.cur = f.cur.Add(12 * time.Hour)
 
 	// The restart. Nothing carries over but the store.
 	restarted, err := refresh.NewExchanger(refresh.ExchangerConfig{
