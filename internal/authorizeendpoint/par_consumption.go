@@ -2,7 +2,6 @@ package authorizeendpoint
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -112,8 +111,8 @@ func resolvePARIfNeeded(
 		renderAuthorizeError(w, r, deps, errPARClientMismatch)
 		return nil, true
 	}
-	var snap authorize.RequestSnapshot
-	if err := json.Unmarshal(rec.RawParams, &snap); err != nil {
+	snap, err := authorize.UnmarshalSnapshot(rec.RawParams)
+	if err != nil {
 		renderServerError(w, r, deps, "PAR record could not be decoded", err)
 		return nil, true
 	}

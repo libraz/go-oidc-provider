@@ -1,13 +1,17 @@
 package authorize
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
 // RequestSnapshot is a JSON-serialisable view of a validated [Request]. It is
@@ -335,8 +339,33 @@ func MarshalState(s RequestState) ([]byte, error) {
 // bug" from "store corruption".
 func UnmarshalState(b []byte) (RequestState, error) {
 	var out RequestState
-	if err := json.Unmarshal(b, &out); err != nil {
+	if err := decodePersisted(b, &out); err != nil {
 		return RequestState{}, fmt.Errorf("authorize: unmarshal state: %w", err)
 	}
 	return out, nil
+}
+
+// UnmarshalSnapshot parses the [RequestSnapshot] a pushed request persisted.
+func UnmarshalSnapshot(b []byte) (RequestSnapshot, error) {
+	var out RequestSnapshot
+	if err := decodePersisted(b, &out); err != nil {
+		return RequestSnapshot{}, fmt.Errorf("authorize: unmarshal snapshot: %w", err)
+	}
+	return out, nil
+}
+
+// decodePersisted decodes one JSON document into out, keeping numbers as
+// [json.Number] the way the request parser and the grant stores do. A
+// float64 would round a large integer in authorization_details or claims
+// and never compare equal to the same value on a stored grant.
+func decodePersisted(b []byte, out any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return err
+	}
+	if !httpx.AtEOF(dec) {
+		return errors.New("trailing data after the document")
+	}
+	return nil
 }
