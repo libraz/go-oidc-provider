@@ -1,6 +1,10 @@
 package op
 
-import "time"
+import (
+	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/timex"
+)
 
 // checkWireSeconds rejects a negative duration and a positive one below a
 // second for the setting called name. Zero keeps its meaning of "use the
@@ -16,7 +20,7 @@ func checkWireSeconds(name string, d time.Duration) error {
 	switch {
 	case d < 0:
 		return newConfigurationError(name+" requires a non-negative duration", nil)
-	case d > 0 && d < time.Second:
+	case timex.TruncatesToZeroSeconds(d):
 		return newConfigurationError(name+" must be at least one second, got "+d.String()+"; clients see it in whole seconds", nil)
 	}
 	return nil
