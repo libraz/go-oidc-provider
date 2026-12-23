@@ -180,7 +180,7 @@ func validatePolicy(
 			if profile.sectorKept {
 				return nil
 			}
-			return validatePairwiseMetadata(canonical)
+			return validatePairwiseMetadata(canonical, profile.static)
 		},
 		func() error { return validateDefaultMaxAge(canonical.DefaultMaxAge) },
 		func() error {
@@ -1138,19 +1138,24 @@ func validateJWEAlgEncPair(algField, encField, alg, enc string, policy internalj
 
 // validatePairwiseMetadata refuses a pairwise client whose sector would rest
 // on a host it has not proven: without sector_identifier_uri every redirect
-// URI must be https and all must share one host (OIDC Core 1.0 §8.1).
-func validatePairwiseMetadata(m ClientMetadata) error {
+// URI must be https and all must share one host (OIDC Core 1.0 §8.1). The
+// refusal of a static seed also names the seed's field.
+func validatePairwiseMetadata(m ClientMetadata, static bool) error {
 	if m.SubjectType != store.SubjectModePairwise {
 		return nil
 	}
 	err := sector.Proven(m.SectorIdentifierURI, m.RedirectURIs)
+	needs := "subject_type pairwise requires sector_identifier_uri"
+	if static {
+		needs += " (SectorIdentifierURI of the seed)"
+	}
 	switch {
 	case errors.Is(err, sector.ErrRedirectHostsDiffer):
-		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")
+		return errInvalidClientMetadata(needs + " when redirect_uris span multiple hosts")
 	case errors.Is(err, sector.ErrRedirectNotHTTPS):
-		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when a redirect_uri is not https")
+		return errInvalidClientMetadata(needs + " when a redirect_uri is not https")
 	case err != nil:
-		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when there is no redirect_uri")
+		return errInvalidClientMetadata(needs + " when there is no redirect_uri")
 	}
 	return nil
 }

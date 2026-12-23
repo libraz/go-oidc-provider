@@ -158,10 +158,32 @@ type PublicClient struct {
 	// or "pairwise"). When the provider is constructed with
 	// [WithPairwiseSubject], clients whose SubjectType is "pairwise"
 	// receive pairwise subjects; "public" or empty preserve public
-	// subjects. A pairwise client needs https redirect URIs on one host,
-	// which is its sector. Without [WithPairwiseSubject], "pairwise" is rejected
-	// by static-client validation.
+	// subjects. A pairwise client needs a SectorIdentifierURI, or https
+	// redirect URIs on one host, which is then its sector. Without
+	// [WithPairwiseSubject], "pairwise" is rejected by static-client
+	// validation.
 	SubjectType string
+
+	// SectorIdentifierURI is the OIDC sector_identifier_uri. For a pairwise
+	// client its host, not that of RedirectURIs, decides the subjects: the
+	// lower-cased host name without the port enters the derivation, and the
+	// path does not. A pairwise client needs it when it has no redirect URI,
+	// a redirect URI that is not https, or redirect URIs on several hosts.
+	// Clients whose values name one host receive the same subject for a user.
+	//
+	// [New] requires an absolute https URL without a fragment and does not
+	// fetch the document: that it lists the redirect URIs is for the embedder
+	// to ensure. The value has no effect on a public client.
+	//
+	// To give a client the field and keep the subjects of its users, name the
+	// host they are derived from now, which is the one its redirect URIs
+	// share: "https://127.0.0.1/" for "http://127.0.0.1:8080/cb". The stored
+	// record then differs from the seed, so run [SyncStaticClients] before
+	// [New]. Another host gives every user of the client a new subject, with
+	// the consequences [SyncStaticClients] lists.
+	//
+	// Stable since v1.6.
+	SectorIdentifierURI string
 
 	// DefaultMaxAge is the maximum authentication age, in seconds, the
 	// OP enforces for this client when the request omits max_age. Nil
@@ -211,6 +233,7 @@ func (c PublicClient) seed() (store.Client, error) {
 		BackchannelLogoutURI:    c.BackchannelLogoutURI,
 		ApplicationType:         c.ApplicationType,
 		SubjectType:             c.SubjectType,
+		SectorIdentifierURI:     c.SectorIdentifierURI,
 		DefaultMaxAge:           clone.Int64Ptr(c.DefaultMaxAge),
 		RequireAuthTime:         c.RequireAuthTime,
 		DefaultACRValues:        slices.Clone(c.DefaultACRValues),
@@ -347,6 +370,11 @@ type ConfidentialClient struct {
 	// SubjectType requests the OIDC subject_type for this client; see
 	// [PublicClient.SubjectType].
 	SubjectType string
+
+	// SectorIdentifierURI mirrors [PublicClient.SectorIdentifierURI].
+	//
+	// Stable since v1.6.
+	SectorIdentifierURI string
 
 	// TokenEndpointAuthSigningAlg is meaningful only for private_key_jwt
 	// clients; ConfidentialClient records it so callers can share seed
@@ -505,6 +533,7 @@ func (c ConfidentialClient) seed() (store.Client, error) {
 		BackchannelLogoutURI:        c.BackchannelLogoutURI,
 		ApplicationType:             c.ApplicationType,
 		SubjectType:                 c.SubjectType,
+		SectorIdentifierURI:         c.SectorIdentifierURI,
 		DefaultMaxAge:               clone.Int64Ptr(c.DefaultMaxAge),
 		RequireAuthTime:             c.RequireAuthTime,
 		DefaultACRValues:            slices.Clone(c.DefaultACRValues),
@@ -595,6 +624,11 @@ type PrivateKeyJWTClient struct {
 	// [PublicClient.SubjectType].
 	SubjectType string
 
+	// SectorIdentifierURI mirrors [PublicClient.SectorIdentifierURI].
+	//
+	// Stable since v1.6.
+	SectorIdentifierURI string
+
 	// TokenEndpointAuthSigningAlg restricts client_assertion signatures
 	// for this private_key_jwt client. Empty leaves the OP allow-list.
 	TokenEndpointAuthSigningAlg string
@@ -643,6 +677,7 @@ func (c PrivateKeyJWTClient) seed() (store.Client, error) {
 		BackchannelLogoutURI:        c.BackchannelLogoutURI,
 		ApplicationType:             c.ApplicationType,
 		SubjectType:                 c.SubjectType,
+		SectorIdentifierURI:         c.SectorIdentifierURI,
 		DefaultMaxAge:               clone.Int64Ptr(c.DefaultMaxAge),
 		RequireAuthTime:             c.RequireAuthTime,
 		DefaultACRValues:            slices.Clone(c.DefaultACRValues),
@@ -725,6 +760,11 @@ type TLSClientAuthClient struct {
 	// [PublicClient.SubjectType].
 	SubjectType string
 
+	// SectorIdentifierURI mirrors [PublicClient.SectorIdentifierURI].
+	//
+	// Stable since v1.6.
+	SectorIdentifierURI string
+
 	// DefaultMaxAge mirrors [PublicClient.DefaultMaxAge].
 	DefaultMaxAge *int64
 
@@ -772,6 +812,7 @@ func (c TLSClientAuthClient) seed() (store.Client, error) {
 		BackchannelLogoutURI:    c.BackchannelLogoutURI,
 		ApplicationType:         c.ApplicationType,
 		SubjectType:             c.SubjectType,
+		SectorIdentifierURI:     c.SectorIdentifierURI,
 		DefaultMaxAge:           clone.Int64Ptr(c.DefaultMaxAge),
 		RequireAuthTime:         c.RequireAuthTime,
 		DefaultACRValues:        slices.Clone(c.DefaultACRValues),
@@ -842,6 +883,11 @@ type SelfSignedTLSClientAuthClient struct {
 	// [PublicClient.SubjectType].
 	SubjectType string
 
+	// SectorIdentifierURI mirrors [PublicClient.SectorIdentifierURI].
+	//
+	// Stable since v1.6.
+	SectorIdentifierURI string
+
 	// DefaultMaxAge mirrors [PublicClient.DefaultMaxAge].
 	DefaultMaxAge *int64
 
@@ -879,6 +925,7 @@ func (c SelfSignedTLSClientAuthClient) seed() (store.Client, error) {
 		BackchannelLogoutURI:    c.BackchannelLogoutURI,
 		ApplicationType:         c.ApplicationType,
 		SubjectType:             c.SubjectType,
+		SectorIdentifierURI:     c.SectorIdentifierURI,
 		DefaultMaxAge:           clone.Int64Ptr(c.DefaultMaxAge),
 		RequireAuthTime:         c.RequireAuthTime,
 		DefaultACRValues:        slices.Clone(c.DefaultACRValues),

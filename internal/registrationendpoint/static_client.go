@@ -157,7 +157,7 @@ func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) er
 		if len(metadata.RedirectURIs) == 0 {
 			// Before the placeholder lends the seed a host it does not have.
 			if opts.PairwiseEnabled {
-				if err := validatePairwiseMetadata(metadata); err != nil {
+				if err := validatePairwiseMetadata(metadata, true); err != nil {
 					return staticClientError(err)
 				}
 			}

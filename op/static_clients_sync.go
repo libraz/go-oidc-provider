@@ -73,9 +73,12 @@ type StaticClientSyncResult struct {
 // stays in the store; retire it with [store.ClientRegistry.DeleteClient].
 //
 // Changing a client's subject type or pairwise sector gives its users new
-// "sub" values. Tokens already issued keep the old one, refresh tokens
-// issued before the change are refused, and logout tokens and security
-// events name the new one.
+// "sub" values. The sector is the host of SectorIdentifierURI or, without
+// it, the host the redirect URIs share; moving from one to the other with the
+// same host changes nothing. Tokens already issued keep the old value, a
+// refresh token that records it is refused (one whose
+// [store.RefreshToken.IssuedSubject] is empty returns the new value), and
+// logout tokens and security events name the new one.
 //
 // A [ConfidentialClient] seeded with Secret is stored as an Argon2id
 // hash, and an existing hash that already verifies the plaintext is kept

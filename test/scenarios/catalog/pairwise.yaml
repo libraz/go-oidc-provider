@@ -111,6 +111,26 @@ rows:
       client_id and the sector host and without a subject.
     status: active
 
+  - id: PW-16
+    severity: P1
+    spec: OIDC Core §8.1
+    behaviour: |
+      The host of a static client's SectorIdentifierURI decides its
+      pairwise sub, also when its redirect_uris are loopback or
+      private-use URIs. Naming the host the sub was derived from
+      before keeps the sub and the refresh tokens; naming another
+      host changes the sub and ends them.
+    status: active
+
+  - id: PW-17
+    severity: P1
+    spec: OIDC Core §8.1
+    behaviour: |
+      A static pairwise client without redirect_uris, as one that uses
+      only the device code grant, receives the sub of the host of its
+      SectorIdentifierURI.
+    status: active
+
   - id: PW-20
     severity: P0
     spec: OIDC Core §8.1

@@ -85,9 +85,9 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 // Enabling the option does NOT force every client to receive
 // pairwise subjects. Clients select the strategy through the
 // "subject_type" field of their RFC 7591 dynamic-registration
-// payload (or the equivalent statically-provisioned [store.Client]
-// field). Without [WithPairwiseSubject] the dynamic-registration
-// mount rejects "subject_type": "pairwise" with invalid_client_metadata
+// payload, or the SubjectType of a static client seed. Without
+// [WithPairwiseSubject] the dynamic-registration mount rejects
+// "subject_type": "pairwise" with invalid_client_metadata
 // per OIDC Core §2; with the option enabled it accepts a pairwise
 // request whose sector it can establish (see below) and stores the choice
 // on the client record.
@@ -101,8 +101,10 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 // sector_identifier_uri a pairwise client may register only https redirect
 // URIs on one host: a private-use or loopback URI can name a host the
 // client does not control. Registration, client ID metadata documents and
-// static clients refuse any other set. A client the store already holds
-// keeps its subjects; the audit event token.pairwise_sector_unproven names
+// static clients refuse any other set. For a static client the embedder
+// vouches for the document: [New] checks the form of its
+// SectorIdentifierURI and does not fetch it. A client the store already
+// holds keeps its subjects; the audit event token.pairwise_sector_unproven names
 // one whose sector rests on such a URI, and one without a sector gets a
 // server error at issuance.
 //

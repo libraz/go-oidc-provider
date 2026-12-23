@@ -29,11 +29,11 @@ func TestPairwise_NeedsAnHTTPSHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m := ClientMetadata{SubjectType: store.SubjectModePairwise, RedirectURIs: tc.uris}
-			if err := validatePairwiseMetadata(m); (err == nil) != tc.admit {
+			if err := validatePairwiseMetadata(m, false); (err == nil) != tc.admit {
 				t.Errorf("err = %v, want admitted = %t", err, tc.admit)
 			}
 			m.SectorIdentifierURI = "https://rp.example.com/sector.json"
-			if err := validatePairwiseMetadata(m); err != nil {
+			if err := validatePairwiseMetadata(m, false); err != nil {
 				t.Errorf("with sector_identifier_uri: %v", err)
 			}
 		})
