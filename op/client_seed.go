@@ -298,8 +298,8 @@ type ConfidentialClient struct {
 	// Stable since v1.5.
 	PreviousSecretHash string
 
-	// PreviousSecretExpiresAt is the instant after which the previous
-	// secret stops authenticating. It is required whenever PreviousSecret
+	// PreviousSecretExpiresAt is the instant at which the previous secret
+	// stops authenticating. It is required whenever PreviousSecret
 	// or PreviousSecretHash is set. An instant already in the past is
 	// accepted; the previous secret is then simply ignored.
 	//
