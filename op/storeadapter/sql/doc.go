@@ -58,6 +58,24 @@
 // tables of optional features, so a database that omitted them cannot
 // apply later migrations.
 //
+// # Collations on MySQL
+//
+// The schema pins the columns that hold a client_id, a subject or a device
+// user_code to utf8mb4_bin, and oidc_users.username to utf8mb4_0900_bin, so
+// they match bytes as on the other engines; utf8mb4_bin alone ignores
+// trailing spaces. Every other text column takes the database default,
+// including the keys the OP generates itself: jti, grant, session,
+// chooser-group, interaction, SSF stream and initial-access-token IDs. MySQL's
+// own default folds case and accents, which random values tolerate. Do not
+// write IDs of your own into those columns expecting "Order-a" and "order-A"
+// to stay distinct.
+//
+// Create the database with CHARACTER SET utf8mb4; its collation is free to
+// choose. The schema checks look at the pinned columns only, so a database
+// with a narrower default such as utf8mb3 passes them, and a request that
+// stores a character it cannot hold, an emoji in a client_name for example,
+// then fails.
+//
 // # Users
 //
 // An application with its own users table keeps it: it passes its own

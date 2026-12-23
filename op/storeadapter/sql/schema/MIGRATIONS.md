@@ -260,6 +260,20 @@ client IDs that differ only in case or accents; on a database that already
 holds rows a `MODIFY` fails if two existing values collide under the binary
 collation, which names the rows that have to be reconciled first.
 
+The columns pinned to `utf8mb4_bin` are every `client_id` and `subject`
+(with `issued_subject`), `oidc_clients.id`, and, since v1.6.0,
+`oidc_device_codes.user_code`; `oidc_users.username` is pinned to
+`utf8mb4_0900_bin`. Every other text column takes the database default,
+including the keys the OP generates: `jti`, `grant_id`, `chooser_group_id`,
+`stream_id`, and the `id` of grants, sessions, interactions, SSF streams and
+initial access tokens. MySQL's own default folds case and accents, which is
+harmless for random values. Do not write IDs of your own into those columns
+expecting case-sensitive matching.
+
+Create the database with `CHARACTER SET utf8mb4`. Its collation may be any, but
+a narrower character set such as `utf8mb3` passes the schema checks and then
+fails the first write of a character it cannot hold.
+
 ## v1.4.0
 
 File: `000005_v1.4.0.up.sql`.
