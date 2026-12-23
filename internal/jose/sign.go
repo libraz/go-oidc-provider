@@ -13,18 +13,9 @@ import (
 // in the protected header. alg must be on the allow-list and match the key
 // shape; a mismatch wraps [ErrUnsupportedKeyShape].
 func SignCompact(key crypto.Signer, alg Algorithm, kid string, claims any) (string, error) {
-	if !alg.IsAllowed() {
-		return "", fmt.Errorf("jose: sign: alg %q is not allowed", alg)
-	}
-	if err := AssertAlgKeyShape(string(alg), key.Public()); err != nil {
-		return "", err
-	}
-	signer, err := josev4.NewSigner(josev4.SigningKey{
-		Algorithm: josev4.SignatureAlgorithm(alg),
-		Key:       josev4.JSONWebKey{Key: key, KeyID: kid, Algorithm: string(alg), Use: "sig"},
-	}, nil)
+	signer, err := NewSigner(key, alg, kid, "")
 	if err != nil {
-		return "", fmt.Errorf("jose: sign: build signer: %w", err)
+		return "", err
 	}
 	return SerializeClaims(signer, claims)
 }

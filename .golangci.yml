@@ -119,6 +119,9 @@ linters:
             - "!**/internal/testutil/**"
             - "!**/test/scenarios/internal/scenariokit/**"
             - "!**/op/dpop_inmemory.go"
+            # crypto.Signer takes the random source as an argument, and
+            # internal/keys imports internal/jose.
+            - "!**/internal/jose/signer.go"
             # The Redis adapter is its own module and cannot reach
             # internal/keys; the nonce it mints needs crypto/rand entropy.
             - "!**/op/storeadapter/redis/dpop_nonce.go"

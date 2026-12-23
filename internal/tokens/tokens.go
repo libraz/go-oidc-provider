@@ -515,18 +515,7 @@ func NewSigner(key SigningKey, typ string) (josev4.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	alg := josev4.SignatureAlgorithm(resolved)
-	sk := josev4.SigningKey{
-		Algorithm: alg,
-		Key: josev4.JSONWebKey{
-			Key:       key.Signer,
-			KeyID:     key.KeyID,
-			Algorithm: string(alg),
-			Use:       "sig",
-		},
-	}
-	opts := (&josev4.SignerOptions{}).WithType(josev4.ContentType(typ))
-	signer, err := josev4.NewSigner(sk, opts)
+	signer, err := jose.NewSigner(key.Signer, jose.Algorithm(resolved), key.KeyID, typ)
 	if err != nil {
 		return nil, fmt.Errorf("tokens: build signer: %w", err)
 	}

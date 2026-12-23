@@ -159,3 +159,14 @@ func validateActiveSigningKeyLive(ks Keyset, now time.Time) error {
 		" has already reached its NotAfter deadline, so every token it signs "+
 		"would fail the OP's own verification; promote a live key to the first slot", nil)
 }
+
+// validateActiveSigningKeySigns has the active key sign once and verifies the
+// result against its public half, so a KMS or HSM signer that is denied,
+// unreachable or paired with another public key fails here instead of at every
+// token. A retiring entry never signs and is not asked to.
+func validateActiveSigningKeySigns(ks Keyset, alg SigningAlgorithm) error {
+	if err := jose.ProveSigner(ks[0].Signer, jose.Algorithm(alg)); err != nil {
+		return newConfigurationError("active keyset entry "+ks[0].KeyID+" cannot sign with "+string(alg), err)
+	}
+	return nil
+}

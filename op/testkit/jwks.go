@@ -52,17 +52,7 @@ func signWith(signer crypto.Signer, kid string, claims any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sk := josev4.SigningKey{
-		Algorithm: alg,
-		Key: josev4.JSONWebKey{
-			Key:       signer,
-			KeyID:     kid,
-			Algorithm: string(alg),
-			Use:       "sig",
-		},
-	}
-	opts := (&josev4.SignerOptions{}).WithType("JWT")
-	js, err := josev4.NewSigner(sk, opts)
+	js, err := jose.NewSigner(signer, jose.Algorithm(alg), kid, jose.TypJWT)
 	if err != nil {
 		return "", fmt.Errorf("testkit: build signer: %w", err)
 	}

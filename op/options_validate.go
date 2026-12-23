@@ -158,7 +158,7 @@ func (c *config) validateIssuerRequired() error {
 }
 
 // validateKeysetRequired checks the keyset's existence, shape and that
-// the active key is live.
+// the active key is live and signs.
 func (c *config) validateKeysetRequired() error {
 	if len(c.keyset) == 0 {
 		return ErrKeysetRequired
@@ -166,7 +166,10 @@ func (c *config) validateKeysetRequired() error {
 	if err := validateKeyset(c.keyset, c.issuingAlg()); err != nil {
 		return err
 	}
-	return validateActiveSigningKeyLive(c.keyset, c.clock.Now())
+	if err := validateActiveSigningKeyLive(c.keyset, c.clock.Now()); err != nil {
+		return err
+	}
+	return validateActiveSigningKeySigns(c.keyset, c.issuingAlg())
 }
 
 // validateCookieKeysField checks the cookie keys' shape, then that they

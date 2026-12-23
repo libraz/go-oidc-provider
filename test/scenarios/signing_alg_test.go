@@ -97,15 +97,15 @@ type sigAlgFlow struct {
 	tok  scenariokit.TokenResponse
 }
 
-func sigAlgRunFlow(t *testing.T, alg op.SigningAlgorithm) *sigAlgFlow {
+func sigAlgRunFlow(t *testing.T, alg op.SigningAlgorithm, extra ...testkit.Option) *sigAlgFlow {
 	t.Helper()
-	tk := testkit.NewProvider(t,
+	tk := testkit.NewProvider(t, append([]testkit.Option{
 		testkit.WithSigningAlgorithm(alg),
 		testkit.WithOptions(
 			op.WithFeature(feature.Introspect),
 			op.WithAccessTokenFormat(op.AccessTokenFormatJWT),
 		),
-	)
+	}, extra...)...)
 	hash, err := op.HashClientSecret(sigAlgSecret)
 	if err != nil {
 		t.Fatalf("HashClientSecret: %v", err)
@@ -171,9 +171,9 @@ func (f *sigAlgFlow) introspectionJWT(t *testing.T) string {
 
 // sigAlgJARMResponse runs a query.jwt authorization flow and returns the
 // raw response JWT.
-func sigAlgJARMResponse(t *testing.T, alg op.SigningAlgorithm) (*testkit.Provider, string) {
+func sigAlgJARMResponse(t *testing.T, alg op.SigningAlgorithm, extra ...testkit.Option) (*testkit.Provider, string) {
 	t.Helper()
-	tk, rp := newJARMProvider(t, testkit.WithSigningAlgorithm(alg))
+	tk, rp := newJARMProvider(t, append([]testkit.Option{testkit.WithSigningAlgorithm(alg)}, extra...)...)
 	flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
 		ClientID:    rp.ID,
 		RedirectURI: jarmTestRedirectURI,
@@ -191,9 +191,9 @@ func sigAlgJARMResponse(t *testing.T, alg op.SigningAlgorithm) (*testkit.Provide
 }
 
 // sigAlgLogoutToken returns the Logout Token the OP delivered to a stub RP.
-func sigAlgLogoutToken(t *testing.T, alg op.SigningAlgorithm) (*testkit.Provider, string) {
+func sigAlgLogoutToken(t *testing.T, alg op.SigningAlgorithm, extra ...testkit.Option) (*testkit.Provider, string) {
 	t.Helper()
-	tk := newBCLProvider(t, scenariokit.NewAuditCapture(), testkit.WithSigningAlgorithm(alg))
+	tk := newBCLProvider(t, scenariokit.NewAuditCapture(), append([]testkit.Option{testkit.WithSigningAlgorithm(alg)}, extra...)...)
 	rp := newBCLStubRP(t, http.StatusOK)
 	const clientID = "rp-bcl-sigalg"
 	redirectURI := "https://rp-bcl-sigalg.testkit.invalid/callback"
@@ -211,12 +211,12 @@ func sigAlgLogoutToken(t *testing.T, alg op.SigningAlgorithm) (*testkit.Provider
 // sigAlgSSFSETs returns the SETs a receiver polls after one credential-change
 // event, for an OP signing with alg. The raw SETs are returned so the caller
 // verifies them under the alg under test.
-func sigAlgSSFSETs(t *testing.T, alg op.SigningAlgorithm) (*testkit.Provider, []string) {
+func sigAlgSSFSETs(t *testing.T, alg op.SigningAlgorithm, extra ...testkit.Option) (*testkit.Provider, []string) {
 	t.Helper()
-	tk := newSSFProviderWith(t, true, []testkit.Option{
+	tk := newSSFProviderWith(t, true, append([]testkit.Option{
 		testkit.WithSigningAlgorithm(alg),
 		testkit.WithOptions(scenariokit.WithClientCredentials(), op.WithSharedSignals()),
-	})
+	}, extra...))
 	token := ssfManageToken(t, tk, ssfRxA)
 	id := ssfCreateStream(t, tk, token, map[string]any{"events_requested": []string{ssfEvCredentialChange}})
 	ssfSeedGrant(t, tk, "carol", ssfRxA)
@@ -253,51 +253,58 @@ func TestSigningAlg_EveryIssuer(t *testing.T) {
 	for _, alg := range sigAlgBoth {
 		t.Run(string(alg), func(t *testing.T) {
 			t.Parallel()
-
-			t.Run("code flow issuers", func(t *testing.T) {
-				t.Parallel()
-				f := sigAlgRunFlow(t, alg)
-				for name, token := range map[string]func(*testing.T) string{
-					"id_token":         func(*testing.T) string { return f.tok.IDToken },
-					"access_token_jwt": func(*testing.T) string { return f.tok.AccessToken },
-					"userinfo":         f.userinfoJWT,
-					"introspection":    f.introspectionJWT,
-				} {
-					t.Run(name, func(t *testing.T) {
-						t.Parallel()
-						sigAlgAssertIssued(t, f.tk, token(t), alg)
-					})
-				}
-			})
-
-			t.Run("jarm", func(t *testing.T) {
-				t.Parallel()
-				tk, raw := sigAlgJARMResponse(t, alg)
-				sigAlgAssertIssued(t, tk, raw, alg)
-			})
-
-			t.Run("logout_token", func(t *testing.T) {
-				t.Parallel()
-				tk, raw := sigAlgLogoutToken(t, alg)
-				sigAlgAssertIssued(t, tk, raw, alg)
-			})
-
-			t.Run("ssf_set", func(t *testing.T) {
-				t.Parallel()
-				tk, sets := sigAlgSSFSETs(t, alg)
-				for _, set := range sets {
-					sigAlgAssertIssued(t, tk, set, alg)
-				}
-			})
-
-			t.Run("id_jag", func(t *testing.T) {
-				t.Parallel()
-				idp := newIJGIdP(t, ijgIDPConfig{}, testkit.WithSigningAlgorithm(alg))
-				token, _ := idp.issue(t, ijgDefaultExchange()).body["access_token"].(string)
-				sigAlgAssertIssued(t, idp.tk, token, alg)
-			})
+			sigAlgAssertEveryIssuer(t, alg)
 		})
 	}
+}
+
+// sigAlgAssertEveryIssuer runs one flow per JWT-issuing path on an OP set up
+// with alg and extra, and checks each JWT with [sigAlgAssertIssued].
+func sigAlgAssertEveryIssuer(t *testing.T, alg op.SigningAlgorithm, extra ...testkit.Option) {
+	t.Helper()
+
+	t.Run("code flow issuers", func(t *testing.T) {
+		t.Parallel()
+		f := sigAlgRunFlow(t, alg, extra...)
+		for name, token := range map[string]func(*testing.T) string{
+			"id_token":         func(*testing.T) string { return f.tok.IDToken },
+			"access_token_jwt": func(*testing.T) string { return f.tok.AccessToken },
+			"userinfo":         f.userinfoJWT,
+			"introspection":    f.introspectionJWT,
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				sigAlgAssertIssued(t, f.tk, token(t), alg)
+			})
+		}
+	})
+
+	t.Run("jarm", func(t *testing.T) {
+		t.Parallel()
+		tk, raw := sigAlgJARMResponse(t, alg, extra...)
+		sigAlgAssertIssued(t, tk, raw, alg)
+	})
+
+	t.Run("logout_token", func(t *testing.T) {
+		t.Parallel()
+		tk, raw := sigAlgLogoutToken(t, alg, extra...)
+		sigAlgAssertIssued(t, tk, raw, alg)
+	})
+
+	t.Run("ssf_set", func(t *testing.T) {
+		t.Parallel()
+		tk, sets := sigAlgSSFSETs(t, alg, extra...)
+		for _, set := range sets {
+			sigAlgAssertIssued(t, tk, set, alg)
+		}
+	})
+
+	t.Run("id_jag", func(t *testing.T) {
+		t.Parallel()
+		idp := newIJGIdP(t, ijgIDPConfig{}, append([]testkit.Option{testkit.WithSigningAlgorithm(alg)}, extra...)...)
+		token, _ := idp.issue(t, ijgDefaultExchange()).body["access_token"].(string)
+		sigAlgAssertIssued(t, idp.tk, token, alg)
+	})
 }
 
 // sigAlgAssertIDJAGRedeemed issues an ID-JAG from an IdP signing with alg

@@ -29,6 +29,16 @@ type SigningKey struct {
 	// verification side is wider: RS256, PS256, ES256 and EdDSA are all
 	// accepted on client assertions and request objects, and that is
 	// the set the discovery document advertises for them.
+	//
+	// The OP reaches the key through this interface alone, so a signer
+	// backed by a KMS or HSM works like a key in memory. It must be safe
+	// for concurrent use and return what [crypto.Signer] specifies for the
+	// key type, which for ECDSA is an ASN.1 signature. [op.New] signs once
+	// with the active entry and fails when the result does not verify
+	// under Public; a retiring entry is never asked to sign. The interface
+	// has no context, so a signer that calls a remote service must bound
+	// each call itself: the OP waits for it, and an error it returns
+	// becomes a server_error response.
 	Signer crypto.Signer
 
 	// NotAfter is the optional retirement deadline for the entry.

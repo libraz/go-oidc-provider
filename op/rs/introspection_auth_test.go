@@ -236,6 +236,14 @@ func TestVerifier_IntrospectionJWTInactive(t *testing.T) {
 	wantError(t, err, http.StatusUnauthorized, "invalid_token")
 }
 
+type privateKeyCase struct {
+	alg string
+	key crypto.Signer
+}
+
+// externalKey hides the concrete type of a key, as a KMS or HSM wrapper does.
+type externalKey struct{ crypto.Signer }
+
 // TestVerifier_IntrospectionPrivateKeyJWT: each request carries a fresh
 // RFC 7523 assertion signed with the configured key, with the alg the key
 // type implies and the issuer alone as audience.
@@ -246,16 +254,16 @@ func TestVerifier_IntrospectionPrivateKeyJWT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ed25519.GenerateKey: %v", err)
 	}
-	cases := []struct {
-		alg string
-		key crypto.Signer
-	}{
+	cases := []privateKeyCase{
 		{"ES256", newECKey(t, elliptic.P256())},
 		{"PS256", newRSAKey(t)},
 		{"EdDSA", edKey},
 	}
 	for _, tc := range cases {
-		t.Run(tc.alg, func(t *testing.T) {
+		cases = append(cases, privateKeyCase{tc.alg, externalKey{tc.key}})
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s/%T", tc.alg, tc.key), func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			s := newIntrospectionServer(t, f.ks)

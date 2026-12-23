@@ -11,10 +11,11 @@ specs:
   - AWS KMS / GCP KMS / Azure Key Vault sign APIs (informational)
 
 description: |
-  KMS / HSM / external-key-material backed signing for ID Tokens, JARM
-  responses, and other JWS output. Covers the per-client signer
-  selection contract, the JWKS publication invariant for external
-  public keys, and failure-mode handling.
+  Signing with a key held in a KMS or HSM. The OP takes any crypto.Signer as
+  op.SigningKey.Signer and reaches the key through that interface alone.
+  Covers every JWT the OP issues, the JWKS publication of the external
+  public key, rotation, and failure handling. One Keyset signs for every
+  client.
 
 rows:
   - id: ESK-001
@@ -26,18 +27,20 @@ rows:
       /authorize?response_type=id_token request for that client returns
       303 fragment with a valid id_token and state.
     status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+    out_of_scope_reason: |
+      One Keyset signs for every client, so there is no per-client choice
+      between an in-memory and an external key, and the OP does not support
+      response_type=id_token. That a key in memory signs is covered by the
+      signatures scenarios.
 
   - id: ESK-002
     severity: P0
     spec: implementation contract
     behaviour: |
-      A client configured to use external signing MUST receive an ID
-      token signed by the external signer, and the OP MUST publish the
-      external public key in /jwks so RPs can verify locally without
-      round-tripping the OP.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      An OP configured with an external signer MUST sign the ID token with
+      it and MUST publish the signer's public key, under the same kid, in
+      /jwks so RPs can verify locally.
+    status: active
 
   - id: ESK-003
     severity: P0
@@ -46,31 +49,27 @@ rows:
       An externally-signed ID token verifies against a remote JWK set
       fetched from jwks_uri — the public-key material in /jwks
       corresponds to the private key held by the external signer.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+    status: active
 
   - id: ESK-010
     severity: P1
     spec: OIDC Core §3.1.3.7
     behaviour: |
       An externally-signed id_token MUST be acceptable as id_token_hint
-      on a subsequent /authorize?prompt=...&id_token_hint=... request;
-      the OP MUST verify it locally (decrypt plus signature check via
-      its own key material registry) without re-calling the external
-      KMS for verification.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      on a subsequent /authorize request; the OP MUST verify it with the
+      public key it holds, without a request to the external signer.
+    status: active
 
   - id: ESK-020
     severity: P0
     spec: implementation contract
     behaviour: |
-      The OP MUST expose a Signer interface (or equivalent) that takes
-      (alg, kid, payload) and returns the JWS signature; in-process
-      and external implementations MUST be interchangeable behind that
-      contract.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      An external key MUST be interchangeable with one in memory behind
+      crypto.Signer: the ID token, JWT access token, signed UserInfo and
+      introspection responses, JARM response, logout token, security event
+      token and ID-JAG each verify under the published key, for ES256 and
+      for RS256.
+    status: active
 
   - id: ESK-021
     severity: P0
@@ -80,37 +79,37 @@ rows:
       cancellation and deadline propagation surface as OP errors
       (server_error mapped from the upstream cancel).
     status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+    out_of_scope_reason: |
+      crypto.Signer has no context parameter, so a request's cancellation
+      and deadline cannot reach the signer. A signer bounds its own calls;
+      the error it returns then surfaces as ESK-030 describes.
 
   - id: ESK-022
     severity: P1
     spec: NIST SP 800-57
     behaviour: |
-      External key lifecycle (rotate, revoke) MUST integrate with the
-      JWKS publication pipeline so the published set always reflects
-      the externally held material.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      Rotation of external keys MUST keep the JWKS in step with the
+      Keyset: the active and the retiring key are both published, the
+      active key signs, and the retiring key is not asked to sign, so its
+      backend may have disabled it.
+    status: active
 
   - id: ESK-023
     severity: P1
     spec: implementation contract
     behaviour: |
       The OP MUST NOT attempt to extract or copy private key material
-      from the external backend — HSMs reject by design. All signing
-      operations are remote-call only.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      from the external backend: a signer that exposes only Public and
+      Sign is enough, and each JWT costs one Sign request.
+    status: active
 
   - id: ESK-030
     severity: P0
     spec: RFC 6749 §5.2
     behaviour: |
-      An external signer call timeout or 5xx MUST surface as
-      server_error with no token issued; an audit event captures the
-      underlying cause.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+      An external signer that times out or fails MUST surface as a 500
+      server_error at /token with no token issued.
+    status: active
 
   - id: ESK-031
     severity: P0
@@ -119,8 +118,7 @@ rows:
       An external signer permission denial (for example KMS IAM)
       MUST surface as server_error and the OP MUST NOT leak the
       backend error message to the client.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+    status: active
 
   - id: ESK-040
     severity: P1
@@ -130,4 +128,7 @@ rows:
       and external signing, including controlled network access to the
       simulated external endpoint during the test.
     status: out-of-scope
-    out_of_scope_reason: v1.0 already exposes external signing via op.SigningKey.Signer (any crypto.Signer — KMS/HSM-backed signers wrap themselves in this interface). The catalog rows describe a vendor-specific external-signer test surface (per-client signer selection, alg/kid/payload-shaped Signer interface, KMS timeout/IAM denial taxonomy, response_type=id_token implicit flows) that has no v1.0 wire seam. v1.0 advertises only response_type=code, exposes a single global Keyset (no per-client selection knob), and relies on the embedder to plumb context-aware signing into their crypto.Signer wrapper. JWKS publication / rotation is covered by the discovery + jwks scenarios (DIS / JWKS) and op/options_keyset_test.go.
+    out_of_scope_reason: |
+      One Keyset signs for every client, so there is no per-client signer
+      for a fixture to toggle. The other rows run on a signer that stands in
+      for the external key.

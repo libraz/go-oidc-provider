@@ -1,0 +1,80 @@
+package op_test
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/grant"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
+)
+
+// remoteKey is a signer whose private half is not the one public names, or
+// that fails with err.
+type remoteKey struct {
+	crypto.Signer
+	public crypto.PublicKey
+	err    error
+}
+
+func (k remoteKey) Public() crypto.PublicKey { return k.public }
+
+func (k remoteKey) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	if k.err != nil {
+		return nil, k.err
+	}
+	return k.Signer.Sign(random, digest, opts)
+}
+
+// TestNew_ActiveKeyMustSign pins that op.New refuses an active key that cannot
+// sign or signs for another public key, and does not ask a retiring key.
+func TestNew_ActiveKeyMustSign(t *testing.T) {
+	t.Parallel()
+	newKey := func() *ecdsa.PrivateKey {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	key, other := newKey(), newKey()
+	denied := errors.New("access denied")
+	working := op.SigningKey{KeyID: "active", Signer: remoteKey{Signer: key, public: key.Public()}}
+	failing := remoteKey{Signer: key, public: key.Public(), err: denied}
+
+	for name, tc := range map[string]struct {
+		keys  op.Keyset
+		cause error
+		want  string
+	}{
+		"external key":          {keys: op.Keyset{working}},
+		"retiring key disabled": {keys: op.Keyset{working, {KeyID: "old", Signer: failing}}},
+		"active key denied":     {keys: op.Keyset{{KeyID: "active", Signer: failing}}, cause: denied, want: "active keyset entry active cannot sign with ES256"},
+		"public key of another": {keys: op.Keyset{{KeyID: "active", Signer: remoteKey{Signer: key, public: other.Public()}}}, want: "does not verify"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := inmem.New()
+			_, err := op.New(op.WithIssuer("https://op.example.com"), op.WithStore(st), op.WithUserStore(st.Users()),
+				op.WithGrants(grant.ClientCredentials), op.WithKeyset(tc.keys))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("op.New refused the keyset: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Errorf("err = %v does not carry the signer's error", err)
+			}
+		})
+	}
+}
