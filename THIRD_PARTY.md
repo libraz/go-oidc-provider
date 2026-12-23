@@ -59,7 +59,7 @@ The project itself is licensed under Apache-2.0 (see `LICENSE` and `NOTICE` at t
 | `golang.org/x/sys/unix` | BSD-3-Clause | <https://cs.opensource.google/go/x/sys/+/v0.51.0:LICENSE> |
 | `golang.org/x/text` | BSD-3-Clause | <https://cs.opensource.google/go/x/text/+/v0.45.0:LICENSE> |
 | `google.golang.org/protobuf` | BSD-3-Clause | <https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE> |
-| `modernc.org/libc` | MIT | <https://gitlab.com/cznic/libc/blob/v1.80.1/LICENSE-3RD-PARTY.md> |
+| `modernc.org/libc` | BSD-3-Clause | <https://gitlab.com/cznic/libc/-/blob/v1.80.1/LICENSE> |
 | `modernc.org/mathutil` | BSD-3-Clause | <https://pkg.go.dev/modernc.org/mathutil?tab=licenses> |
-| `modernc.org/memory` | BSD-3-Clause | <https://gitlab.com/cznic/memory/blob/v1.12.1/LICENSE-GO> |
-| `modernc.org/sqlite` | BSD-3-Clause | <https://gitlab.com/cznic/sqlite/blob/v1.64.0/LICENSE> |
+| `modernc.org/memory` | BSD-3-Clause | <https://gitlab.com/cznic/memory/-/blob/v1.12.1/LICENSE> |
+| `modernc.org/sqlite` | BSD-3-Clause | <https://gitlab.com/cznic/sqlite/-/blob/v1.64.0/LICENSE> |

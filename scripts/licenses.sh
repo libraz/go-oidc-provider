@@ -9,13 +9,11 @@ source "$SCRIPT_DIR/lib.sh"
 
 cd "$REPO_ROOT"
 
-# go-licenses is pinned here rather than in tools/go.mod: v1.6.0 depends on an
-# older otiai10/copy API than golangci-lint requires, so the two cannot share a
-# module. `go run <pkg>@<version>` builds it in its own module graph, sidestepping
-# that conflict while keeping the version pinned. (go-licenses/v2 is unusable —
-# it treats the Go 1.26 standard library as "non go modules" and aborts.)
-GOLICENSES_VERSION="v1.6.0"
-GO_LICENSES=(go run "github.com/google/go-licenses@${GOLICENSES_VERSION}")
+# go-licenses is pinned here rather than in tools/go.mod: `go run
+# <pkg>@<version>` builds it in its own module graph, so its dependencies do not
+# raise the ones the lint tools are built with.
+GOLICENSES_VERSION="v2.0.1"
+GO_LICENSES=(go run "github.com/google/go-licenses/v2@${GOLICENSES_VERSION}")
 
 # The licenses this project accepts, as SPDX identifiers, matched exactly.
 #

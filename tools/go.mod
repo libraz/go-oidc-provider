@@ -5,9 +5,9 @@
 // runtime go.mod of consumers. Run `make tools` (which calls
 // scripts/install-tools.sh) to install everything pinned here.
 //
-// go-licenses is deliberately NOT pinned here: v1.6.0 needs an older
-// otiai10/copy than golangci-lint, so it cannot share this module.
-// scripts/licenses.sh runs it via `go run <pkg>@<version>` instead.
+// go-licenses is deliberately NOT pinned here: its dependencies would raise
+// the ones the lint tools are built with. scripts/licenses.sh runs it via
+// `go run <pkg>@<version>` instead.
 module github.com/libraz/go-oidc-provider/tools
 
 go 1.26.0
