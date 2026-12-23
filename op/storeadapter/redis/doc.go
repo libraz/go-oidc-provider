@@ -91,6 +91,11 @@
 // minute. A repeated attempt finds one or the other and reports the first
 // attempt's success, rather than a replay or a conflict.
 //
+// # A server that does not answer
+//
+// A command already sent ends with the client's read timeout, 5 seconds
+// unless the DSN sets read_timeout, and not when the request is cancelled.
+//
 // # Security defaults
 //
 // The adapter refuses to start in obviously insecure configurations:
