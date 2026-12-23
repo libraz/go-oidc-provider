@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
+	"github.com/libraz/go-oidc-provider/internal/testutil/storednumbers"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
 )
@@ -49,4 +50,16 @@ func runKeepsNumbers(t *testing.T, f contract.Factory) {
 			t.Errorf("%s came back as %v", number, got.AuthorizationDetails)
 		}
 	}
+}
+
+func TestPostgres_ReturnsOneSpellingPerNumber(t *testing.T) {
+	t.Parallel()
+	b := newPostgresFactory(t)(t)
+	storednumbers.RunRelease(t, b.Store, b.Now())
+}
+
+func TestMySQL_ReturnsOneSpellingPerNumber(t *testing.T) {
+	t.Parallel()
+	b := newMySQLFactory(t)(t)
+	storednumbers.RunRelease(t, b.Store, b.Now())
 }

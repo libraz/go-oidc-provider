@@ -33,6 +33,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -244,7 +245,7 @@ func serveQuery(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	body := queryResponse{AuthorizationDetails: g.AuthorizationDetails}
+	body := queryResponse{AuthorizationDetails: authorizationdetails.Canonical(g.AuthorizationDetails)}
 	if len(g.Scope) > 0 {
 		body.Scopes = []scopeEntry{{Scope: oidcscope.Join(g.Scope)}}
 	}

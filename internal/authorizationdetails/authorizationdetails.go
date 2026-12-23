@@ -40,7 +40,8 @@ const (
 // to invalid_request because the request is malformed by size, not by
 // content (decision §9②).
 var (
-	// ErrTooLarge signals the raw value exceeded [MaxBytes].
+	// ErrTooLarge signals the value exceeded [MaxBytes], as sent or as
+	// counted towards [MaxGrantBytes].
 	ErrTooLarge = errors.New("authorizationdetails: value exceeds size limit")
 
 	// ErrNotArray signals the value did not decode to a JSON array.
@@ -81,8 +82,9 @@ type Validator func(ctx context.Context, el map[string]any, client *store.Client
 
 // Check parses raw, enforces the RFC 9396 §2.1 structure and the size
 // caps, then dispatches each element to the registered validator for its
-// type. On success it returns the decoded elements (suitable for
-// persisting on the grant). Any failure returns a typed sentinel (or a
+// type. On success it returns the decoded elements in the form of
+// [Canonical] (suitable for persisting on the grant); the validators see the
+// numbers as the client spelled them. Any failure returns a typed sentinel (or a
 // validator's own error wrapped with the offending type).
 //
 // registry maps an accepted "type" identifier to its validator; an element
@@ -96,6 +98,10 @@ func Check(ctx context.Context, raw string, client *store.Client, registry map[s
 		if err := validateElement(ctx, i, el, client, registry); err != nil {
 			return nil, err
 		}
+	}
+	elems = Canonical(elems)
+	if listSize(elems) > MaxBytes {
+		return nil, ErrTooLarge
 	}
 	return elems, nil
 }
@@ -194,13 +200,14 @@ func validateElement(ctx context.Context, index int, el map[string]any, client *
 	return nil
 }
 
-// MaxGrantBytes bounds the authorization_details one grant holds, as JSON.
+// MaxGrantBytes bounds the authorization_details one grant holds, as JSON. Each
+// number counts at the longer of its canonical spelling, which DynamoDB keeps,
+// and its spelling without an exponent, which PostgreSQL keeps.
 // The tightest shipped store takes a 400 KB record; the rest of the grant and
 // the store's own encoding need the difference.
 const MaxGrantBytes = 256 * 1024
 
-// WithinGrantLimit reports whether elems, written as JSON, is no larger than
-// [MaxGrantBytes].
+// WithinGrantLimit reports whether elems is no larger than [MaxGrantBytes].
 func WithinGrantLimit(elems []map[string]any) bool {
 	return listSize(elems) <= MaxGrantBytes
 }
@@ -233,14 +240,15 @@ func listSize(elems []map[string]any) int {
 	return size
 }
 
-// encodedSize is the length of el as JSON. Elements come from JSON, so they
+// encodedSize is the length of el as JSON, see [MaxGrantBytes]. Elements come from JSON, so they
 // always encode.
 func encodedSize(el map[string]any) int {
 	var b bytes.Buffer
+	var expansion int64
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(el); err != nil {
+	if err := enc.Encode(canonical(el, &expansion)); err != nil {
 		return 0
 	}
-	return b.Len() - 1 // Encode ends in a newline.
+	return b.Len() - 1 + int(expansion) // Encode ends in a newline.
 }

@@ -48,10 +48,13 @@ type AuthorizationDetailType struct {
 // client still reads the full granted set by introspecting its own refresh
 // token or querying the grant ([WithGrantManagement]).
 //
-// Numbers compare by value, so 10.5 and 10.50 are one amount. A number that a
-// store cannot return unchanged (an integer beyond 64 bits, or a value a
-// float64 cannot hold) is refused with invalid_authorization_details; send it
-// as a string.
+// Numbers are stored, compared and returned in one spelling, the RFC 8785 one
+// with every digit kept: 10.50 becomes 10.5 and 1e2 becomes 100. Validate sees
+// the spelling the client sent. A number that is neither a signed 64-bit integer
+// nor exactly the shortest decimal of a float64 is refused with
+// invalid_authorization_details, since not every store returns it unchanged; a
+// client sends such a value as a string. Towards the size limits a number counts
+// as if written without an exponent.
 //
 // Under a FAPI profile each location MUST be one of the client's registered
 // Resources, or the request is refused with invalid_authorization_details; a

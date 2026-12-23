@@ -1,9 +1,6 @@
 package authorizationdetails
 
-import (
-	"encoding/json"
-	"strconv"
-)
+import "encoding/json"
 
 // Set answers whether an element is among others. Numbers compare by value,
 // since a store may return 10.50 as 10.5; everything else compares exactly.
@@ -42,34 +39,6 @@ func (s Set) Add(el map[string]any) bool {
 // number. The second return is false for a value JSON cannot hold, which
 // equals no other.
 func elementKey(el map[string]any) (string, bool) {
-	raw, err := json.Marshal(oneSpelling(el))
+	raw, err := json.Marshal(canonical(el, nil))
 	return string(raw), err == nil
-}
-
-// oneSpelling returns a copy of v with every number in the form of [decimal].
-// float64 is what a store that decodes without [json.Decoder.UseNumber] yields.
-func oneSpelling(v any) any {
-	switch v := v.(type) {
-	case json.Number:
-		if d, ok := decimal(v.String()); ok {
-			return json.Number(d)
-		}
-	case float64:
-		if d, ok := decimal(strconv.FormatFloat(v, 'e', -1, 64)); ok {
-			return json.Number(d)
-		}
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for name, member := range v {
-			out[name] = oneSpelling(member)
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = oneSpelling(item)
-		}
-		return out
-	}
-	return v
 }

@@ -41,6 +41,9 @@ type Authorization struct {
 //     grant's authorization_details and claims request win when it has
 //     them, and it fills whichever of auth_time, acr and amr the artifact
 //     lacks.
+//
+// The authorization_details come back in the form of
+// [authorizationdetails.Canonical], whatever spelling the store returned.
 func ResolveAuthorization(own Authorization, recorded bool, g *store.Grant, clientID string) Authorization {
 	out := Authorization{
 		AuthTime:             own.AuthTime,
@@ -49,14 +52,14 @@ func ResolveAuthorization(own Authorization, recorded bool, g *store.Grant, clie
 		AuthorizationDetails: own.AuthorizationDetails,
 		Claims:               own.Claims,
 	}
-	if g == nil || g.ClientID != clientID {
-		return out
-	}
-	if !recorded {
+	switch {
+	case g == nil || g.ClientID != clientID:
+	case !recorded:
 		fillFromGrant(&out, g)
-		return out
+	default:
+		out.AuthorizationDetails = narrowAuthorizationDetails(out.AuthorizationDetails, g.AuthorizationDetails)
 	}
-	out.AuthorizationDetails = narrowAuthorizationDetails(out.AuthorizationDetails, g.AuthorizationDetails)
+	out.AuthorizationDetails = authorizationdetails.Canonical(out.AuthorizationDetails)
 	return out
 }
 

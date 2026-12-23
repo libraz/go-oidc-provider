@@ -385,13 +385,13 @@ func removeScopes(base, drop []string) []string {
 
 // appendAuthorizationDetails merges the existing and new
 // authorization_details for a Grant Management merge. Elements are
-// deep-cloned so the persisted grant does not alias the request's maps, and
-// of equal elements the first alone stays, including duplicates base holds.
+// copied in canonical spelling, so the persisted grant does not alias the
+// request's maps, and of equal elements the first alone stays, including duplicates base holds.
 func appendAuthorizationDetails(base, add []map[string]any) []map[string]any {
 	held := make(authorizationdetails.Set, len(base)+len(add))
 	out := make([]map[string]any, 0, len(base)+len(add))
 	for _, elems := range [][]map[string]any{base, add} {
-		for _, el := range authorize.CloneAuthorizationDetails(elems) {
+		for _, el := range authorizationdetails.Canonical(elems) {
 			if held.Add(el) {
 				out = append(out, el)
 			}

@@ -3,6 +3,7 @@ package scenarios_test
 import (
 	"net/http/cookiejar"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
@@ -50,11 +51,11 @@ func TestScenario_RAR_035_NumbersCompareByValue(t *testing.T) {
 	}
 }
 
-// TestScenario_RAR_035_UnstorableNumberRejected covers integers beyond 64
-// bits and values outside what a double holds.
+// TestScenario_RAR_035_UnstorableNumberRejected covers numbers that are
+// neither a signed 64-bit integer nor the shortest decimal of a double.
 func TestScenario_RAR_035_UnstorableNumberRejected(t *testing.T) {
 	t.Parallel()
-	for _, amount := range []string{"9223372036854775809", "1e400", "0.12345678901234567890123"} {
+	for _, amount := range []string{"9223372036854775809", "18446744073709551615", "1e400", "0.12345678901234567890123"} {
 		t.Run(amount, func(t *testing.T) {
 			t.Parallel()
 			flow, _ := rarAuthorize(t, rarProvider(t), rarAmount(amount))
@@ -62,5 +63,16 @@ func TestScenario_RAR_035_UnstorableNumberRejected(t *testing.T) {
 				t.Errorf("flow=%+v want invalid_authorization_details and no code", flow)
 			}
 		})
+	}
+}
+
+// TestScenario_RAR_035_ExpandedNumbersCountTowardsTheLimit sends 16 KB of a
+// number that PostgreSQL writes in 326 characters.
+func TestScenario_RAR_035_ExpandedNumbersCountTowardsTheLimit(t *testing.T) {
+	t.Parallel()
+	tiny := "[" + strings.TrimSuffix(strings.Repeat("5e-324,", 2300), ",") + "]"
+	flow, _ := rarAuthorize(t, rarProvider(t), rarAmount(tiny))
+	if flow.Code != "" || flow.Error != "invalid_request" {
+		t.Errorf("flow=%+v want invalid_request and no code", flow)
 	}
 }

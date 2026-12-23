@@ -22,7 +22,7 @@ func TestResolveAuthorization_ComparesNumbersByValue(t *testing.T) {
 	own := tokens.Authorization{AuthorizationDetails: details("10.50", "9007199254740993")}
 	got := tokens.ResolveAuthorization(own, true,
 		&store.Grant{ClientID: "rp", AuthorizationDetails: details("10.5", "9007199254740992")}, "rp").AuthorizationDetails
-	if len(got) != 1 || got[0]["amount"] != json.Number("10.50") {
-		t.Errorf("kept %v, want the element with 10.50 alone", got)
+	if len(got) != 1 || got[0]["amount"] != json.Number("10.5") {
+		t.Errorf("kept %v, want the element with 10.5 alone", got)
 	}
 }
