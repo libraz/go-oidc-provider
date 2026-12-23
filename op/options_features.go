@@ -104,7 +104,8 @@ func WithAccessTokenTTL(ttl time.Duration) Option {
 // Embedders who want the strict §11 reading — refresh issued only
 // when "offline_access" is granted — pass [WithStrictOfflineAccess].
 // To disable refresh tokens entirely, remove "refresh_token" from
-// the per-client GrantTypes or from the global [WithGrants] set.
+// the per-client GrantTypes or from the global [WithGrants] set;
+// without that grant [New] refuses this option.
 // Stable since v1.0.
 func WithRefreshTokenTTL(ttl time.Duration) Option {
 	return optionFunc(func(c *config) error {
@@ -115,6 +116,7 @@ func WithRefreshTokenTTL(ttl time.Duration) Option {
 			return err
 		}
 		c.refreshTokenTTL = ttl
+		c.recordNeedsRefreshToken("WithRefreshTokenTTL")
 		return nil
 	})
 }
@@ -131,7 +133,8 @@ func WithRefreshTokenTTL(ttl time.Duration) Option {
 // The split makes the discovery-advertised "offline_access" scope
 // operationally observable: under the lax reading it lengthens the
 // refresh-token lifetime; under [WithStrictOfflineAccess] it is the
-// only path that issues a refresh token at all.
+// only path that issues a refresh token at all. Without the
+// refresh_token grant [New] refuses this option.
 // Stable since v1.0.
 func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 	return optionFunc(func(c *config) error {
@@ -142,6 +145,7 @@ func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 			return err
 		}
 		c.refreshTokenOfflineTTL = ttl
+		c.recordNeedsRefreshToken("WithRefreshTokenOfflineTTL")
 		return nil
 	})
 }
@@ -164,7 +168,8 @@ func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 // [profile.PARLifetimeCeiling] (600 seconds); [New] rejects a longer one.
 //
 // Without the authorization_code grant [New] fails with
-// [ErrAuthorizationCodeGrantRequired].
+// [ErrAuthorizationCodeGrantRequired], and without PAR with a configuration
+// error.
 //
 // Stable since v1.5.
 func WithPARTTL(ttl time.Duration) Option {
@@ -177,6 +182,7 @@ func WithPARTTL(ttl time.Duration) Option {
 		}
 		c.parLifetime = ttl
 		c.recordNeedsAuthorizationCode("WithPARTTL")
+		c.parTTLExplicit = c.parTTLExplicit || !c.applyingDefaults
 		return nil
 	})
 }
@@ -204,6 +210,8 @@ func WithPARTTL(ttl time.Duration) Option {
 // silently disable every refresh issuance. [op.New] returns
 // `op.Error{Code: codeConfiguration}` on the conflict.
 //
+// Without the refresh_token grant [New] refuses the option.
+//
 // Default false. The lax reading — a refresh token issued whenever the
 // `refresh_token` grant is registered and the scope contains "openid" —
 // is what this library has always done, and it is the majority posture
@@ -215,6 +223,7 @@ func WithPARTTL(ttl time.Duration) Option {
 func WithStrictOfflineAccess() Option {
 	return optionFunc(func(c *config) error {
 		c.strictOfflineAccess = true
+		c.recordNeedsRefreshToken("WithStrictOfflineAccess")
 		return nil
 	})
 }

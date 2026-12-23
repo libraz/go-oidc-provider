@@ -203,10 +203,10 @@ func TestWithPARTTL_AcceptsZeroAndCustom(t *testing.T) {
 
 	// Zero opts into the PAR endpoint's own default (60s); a positive
 	// value is threaded to the record lifetime. Both must construct.
-	if _, err := op.New(append(validBaseOpts(t), op.WithPARTTL(0))...); err != nil {
+	if _, err := op.New(append(validBaseOptsWithInmem(t), op.WithFeature(feature.PAR), op.WithPARTTL(0))...); err != nil {
 		t.Fatalf("zero PAR lifetime: %v", err)
 	}
-	if _, err := op.New(append(validBaseOpts(t), op.WithPARTTL(5*time.Minute))...); err != nil {
+	if _, err := op.New(append(validBaseOptsWithInmem(t), op.WithFeature(feature.PAR), op.WithPARTTL(5*time.Minute))...); err != nil {
 		t.Fatalf("custom PAR lifetime: %v", err)
 	}
 }
@@ -316,7 +316,7 @@ func TestWithPARTTL_FAPIProfilesRejectTenMinutesOrMore(t *testing.T) {
 	)...); err != nil {
 		t.Fatalf("WithPARTTL(599s) under fapi2-baseline: %v", err)
 	}
-	if _, err := op.New(append(validBaseOptsWithInmem(t), op.WithPARTTL(30*time.Minute))...); err != nil {
+	if _, err := op.New(append(validBaseOptsWithInmem(t), op.WithFeature(feature.PAR), op.WithPARTTL(30*time.Minute))...); err != nil {
 		t.Fatalf("WithPARTTL(30m) without a profile: %v", err)
 	}
 }

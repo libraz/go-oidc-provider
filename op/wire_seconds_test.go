@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/feature"
 )
 
 // TestNew_RefusesSubSecondWireLifetimes pins that a lifetime or interval
@@ -35,7 +36,7 @@ func TestNew_RefusesSubSecondWireLifetimes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, d := range []time.Duration{-time.Second, time.Nanosecond, time.Second - 1} {
-				_, err := op.New(append(validBaseOptsWithInmem(t), build(d))...)
+				_, err := op.New(append(validBaseOptsWithInmem(t), op.WithFeature(feature.PAR), build(d))...)
 				if err == nil {
 					t.Errorf("%s accepted %v", name, d)
 				} else if !op.IsServerError(err) || !strings.Contains(err.Error(), name) {
@@ -43,7 +44,7 @@ func TestNew_RefusesSubSecondWireLifetimes(t *testing.T) {
 				}
 			}
 			for _, d := range []time.Duration{0, time.Second, 1500 * time.Millisecond} {
-				if _, err := op.New(append(validBaseOptsWithInmem(t), build(d))...); err != nil {
+				if _, err := op.New(append(validBaseOptsWithInmem(t), op.WithFeature(feature.PAR), build(d))...); err != nil {
 					t.Errorf("%s rejected %v: %v", name, d, err)
 				}
 			}

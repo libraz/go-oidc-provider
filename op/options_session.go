@@ -296,7 +296,8 @@ func WithDPoPNonceSource(source DPoPNonceSource) Option {
 //
 // Negative values are rejected at the option site; the API treats
 // "no grace" as the explicit zero so accidental sign-flip cannot
-// silently widen the window.
+// silently widen the window. Without the refresh_token grant [New] refuses
+// the option.
 // Stable since v1.0.
 func WithRefreshGracePeriod(d time.Duration) Option {
 	return optionFunc(func(c *config) error {
@@ -307,6 +308,7 @@ func WithRefreshGracePeriod(d time.Duration) Option {
 			return newConfigurationError("WithRefreshGracePeriod must not be negative", nil)
 		}
 		c.refreshGracePeriod = d
+		c.recordNeedsRefreshToken("WithRefreshGracePeriod")
 		c.refreshGracePeriodSet = true
 		c.refreshGracePeriodIsZero = d == 0
 		return nil

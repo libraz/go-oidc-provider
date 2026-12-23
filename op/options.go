@@ -88,6 +88,12 @@ type config struct {
 	// validateAuthorizationCodeGrantRequired reads it.
 	needAuthorizationCode []string
 
+	// needRefreshToken lists the options set outside [WithDefaults] that
+	// only shape refresh tokens; parTTLExplicit is set by [WithPARTTL]
+	// outside [WithDefaults].
+	needRefreshToken []string
+	parTTLExplicit   bool
+
 	// cookieKeys carries the AES-256-GCM keys used by the Cookie codec.
 	// The first entry is the active encryption key; the remainder are
 	// rotation slots tried in order on decryption only. Length 32 bytes

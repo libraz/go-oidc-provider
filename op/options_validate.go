@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/proxy"
+	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/profile"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -34,6 +35,7 @@ func (c *config) validate() error {
 		c.validateIDTokenScopeClaims,
 		c.validateProfiles,
 		c.validateAuthorizationCodeGrantRequired,
+		c.validateOptionsInUse,
 		c.validateRegistration,
 		c.validateInteractions,
 		c.validateLocales,
@@ -578,6 +580,29 @@ func (c *config) recordNeedsAuthorizationCode(name string) {
 		return
 	}
 	c.needAuthorizationCode = append(c.needAuthorizationCode, name)
+}
+
+// recordNeedsRefreshToken is [config.recordNeedsAuthorizationCode] for an
+// option that only shapes refresh tokens.
+func (c *config) recordNeedsRefreshToken(name string) {
+	if c.applyingDefaults || slices.Contains(c.needRefreshToken, name) {
+		return
+	}
+	c.needRefreshToken = append(c.needRefreshToken, name)
+}
+
+// validateOptionsInUse refuses an explicit option that configures a grant or a
+// feature the OP does not have. No grant, a custom one included, issues a
+// refresh token without the refresh_token grant.
+func (c *config) validateOptionsInUse() error {
+	if len(c.needRefreshToken) > 0 && !c.grantEnabled(grant.RefreshToken) {
+		return newConfigurationError("WithGrants leaves out refresh_token, which these options require: "+
+			strings.Join(c.needRefreshToken, ", "), nil)
+	}
+	if c.parTTLExplicit && !featureEnabled(c.features, feature.PAR) {
+		return newConfigurationError("WithPARTTL requires WithFeature(feature.PAR) or a profile that enables it", nil)
+	}
+	return nil
 }
 
 // validateAuthorizationCodeGrantRequired refuses an explicit option whose
