@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/ssf"
@@ -18,8 +19,9 @@ import (
 // A record that is already gone counts as deleted.
 //
 // The call is idempotent: a subject that holds no grants returns nil.
-// An empty subject is a configuration_error [*Error], as is a store
-// without a grant substore. Store failures are wrapped in a server_error
+// A subject that is empty or has leading or trailing white space is a
+// configuration_error [*Error], as is a store without a grant substore: a
+// store may compare "alice " and "alice" as equal. Store failures are wrapped in a server_error
 // [*Error]; every grant is attempted and their failures are joined, so
 // one unreachable grant does not leave the others live, and the call
 // can be retried.
@@ -48,8 +50,8 @@ import (
 // queue it is audited as ssf.enqueue_failed and does not stop the
 // revocation.
 func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
-	if subject == "" {
-		return newConfigurationError("RevokeSubject: subject must not be empty", nil)
+	if err := checkSubjectArgument("RevokeSubject: subject", subject); err != nil {
+		return err
 	}
 	grants := p.cfg.substores().Grants()
 	if nilcheck.IsNil(grants) {
@@ -92,6 +94,19 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 			Description: "RevokeSubject: store rejected the grant teardown",
 			Cause:       err,
 		}
+	}
+	return nil
+}
+
+// checkSubjectArgument refuses a caller-supplied subject that is empty or
+// that a store may not tell apart from another user's. what names the
+// argument in the error.
+func checkSubjectArgument(what, subject string) error {
+	if subject == "" {
+		return newConfigurationError(what+" must not be empty", nil)
+	}
+	if identifier.HasOuterSpace(subject) {
+		return newConfigurationError(what+" must not have leading or trailing white space", nil)
 	}
 	return nil
 }

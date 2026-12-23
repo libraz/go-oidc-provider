@@ -78,8 +78,8 @@ import (
 //
 // Stable since v1.5.
 func (p *Provider) ForgetSubject(ctx context.Context, subject string) error {
-	if subject == "" {
-		return newConfigurationError("ForgetSubject: subject must not be empty", nil)
+	if err := checkSubjectArgument("ForgetSubject: subject", subject); err != nil {
+		return err
 	}
 	stores := p.cfg.subjectStores()
 	if err := checkUsersForgotten(ctx, stores.users, subject); err != nil {
