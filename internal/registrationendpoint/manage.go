@@ -41,6 +41,23 @@ func handleRead(w http.ResponseWriter, r *http.Request, deps Deps, clientID stri
 	writeRegistrationResponse(w, http.StatusOK, clientToResponse(client, deps, "" /* no rotated RAT */, "" /* no secret */))
 }
 
+// updatePolicy is the validation policy for an update of existing: what the
+// update leaves as stored is not judged again. A kept jwks also keeps its
+// stored bytes, because what compares equal need not read the same: of a
+// repeated member the comparison sees only the last.
+func (d *Deps) updatePolicy(existing *store.Client, metadata *ClientMetadata) profilePolicy {
+	policy := d.profilePolicy()
+	stored := staticClientToMetadata(*existing)
+	policy.stored = &stored
+	policy.sectorKept = keepsPairwiseSector(existing, *metadata)
+	if keepsJWKS(existing, *metadata) {
+		policy.jwksKept = true
+		policy.keyNeedsKept = jwksRequirements(stored)
+		metadata.JWKs = slices.Clone(existing.JWKs)
+	}
+	return policy
+}
+
 // handleUpdate implements PUT /register/{client_id} (RFC 7592 §2.2).
 // The handler accepts the same metadata shape as POST /register, runs
 // the same validators, rotates the RAT (RFC 7592 leaves rotation
@@ -92,17 +109,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
-	policy := deps.profilePolicy()
-	stored := staticClientToMetadata(*existing)
-	policy.stored = &stored
-	policy.sectorKept = keepsPairwiseSector(existing, metadata)
-	if keepsJWKS(existing, metadata) {
-		policy.jwksKept = true
-		policy.keyNeedsKept = jwksRequirements(stored)
-		// What compares equal need not read the same: of a repeated member
-		// the comparison sees only the last.
-		metadata.JWKs = slices.Clone(existing.JWKs)
-	}
+	policy := deps.updatePolicy(existing, &metadata)
 	canonical, err := validatePolicy(
 		metadata,
 		deps.AllowedGrantTypes,
