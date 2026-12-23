@@ -122,11 +122,7 @@ func (o *Orchestrator) advancePhaseInteractions(ctx context.Context, st State, n
 // the next phase).
 func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now time.Time, trigger InteractionTrigger) (State, interaction.Step, bool, error) {
 	for _, ix := range o.cfg.Interactions {
-		t := ix.Trigger()
-		if t != trigger && t != TriggerAlways {
-			continue
-		}
-		if st.InteractionsRun[ix.Name()] {
+		if t := ix.Trigger(); (t != trigger && t != TriggerAlways) || st.InteractionsRun[ix.Name()] {
 			continue
 		}
 		step, err := ix.Begin(ctx, BeginInput{
@@ -141,11 +137,8 @@ func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now ti
 			return st, interaction.Step{}, false, err
 		}
 		if step.Prompt != nil {
-			next, emitted, perr := o.emitInteractionPrompt(st, ix, *step.Prompt, now)
-			if perr != nil {
-				return st, interaction.Step{}, false, perr
-			}
-			return next, emitted, false, nil
+			next, emitted, err := o.emitInteractionPrompt(st, ix, *step.Prompt, now)
+			return next, emitted, false, err
 		}
 		if step.Result == nil {
 			return st, interaction.Step{}, false, ErrInvalidStep
@@ -162,11 +155,11 @@ func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now ti
 // interaction's prompt and stores the active interaction name on st so
 // the next submission routes back here.
 func (o *Orchestrator) emitInteractionPrompt(st State, ix Interaction, prompt interaction.Prompt, now time.Time) (State, interaction.Step, error) {
-	st.StepCounter++
-	ref, err := o.cfg.StateRefSigner.Issue(st.InteractionUID, tagInteractionPrefix+ix.Name(), st.StepCounter, now.Add(stateRefTTL))
+	ref, err := o.cfg.StateRefSigner.Issue(st.InteractionUID, tagInteractionPrefix+ix.Name(), st.StepCounter+1, now.Add(stateRefTTL))
 	if err != nil {
 		return st, interaction.Step{}, err
 	}
+	st.StepCounter++
 	prompt.StateRef = ref
 	st.ActiveInteractionName = ix.Name()
 	st = stampActiveInputs(st, prompt.Inputs)
