@@ -4,18 +4,21 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
 // parseMaxAge extracts the max_age parameter into a *int64 so the caller
-// can tell "absent" from "0". An empty string is treated as absent. Non-
-// integer values, negative values, and integers that overflow int64 are
-// rejected with [ErrMaxAgeInvalid].
+// can tell "absent" from "0". An empty string is treated as absent, and so is
+// malformed text, which [Request.Malformed] reports. Other non-integer
+// values, negative values, and integers that overflow int64 are rejected
+// with [ErrMaxAgeInvalid].
 func parseMaxAge(v url.Values) (*int64, error) {
 	raw, err := singleValue(v, "max_age")
 	if err != nil {
 		return nil, err
 	}
-	if raw == "" {
+	if raw == "" || !httpx.WellFormedParameter("max_age", raw) {
 		return nil, nil //nolint:nilnil // documented "absent" sentinel
 	}
 	parsed, parseErr := strconv.ParseInt(raw, 10, 64)

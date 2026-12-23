@@ -235,7 +235,7 @@ func TestValidate_SentinelTable(t *testing.T) {
 		{
 			name:           "prompt_create_tab_login_registration_off",
 			mutate:         func(v url.Values) { v.Set("prompt", "create\tlogin") },
-			want:           authorize.ErrPromptInvalid,
+			want:           authorize.ErrParameterMalformed,
 			wantRedirectOK: true,
 		},
 		{
@@ -308,7 +308,7 @@ func TestValidate_SentinelTable(t *testing.T) {
 		{
 			name:           "prompt_create_tab_login_registration_on",
 			mutate:         func(v url.Values) { v.Set("prompt", "create\tlogin") },
-			want:           authorize.ErrPromptInvalid,
+			want:           authorize.ErrParameterMalformed,
 			wantRedirectOK: true,
 			policy:         createPolicy,
 		},
@@ -330,6 +330,36 @@ func TestValidate_SentinelTable(t *testing.T) {
 			name:   "max_age_non_integer",
 			mutate: func(v url.Values) { v.Set("max_age", "abc") },
 			want:   authorize.ErrMaxAgeInvalid,
+		},
+		{
+			name:           "max_age_not_text",
+			mutate:         func(v url.Values) { v.Set("max_age", "1\n") },
+			want:           authorize.ErrParameterMalformed,
+			wantRedirectOK: true,
+		},
+		{
+			name:           "response_type_not_text",
+			mutate:         func(v url.Values) { v.Set("response_type", "code\nid_token") },
+			want:           authorize.ErrParameterMalformed,
+			wantRedirectOK: true,
+		},
+		{
+			name:           "scope_not_text",
+			mutate:         func(v url.Values) { v.Set("scope", "openid\x00") },
+			want:           authorize.ErrParameterMalformed,
+			wantRedirectOK: true,
+		},
+		{
+			name:           "claims_not_text",
+			mutate:         func(v url.Values) { v.Set("claims", "{\"id_token\":{\"a\xff\":null}}") },
+			want:           authorize.ErrParameterMalformed,
+			wantRedirectOK: true,
+		},
+		{
+			name:           "resource_not_text",
+			mutate:         func(v url.Values) { v.Set("resource", "https://\xff.example.com") },
+			want:           authorize.ErrParameterMalformed,
+			wantRedirectOK: true,
 		},
 		{
 			name:           "resource_not_absolute",
@@ -418,7 +448,6 @@ func TestRequest_Validate_RejectsImplicitAndHybridResponseTypes(t *testing.T) {
 		"CODE",                // Case-variant: response_type is case-sensitive per RFC 6749 §3.1.1.
 		"Code",                // Case-variant.
 		"id_token  token",     // Doubled-space typo.
-		"code\nid_token",      // Embedded newline (header-injection class).
 	}
 	for _, rt := range forbidden {
 		t.Run("rt="+rt, func(t *testing.T) {

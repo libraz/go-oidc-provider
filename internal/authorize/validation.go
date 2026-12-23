@@ -84,6 +84,10 @@ func (req *Request) Validate(client *store.Client, scopes *scoperegistry.Registr
 	if err := req.validateRedirectTarget(client, policy); err != nil {
 		return err
 	}
+	// Ahead of each parameter's own rule, as at the form endpoints.
+	if req.Malformed {
+		return ErrParameterMalformed
+	}
 	if err := req.validateResponseType(); err != nil {
 		return err
 	}
@@ -110,10 +114,6 @@ func (req *Request) Validate(client *store.Client, scopes *scoperegistry.Registr
 	}
 	if err := req.validatePrompt(policy.PromptCreate); err != nil {
 		return err
-	}
-	// Last, so a value a rule above refuses keeps the code of that rule.
-	if req.Malformed {
-		return ErrParameterMalformed
 	}
 	return nil
 }

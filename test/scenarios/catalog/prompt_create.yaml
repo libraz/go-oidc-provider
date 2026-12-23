@@ -77,7 +77,7 @@ rows:
       `consent` or `select_account` MUST be refused with `invalid_request`
       and "prompt=create cannot combine with other prompts"; combined with
       `none` it MUST be refused with the existing none conflict text; a
-      tab-separated pair MUST be refused as an unrecognised value; and a
+      tab-separated pair MUST be refused as malformed text; and a
       repeated `create create` MUST be accepted as `create`.
     status: active
 

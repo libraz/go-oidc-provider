@@ -58,7 +58,7 @@ func ParseValues(v url.Values) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	claims, err := ParseClaimsRequest(singles["claims"])
+	claims, err := parseClaims(singles["claims"])
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func ParseValues(v url.Values) (*Request, error) {
 		}
 	}
 	state, malformed := singles["state"], !claims.wellFormedNames()
-	for _, names := range [][]string{singleParseFields, multiParseFields} {
+	for _, names := range [][]string{singleParseFields, multiParseFields, {"max_age"}} {
 		if _, ok := httpx.FirstMalformedParameter(v, names); !ok {
 			malformed = true
 		}
@@ -111,6 +111,15 @@ func ParseValues(v url.Values) (*Request, error) {
 		InternalChooserGroupID:  singles["_oidc_chooser_group"],
 		Malformed:               malformed,
 	}, nil
+}
+
+// parseClaims leaves out a value whose text is malformed: [Request.Malformed]
+// reports it, once the refusal can go to the client.
+func parseClaims(raw string) (*ClaimsRequest, error) {
+	if !httpx.WellFormedParameter("claims", raw) {
+		return nil, nil //nolint:nilnil // documented "absent" sentinel
+	}
+	return ParseClaimsRequest(raw)
 }
 
 // singleParseFields is the closed list of single-valued parameters

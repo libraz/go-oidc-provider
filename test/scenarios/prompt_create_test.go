@@ -784,7 +784,7 @@ func TestScenario_PCR_004_UnconfiguredRefusesCreate(t *testing.T) {
 // TestScenario_PCR_005_CreateCombinationRefused checks that, with
 // Registration configured, create combined with another prompt value is
 // refused (none keeps its own conflict description), that a repeated create
-// is accepted as create, and that a tab separator makes the value unknown.
+// is accepted as create, and that a tab is no separator but malformed text.
 //
 // Spec: Prompt Create 1.0 §4.1 / OIDC Core §3.1.2.1.
 func TestScenario_PCR_005_CreateCombinationRefused(t *testing.T) {
@@ -801,7 +801,7 @@ func TestScenario_PCR_005_CreateCombinationRefused(t *testing.T) {
 		{"select_account create", pcrDescCreateConflict},
 		{"create none", pcrDescNoneConflict},
 		{"none create", pcrDescNoneConflict},
-		{"create\tlogin", pcrDescUnrecognised},
+		{"create\tlogin", "request parameter holds a control character or is not valid UTF-8"},
 	}
 	for _, tc := range refused {
 		out := f.authorize(pcrAuthz{route: pcrPlain, prompt: tc.prompt})

@@ -43,8 +43,6 @@ func TestRequestParameters_RefuseControlCharactersAndInvalidUTF8(t *testing.T) {
 		"state": {"state-marker"}, "nonce": {"n"}, "code_challenge_method": {"S256"},
 		"code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
 	}
-	// A parameter with a rule of its own keeps that rule's code.
-	ownCode := map[string]string{"scope": "invalid_scope", "response_mode": "unsupported_response_mode"}
 	for name, tc := range map[string]struct {
 		path          string
 		form          url.Values
@@ -125,10 +123,6 @@ func TestRequestParameters_RefuseControlCharactersAndInvalidUTF8(t *testing.T) {
 					}
 					continue
 				}
-				wantCode := "invalid_request"
-				if code, ok := ownCode[tc.param]; ok {
-					wantCode = code
-				}
 				wantState := "state-marker"
 				if tc.param == "state" {
 					wantState = ""
@@ -138,9 +132,9 @@ func TestRequestParameters_RefuseControlCharactersAndInvalidUTF8(t *testing.T) {
 					t.Fatalf("Location: %v", err)
 				}
 				q := location.Query()
-				if location.Host != "rp.testkit.invalid" || q.Get("error") != wantCode || q.Get("state") != wantState {
-					t.Errorf("%s in %s: status = %d, location = %q; want %s sent to the client with state %q",
-						kind, tc.param, status, location, wantCode, wantState)
+				if location.Host != "rp.testkit.invalid" || q.Get("error") != "invalid_request" || q.Get("state") != wantState {
+					t.Errorf("%s in %s: status = %d, location = %q; want invalid_request sent to the client with state %q",
+						kind, tc.param, status, location, wantState)
 				}
 			}
 		})

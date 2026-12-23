@@ -14,9 +14,10 @@ import (
 func TestServe_RefusesControlCharacters(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ param, value string }{
-		"tab between scopes": {"scope", "openid\tprofile"},
-		"NUL in acr_values":  {"acr_values", "urn:acr:1\x00"},
-		"line feed in hint":  {"login_hint", "alice@example\n"},
+		"tab between scopes":    {"scope", "openid\tprofile"},
+		"NUL in acr_values":     {"acr_values", "urn:acr:1\x00"},
+		"line feed in resource": {"resource", "https://api.example/\n"},
+		"line feed in hint":     {"login_hint", "alice@example\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
