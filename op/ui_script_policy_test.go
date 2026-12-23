@@ -16,7 +16,8 @@ func TestUIPolicies_RequireAScriptPolicy(t *testing.T) {
 	t.Parallel()
 
 	tmpl := template.Must(template.New("p").Parse(
-		`<form method="{{.SubmitMethod}}" action="{{.SubmitAction}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}</form>`))
+		`<form method="{{.SubmitMethod}}" action="{{.SubmitAction}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}</form>`,
+	))
 	signedOut := template.Must(template.New("s").Parse(`{{.Title}}`))
 	for name, option := range map[string]func(policy string) op.Option{
 		"HTMLUI login": func(p string) op.Option {

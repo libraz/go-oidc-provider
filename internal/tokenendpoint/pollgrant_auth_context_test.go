@@ -39,7 +39,8 @@ func TestPollingGrants_CarryTheApprovedAuthentication(t *testing.T) {
 				err = ds.Approve(t.Context(), "dc-ctx", subject, f.clock.now)
 			} else {
 				err = ds.(store.DeviceCodeStoreAuthContext).ApproveWithAuthContext(
-					t.Context(), "dc-ctx", subject, acr, []string{"pwd", "otp"}, f.clock.now)
+					t.Context(), "dc-ctx", subject, acr, []string{"pwd", "otp"}, f.clock.now,
+				)
 			}
 			if err != nil {
 				t.Fatalf("approve: %v", err)
@@ -55,7 +56,8 @@ func TestPollingGrants_CarryTheApprovedAuthentication(t *testing.T) {
 				err = cs.Approve(t.Context(), "ar-ctx", subject, "", f.clock.now)
 			} else {
 				err = cs.(store.CIBARequestStoreAuthContext).ApproveWithAuthContext(
-					t.Context(), "ar-ctx", subject, acr, []string{"pwd", "otp"}, f.clock.now)
+					t.Context(), "ar-ctx", subject, acr, []string{"pwd", "otp"}, f.clock.now,
+				)
 			}
 			if err != nil {
 				t.Fatalf("approve: %v", err)

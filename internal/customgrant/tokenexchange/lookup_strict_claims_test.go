@@ -110,7 +110,8 @@ func TestLookup_ReadsClaimsByExactNameOnce(t *testing.T) {
 func TestIDTokenAuthContext_ReadsClaimsByExactName(t *testing.T) {
 	t.Parallel()
 	payload := base64.RawURLEncoding.EncodeToString([]byte(
-		`{"acr":"urn:a","ACR":"urn:b","amr":["pwd"],"AMR":["hwk"]}`))
+		`{"acr":"urn:a","ACR":"urn:b","amr":["pwd"],"AMR":["hwk"]}`,
+	))
 	acr, amr := idTokenAuthContext("h." + payload + ".s")
 	if acr != "urn:a" || !equalStrings(amr, []string{"pwd"}) {
 		t.Fatalf("acr=%q amr=%v, want the exactly named claims", acr, amr)

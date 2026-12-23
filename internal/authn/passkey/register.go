@@ -343,7 +343,8 @@ func withoutUnhandledSAN(leaf *x509.Certificate) *x509.Certificate {
 	oid := asn1.ObjectIdentifier{2, 5, 29, 17}
 	out := *leaf
 	out.UnhandledCriticalExtensions = slices.DeleteFunc(
-		slices.Clone(leaf.UnhandledCriticalExtensions), oid.Equal)
+		slices.Clone(leaf.UnhandledCriticalExtensions), oid.Equal,
+	)
 	return &out
 }
 

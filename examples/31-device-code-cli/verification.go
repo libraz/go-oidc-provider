@@ -102,7 +102,8 @@ func newVerificationPage(codes store.DeviceCodeStore, logger *slog.Logger) http.
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 			mux.ServeHTTP(w, r)
-		}))
+		},
+	))
 }
 
 // entry shows the login form, or the code form once signed in. A user_code

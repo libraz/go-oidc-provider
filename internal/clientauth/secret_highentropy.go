@@ -193,7 +193,8 @@ func verifyStoredSecret(presented, stored string) error {
 // ErrStoredSecretUnusable reports a stored client secret that no presented
 // secret can match.
 var ErrStoredSecretUnusable = errors.New(
-	"authn: stored client secret is not an encoding the verifier accepts: want an argon2id string within the parameter policy, or " + highEntropyID)
+	"authn: stored client secret is not an encoding the verifier accepts: want an argon2id string within the parameter policy, or " + highEntropyID,
+)
 
 // CheckStoredSecret reports whether stored is an encoding [verifyStoredSecret]
 // can match: argon2id within [Argon2idPolicy], or the high-entropy encoding.

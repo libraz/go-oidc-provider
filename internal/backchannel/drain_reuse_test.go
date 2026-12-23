@@ -14,7 +14,8 @@ import (
 func TestCoordinator_DrainWhileFanOutsKeepStarting(t *testing.T) {
 	t.Parallel()
 	coord, _, _ := newCoordinatorFixture(t, backchannel.DelivererFunc(
-		func(context.Context, backchannel.Target, string) error { return nil }))
+		func(context.Context, backchannel.Target, string) error { return nil },
+	))
 
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()

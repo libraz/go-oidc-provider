@@ -16,7 +16,8 @@ func TestVerify_ReadsClaimsByExactName(t *testing.T) {
 	set, entry := hintKeys(t)
 
 	folded := signRawPayload(t, entry, hintKID, []byte(
-		`{"iss":"`+hintIssuer+`","sub":"`+hintSubject+`","aud":"`+hintClientID+`","SUB":"victim","AZP":"victim"}`))
+		`{"iss":"`+hintIssuer+`","sub":"`+hintSubject+`","aud":"`+hintClientID+`","SUB":"victim","AZP":"victim"}`,
+	))
 	got, err := idtokenhint.Verify(context.Background(), set, hintIssuer, folded)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
@@ -26,7 +27,8 @@ func TestVerify_ReadsClaimsByExactName(t *testing.T) {
 	}
 
 	repeated := signRawPayload(t, entry, hintKID, []byte(
-		`{"iss":"`+hintIssuer+`","sub":"`+hintSubject+`","aud":"`+hintClientID+`","sub":"victim"}`))
+		`{"iss":"`+hintIssuer+`","sub":"`+hintSubject+`","aud":"`+hintClientID+`","sub":"victim"}`,
+	))
 	if _, err := idtokenhint.Verify(context.Background(), set, hintIssuer, repeated); !errors.Is(err, idtokenhint.ErrMalformed) {
 		t.Errorf("repeated sub: err=%v want %v", err, idtokenhint.ErrMalformed)
 	}

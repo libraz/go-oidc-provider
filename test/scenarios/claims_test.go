@@ -1142,7 +1142,8 @@ func TestScenario_CL_53_PairwiseSubValueMismatchPromptNone(t *testing.T) {
 func clLoginPromptData(t *testing.T, extra func(*clSignedIn) url.Values) map[string]any {
 	t.Helper()
 	tk := testkit.NewProvider(t, testkit.WithOptions(
-		op.WithLoginFlow(op.LoginFlow{Primary: op.PrimaryPassword{Store: inmem.New().UserPasswords()}})))
+		op.WithLoginFlow(op.LoginFlow{Primary: op.PrimaryPassword{Store: inmem.New().UserPasswords()}}),
+	))
 	rp, _ := clRegisterRP(t, tk, "rp-cl-no-session")
 	f := &clSignedIn{tk: tk, rp: rp, sub: scenariokit.DefaultSubject, browser: pairwiseBrowserClient(t, tk)}
 	resp := getPairwiseAuthorizeResponse(t, tk, f.browser, scenariokit.AuthorizeParams{
@@ -1275,7 +1276,8 @@ func clForeignHint(t *testing.T, f *clSignedIn) string {
 		tokens.SigningKey{KeyID: f.tk.SigningKey.KeyID, Signer: testkit.NewSigningKey(t, f.tk.SigningKey.KeyID).Signer},
 		tokens.IDTokenClaims{
 			Issuer: f.tk.Issuer, Subject: f.sub, Audience: []string{f.rp.ID}, IssuedAt: 1700000000, ExpiresAt: 1700003600,
-		})
+		},
+	)
 	if err != nil {
 		t.Fatalf("SignIDToken: %v", err)
 	}

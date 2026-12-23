@@ -154,7 +154,8 @@ func TestTypedNilOptionalSubstoreReadsAsAbsent(t *testing.T) {
 			backing.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject})
 			tk := testkit.NewProvider(t, testkit.WithOptions(
 				op.WithStore(partialStore{Store: backing, unset: tc.unset}), op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke),
-				op.WithAccessTokenRevocationStrategy(tc.strategy)))
+				op.WithAccessTokenRevocationStrategy(tc.strategy),
+			))
 			tk.Store = backing
 			tk.RegisterClient(t, testkit.ClientFixture{
 				ID: clientID, SecretHash: hash, RedirectURIs: []string{callback},

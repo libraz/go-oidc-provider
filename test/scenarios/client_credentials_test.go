@@ -205,7 +205,8 @@ func ccProvider(t *testing.T, clientID, secret string, scopes []string) (*testki
 	}
 	sink := &jbgAuditSink{}
 	tk := testkit.NewProvider(t, testkit.WithOptions(
-		scenariokit.WithClientCredentials(), op.WithAuditLogger(jbgAuditLogger(sink))))
+		scenariokit.WithClientCredentials(), op.WithAuditLogger(jbgAuditLogger(sink)),
+	))
 	tk.RegisterClient(t, testkit.ClientFixture{
 		ID: clientID, SecretHash: hash, Scopes: scopes,
 		TokenEndpointAuthMethod: "client_secret_basic",

@@ -373,7 +373,8 @@ func TestPAR_JAR_RejectsKeyDeclaredForAnotherAlg(t *testing.T) {
 		}
 		signer, err := josev4.NewSigner(
 			josev4.SigningKey{Algorithm: tc.alg, Key: josev4.JSONWebKey{Key: priv, KeyID: f.kid}},
-			(&josev4.SignerOptions{}).WithType("oauth-authz-req+jwt"))
+			(&josev4.SignerOptions{}).WithType("oauth-authz-req+jwt"),
+		)
 		if err != nil {
 			t.Fatalf("NewSigner: %v", err)
 		}
