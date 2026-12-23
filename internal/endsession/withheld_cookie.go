@@ -33,21 +33,29 @@ func answerWithheldCookie(w http.ResponseWriter, r *http.Request, deps Deps, f f
 // cookieMayBeWithheld reports whether r lacks the session cookie for a reason
 // other than there being none.
 //
-// For a GET, Sec-Fetch-Dest decides: a frame of the OP's own site can still
-// sit inside another site's page. For a POST, Sec-Fetch-Site decides when the
-// browser sends it; Origin is compared with the issuer otherwise, because
-// [Deps.Origins] also lists client origins. A request without these headers is
-// not taken for a browser page.
+// A browser sends a SameSite=Lax cookie on a request its own site makes and on
+// a top-level GET. A frame may sit inside another site's page whatever site
+// loads it, so it never proves anything. Without Fetch Metadata only a POST's
+// Origin tells: it is compared with the issuer, because [Deps.Origins] also
+// lists client origins.
 func cookieMayBeWithheld(r *http.Request, issuer string) bool {
 	if _, err := r.Cookie(cookie.SessionProfile.Name); err == nil {
 		return false
 	}
-	if r.Method != http.MethodPost {
-		dest := strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))
-		return dest != "" && !strings.EqualFold(dest, "document")
+	get := r.Method != http.MethodPost
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))) {
+	case "iframe", "frame", "embed", "object", "fencedframe":
+		return true
+	case "", "document":
+		if get {
+			return false
+		}
 	}
 	if site := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); site != "" {
-		return !strings.EqualFold(site, "same-origin") && !strings.EqualFold(site, "none")
+		return strings.EqualFold(site, "cross-site")
+	}
+	if get {
+		return true
 	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {

@@ -1,6 +1,7 @@
 package endsession_test
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -16,12 +17,14 @@ func TestHandler_GETOutsideATopLevelPage(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		dest       string
+		dest, site string
 		withCookie bool
 		want       int
 		wantLive   bool
 	}{
 		"frame without the cookie":        {dest: "iframe", want: http.StatusBadRequest, wantLive: true},
+		"same-site frame, no cookie":      {dest: "iframe", site: "same-site", want: http.StatusBadRequest, wantLive: true},
+		"same-site fetch, no cookie":      {dest: "empty", site: "same-site", want: http.StatusFound, wantLive: true},
 		"image without the cookie":        {dest: "image", want: http.StatusBadRequest, wantLive: true},
 		"fetch without the cookie":        {dest: "empty", want: http.StatusBadRequest, wantLive: true},
 		"frame that carries the cookie":   {dest: "iframe", withCookie: true, want: http.StatusFound},
@@ -35,7 +38,7 @@ func TestHandler_GETOutsideATopLevelPage(t *testing.T) {
 			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, h.endSessionPath+"?"+h.hintedLogout(t).Encode(), http.NoBody)
 			if tc.dest != "" {
 				r.Header.Set("Sec-Fetch-Dest", tc.dest)
-				r.Header.Set("Sec-Fetch-Site", "cross-site")
+				r.Header.Set("Sec-Fetch-Site", cmp.Or(tc.site, "cross-site"))
 			}
 			if tc.withCookie {
 				r.AddCookie(&http.Cookie{Name: cookie.SessionProfile.Name, Value: sessionCookie})

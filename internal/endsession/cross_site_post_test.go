@@ -61,7 +61,7 @@ func TestHandler_CrossSitePOSTContinuesAsGET(t *testing.T) {
 		"fetch metadata and origin": crossSiteHeaders(),
 		"origin only":               {"Origin": "https://rp.example.com"},
 		"opaque origin":             {"Origin": "null"},
-		"same site":                 {"Origin": "https://rp.op.example.com", "Sec-Fetch-Site": "same-site"},
+		"same-site frame":           {"Origin": "https://rp.op.example.com", "Sec-Fetch-Site": "same-site", "Sec-Fetch-Dest": "iframe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -153,8 +153,8 @@ func TestHandler_CrossSitePOSTTooLongForAQueryAsksTheUser(t *testing.T) {
 }
 
 // TestHandler_POSTWithoutCookieOutsideACrossSitePage keeps the direct answer
-// for a non-browser client and for the OP's own pages: no cookie there means
-// no session.
+// for a non-browser client and for pages of the OP's own site, whose POST
+// carries a SameSite=Lax cookie: no cookie there means no session.
 func TestHandler_POSTWithoutCookieOutsideACrossSitePage(t *testing.T) {
 	t.Parallel()
 
@@ -163,6 +163,8 @@ func TestHandler_POSTWithoutCookieOutsideACrossSitePage(t *testing.T) {
 		"own page":           {"Origin": "https://op.example.com", "Sec-Fetch-Site": "same-origin"},
 		"own origin only":    {"Origin": "https://op.example.com"},
 		"user initiated":     {"Sec-Fetch-Site": "none"},
+		"sibling subdomain":  {"Origin": "https://login.op.example.com", "Sec-Fetch-Site": "same-site", "Sec-Fetch-Dest": "document"},
+		"same-site script":   {"Origin": "https://login.op.example.com", "Sec-Fetch-Site": "same-site", "Sec-Fetch-Dest": "empty"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
