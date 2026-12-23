@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/argon2id"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 )
 
@@ -173,6 +174,9 @@ func IsHighEntropyEncoding(stored string) bool {
 // divergence that would strand clients on whichever endpoint happened
 // to install the other verifier.
 func verifyStoredSecret(presented, stored string) error {
+	if CheckStoredSecret(stored) != nil {
+		return ErrCredentialsInvalid
+	}
 	if !IsHighEntropyEncoding(stored) {
 		return verifyArgon2id(presented, stored)
 	}
@@ -182,6 +186,28 @@ func verifyStoredSecret(presented, stored string) error {
 	}
 	if !hmac.Equal(highEntropyMAC(presented, salt), want) {
 		return ErrCredentialsInvalid
+	}
+	return nil
+}
+
+// ErrStoredSecretUnusable reports a stored client secret that no presented
+// secret can match.
+var ErrStoredSecretUnusable = errors.New(
+	"authn: stored client secret is not an encoding the verifier accepts: want an argon2id string within the parameter policy, or " + highEntropyID)
+
+// CheckStoredSecret reports whether stored is an encoding [verifyStoredSecret]
+// can match: argon2id within [Argon2idPolicy], or the high-entropy encoding.
+// Anything else, bcrypt and plaintext included, is [ErrStoredSecretUnusable].
+// The error never carries the value: it may be a plaintext secret.
+func CheckStoredSecret(stored string) error {
+	var err error
+	if IsHighEntropyEncoding(stored) {
+		_, _, err = decodeHighEntropy(stored)
+	} else {
+		_, err = argon2id.ParsePHC(stored, Argon2idPolicy())
+	}
+	if err != nil {
+		return ErrStoredSecretUnusable
 	}
 	return nil
 }
