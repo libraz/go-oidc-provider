@@ -302,16 +302,22 @@ func grantIDRequiredFor(action string) *Error {
 	return newErr("invalid_request", "grant_id is required for grant_management_action="+action)
 }
 
-// acrValueUnsupported builds the rejection for an acr_values entry the
-// OP has not advertised in acr_values_supported. The offending value is
-// named in the description, which is why this is a constructor rather
-// than a singleton sentinel. A value holding a character RFC 6749
-// §4.1.2.1 bars from error_description is left out.
-func acrValueUnsupported(value string) *Error {
+// ACRValueUnsupportedDescription is the error_description for a requested
+// acr the OP has not advertised in acr_values_supported. It names the value
+// unless that holds a character RFC 6749 §4.1.2.1 bars from
+// error_description.
+func ACRValueUnsupportedDescription(value string) string {
 	if strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r > 0x7e || r == '"' || r == '\\' }) {
-		return newErr("invalid_request", "an acr_values entry is not advertised in acr_values_supported")
+		return "an acr_values entry is not advertised in acr_values_supported"
 	}
-	return newErr("invalid_request", "acr_values entry "+value+" is not advertised in acr_values_supported")
+	return "acr_values entry " + value + " is not advertised in acr_values_supported"
+}
+
+// acrValueUnsupported builds the rejection for an acr_values entry the OP
+// has not advertised. It is a constructor rather than a singleton sentinel
+// because the description names the offending value.
+func acrValueUnsupported(value string) *Error {
+	return newErr("invalid_request", ACRValueUnsupportedDescription(value))
 }
 
 // IsRedirectSafe reports whether err arose AFTER redirect_uri validation
