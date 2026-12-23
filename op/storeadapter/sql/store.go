@@ -486,7 +486,7 @@ func (s *Store) checkMySQLColumns(ctx context.Context, r runner, key, table stri
 	var problems []error
 	for _, col := range binaryCollationColumns[key] {
 		c, ok := collations[col]
-		want := pinnedCollation(col)
+		want := pinnedCollation(key, col)
 		if !ok || c == want || (c == "utf8mb4_0900_bin" && want == "utf8mb4_bin") {
 			continue
 		}
@@ -528,10 +528,9 @@ func (s *Store) mysqlColumns(ctx context.Context, r runner, table string) (map[s
 }
 
 // pinnedCollation returns the collation the MySQL schema pins on a
-// [binaryCollationColumns] column. A username is typed by a person, and
-// utf8mb4_bin ignores the trailing spaces that utf8mb4_0900_bin compares.
-func pinnedCollation(column string) string {
-	if column == "username" {
+// [binaryCollationColumns] column.
+func pinnedCollation(key, column string) string {
+	if slices.Contains(noPadColumns[key], column) {
 		return "utf8mb4_0900_bin"
 	}
 	return "utf8mb4_bin"
@@ -542,15 +541,15 @@ func pinnedCollation(column string) string {
 const collationPinRelease = "v1.3.0"
 
 // widenRelease is the release whose migration widens [widenedColumns] and
-// pins the collations of user_code and username.
+// pins the collations of user_code and [noPadColumns].
 const widenRelease = "v1.6.0"
 
 // collationMigration names the migration that pins the binary collation on
-// one identifier column: [widenRelease]'s for user_code and username, otherwise the
-// one that created the table, or [collationPinRelease]'s for a table created
+// one identifier column: [widenRelease]'s for user_code and [noPadColumns],
+// otherwise the one that created the table, or [collationPinRelease]'s for a table created
 // before it.
 func collationMigration(key, column string) string {
-	if column == "user_code" || column == "username" {
+	if column == "user_code" || slices.Contains(noPadColumns[key], column) {
 		return schemaReleases[releaseIndex(widenRelease)].migration
 	}
 	i := releaseIndex(collationPinRelease)

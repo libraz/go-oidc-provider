@@ -47,11 +47,11 @@ func TestMySQL_DatabaseDefaultCollation(t *testing.T) {
 			}
 			var got string
 			if err := db.QueryRowContext(t.Context(), `SELECT COLLATION_NAME FROM information_schema.COLUMNS
-				WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'oidc_grants' AND COLUMN_NAME = 'id'`).Scan(&got); err != nil {
-				t.Fatalf("read the collation of oidc_grants.id: %v", err)
+				WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'oidc_interactions' AND COLUMN_NAME = 'id'`).Scan(&got); err != nil {
+				t.Fatalf("read the collation of oidc_interactions.id: %v", err)
 			}
 			if got != tc.collation {
-				t.Errorf("oidc_grants.id has collation %s, want the database default %s", got, tc.collation)
+				t.Errorf("oidc_interactions.id has collation %s, want the database default %s", got, tc.collation)
 			}
 
 			const name = "Shop \U0001F3EA"

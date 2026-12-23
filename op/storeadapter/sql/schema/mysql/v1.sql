@@ -190,7 +190,7 @@ CREATE TABLE IF NOT EXISTS oidc_opaque_access_tokens (
 );
 
 CREATE TABLE IF NOT EXISTS oidc_grant_revocations (
-    grant_id VARCHAR(255) NOT NULL PRIMARY KEY,
+    grant_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY,
     access_revoked_at BIGINT NOT NULL DEFAULT 0,
     revoked_at BIGINT NOT NULL,
     expires_at BIGINT NOT NULL,
@@ -206,7 +206,7 @@ CREATE TABLE IF NOT EXISTS oidc_revoked_jtis (
 );
 
 CREATE TABLE IF NOT EXISTS oidc_grants (
-    id VARCHAR(255) NOT NULL PRIMARY KEY,
+    id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY,
     client_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     scope JSON NOT NULL,
@@ -226,8 +226,8 @@ CREATE TABLE IF NOT EXISTS oidc_grants (
 );
 
 CREATE TABLE IF NOT EXISTS oidc_sessions (
-    id VARCHAR(255) NOT NULL PRIMARY KEY,
-    chooser_group_id VARCHAR(255) NOT NULL DEFAULT '',
+    id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY,
+    chooser_group_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL DEFAULT '',
     subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     auth_time BIGINT NOT NULL DEFAULT 0,
     amr JSON NOT NULL,
@@ -471,7 +471,7 @@ CREATE TABLE IF NOT EXISTS oidc_authn_lockouts (
 -- sealed_authorization_header is library-sealed ciphertext stored
 -- verbatim; NULL means no header.
 CREATE TABLE IF NOT EXISTS oidc_ssf_streams (
-    id VARCHAR(255) NOT NULL PRIMARY KEY,
+    id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY,
     client_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     delivery_method VARCHAR(32) NOT NULL,
     endpoint_url TEXT NOT NULL,
@@ -491,8 +491,8 @@ CREATE TABLE IF NOT EXISTS oidc_ssf_streams (
 -- normalise it; the push worker scans next_attempt_at for due events
 -- and leases them by moving it forward.
 CREATE TABLE IF NOT EXISTS oidc_ssf_events (
-    jti VARCHAR(255) NOT NULL PRIMARY KEY,
-    stream_id VARCHAR(255) NOT NULL,
+    jti VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY,
+    stream_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL,
     kind VARCHAR(32) NOT NULL,
     delivery_method VARCHAR(32) NOT NULL,
     held TINYINT(1) NOT NULL DEFAULT 0,

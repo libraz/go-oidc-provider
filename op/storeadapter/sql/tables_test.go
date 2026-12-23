@@ -320,6 +320,9 @@ func TestCollationMigration(t *testing.T) {
 		{"clients", "id", "000004_v1.3.0"},
 		{"users", "username", "000007_v1.6.0"},
 		{"ssf_streams", "client_id", "000006_v1.5.0"},
+		{"ssf_streams", "id", "000007_v1.6.0"},
+		{"grants", "client_id", "000004_v1.3.0"},
+		{"grants", "id", "000007_v1.6.0"},
 		{"device_codes", "client_id", "000004_v1.3.0"},
 		{"device_codes", "user_code", "000007_v1.6.0"},
 	} {
@@ -337,7 +340,7 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 
 	binaryCollation := regexp.MustCompile(`COLLATE utf8mb4(_0900)?_bin\b`)
 	names := defaultNames()
-	want := map[string][]string{}
+	want, wantNoPad := map[string][]string{}, map[string][]string{}
 	text := string(MySQL().schema)
 	for _, loc := range createTableRE.FindAllStringSubmatchIndex(text, -1) {
 		table := text[loc[2]:loc[3]]
@@ -360,6 +363,9 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 				continue
 			}
 			want[key] = append(want[key], fields[0])
+			if strings.Contains(line, "utf8mb4_0900_bin") {
+				wantNoPad[key] = append(wantNoPad[key], fields[0])
+			}
 		}
 	}
 	if len(want) == 0 {
@@ -367,6 +373,9 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 	}
 	if !reflect.DeepEqual(binaryCollationColumns, want) {
 		t.Fatalf("binaryCollationColumns = %v, want the MySQL DDL's %v", binaryCollationColumns, want)
+	}
+	if !reflect.DeepEqual(noPadColumns, wantNoPad) {
+		t.Fatalf("noPadColumns = %v, want the MySQL DDL's %v", noPadColumns, wantNoPad)
 	}
 }
 

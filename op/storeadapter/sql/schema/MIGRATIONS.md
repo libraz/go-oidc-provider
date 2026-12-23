@@ -32,7 +32,7 @@ compatibility](#deployment-order-and-writer-compatibility).
 - [v1.3.0](#v130): apply `000004` (MySQL only); apply the `MODIFY` statements before provisioning identifiers that differ only in case or accents.
 - [v1.4.0](#v140): apply `000005` before starting a binary that uses the new columns; old and new writers may then run side by side.
 - [v1.5.0](#v150): apply `000006`; adds the client previous-secret columns, the SSF tables and a sessions index.
-- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables and one column each to the clients, refresh-token and opaque access-token tables, and on MySQL widens eight columns and pins two collations.
+- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables and one column each to the clients, refresh-token and opaque access-token tables, and on MySQL widens eight columns and pins the collation of nine.
 
 There are two ways to apply them, and a database can move from the first to the
 second without a reset.
@@ -270,13 +270,13 @@ collation, which names the rows that have to be reconciled first.
 
 The columns pinned to `utf8mb4_bin` are every `client_id` and `subject`
 (with `issued_subject`), `oidc_clients.id`, and, since v1.6.0,
-`oidc_device_codes.user_code`; `oidc_users.username` is pinned to
-`utf8mb4_0900_bin`. Every other text column takes the database default,
-including the keys the OP generates: `jti`, `grant_id`, `chooser_group_id`,
-`stream_id`, and the `id` of grants, sessions, interactions, SSF streams and
-initial access tokens. MySQL's own default folds case and accents, which is
-harmless for random values. Do not write IDs of your own into those columns
-expecting case-sensitive matching.
+`oidc_device_codes.user_code`. Pinned to `utf8mb4_0900_bin` are
+`oidc_users.username` and, since v1.6.0, the keys listed under
+[v1.6.0](#v160). Every other text column takes the database default, including
+the `jti` of access tokens, the `grant_id` a token or code records, and the
+`id` of interactions and initial access tokens. MySQL's own default folds case
+and accents, which is harmless for the random values the OP generates. Do not
+write IDs of your own into those columns expecting case-sensitive matching.
 
 Create the database with `CHARACTER SET utf8mb4`. Its collation may be any, but
 a narrower character set such as `utf8mb3` passes the schema checks and then
@@ -355,24 +355,45 @@ On MySQL the file also changes existing columns. No row changes value:
   after. Once both spellings exist as users, the change cannot be undone.
 - `user_code` on the device codes moves to `utf8mb4_bin`, so it matches bytes
   as every other identifier does.
+- The keys a client or a browser sends back move to `utf8mb4_0900_bin`: `id` on
+  the grants, `grant_id` on the grant revocations, `id` and `chooser_group_id`
+  on the sessions, `id` on the SSF streams, and `jti` and `stream_id` on the
+  SSF events. A `grant_id` in another case found the grant before, and the
+  request then failed with `server_error`.
 
-Both collation changes make more values distinct, never fewer, so no existing
+These collation changes make more values distinct, never fewer, so no existing
 rows can collide.
 
-On MySQL 8.4 the statements for the device codes, CIBA requests, authorization
-codes, refresh tokens and users copy the table: reads continue, and writes to
-that table wait until its copy ends. The three that only lengthen `acr`, on the
-opaque access tokens, grants and sessions, run in place and let writes through.
-The new columns on the clients, refresh tokens and opaque access tokens are
-added instantly.
-Run the file in a quiet period, purge expired rows first, and make sure no
+On MySQL 8.4 most statements copy their table: reads continue, and writes to
+that table wait until its copy ends. The time grows with the size of the table
+and its indexes. Plan by the size of these:
+
+| Table | Size follows | Expired rows |
+|---|---|---|
+| `oidc_grants` | users times clients they approved | none, a grant has no expiry |
+| `oidc_sessions` | sessions of the last session lifetime | can be deleted first |
+| `oidc_refresh_tokens` | refresh rotations, until their chains expire | can be deleted first |
+| `oidc_users` | users the adapter stores | none |
+| `oidc_grant_revocations` | revoked grants of the last token lifetime | can be deleted first |
+| `oidc_authorization_codes` | codes issued since the last sweep | can be deleted first |
+| `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request |
+| `oidc_ssf_streams`, `oidc_ssf_events` | receivers, and undelivered events | can be deleted first (events) |
+
+Delete expired rows beforehand with `Store.GC`, which takes only rows no
+request can use any more, or with `DeleteExpired` of the SSF event store. Do
+not delete grants to save time: a deleted grant takes the user's consent with
+it. While grants or sessions are copied, logins and consents wait.
+
+The statement for the opaque access tokens runs in place and lets writes
+through, and the new columns on the clients, refresh tokens and opaque access
+tokens are added instantly. Run the file in a quiet period, and make sure no
 long transaction is open. SQLite and PostgreSQL only add columns.
 
 If the MySQL file stops part-way, `amr` on `oidc_device_codes` shows that
 statement 1 is done and `amr` on `oidc_ciba_requests` that statement 2 is;
-statements 3 to 8 can be run again. Statements 9 to 11 each add one column,
-on the clients, the refresh tokens and the opaque access tokens in that order,
-and the column shows that its statement is done.
+statements 3 to 8 and 12 to 14 can be run again. Statements 9 to 11 each add
+one column, on the clients, the refresh tokens and the opaque access tokens in
+that order, and the column shows that its statement is done.
 
 v1.5 and v1.6 binaries may run side by side once `000007` is applied. An
 approval written or redeemed by a v1.5 node carries no `acr` or `amr`, and a

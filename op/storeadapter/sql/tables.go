@@ -103,8 +103,9 @@ var binaryCollationColumns = map[string][]string{
 	"refresh_tokens":             {"client_id", "subject", "issued_subject"},
 	"access_tokens":              {"client_id", "subject"},
 	"opaque_access_tokens":       {"subject", "issued_subject", "client_id"},
-	"grants":                     {"client_id", "subject"},
-	"sessions":                   {"subject"},
+	"grants":                     {"id", "client_id", "subject"},
+	"grant_revocations":          {"grant_id"},
+	"sessions":                   {"id", "chooser_group_id", "subject"},
 	"par_records":                {"client_id"},
 	"interactions":               {"client_id"},
 	"users":                      {"subject", "username"},
@@ -116,7 +117,23 @@ var binaryCollationColumns = map[string][]string{
 	"recovery_codes":             {"subject"},
 	"email_otps":                 {"subject"},
 	"authn_lockouts":             {"subject"},
-	"ssf_streams":                {"client_id"},
+	"ssf_streams":                {"id", "client_id"},
+	"ssf_events":                 {"jti", "stream_id"},
+}
+
+// noPadColumns lists the [binaryCollationColumns] columns pinned to
+// utf8mb4_0900_bin, by WithNaming key. A person, a client or a browser sends
+// the value one is looked up by, and utf8mb4_bin ignores its trailing spaces.
+// [widenRelease] pinned all of them.
+//
+//nolint:gochecknoglobals // schema invariant table; read-only.
+var noPadColumns = map[string][]string{
+	"users":             {"username"},
+	"grants":            {"id"},
+	"grant_revocations": {"grant_id"},
+	"sessions":          {"id", "chooser_group_id"},
+	"ssf_streams":       {"id"},
+	"ssf_events":        {"jti", "stream_id"},
 }
 
 // tableCatalog lists every table in [knownNamingKeys] order.
