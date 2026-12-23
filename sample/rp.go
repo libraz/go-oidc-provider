@@ -15,6 +15,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+
+	"github.com/libraz/go-oidc-provider/op/interaction"
 )
 
 // relyingParty is the other half of the round-trip: a small OIDC client
@@ -291,7 +293,7 @@ func (rp *relyingParty) checkResponseIssuer(iss string) (message string, ok bool
 func (rp *relyingParty) fail(w http.ResponseWriter, status int, message string) {
 	rp.page(w, status, "Sign-in failed", fmt.Sprintf(
 		`<p class="flag flag-bad">%s</p><nav class="links"><a href="/">Try again</a></nav>`,
-		html.EscapeString(message),
+		html.EscapeString(interaction.DisplayText(message)),
 	))
 }
 

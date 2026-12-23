@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html/template"
@@ -190,11 +191,10 @@ func accountLabel(a interaction.ChooserAccount) string {
 	return a.Subject
 }
 
+// clientLabel is the client's own text, so it is shown through
+// [interaction.DisplayText].
 func clientLabel(c interaction.ClientView) string {
-	if c.Name != "" {
-		return c.Name
-	}
-	return c.ClientID
+	return interaction.DisplayText(cmp.Or(c.Name, c.ClientID))
 }
 
 // fieldLabels maps the i18n keys the library's factors put on

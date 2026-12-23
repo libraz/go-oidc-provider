@@ -80,6 +80,7 @@ import (
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
 	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
@@ -191,7 +192,7 @@ func nativeLogin(ctx context.Context) error {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprintf(w, "<!doctype html><p>Sign-in failed: %s</p>", html.EscapeString(err.Error()))
+			_, _ = fmt.Fprintf(w, "<!doctype html><p>Sign-in failed: %s</p>", html.EscapeString(interaction.DisplayText(err.Error())))
 		} else {
 			_, _ = fmt.Fprintf(w, "<!doctype html><h1>Signed in as %s</h1><p>You can close this window.</p>", html.EscapeString(sub))
 			fmt.Println("✓ native login: sub=" + sub)

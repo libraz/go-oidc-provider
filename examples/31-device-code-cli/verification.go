@@ -30,6 +30,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/devicecodekit"
+	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -274,14 +275,18 @@ func render(w http.ResponseWriter, view pageView) {
 	_ = pageTemplate.Execute(w, view)
 }
 
-var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
+// The client registered its ID and the URL may carry any user_code, so both are
+// shown through [interaction.DisplayText]. The hidden field keeps the original.
+var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{
+	"display": interaction.DisplayText,
+}).Parse(`<!doctype html>
 <html lang="en"><title>Connect a device</title><h1>Connect a device</h1>
 {{- if .Done}}
 <p>Done. You can return to your device.</p>
 {{- else if .ClientID}}
-<p><b>{{.ClientID}}</b> asks for:</p>
+<p><b>{{display .ClientID}}</b> asks for:</p>
 <ul>{{range .Scopes}}<li>{{.}}</li>{{end}}</ul>
-<p>Continue only if your device shows <b>{{.UserCode}}</b>.</p>
+<p>Continue only if your device shows <b>{{display .UserCode}}</b>.</p>
 <form method="post" action="/device/decision">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button name="decision" value="allow">Allow</button>
@@ -290,7 +295,7 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 {{- else if .CSRF}}
 <form method="post" action="/device/code">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Code <input name="user_code" value="{{.UserCode}}" autocomplete="off" required></label>
+<label>Code <input name="user_code" value="{{display .UserCode}}" autocomplete="off" required></label>
 <button>Continue</button>
 </form>
 {{- else}}
