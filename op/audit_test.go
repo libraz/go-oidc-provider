@@ -95,9 +95,10 @@ func TestAuditEvent_ConsentSessionMirror(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]audit.Event{
-		"consent.granted":   audit.ConsentGranted,
-		"session.created":   audit.SessionCreated,
-		"session.destroyed": audit.SessionDestroyed,
+		"consent.granted":         audit.ConsentGranted,
+		"consent.details_dropped": audit.ConsentDetailsDropped,
+		"session.created":         audit.SessionCreated,
+		"session.destroyed":       audit.SessionDestroyed,
 	}
 	for s, ev := range want {
 		if string(ev) != s {

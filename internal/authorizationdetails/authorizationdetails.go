@@ -186,3 +186,54 @@ func validateElement(ctx context.Context, index int, el map[string]any, client *
 	}
 	return nil
 }
+
+// MaxGrantBytes bounds the authorization_details one grant holds, as JSON.
+// The tightest shipped store takes a 400 KB record; the rest of the grant and
+// the store's own encoding need the difference.
+const MaxGrantBytes = 256 * 1024
+
+// WithinGrantLimit reports whether elems, written as JSON, is no larger than
+// [MaxGrantBytes].
+func WithinGrantLimit(elems []map[string]any) bool {
+	return listSize(elems) <= MaxGrantBytes
+}
+
+// TrimToGrantLimit drops elements from the front of elems until the list is
+// within [MaxGrantBytes], and returns the number dropped. An element that keep
+// reports true for stays.
+func TrimToGrantLimit(elems []map[string]any, keep func(map[string]any) bool) ([]map[string]any, int) {
+	size := listSize(elems)
+	if size <= MaxGrantBytes {
+		return elems, 0
+	}
+	kept := make([]map[string]any, 0, len(elems))
+	for _, el := range elems {
+		if size > MaxGrantBytes && !keep(el) {
+			size -= encodedSize(el) + len(",")
+			continue
+		}
+		kept = append(kept, el)
+	}
+	return kept, len(elems) - len(kept)
+}
+
+// listSize is the length of elems as a JSON array.
+func listSize(elems []map[string]any) int {
+	size := len("[]") + max(len(elems)-1, 0)
+	for _, el := range elems {
+		size += encodedSize(el)
+	}
+	return size
+}
+
+// encodedSize is the length of el as JSON. Elements come from JSON, so they
+// always encode.
+func encodedSize(el map[string]any) int {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(el); err != nil {
+		return 0
+	}
+	return b.Len() - 1 // Encode ends in a newline.
+}

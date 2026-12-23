@@ -42,13 +42,13 @@ const rarDetails = `[{"type":"payment_initiation","actions":["initiate"]}]`
 // validator requires a non-empty "actions" array) and enables
 // introspection, plus a confidential client that can drive token / refresh
 // / introspection hops.
-func rarProvider(t *testing.T) *testkit.Provider {
+func rarProvider(t *testing.T, extra ...op.Option) *testkit.Provider {
 	t.Helper()
 	hash, err := op.HashClientSecret(rarSecret)
 	if err != nil {
 		t.Fatalf("HashClientSecret: %v", err)
 	}
-	tk := testkit.NewProvider(t, testkit.WithOptions(
+	tk := testkit.NewProvider(t, testkit.WithOptions(append([]op.Option{
 		op.WithFeature(feature.Introspect),
 		op.WithAuthorizationDetailTypes(op.AuthorizationDetailType{
 			Type: rarType,
@@ -59,7 +59,7 @@ func rarProvider(t *testing.T) *testkit.Provider {
 				return nil
 			},
 		}),
-	))
+	}, extra...)...))
 	tk.RegisterClient(t, testkit.ClientFixture{
 		ID:                      rarClientID,
 		SecretHash:              hash,

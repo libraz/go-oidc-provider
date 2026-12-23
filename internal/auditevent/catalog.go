@@ -86,6 +86,7 @@ const (
 	AuditConsentGrantedDelta         Name = "consent.granted.delta"
 	AuditConsentSkippedExisting      Name = "consent.skipped.existing"
 	AuditConsentRevoked              Name = "consent.revoked"
+	AuditConsentDetailsDropped       Name = "consent.details_dropped"
 	AuditGrantManagementRevoked      Name = "grant_management.revoked"
 	AuditGrantManagementRevokeFailed Name = "grant_management.revoke_failed"
 
@@ -264,6 +265,7 @@ var definitions = []Definition{
 	{Name: AuditConsentGrantedDelta},
 	{Name: AuditConsentSkippedExisting},
 	{Name: AuditConsentRevoked},
+	{Name: AuditConsentDetailsDropped},
 	{Name: AuditGrantManagementRevoked},
 	{Name: AuditGrantManagementRevokeFailed},
 	{Name: AuditCodeIssued},

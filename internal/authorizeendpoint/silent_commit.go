@@ -147,7 +147,7 @@ func attemptSilentAuthorization(
 	}
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
-	durableGrant, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
+	durableGrant, dropped, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
 	if err != nil {
 		return nil, false, err
 	}
@@ -199,6 +199,7 @@ func attemptSilentAuthorization(
 			return nil, false, fmt.Errorf("authorizeendpoint: commit silent transaction: %w", err)
 		}
 	}
+	emitDetailsDropped(ctx, deps, durableGrant, dropped)
 	return durableGrant, false, nil
 }
 
@@ -218,7 +219,7 @@ func resolveSilentGrant(
 	req *authorize.Request,
 	hint authorizeHint,
 	reported grantAuthContext,
-) (*store.Grant, error) {
+) (*store.Grant, int, error) {
 	if hint.autoGrant != nil {
 		planned := *hint.autoGrant
 		planned.AuthTime = reported.AuthTime
@@ -228,10 +229,10 @@ func resolveSilentGrant(
 	}
 	grant, err := deps.Grants.Find(ctx, hint.grant.ID)
 	if err != nil {
-		return nil, fmt.Errorf("authorizeendpoint: reload silent grant: %w", err)
+		return nil, 0, fmt.Errorf("authorizeendpoint: reload silent grant: %w", err)
 	}
 	if grant == nil || grant.ID != hint.grant.ID {
-		return nil, errors.New("authorizeendpoint: authorization grant unavailable")
+		return nil, 0, errors.New("authorizeendpoint: authorization grant unavailable")
 	}
 	// The grant may have been recorded by an older ceremony — or an
 	// earlier request — than the one now being served. Re-stamp both
@@ -258,11 +259,13 @@ func resolveSilentGrant(
 		grant.Claims = encoded
 		changed = true
 	}
+	dropped := 0
 	if changed {
+		dropped = trimGrantDetails(grant, req.AuthorizationDetails)
 		grant.UpdatedAt = deps.now().UTC()
 		if err := deps.Grants.Save(ctx, grant); err != nil {
-			return nil, fmt.Errorf("authorizeendpoint: refresh silent grant auth context: %w", err)
+			return nil, 0, fmt.Errorf("authorizeendpoint: refresh silent grant auth context: %w", err)
 		}
 	}
-	return grant, nil
+	return grant, dropped, nil
 }

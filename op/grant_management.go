@@ -24,11 +24,17 @@ const (
 	GrantActionReplace GrantManagementAction = "replace"
 
 	// GrantActionMerge unions the referenced grant's scope and
-	// authorization_details with the new request's. Requires grant_id.
+	// authorization_details with the new request's. Requires grant_id. A
+	// merge that would leave more than 256 KiB of authorization_details is
+	// refused with invalid_request. The tokens of a merge carry the whole
+	// resulting list, so a JWT access token grows with the grant and may no
+	// longer fit in a request header.
 	GrantActionMerge GrantManagementAction = "merge"
 
 	// GrantActionQuery is the read operation on the grant management
-	// endpoint (GET {endpoint}/{grant_id}).
+	// endpoint (GET {endpoint}/{grant_id}). The authorization_details it
+	// returns are what the grant still holds: past 256 KiB, an ordinary
+	// authorization drops the oldest by position.
 	GrantActionQuery GrantManagementAction = "query"
 
 	// GrantActionRevoke is the delete operation on the grant management

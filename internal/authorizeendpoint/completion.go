@@ -245,6 +245,8 @@ func failDurableCompletion(
 	switch {
 	case errors.Is(err, errGrantNotOwned):
 		code, description = errInvalidGrant, "grant_id is not owned by this subject/client"
+	case errors.Is(err, errGrantDetailsTooLarge):
+		code, description = errInvalidRequest, "the grant would hold too many authorization_details"
 	case errors.Is(err, store.ErrAlreadyConsumed):
 		code, description = errAccessDenied, "request_uri is no longer valid"
 	default:
@@ -374,7 +376,7 @@ func attemptDurableCompletion(
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
 	txDeps.Transactions = nil
-	grant, err := upsertGrant(ctx, txDeps, grantUpsert{
+	grant, dropped, err := upsertGrant(ctx, txDeps, grantUpsert{
 		Subject:       intent.Subject,
 		ClientID:      req.ClientID,
 		Scope:         intent.GrantScope,
@@ -421,6 +423,7 @@ func attemptDurableCompletion(
 			fmt.Errorf("authorizeendpoint: commit completion transaction: %w", err),
 		)
 	}
+	emitDetailsDropped(ctx, deps, grant, dropped)
 	return code, true, nil
 }
 
@@ -546,6 +549,26 @@ func emitCodeIssued(
 func consentAutoGranted(state authorize.RequestState) bool {
 	st, err := decodeAuthnState(state.Authn)
 	return err == nil && st.ConsentAutoGranted
+}
+
+// emitDetailsDropped records that a grant lost its oldest
+// authorization_details to the limit of a grant. The request whose write
+// became durable calls it, so a retried attempt does not repeat it.
+func emitDetailsDropped(ctx context.Context, deps resolved, g *store.Grant, dropped int) {
+	if dropped == 0 {
+		return
+	}
+	deps.auditEmitter().Emit(ctx, audit.Event{
+		Name:     opAuditConsentDetailsDropped,
+		Level:    audit.LevelWarn,
+		Message:  "oldest authorization_details dropped from the grant",
+		ActorID:  g.Subject,
+		ClientID: g.ClientID,
+		Extras: map[string]any{
+			"grant_id": g.ID,
+			"dropped":  dropped,
+		},
+	})
 }
 
 func emitSessionCreated(ctx context.Context, deps resolved, subject, sessionID, chooserGroupID, reason string) {

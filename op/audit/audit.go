@@ -165,6 +165,16 @@ const (
 	ConsentGranted           = Event(auditevent.AuditConsentGranted)
 	ConsentGrantedFirstParty = Event(auditevent.AuditConsentGrantedFirstParty)
 
+	// ConsentDetailsDropped fires, at warn, when a grant would hold more
+	// than 256 KiB of authorization_details and its oldest elements, by
+	// position, were dropped. A token issued for a dropped element loses
+	// it at the next refresh. Extras: grant_id, and dropped, the number of
+	// elements. The event is missing when the store committed the write
+	// but its answer was lost.
+	//
+	// Stable since v1.6.
+	ConsentDetailsDropped = Event(auditevent.AuditConsentDetailsDropped)
+
 	// Reserved vocabulary: the library never emits
 	// ConsentGrantedDelta, ConsentSkippedExisting or
 	// ConsentRevoked. They name real distinctions — a re-prompt

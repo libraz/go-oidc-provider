@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -133,6 +134,10 @@ type grantUpsert struct {
 // or cross-client grant from being mutated.
 var errGrantNotOwned = errors.New("authorizeendpoint: grant_id not owned by subject/client")
 
+// errGrantDetailsTooLarge signals a merge whose authorization_details would
+// pass [authorizationdetails.MaxGrantBytes]. The caller maps it to invalid_request.
+var errGrantDetailsTooLarge = errors.New("authorizeendpoint: merged authorization_details exceed the limit of a grant")
+
 // upsertGrant ensures a grant exists for (subject, clientID) covering
 // at least the supplied scope. The auth context (AuthTime, ACR, AMR) is
 // refreshed on every call that resolved one, so the persisted record
@@ -140,16 +145,20 @@ var errGrantNotOwned = errors.New("authorizeendpoint: grant_id not owned by subj
 // Core 1.0 §12 requires refresh-token-derived id_tokens to carry the
 // same acr/amr as the originating authentication, and the library reads
 // them back through the grant on every token issuance.
+//
+// The count returned is the authorization_details elements dropped to keep the
+// grant within its limit; the caller audits it once the write is durable.
 func upsertGrant(
 	ctx context.Context,
 	deps resolved,
 	in grantUpsert,
-) (*store.Grant, error) {
+) (*store.Grant, int, error) {
 	switch in.GMAction {
 	case gmActionReplace, gmActionMerge:
 		return mutateManagedGrant(ctx, deps, in)
 	case gmActionCreate:
-		return createGrant(ctx, deps, in)
+		g, err := createGrant(ctx, deps, in)
+		return g, 0, err
 	default:
 		return reuseOrCreateGrant(ctx, deps, in)
 	}
@@ -188,15 +197,16 @@ func codeAuthorizationDetails(req *authorize.Request, g *store.Grant) []map[stri
 // the ceremony is authoritative over the names it presented, so a scope
 // the user unticked leaves the record before the union re-adds what was
 // approved.
-func reuseOrCreateGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, error) {
+func reuseOrCreateGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, int, error) {
 	now := in.Now.UTC()
 	encodedClaims := authorize.EncodeClaimsToGrant(in.Claims)
 	existing, err := deps.Grants.FindBySubjectClient(ctx, in.Subject, in.ClientID)
 	if validationErr := validateReusableGrantLookup(existing, err, in); validationErr != nil {
-		return nil, validationErr
+		return nil, 0, validationErr
 	}
 	if err != nil || existing == nil {
-		return createGrant(ctx, deps, in)
+		g, err := createGrant(ctx, deps, in)
+		return g, 0, err
 	}
 	if len(in.DeclinedScope) > 0 {
 		existing.Scope = removeScopes(existing.Scope, in.DeclinedScope)
@@ -213,10 +223,11 @@ func reuseOrCreateGrant(ctx context.Context, deps resolved, in grantUpsert) (*st
 			in.AuthorizationDetails,
 		)
 	}
+	dropped := trimGrantDetails(existing, in.AuthorizationDetails)
 	if err := deps.Grants.Save(ctx, existing); err != nil {
-		return nil, fmt.Errorf("authorizeendpoint: refresh grant: %w", err)
+		return nil, 0, fmt.Errorf("authorizeendpoint: refresh grant: %w", err)
 	}
-	return existing, nil
+	return existing, dropped, nil
 }
 
 // stampReusedGrantAuthContext refreshes the reused grant's
@@ -303,22 +314,22 @@ func createGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Gra
 // resolve to one owned by the authenticated (subject, client) — before any
 // mutation, returning [errGrantNotOwned] otherwise so a hostile request
 // cannot read or rewrite another principal's grant.
-func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, error) {
+func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, int, error) {
 	g, err := deps.Grants.Find(ctx, in.GMGrantID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, errGrantNotOwned
+			return nil, 0, errGrantNotOwned
 		}
-		return nil, fmt.Errorf("authorizeendpoint: find managed grant: %w", err)
+		return nil, 0, fmt.Errorf("authorizeendpoint: find managed grant: %w", err)
 	}
 	if g == nil {
-		return nil, errors.New("authorizeendpoint: managed grant lookup returned nil record")
+		return nil, 0, errors.New("authorizeendpoint: managed grant lookup returned nil record")
 	}
 	if g.ID == "" || g.ID != in.GMGrantID {
-		return nil, errors.New("authorizeendpoint: managed grant lookup returned mismatched record")
+		return nil, 0, errors.New("authorizeendpoint: managed grant lookup returned mismatched record")
 	}
 	if g.ClientID != in.ClientID || g.Subject != in.Subject {
-		return nil, errGrantNotOwned
+		return nil, 0, errGrantNotOwned
 	}
 	switch in.GMAction {
 	case gmActionReplace:
@@ -326,17 +337,33 @@ func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*st
 		g.AuthorizationDetails = authorize.CloneAuthorizationDetails(in.AuthorizationDetails)
 	case gmActionMerge:
 		g.Scope = oidcscope.Union(g.Scope, in.Scope)
-		g.AuthorizationDetails = appendAuthorizationDetails(g.AuthorizationDetails, in.AuthorizationDetails)
+		merged := appendAuthorizationDetails(g.AuthorizationDetails, in.AuthorizationDetails)
+		if len(merged) > len(g.AuthorizationDetails) && !authorizationdetails.WithinGrantLimit(merged) {
+			return nil, 0, errGrantDetailsTooLarge
+		}
+		g.AuthorizationDetails = merged
 	}
 	stampReusedGrantAuthContext(g, in)
 	if encodedClaims := authorize.EncodeClaimsToGrant(in.Claims); encodedClaims != nil {
 		g.Claims = encodedClaims
 	}
 	g.UpdatedAt = in.Now.UTC()
+	dropped := trimGrantDetails(g, in.AuthorizationDetails)
 	if err := deps.Grants.Save(ctx, g); err != nil {
-		return nil, fmt.Errorf("authorizeendpoint: replace/merge grant: %w", err)
+		return nil, 0, fmt.Errorf("authorizeendpoint: replace/merge grant: %w", err)
 	}
-	return g, nil
+	return g, dropped, nil
+}
+
+// trimGrantDetails brings the grant's authorization_details within the limit
+// of a grant, oldest by position first, and returns the number dropped. The
+// elements of the current request stay.
+func trimGrantDetails(g *store.Grant, requested []map[string]any) int {
+	kept, dropped := authorizationdetails.TrimToGrantLimit(g.AuthorizationDetails, func(el map[string]any) bool {
+		return tokens.ContainsAuthorizationDetail(requested, el)
+	})
+	g.AuthorizationDetails = kept
+	return dropped
 }
 
 // removeScopes returns base without any element of drop, preserving

@@ -78,7 +78,7 @@ func TestReuseOrCreateGrant_RejectsCorruptLookupResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			grants := &corruptGrantStore{findBySubjectResult: tc.result}
-			_, err := reuseOrCreateGrant(context.Background(), resolved{
+			_, _, err := reuseOrCreateGrant(context.Background(), resolved{
 				Deps: Deps{Grants: grants},
 			}, grantUpsert{
 				Subject:  "user-1",
@@ -119,7 +119,7 @@ func TestMutateManagedGrant_BackendFaultAndNilRecordAreServerFaults(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			grants := &corruptGrantStore{findResult: tc.result, findErr: tc.err}
-			_, err := mutateManagedGrant(context.Background(), resolved{
+			_, _, err := mutateManagedGrant(context.Background(), resolved{
 				Deps: Deps{Grants: grants},
 			}, grantUpsert{
 				Subject:   "user-1",
@@ -149,7 +149,7 @@ func TestResolveSilentGrant_RejectsSameOwnerDifferentID(t *testing.T) {
 			Scope:    []string{"openid"},
 		},
 	}
-	_, err := resolveSilentGrant(
+	_, _, err := resolveSilentGrant(
 		context.Background(),
 		resolved{Deps: Deps{Grants: grants}},
 		&authorize.Request{ClientID: "client-1", Scope: []string{"openid"}},
@@ -182,7 +182,7 @@ func TestReuseOrCreateGrant_NewAuthorizationDetailsAmendTheExistingGrant(t *test
 			AuthorizationDetails: []map[string]any{existingDetail},
 		},
 	}
-	result, err := reuseOrCreateGrant(context.Background(), resolved{
+	result, _, err := reuseOrCreateGrant(context.Background(), resolved{
 		Deps: Deps{Grants: grants},
 	}, grantUpsert{
 		Subject:              "user-1",
@@ -222,7 +222,7 @@ func TestMutateManagedGrant_EmptyAuthContextKeepsRecordedAuthentication(t *testi
 				ACR:      "urn:acr:2",
 				AMR:      []string{"pwd"},
 			}}
-			g, err := mutateManagedGrant(context.Background(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
+			g, _, err := mutateManagedGrant(context.Background(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
 				Subject:   "user-1",
 				ClientID:  "client-1",
 				Scope:     []string{"openid", "email"},
