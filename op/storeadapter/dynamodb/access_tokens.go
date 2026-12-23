@@ -116,6 +116,9 @@ func (s *accessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (i
 	if err := s.tx.assertOpen(); err != nil {
 		return 0, err
 	}
+	if grantID == "" {
+		return 0, nil
+	}
 	keys, err := s.parent.enumerateCommitted(
 		ctx, s.parent.names.accessTokens, indexByGrant, attrGrantID, grantID,
 	)
@@ -167,6 +170,9 @@ func (s *accessTokenStore) RevokeByClient(ctx context.Context, clientID string) 
 // reclaims them eventually; this exists so a deployment can force the
 // sweep and so the contract's GC semantics hold on every backend.
 func (s *accessTokenStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
+	if err := s.tx.assertOpen(); err != nil {
+		return 0, err
+	}
 	return s.parent.gcExpired(ctx, s.parent.names.accessTokens, cutoff, "accessTokens.GC")
 }
 

@@ -105,6 +105,9 @@ func (s *opaqueAccessTokenStore) RevokeByGrant(ctx context.Context, grantID stri
 	if err := s.tx.assertOpen(); err != nil {
 		return 0, err
 	}
+	if grantID == "" {
+		return 0, nil
+	}
 	keys, err := s.parent.enumerateCommitted(
 		ctx, s.parent.names.opaqueAccessTokens, indexByGrant, attrGrantID, grantID,
 	)
@@ -220,6 +223,9 @@ func (s *opaqueAccessTokenStore) RevokeByClient(ctx context.Context, clientID st
 }
 
 func (s *opaqueAccessTokenStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
+	if err := s.tx.assertOpen(); err != nil {
+		return 0, err
+	}
 	return s.parent.gcExpired(ctx, s.parent.names.opaqueAccessTokens, cutoff, "opaqueAccessTokens.GC")
 }
 

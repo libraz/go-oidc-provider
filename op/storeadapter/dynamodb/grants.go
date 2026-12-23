@@ -3,6 +3,7 @@ package oidcdynamo
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -28,6 +29,9 @@ type grantStore struct {
 }
 
 func (s *grantStore) Save(ctx context.Context, g *store.Grant) error {
+	if err := s.tx.assertOpen(); err != nil {
+		return err
+	}
 	if g == nil {
 		return errors.New("oidcdynamo: nil grant")
 	}
@@ -35,7 +39,7 @@ func (s *grantStore) Save(ctx context.Context, g *store.Grant) error {
 	if err != nil {
 		return err
 	}
-	links := linkItems(s.parent.names.grants, entry, attrSubject, attrClientID)
+	links := grantLinks(s.parent.names.grants, entry)
 	if s.tx != nil {
 		if err := s.tx.stageLinks(links); err != nil {
 			return err
@@ -68,10 +72,9 @@ func (s *grantStore) read(ctx context.Context, pk string) (item, error) {
 // assertTxOpen refuses a call made through a handle whose transaction
 // has already settled.
 //
-// The lookups below resolve their candidates through the parent store: a
-// secondary index cannot see staged writes, so the enumeration is not
-// routed through the buffer and the buffer's own guard never runs for
-// it. Their per-candidate re-reads are guarded, which means a settled
+// The lookups below list their candidates through the parent store and
+// add the staged ones, so the buffer's own guard never runs for the
+// listing. Their per-candidate re-reads are guarded, which means a settled
 // handle can no longer produce a grant — but without this it would still
 // answer "none" with a nil error, and a caller cannot tell that from a
 // subject who has granted nothing. Keeping the two distinguishable after
@@ -92,19 +95,21 @@ func (s *grantStore) assertTxOpen() error {
 // grant, or amends a superseded record instead of the live one. An index
 // scan has no order to rely on, so the newest is chosen here rather than
 // taken from whichever item the pages happened to yield first.
+//
+// The candidates come from the ordered links as well as the index. A grant
+// the index does not show yet would otherwise read as no grant at all, and
+// the repeat authorization would create a second record for the pair.
 func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
 	if err := s.assertTxOpen(); err != nil {
 		return nil, err
 	}
-	matches, err := s.parent.queryIndex(
-		ctx, s.parent.names.grants, indexByClient, attrSubjectClient, subjectClientKey(subject, clientID),
-	)
+	keys, err := s.pairCandidates(ctx, subject, clientID)
 	if err != nil {
 		return nil, wrapErr("grants.FindBySubjectClient", err)
 	}
 	var newest *store.Grant
-	for _, match := range matches {
-		g, ok, err := s.resolveIndexMatch(ctx, match, subject, clientID)
+	for _, id := range keys {
+		g, ok, err := s.resolveCandidate(ctx, id, subject, clientID)
 		if err != nil {
 			return nil, err
 		}
@@ -121,19 +126,53 @@ func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID 
 	return newest, nil
 }
 
-// resolveIndexMatch re-reads one index hit by primary key and reports
-// whether it really belongs to the pair. The index is eventually
-// consistent, so a hit may name a row that has since moved or gone, and
-// a consent decision must be made against the item itself.
-func (s *grantStore) resolveIndexMatch(
-	ctx context.Context,
-	match item,
-	subject, clientID string,
-) (*store.Grant, bool, error) {
-	id := readS(match, attrPK)
-	if id == "" {
-		return nil, false, nil
+// candidates lists the keys of the grants whose attr equals value: every
+// committed one, and the ones this transaction has staged. A key may name
+// a grant that has since moved or gone, so callers re-read each.
+func (s *grantStore) candidates(ctx context.Context, index, attr, value string) ([]string, error) {
+	table := s.parent.names.grants
+	keys, err := s.parent.enumerateCommitted(ctx, table, index, attr, value)
+	if err != nil {
+		return nil, err
 	}
+	return uniqueKeys(keys, itemKeys(s.tx.stagedMatching(table, attr, value))), nil
+}
+
+// pairCandidates is [grantStore.candidates] for a (subject, client) pair,
+// which the ordered links hold as one prefix of the subject's partition.
+func (s *grantStore) pairCandidates(ctx context.Context, subject, clientID string) ([]string, error) {
+	table, pair := s.parent.names.grants, subjectClientKey(subject, clientID)
+	linked, err := s.parent.queryPages(ctx, 0, dynamodb.QueryInput{
+		TableName:                aws.String(s.parent.names.cascadeLinks),
+		KeyConditionExpression:   aws.String("#k = :v AND begins_with(#sort, :client)"),
+		ExpressionAttributeNames: map[string]string{"#k": attrPK, "#sort": attrLinkSort},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":v":      avS(orderedLinkPK(table, attrSubject, attrClientID, subject)),
+			":client": avS(clientID + linkSeparator),
+		},
+		ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return nil, err
+	}
+	members := make([]string, 0, len(linked))
+	for _, link := range linked {
+		members = append(members, orderedLinkMember(link))
+	}
+	indexed, err := s.parent.queryIndex(ctx, table, indexByClient, attrSubjectClient, pair)
+	if err != nil {
+		return nil, err
+	}
+	return uniqueKeys(members, itemKeys(indexed), itemKeys(s.tx.stagedMatching(table, attrSubjectClient, pair))), nil
+}
+
+// resolveCandidate re-reads one candidate by primary key and reports
+// whether it really belongs to the pair: a consent decision must be made
+// against the item itself.
+func (s *grantStore) resolveCandidate(
+	ctx context.Context,
+	id, subject, clientID string,
+) (*store.Grant, bool, error) {
 	g, err := s.Find(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, false, nil
@@ -151,9 +190,7 @@ func (s *grantStore) ListBySubject(ctx context.Context, subject string) ([]*stor
 	if err := s.assertTxOpen(); err != nil {
 		return nil, err
 	}
-	keys, err := s.parent.enumerateCommitted(
-		ctx, s.parent.names.grants, indexBySubjectClient, attrSubject, subject,
-	)
+	keys, err := s.candidates(ctx, indexBySubjectClient, attrSubject, subject)
 	if err != nil {
 		return nil, wrapErr("grants.ListBySubject", err)
 	}
@@ -197,9 +234,7 @@ func (s *grantStore) RevokeByClient(ctx context.Context, clientID string) error 
 	if clientID == "" {
 		return nil
 	}
-	keys, err := s.parent.enumerateCommitted(
-		ctx, s.parent.names.grants, indexByClientSubject, attrClientID, clientID,
-	)
+	keys, err := s.candidates(ctx, indexByClientSubject, attrClientID, clientID)
 	if err != nil {
 		return wrapErr("grants.RevokeByClient", err)
 	}
@@ -225,13 +260,11 @@ func (s *grantStore) Delete(ctx context.Context, id string) error {
 	table := s.parent.names.grants
 	if s.tx != nil {
 		found, err := s.tx.get(ctx, table, id)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
+		if err != nil {
+			return wrapErr("grants.Delete", err)
 		}
-		if found != nil {
-			if err := s.tx.stageDropLinks(linkItems(table, found, attrSubject, attrClientID)); err != nil {
-				return err
-			}
+		if err := s.tx.stageDropLinks(grantLinks(table, found)); err != nil {
+			return err
 		}
 		return s.tx.delete(table, id)
 	}
@@ -242,7 +275,7 @@ func (s *grantStore) Delete(ctx context.Context, id string) error {
 	if old == nil {
 		return store.ErrNotFound
 	}
-	if err := s.parent.dropLinks(ctx, linkItems(table, old, attrSubject, attrClientID)); err != nil {
+	if err := s.parent.dropLinks(ctx, grantLinks(table, old)); err != nil {
 		return wrapErr("grants.Delete", err)
 	}
 	return nil
@@ -255,16 +288,33 @@ func (s *grantStore) HasAny(ctx context.Context) (bool, error) {
 	if err := s.assertTxOpen(); err != nil {
 		return false, err
 	}
-	found, err := s.parent.scanAll(ctx, s.parent.names.grants, 1)
+	table := s.parent.names.grants
+	puts, deletes := s.tx.stagedCounts(table)
+	if puts > 0 {
+		return true, nil
+	}
+	// One row more than the transaction deletes is enough to find one it
+	// does not.
+	found, err := s.parent.scanAll(ctx, table, int32(deletes+1)) //nolint:gosec // bounded by maxTransactionItems.
 	if err != nil {
 		return false, wrapErr("grants.HasAny", err)
 	}
-	return len(found) > 0, nil
+	for _, id := range itemKeys(found) {
+		_, err := s.read(ctx, id)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return false, wrapErr("grants.HasAny", err)
+		}
+	}
+	return false, nil
 }
 
 // ListClientIDsBySubject implements [store.GrantClientLister]. The
-// by_subject_client GSI orders a subject's grants by client id, so each
-// request asks DynamoDB for at most limit+1 rows and the cursor — the last
+// ordered links and the by_subject_client GSI both order a subject's
+// grants by client id, so each query asks DynamoDB for at most limit+1
+// rows and the cursor — the last
 // client id returned — becomes a sort-key bound the service applies rather
 // than a filter applied after the fact. A subject that has accumulated
 // years of client registrations therefore costs one bounded query per page
@@ -298,9 +348,9 @@ func (s *grantStore) ListClientIDsBySubject(
 	return store.GrantClientPage{ClientIDs: ids, NextCursor: next}, nil
 }
 
-// ListSubjectsByClient implements [store.GrantSubjectLister]. The dedicated
-// GSI orders grants by client id and subject, so each request asks DynamoDB
-// for at most limit+1 rows. Duplicate grants for one subject are collapsed
+// ListSubjectsByClient implements [store.GrantSubjectLister]. The ordered
+// links and the dedicated GSI both order a client's grants by subject, so
+// each query asks DynamoDB for at most limit+1 rows. Duplicate grants for one subject are collapsed
 // after the strongly-consistent re-read; when a page is filled from several
 // GSI pages, each individual query remains bounded and the cursor remains a
 // subject key rather than leaking grant IDs.
@@ -330,9 +380,9 @@ func (s *grantStore) ListSubjectsByClient(
 	return store.GrantSubjectPage{Subjects: subjects, NextCursor: next}, nil
 }
 
-// grantListing describes one direction of the grant enumerations: an
-// index partitioned on one attribute and sorted on another, and how to
-// read both back off a re-read grant.
+// grantListing describes one direction of the grant enumerations: the
+// ordered links and the index partitioned on one attribute and sorted on
+// another, and how to read both back off a re-read grant.
 type grantListing struct {
 	op          string
 	index       string
@@ -344,73 +394,142 @@ type grantListing struct {
 }
 
 // listGrantSortValues pages the distinct sort values of the grants in
-// one partition of l.index, in index order after cursor. It returns at
-// most limit values and the cursor of the next page, empty on the last.
+// one partition of l, in ascending order after cursor. It returns at most
+// limit values and the cursor of the next page, empty on the last.
 //
-//nolint:gocognit,cyclop // Stable cursor paging needs its bounded query, live re-read, and deduplication decisions in one ordered loop.
+// Three ordered sources are merged: the links, read consistently; the
+// index, which reaches grants written before the links existed; and the
+// grants this transaction has staged. Each source is complete up to its
+// own last value, so the merged page is complete up to its limit.
 func (s *grantStore) listGrantSortValues(
 	ctx context.Context,
 	l grantListing,
 	cursor string,
 	limit int,
 ) ([]string, string, error) {
-	seen := make(map[string]struct{}, limit+1)
-	values := make([]string, 0, limit+1)
-	var start map[string]types.AttributeValue
-	for len(values) <= limit {
-		in := &dynamodb.QueryInput{
-			TableName:                 aws.String(s.parent.names.grants),
-			IndexName:                 aws.String(l.index),
-			KeyConditionExpression:    aws.String("#part = :part"),
-			ExpressionAttributeNames:  map[string]string{"#part": l.partAttr},
-			ExpressionAttributeValues: map[string]types.AttributeValue{":part": avS(l.partition)},
-			ExclusiveStartKey:         start,
-			Limit:                     aws.Int32(int32(limit + 1)), //nolint:gosec // limit is bounded by the caller's int and DynamoDB accepts int32 pages.
-		}
-		if cursor != "" {
-			in.KeyConditionExpression = aws.String("#part = :part AND #sort > :cursor")
-			in.ExpressionAttributeNames["#sort"] = l.sortAttr
-			in.ExpressionAttributeValues[":cursor"] = avS(cursor)
-		}
-		page, err := s.parent.api.Query(ctx, in)
-		if err != nil {
-			return nil, "", wrapErr(l.op, err)
-		}
-		for _, match := range page.Items {
-			id := readS(match, attrPK)
-			if id == "" {
-				continue
-			}
-			g, err := s.Find(ctx, id)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, "", err
-			}
-			value := l.sortOf(g)
-			if l.partitionOf(g) != l.partition || value == "" || value <= cursor {
-				continue
-			}
-			if _, duplicate := seen[value]; duplicate {
-				continue
-			}
-			seen[value] = struct{}{}
-			values = append(values, value)
-			if len(values) > limit {
-				break
-			}
-		}
-		if len(values) > limit || len(page.LastEvaluatedKey) == 0 {
-			break
-		}
-		start = page.LastEvaluatedKey
+	values, err := s.pageGrantValues(ctx, l, s.linkPageQuery(l, cursor), orderedLinkMember, cursor, limit)
+	if err != nil {
+		return nil, "", err
 	}
-
+	indexed, err := s.pageGrantValues(ctx, l, s.indexPageQuery(l, cursor), itemKey, cursor, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	values = append(values, indexed...)
+	for _, staged := range s.tx.stagedMatching(s.parent.names.grants, l.partAttr, l.partition) {
+		if value := readS(staged, l.sortAttr); value > cursor {
+			values = append(values, value)
+		}
+	}
+	slices.Sort(values)
+	values = slices.Compact(values)
 	if len(values) > limit {
 		return values[:limit], values[limit-1], nil
 	}
 	return values, "", nil
+}
+
+// linkPageQuery reads l's partition of the ordered links after cursor.
+func (s *grantStore) linkPageQuery(l grantListing, cursor string) dynamodb.QueryInput {
+	partition := orderedLinkPK(s.parent.names.grants, l.partAttr, l.sortAttr, l.partition)
+	in := partitionPageQuery(s.parent.names.cascadeLinks, attrPK, partition)
+	in.ConsistentRead = aws.Bool(true)
+	if cursor != "" {
+		// The first sort key past every link of the cursor's own value.
+		bindPageCursor(&in, attrLinkSort, ">=", cursor+afterLinkSeparator)
+	}
+	return in
+}
+
+// indexPageQuery reads l's partition of the index after cursor.
+func (s *grantStore) indexPageQuery(l grantListing, cursor string) dynamodb.QueryInput {
+	in := partitionPageQuery(s.parent.names.grants, l.partAttr, l.partition)
+	in.IndexName = aws.String(l.index)
+	if cursor != "" {
+		bindPageCursor(&in, l.sortAttr, ">", cursor)
+	}
+	return in
+}
+
+func partitionPageQuery(table, attr, value string) dynamodb.QueryInput {
+	return dynamodb.QueryInput{
+		TableName:                 aws.String(table),
+		KeyConditionExpression:    aws.String("#part = :part"),
+		ExpressionAttributeNames:  map[string]string{"#part": attr},
+		ExpressionAttributeValues: map[string]types.AttributeValue{":part": avS(value)},
+	}
+}
+
+func bindPageCursor(in *dynamodb.QueryInput, sortAttr, comparison, bound string) {
+	in.KeyConditionExpression = aws.String("#part = :part AND #sort " + comparison + " :cursor")
+	in.ExpressionAttributeNames["#sort"] = sortAttr
+	in.ExpressionAttributeValues[":cursor"] = avS(bound)
+}
+
+// pageGrantValues runs in page by page and collects up to limit+1 distinct
+// sort values after cursor, each confirmed by a primary-key read of the
+// grant memberOf names.
+func (s *grantStore) pageGrantValues(
+	ctx context.Context,
+	l grantListing,
+	in dynamodb.QueryInput,
+	memberOf func(item) string,
+	cursor string,
+	limit int,
+) ([]string, error) {
+	in.Limit = aws.Int32(int32(limit + 1)) //nolint:gosec // limit is bounded by the caller's int and DynamoDB accepts int32 pages.
+	values := make([]string, 0, limit+1)
+	for {
+		page, err := s.parent.api.Query(ctx, &in)
+		if err != nil {
+			return nil, wrapErr(l.op, err)
+		}
+		for _, match := range page.Items {
+			value, err := s.confirmSortValue(ctx, l, memberOf(match))
+			if err != nil {
+				return nil, err
+			}
+			if value <= cursor || slices.Contains(values, value) {
+				continue
+			}
+			values = append(values, value)
+			if len(values) > limit {
+				return values, nil
+			}
+		}
+		if len(page.LastEvaluatedKey) == 0 {
+			return values, nil
+		}
+		in.ExclusiveStartKey = page.LastEvaluatedKey
+	}
+}
+
+// confirmSortValue re-reads one listed grant and returns its sort value,
+// or "" when the grant is gone or no longer in l's partition.
+func (s *grantStore) confirmSortValue(ctx context.Context, l grantListing, id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	g, err := s.Find(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if l.partitionOf(g) != l.partition {
+		return "", nil
+	}
+	return l.sortOf(g), nil
+}
+
+// grantLinks renders the links a grant is enumerated through: by subject
+// and by client, and each of the two ordered by the other.
+func grantLinks(table string, entry item) []item {
+	return append(
+		linkItems(table, entry, attrSubject, attrClientID),
+		orderedLinkItems(table, entry, attrSubject, attrClientID)...,
+	)
 }
 
 func grantItem(g *store.Grant) (item, error) {

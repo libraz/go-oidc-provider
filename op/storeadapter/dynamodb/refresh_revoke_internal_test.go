@@ -2,58 +2,65 @@ package oidcdynamo
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// revokeUpdateAPI answers every UpdateItem with the item it would hold
-// after the revoking write and counts the calls.
+// revokeUpdateAPI holds one refresh token and answers a revoking write by
+// whether the node is consumed. It records the update expressions it
+// accepted.
 type revokeUpdateAPI struct {
 	API
-	after map[string]types.AttributeValue
-	calls int
+	consumed bool
+	accepted []string
 }
 
 func (a *revokeUpdateAPI) UpdateItem(
-	context.Context,
-	*dynamodb.UpdateItemInput,
-	...func(*dynamodb.Options),
+	_ context.Context,
+	in *dynamodb.UpdateItemInput,
+	_ ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	a.calls++
-	return &dynamodb.UpdateItemOutput{Attributes: a.after}, nil
+	if a.consumed && strings.Contains(aws.ToString(in.ConditionExpression), "#consumed = :zero") {
+		return nil, &types.ConditionalCheckFailedException{}
+	}
+	a.accepted = append(a.accepted, aws.ToString(in.UpdateExpression))
+	return &dynamodb.UpdateItemOutput{Attributes: map[string]types.AttributeValue{
+		attrPK:       avS("pk"),
+		attrChildren: &types.AttributeValueMemberSS{Value: []string{"child"}},
+	}}, nil
 }
 
-func TestRefreshRevokeOne_StampsConsumedOnlyWhenUnset(t *testing.T) {
+// TestRefreshRevokeOne_RetiresANodeInOneWrite pins that an unconsumed node
+// takes both stamps together. Split across two writes, a cascade that
+// stopped between them would leave a revoked token Consume still redeems.
+func TestRefreshRevokeOne_RetiresANodeInOneWrite(t *testing.T) {
 	t.Parallel()
 
-	now := time.Unix(1_700_000_000, 0)
 	for name, tc := range map[string]struct {
-		consumed int64
-		calls    int
+		consumed bool
+		want     string
 	}{
-		"unset":            {consumed: 0, calls: 2},
-		"already consumed": {consumed: 42, calls: 1},
+		"unconsumed":       {consumed: false, want: "SET #consumed = :now, #revoked = :true"},
+		"already consumed": {consumed: true, want: "SET #revoked = :true"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			api := &revokeUpdateAPI{after: map[string]types.AttributeValue{
-				attrPK:         avS("pk"),
-				attrConsumedAt: avN(tc.consumed),
-				attrChildren:   &types.AttributeValueMemberSS{Value: []string{"child"}},
-			}}
+			api := &revokeUpdateAPI{consumed: tc.consumed}
 			rs := &refreshStore{parent: &Store{api: api, names: defaultNames("t_")}}
-			children, err := rs.revokeOne(t.Context(), "pk", "", now)
+			children, err := rs.revokeOne(t.Context(), "pk", "", time.Unix(1_700_000_000, 0))
 			if err != nil {
 				t.Fatalf("revokeOne: %v", err)
 			}
 			if len(children) != 1 || children[0] != "child" {
 				t.Fatalf("children = %v", children)
 			}
-			if api.calls != tc.calls {
-				t.Fatalf("UpdateItem calls = %d, want %d", api.calls, tc.calls)
+			if len(api.accepted) != 1 || api.accepted[0] != tc.want {
+				t.Fatalf("accepted writes = %q, want exactly %q", api.accepted, tc.want)
 			}
 		})
 	}

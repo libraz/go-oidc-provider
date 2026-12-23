@@ -222,6 +222,9 @@ func (s *refreshStore) putRootAndList(ctx context.Context, t *store.RefreshToken
 	if err == nil {
 		return nil
 	}
+	if isTransactionConflict(err) {
+		return store.ErrConflict
+	}
 	if !isTransactionCanceledByCondition(err) {
 		return wrapErr("refreshes.Save", err)
 	}
@@ -369,6 +372,9 @@ func (s *refreshStore) assertParentAlive(ctx context.Context, parentID string) e
 // [refreshStore.Save] (RFC 9700 §2.2.2): a chain tombstoned meanwhile
 // simply fails the rotation.
 func (s *refreshStore) SaveRotationWithRetry(ctx context.Context, t *store.RefreshToken, sealed []byte) error {
+	if err := s.tx.assertOpen(); err != nil {
+		return err
+	}
 	if t == nil || t.ParentID == nil || len(sealed) == 0 {
 		return errors.New("oidcdynamo: retryable refresh rotation requires successor, parent, and sealed response")
 	}
@@ -639,10 +645,12 @@ func (s *refreshStore) revokeTree(ctx context.Context, starts []string, grantID 
 func itemKeys(items []item) []string {
 	keys := make([]string, 0, len(items))
 	for _, it := range items {
-		keys = append(keys, readS(it, attrPK))
+		keys = append(keys, itemKey(it))
 	}
 	return keys
 }
+
+func itemKey(it item) string { return readS(it, attrPK) }
 
 // resolveChainRoot maps the caller's handle onto the stored key the
 // parent index is expressed in. The probe reads through the transaction
@@ -671,38 +679,56 @@ func (s *refreshStore) revokeOne(ctx context.Context, pk, grantID string, now ti
 	if s.tx != nil {
 		return s.revokeOneStaged(ctx, pk, grantID, now)
 	}
-	in := &dynamodb.UpdateItemInput{
-		TableName:           aws.String(s.parent.names.refreshes),
-		Key:                 key(pk),
-		UpdateExpression:    aws.String("SET #revoked = :true"),
-		ConditionExpression: aws.String("attribute_exists(#pk)"),
-		ExpressionAttributeNames: map[string]string{
-			"#pk":      attrPK,
-			"#revoked": attrRevoked,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":true": avBool(true),
-		},
-		ReturnValues: types.ReturnValueAllNew,
+	table := s.parent.names.refreshes
+	out, err := s.parent.api.UpdateItem(ctx, revokeUnconsumedInput(table, pk, grantID, now))
+	if isConditionalCheckFailed(err) {
+		// Consumed already, stored under another grant, or not stored: the
+		// second guard tells the first apart from the other two.
+		out, err = s.parent.api.UpdateItem(ctx, revokeConsumedInput(table, pk, grantID))
 	}
+	if isConditionalCheckFailed(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("refreshes.revoke", err)
+	}
+	return readSS(out.Attributes, attrChildren), nil
+}
+
+// revokeUnconsumedInput stamps an unconsumed node revoked and consumed in
+// one write, so a cascade that stops part-way never leaves a revoked token
+// that still redeems.
+func revokeUnconsumedInput(table, pk, grantID string, now time.Time) *dynamodb.UpdateItemInput {
+	in := stampConsumedInput(table, pk, now)
+	in.UpdateExpression = aws.String(aws.ToString(in.UpdateExpression) + ", #revoked = :true")
+	return asRevocation(in, grantID)
+}
+
+// revokeConsumedInput stamps a node revoked and keeps the instant a
+// legitimate rotation consumed it.
+func revokeConsumedInput(table, pk, grantID string) *dynamodb.UpdateItemInput {
+	return asRevocation(&dynamodb.UpdateItemInput{
+		TableName:                 aws.String(table),
+		Key:                       key(pk),
+		UpdateExpression:          aws.String("SET #revoked = :true"),
+		ConditionExpression:       aws.String("attribute_exists(#pk)"),
+		ExpressionAttributeNames:  map[string]string{"#pk": attrPK},
+		ExpressionAttributeValues: map[string]types.AttributeValue{},
+	}, grantID)
+}
+
+// asRevocation binds the revoked flag, confines the write to a non-empty
+// grantID, and asks for the node back.
+func asRevocation(in *dynamodb.UpdateItemInput, grantID string) *dynamodb.UpdateItemInput {
+	in.ExpressionAttributeNames["#revoked"] = attrRevoked
+	in.ExpressionAttributeValues[":true"] = avBool(true)
+	in.ReturnValues = types.ReturnValueAllNew
 	if grantID != "" {
-		in.ConditionExpression = aws.String("attribute_exists(#pk) AND #grant = :grant")
+		in.ConditionExpression = aws.String(aws.ToString(in.ConditionExpression) + " AND #grant = :grant")
 		in.ExpressionAttributeNames["#grant"] = attrGrantID
 		in.ExpressionAttributeValues[":grant"] = avS(grantID)
 	}
-	out, err := s.parent.api.UpdateItem(ctx, in)
-	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return nil, nil
-		}
-		return nil, wrapErr("refreshes.revoke", err)
-	}
-	if readN(out.Attributes, attrConsumedAt) == 0 {
-		if err := s.stampConsumedIfUnset(ctx, pk, now); err != nil {
-			return nil, err
-		}
-	}
-	return readSS(out.Attributes, attrChildren), nil
+	return in
 }
 
 // revokeOneStaged retires one chain node inside a transaction. The
@@ -741,25 +767,13 @@ func (s *refreshStore) revokeOneStaged(ctx context.Context, pk, grantID string, 
 		return nil, err
 	}
 	if !consumed.IsZero() {
-		// See [refreshStore.stampConsumedIfUnset]: the instant a
-		// legitimate rotation recorded is not overwritten.
+		// The instant a legitimate rotation recorded is not overwritten.
 		return children, nil
 	}
 	if err := s.tx.attach(ctx, s.parent.names.refreshes, pk, attrConsumedAt, avTime(now)); err != nil {
 		return nil, err
 	}
 	return children, nil
-}
-
-// stampConsumedIfUnset sets consumed_at only when it is still zero, so
-// a revocation does not overwrite the instant a legitimate rotation
-// consumed the token.
-func (s *refreshStore) stampConsumedIfUnset(ctx context.Context, pk string, now time.Time) error {
-	_, err := s.parent.api.UpdateItem(ctx, stampConsumedInput(s.parent.names.refreshes, pk, now))
-	if err != nil && !isConditionalCheckFailed(err) {
-		return wrapErr("refreshes.revoke.consume", err)
-	}
-	return nil
 }
 
 // RevokeByGrant stamps every token of a grant consumed and revoked. A

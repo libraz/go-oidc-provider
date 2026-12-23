@@ -45,7 +45,18 @@ const (
 // instant — and a read-modify-write would let the one that read first
 // write last, narrowing the window it found and quietly restoring every
 // access token the other had just killed.
+//
+// An empty GrantID is a no-op, as on the sibling adapters.
 func (s *grantRevocationStore) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
+	if err := s.tx.assertOpen(); err != nil {
+		return err
+	}
+	if t.GrantID == "" {
+		return nil
+	}
+	if t.RevokedAt.IsZero() {
+		return errors.New("oidcdynamo: grant tombstone requires RevokedAt")
+	}
 	pk := tombstonePrefix + t.GrantID
 	if s.tx != nil {
 		return s.revokeGrantStaged(ctx, pk, t)
@@ -160,8 +171,8 @@ func (s *grantRevocationStore) revokeGrantStaged(ctx context.Context, pk string,
 	}
 	cutoff := cutoffAttr(t)
 	if existing != nil {
-		if prior := readTime(existing, attrExpiresAt); prior.After(t.ExpiresAt) {
-			t.ExpiresAt = prior
+		if _, stored := existing[attrExpiresAt]; stored {
+			t.ExpiresAt = widerLifetime(readTime(existing, attrExpiresAt), t.ExpiresAt)
 		}
 		t.RevokedAt = widerCutoff(existing, t)
 	}
@@ -185,6 +196,18 @@ func (s *grantRevocationStore) revokeGrantStaged(ctx context.Context, pk string,
 	)
 }
 
+// widerLifetime returns the later of two expiries, where the zero time
+// means the row never expires and is therefore the widest of all.
+func widerLifetime(a, b time.Time) time.Time {
+	if a.IsZero() || b.IsZero() {
+		return time.Time{}
+	}
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
 // widerCutoff returns the wider of t's instant and the one existing
 // stores for t's scope. A stored whole-grant 0 revokes everything and is
 // kept.
@@ -201,8 +224,16 @@ func widerCutoff(existing item, t store.GrantTombstone) time.Time {
 	return t.RevokedAt
 }
 
-// RevokeJTI denylists one access token by id.
+// RevokeJTI denylists one access token by id. A second call against a
+// denylisted id leaves the stored row, and so its lifetime, unchanged. An
+// empty JTI is a no-op.
 func (s *grantRevocationStore) RevokeJTI(ctx context.Context, r store.RevokedJTI) error {
+	if err := s.tx.assertOpen(); err != nil {
+		return err
+	}
+	if r.JTI == "" {
+		return nil
+	}
 	pk := denylistPrefix + r.JTI
 	entry, err := newItem(pk).doc(&r)
 	if err != nil {
@@ -212,9 +243,18 @@ func (s *grantRevocationStore) RevokeJTI(ctx context.Context, r store.RevokedJTI
 	entry.set(attrGrantID, r.GrantID)
 
 	if s.tx != nil {
+		_, err := s.tx.get(ctx, s.parent.names.grantTombstones, pk)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return wrapErr("grantRevocations.RevokeJTI.read", err)
+		}
+		// Unconditional: a denylisting that lands meanwhile says the same
+		// thing, and must not fail the rest of the transaction.
 		return s.tx.put(s.parent.names.grantTombstones, pk, entry)
 	}
-	if err := s.parent.overwrite(ctx, s.parent.names.grantTombstones, entry); err != nil {
+	if _, err := s.parent.putIfAbsent(ctx, s.parent.names.grantTombstones, entry); err != nil {
 		return wrapErr("grantRevocations.RevokeJTI", err)
 	}
 	return nil
@@ -229,6 +269,9 @@ func (s *grantRevocationStore) IsRevoked(
 	grantID, jti string,
 	iat time.Time,
 ) (bool, error) {
+	if err := s.tx.assertOpen(); err != nil {
+		return false, err
+	}
 	if jti != "" {
 		found, err := s.read(ctx, denylistPrefix+jti)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -316,6 +359,9 @@ func coversAccess(found item, iat time.Time) bool {
 }
 
 func (s *grantRevocationStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
+	if err := s.tx.assertOpen(); err != nil {
+		return 0, err
+	}
 	return s.parent.gcExpired(ctx, s.parent.names.grantTombstones, cutoff, "grantRevocations.GC")
 }
 

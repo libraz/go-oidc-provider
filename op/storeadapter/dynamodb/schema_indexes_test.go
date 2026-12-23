@@ -142,9 +142,15 @@ func indexNameConstants(t *testing.T, files []*ast.File) map[string]string {
 	return out
 }
 
+// indexArgument maps each helper that reads an index to the position of
+// its index-name argument.
+//
+//nolint:gochecknoglobals // lookup table; read-only.
+var indexArgument = map[string]int{"queryIndex": 2, "enumerateCommitted": 2, "candidates": 1}
+
 // queriedIndexIdents collects the index-name identifiers a file reads
-// from: the third argument of a queryIndex or enumerateCommitted call, and the IndexName a
-// Query input carries either in its literal or by later assignment.
+// from: the [indexArgument] of a helper call, and the IndexName a Query
+// input carries either in its literal or by later assignment.
 //
 // A function's own parameter naming an index is a pass-through — the
 // shared queryIndex helper is written that way — so the identifier that
@@ -166,8 +172,12 @@ func queriedIndexIdents(file *ast.File) map[string]struct{} {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch node := n.(type) {
 			case *ast.CallExpr:
-				if sel, ok := node.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "queryIndex" || sel.Sel.Name == "enumerateCommitted") && len(node.Args) > 2 {
-					if ident, ok := node.Args[2].(*ast.Ident); ok {
+				sel, ok := node.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if pos, reads := indexArgument[sel.Sel.Name]; reads && len(node.Args) > pos {
+					if ident, ok := node.Args[pos].(*ast.Ident); ok {
 						record(ident.Name)
 					}
 				}
@@ -244,6 +254,14 @@ func f(s *Store) {
     s.parent.enumerateCommitted(ctx, table, indexByClient, attrClientID, value)
 }`,
 			want: []string{"indexByClient"},
+		},
+		{
+			name: "grant candidate call",
+			src: `package x
+func f(s *grantStore) {
+    s.candidates(ctx, indexByClientSubject, attrClientID, clientID)
+}`,
+			want: []string{"indexByClientSubject"},
 		},
 		{
 			name: "query input literal",

@@ -2,6 +2,7 @@ package oidcdynamo
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -29,6 +30,57 @@ func linkPK(table, attr, value string) string {
 // linkKey is the primary key of one link.
 func linkKey(partition, member string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{attrPK: avS(partition), attrLinkSort: avS(member)}
+}
+
+// linkSeparator splits the ordering value of an ordered link from the
+// member it names, and afterLinkSeparator is the byte that sorts just past
+// it. Neither occurs in a client id or a subject.
+const (
+	linkSeparator      = "\x00"
+	afterLinkSeparator = "\x01"
+)
+
+// orderedLinkPK names the partition that lists the items of table whose
+// attr equals value in the order of their by attribute. An enumeration
+// that pages in that order can then read consistently, which the index
+// with the same order cannot.
+func orderedLinkPK(table, attr, by, value string) string {
+	return linkPK(table, attr+">"+by, value)
+}
+
+// orderedLinkItems renders the links of entry between attributes a and b,
+// one partitioned by each and ordered by the other.
+func orderedLinkItems(table string, entry item, a, b string) []item {
+	member, av, bv := readS(entry, attrPK), readS(entry, a), readS(entry, b)
+	if av == "" || bv == "" {
+		return nil
+	}
+	return []item{
+		newCompositeItem(orderedLinkPK(table, a, b, av), attrLinkSort, avS(bv+linkSeparator+member)),
+		newCompositeItem(orderedLinkPK(table, b, a, bv), attrLinkSort, avS(av+linkSeparator+member)),
+	}
+}
+
+// orderedLinkMember returns the primary key an ordered link names.
+func orderedLinkMember(link item) string {
+	_, member, _ := strings.Cut(readS(link, attrLinkSort), linkSeparator)
+	return member
+}
+
+// uniqueKeys concatenates lists, dropping empty and repeated keys.
+func uniqueKeys(lists ...[]string) []string {
+	var out []string
+	seen := make(map[string]struct{})
+	for _, list := range lists {
+		for _, pk := range list {
+			if _, dup := seen[pk]; dup || pk == "" {
+				continue
+			}
+			seen[pk] = struct{}{}
+			out = append(out, pk)
+		}
+	}
+	return out
 }
 
 // linkItems renders the links of entry for each of attrs it carries. A
@@ -119,20 +171,9 @@ func (s *Store) enumerateCommitted(ctx context.Context, table, index, attr, valu
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]struct{}, len(linked))
-	keys := make([]string, 0, len(linked))
-	add := func(pk string) {
-		if _, dup := seen[pk]; dup || pk == "" {
-			return
-		}
-		seen[pk] = struct{}{}
-		keys = append(keys, pk)
-	}
+	members := make([]string, 0, len(linked))
 	for _, link := range linked {
-		add(readS(link, attrLinkSort))
+		members = append(members, readS(link, attrLinkSort))
 	}
-	for _, pk := range itemKeys(indexed) {
-		add(pk)
-	}
-	return keys, nil
+	return uniqueKeys(members, itemKeys(indexed)), nil
 }

@@ -398,6 +398,38 @@ func (b *txBuffer) get(ctx context.Context, table, pk string) (item, error) {
 	return base, nil
 }
 
+// stagedMatching returns the items staged into table whose attr equals
+// value. It is the half of an enumeration no query of the table can see.
+func (b *txBuffer) stagedMatching(table, attr, value string) []item {
+	if b == nil {
+		return nil
+	}
+	var out []item
+	for _, k := range b.order {
+		if op := b.ops[k]; op.table == table && op.kind != txDelete && readS(op.item, attr) == value {
+			out = append(out, op.item)
+		}
+	}
+	return out
+}
+
+// stagedCounts reports how many writes and deletions table has staged.
+func (b *txBuffer) stagedCounts(table string) (puts, deletes int) {
+	if b == nil {
+		return 0, 0
+	}
+	for _, op := range b.ops {
+		switch {
+		case op.table != table:
+		case op.kind == txDelete:
+			deletes++
+		default:
+			puts++
+		}
+	}
+	return puts, deletes
+}
+
 func (b *txBuffer) commit(ctx context.Context) error {
 	if b.settled {
 		return errTxClosed
@@ -423,7 +455,7 @@ func (b *txBuffer) commit(ctx context.Context) error {
 		TransactItems: actions,
 	})
 	if err != nil {
-		if isTransactionCanceledByCondition(err) {
+		if isTransactionCanceledByCondition(err) || isTransactionConflict(err) {
 			return store.ErrConflict
 		}
 		return wrapErr("tx.Commit", err)
