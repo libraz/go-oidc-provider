@@ -109,8 +109,8 @@ func TestTransactionConflict_StopsWithTheContext(t *testing.T) {
 	s, api := newContendedStore(t, conflictAttempts)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := s.refreshesImpl.revokeOne(ctx, "pk", "", s.now()); err == nil {
-		t.Fatal("revokeOne reported success for a write that was refused")
+	if _, err := s.refreshesImpl.revokeOne(ctx, "pk", "", s.now()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("revokeOne = %v, want the caller's context.Canceled", err)
 	}
 	if api.calls != 1 {
 		t.Fatalf("calls = %d, want 1", api.calls)

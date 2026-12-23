@@ -51,7 +51,8 @@ func (a conflictRetryAPI) TransactWriteItems(
 }
 
 // retryConflict runs write until it is evaluated, the attempts run out, or
-// ctx ends. It returns the last refusal in the latter two cases.
+// ctx ends. It returns the last refusal in the second case and the error of
+// ctx in the third: a caller that gave up is not told of a lost race.
 func retryConflict[T any](ctx context.Context, write func() (T, error)) (T, error) {
 	delay := conflictBackoff
 	for attempt := 1; ; attempt++ {
@@ -63,7 +64,7 @@ func retryConflict[T any](ctx context.Context, write func() (T, error)) (T, erro
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return out, err
+			return out, ctx.Err()
 		case <-timer.C:
 		}
 		delay *= 2
