@@ -574,8 +574,8 @@ func TestLoginFlowDedupSkipsRule(t *testing.T) {
 	}
 }
 
-// 11. After-N-failures captcha rule: with LastFailures=3 the captcha
-// prompt fires before Primary.
+// 11. After-N-failures captcha rule: with FailuresSinceCaptcha=3 the
+// captcha prompt fires before Primary.
 func TestLoginFlowCaptchaThresholdBeforePrimary(t *testing.T) {
 	t.Parallel()
 
@@ -589,7 +589,7 @@ func TestLoginFlowCaptchaThresholdBeforePrimary(t *testing.T) {
 	})
 
 	st := initialState()
-	st.LastFailures = 3
+	st.FailuresSinceCaptcha = 3
 	_, step, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {
 		t.Fatalf("Tick: %v", err)
@@ -1285,8 +1285,8 @@ func TestLoginFlowCaptchaRuleFiresAfterFailedAttempts(t *testing.T) {
 		t.Errorf("LastFailures after 3 soft failures = %d, want 3", got)
 	}
 
-	// Solve the captcha. The orchestrator should clear LastFailures
-	// and re-prompt for the password.
+	// Solve the captcha. The orchestrator should clear only
+	// FailuresSinceCaptcha and re-prompt for the password.
 	st, step, err = o.Tick(context.Background(), st, authn.Input{
 		Submission: &interaction.FormSubmission{StateRef: step.Prompt.StateRef, Values: map[string]string{"token": "ok"}},
 		Now:        fakeNow(),
@@ -1297,8 +1297,8 @@ func TestLoginFlowCaptchaRuleFiresAfterFailedAttempts(t *testing.T) {
 	if step.Prompt == nil || step.Prompt.Type != pwPrompt.Type {
 		t.Fatalf("after captcha prompt = %+v, want password", step.Prompt)
 	}
-	if got := st.LastFailures; got != 0 {
-		t.Errorf("LastFailures after captcha success = %d, want 0", got)
+	if st.LastFailures != 3 || st.FailuresSinceCaptcha != 0 {
+		t.Errorf("LastFailures/FailuresSinceCaptcha after captcha success = %d/%d, want 3/0", st.LastFailures, st.FailuresSinceCaptcha)
 	}
 	if got := st.CompletedStepKinds; len(got) != 1 || got[0] != "myorg.captcha" {
 		t.Errorf("CompletedStepKinds = %v, want [myorg.captcha] after captcha success", got)

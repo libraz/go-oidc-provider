@@ -568,6 +568,9 @@ func recoverDecider(ctx context.Context, logger *slog.Logger, decider LoginFlowD
 // the context it is reading, so a field left empty on one side is a
 // predicate that silently behaves differently depending on where in the
 // chain it runs.
+//
+// FailedAttempts is the attempt's monotonic count; [Orchestrator.dueRule]
+// substitutes the since-captcha count for captcha rules.
 func (o *Orchestrator) loginFlowContext(st State) LoginFlowContext {
 	ac := o.AuthContext(st)
 	scopes := append([]string(nil), st.RequestedScopes...)
@@ -602,9 +605,17 @@ func (o *Orchestrator) loginFlowContext(st State) LoginFlowContext {
 // so a challenge re-arms whenever its rule matches again.
 func stepSettled(st State, lc LoginFlowContext, step compiledStep) bool {
 	if step.isCaptcha {
-		return slices.Contains(st.CompletedStepKinds, step.kind) && st.LastFailures == 0
+		return slices.Contains(st.CompletedStepKinds, step.kind) && st.FailuresSinceCaptcha == 0
 	}
 	return slices.Contains(lc.CompletedKinds, step.kind) || slices.Contains(st.SkippedStepKinds, step.kind)
+}
+
+// countRejection returns st with one more rejected credential submission
+// on both failure counters.
+func countRejection(st State) State {
+	st.LastFailures++
+	st.FailuresSinceCaptcha++
+	return st
 }
 
 // describeStepKind formats a step kind for log messages. Centralising
@@ -790,24 +801,15 @@ func (o *Orchestrator) evalLoginFlowCaptchaRules(ctx context.Context, st State, 
 }
 
 // loginFlowCaptchaPending reports whether a captcha challenge would
-// interpose before the next factor prompt right now. It mirrors the
-// captcha decision [advanceLoginFlow] makes — any not-yet-completed
-// captcha-shaped rule whose predicate currently matches — so the
-// wrong-code retry shortcut in [handleLoginFlowSubmission] does not
-// re-emit a factor's verify prompt when a challenge is due. When it
-// returns true the caller falls through to the dispatcher, which emits
-// the captcha.
+// interpose before the next factor prompt right now. It makes the
+// captcha decision [advanceLoginFlow] makes, through the same
+// [Orchestrator.dueRule], so the wrong-code retry shortcut in
+// [handleLoginFlowSubmission] does not re-emit a factor's verify prompt
+// when a challenge is due. When it returns true the caller falls through
+// to the dispatcher, which emits the captcha.
 func (o *Orchestrator) loginFlowCaptchaPending(st State, flow *CompiledLoginFlow) bool {
-	lc := o.loginFlowContext(st)
-	for i, r := range flow.rules {
-		if !r.then.isCaptcha || stepSettled(st, lc, r.then) {
-			continue
-		}
-		if recoverPredicate(o.logger, i, r.when, lc) {
-			return true
-		}
-	}
-	return false
+	_, due := o.dueRule(st, flow, o.loginFlowContext(st), true)
+	return due
 }
 
 // LoginFlowRequiresStep reports whether the LoginFlow would demand a
@@ -919,24 +921,34 @@ func (o *Orchestrator) evalLoginFlowRules(ctx context.Context, st State, flow *C
 	return o.evalLoginFlowRuleGroup(ctx, st, flow, lc, now, false)
 }
 
-// evalLoginFlowRuleGroup walks the rules whose Then is (captcha) or is
-// not (!captcha) a captcha step, in declaration order, and runs the
-// first matching, not-yet-completed one.
+// evalLoginFlowRuleGroup runs the step [Orchestrator.dueRule] picks from
+// the captcha or the factor rules, if any.
 func (o *Orchestrator) evalLoginFlowRuleGroup(ctx context.Context, st State, flow *CompiledLoginFlow, lc LoginFlowContext, now time.Time, captcha bool) (bool, State, interaction.Step, error) {
-	for i, r := range flow.rules {
-		if r.then.isCaptcha != captcha {
-			continue
-		}
-		if stepSettled(st, lc, r.then) {
-			continue
-		}
-		if !recoverPredicate(o.logger, i, r.when, lc) {
-			continue
-		}
-		ns, step, err := o.runLoginFlowStep(ctx, st, r.then, now)
-		return true, ns, step, err
+	due, ok := o.dueRule(st, flow, lc, captcha)
+	if !ok {
+		return false, st, interaction.Step{}, nil
 	}
-	return false, st, interaction.Step{}, nil
+	ns, step, err := o.runLoginFlowStep(ctx, st, due, now)
+	return true, ns, step, err
+}
+
+// dueRule returns the step of the first matching, not-yet-settled rule
+// whose Then is (captcha) or is not (!captcha) a captcha step, in
+// declaration order. Captcha rules see the failures since the last solved
+// captcha as FailedAttempts; factor rules see the attempt's whole count.
+func (o *Orchestrator) dueRule(st State, flow *CompiledLoginFlow, lc LoginFlowContext, captcha bool) (compiledStep, bool) {
+	if captcha {
+		lc.FailedAttempts = st.FailuresSinceCaptcha
+	}
+	for i, r := range flow.rules {
+		if r.then.isCaptcha != captcha || stepSettled(st, lc, r.then) {
+			continue
+		}
+		if recoverPredicate(o.logger, i, r.when, lc) {
+			return r.then, true
+		}
+	}
+	return compiledStep{}, false
 }
 
 // transitionToAfterAuthn moves the chain to PhaseAfterAuthn so the
@@ -963,13 +975,15 @@ func (o *Orchestrator) transitionToAfterAuthn(ctx context.Context, st State, flo
 // was interposed (or a due captcha rule has to clear first), and true
 // with an error when the demand cannot be met.
 //
-// Three outcomes:
+// The outcomes:
 //
 //   - No demand, or a completed [Factor] already carries one of the
 //     demanded types — not handled; the caller grants.
-//   - A declared Step wraps an [Authenticator] of a demanded type and
-//     has not run yet — that Step is driven, exactly as a matching
-//     [LoginFlowRule] would have driven it.
+//   - The subject is enrolled in a declared Step of a demanded type that
+//     has not run yet — the first such Step in the assessor's order is
+//     driven, exactly as a matching [LoginFlowRule] would have driven it.
+//   - Declared Steps exist but the subject is enrolled in none —
+//     [ErrFactorNotEnrolled], failing closed.
 //   - No declared Step can satisfy the demand —
 //     [ErrNoEligibleAuthenticator], failing closed. Granting instead
 //     would hand out a session at the assurance the assessor just
@@ -978,23 +992,57 @@ func (o *Orchestrator) enforceRiskStepUp(ctx context.Context, st State, flow *Co
 	if len(st.RiskRequiredFactors) == 0 || riskStepUpSatisfied(st) {
 		return false, st, interaction.Step{}, nil
 	}
-	for _, want := range st.RiskRequiredFactors {
-		step, ok := flow.byFactor[want]
-		if !ok || slices.Contains(st.CompletedStepKinds, step.kind) {
-			continue
-		}
-		if handled, ns, sstep, err := o.evalLoginFlowCaptchaRules(ctx, st, flow, now); handled {
-			return true, ns, sstep, err
-		}
-		ns, sstep, err := o.runLoginFlowStep(ctx, st, step, now)
+	declared := riskStepUpSteps(st, flow)
+	if len(declared) == 0 {
+		o.logger.Error("authn: risk-required factor is not reachable in this LoginFlow",
+			slog.String("required_factors", strings.Join(factorTypesToStrings(st.RiskRequiredFactors), " ")),
+			slog.String("subject", st.Subject),
+			slog.String("client_id", st.ClientID),
+		)
+		return true, st, interaction.Step{}, ErrNoEligibleAuthenticator
+	}
+	if handled, ns, sstep, err := o.evalLoginFlowCaptchaRules(ctx, st, flow, now); handled {
 		return true, ns, sstep, err
 	}
-	o.logger.Error("authn: risk-required factor is not reachable in this LoginFlow",
-		slog.String("required_factors", strings.Join(factorTypesToStrings(st.RiskRequiredFactors), " ")),
-		slog.String("subject", st.Subject),
-		slog.String("client_id", st.ClientID),
-	)
-	return true, st, interaction.Step{}, ErrNoEligibleAuthenticator
+	// No step wraps the candidates, so a failure is reported under the
+	// kind the assessor prefers.
+	reportKind := declared[0].kind
+	candidates, err := o.enrolledCandidates(ctx, st, reportKind, declared)
+	if err != nil {
+		return true, st, interaction.Step{}, err
+	}
+	if len(candidates) == 0 {
+		o.reportBeginFailure(ctx, st, reportKind, ErrFactorNotEnrolled)
+		return true, st, interaction.Step{}, ErrFactorNotEnrolled
+	}
+	ns, sstep, err := o.runLoginFlowStep(ctx, st, candidates[0], now)
+	return true, ns, sstep, err
+}
+
+// riskStepUpSteps returns the declared, not-yet-completed steps that wrap
+// a risk-demanded factor type, in the assessor's order. A step inside a
+// one-of step is returned by itself; [Orchestrator.recordLoginFlowResult]
+// completes its one-of step with it.
+func riskStepUpSteps(st State, flow *CompiledLoginFlow) []compiledStep {
+	var steps []compiledStep
+	for _, want := range st.RiskRequiredFactors {
+		step, ok := flow.byFactor[want]
+		if ok && !slices.Contains(st.CompletedStepKinds, step.kind) {
+			steps = append(steps, step)
+		}
+	}
+	return steps
+}
+
+// enrolledCandidates narrows steps to those the bound subject is enrolled
+// in, in order. A probe error is reported as a begin failure of kind.
+func (o *Orchestrator) enrolledCandidates(ctx context.Context, st State, kind string, steps []compiledStep) ([]compiledStep, error) {
+	enrolled, err := enrolledSteps(ctx, st.Subject, steps)
+	if err != nil {
+		o.reportBeginFailure(ctx, st, kind, err)
+		return nil, err
+	}
+	return enrolled, nil
 }
 
 // riskStepUpSatisfied reports whether any factor recorded during this
@@ -1016,7 +1064,8 @@ func riskStepUpSatisfied(st State) bool {
 // in Begin) — the function records that path through [appendFactor]
 // and re-enters the dispatcher so the chain advances to the next
 // pass. A one-of step is handed to [Orchestrator.runOneOfStep] and a
-// redirect step to [Orchestrator.beginRedirect]. A Begin error is
+// redirect step to [Orchestrator.beginRedirect]. A step already
+// mid-ceremony is offered to [resumeStep] first. A Begin error is
 // reported to the audit stream before it propagates.
 func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step compiledStep, now time.Time) (State, interaction.Step, error) {
 	if len(step.oneOf) > 0 {
@@ -1025,13 +1074,17 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 	if step.redirect != nil {
 		return o.beginRedirect(ctx, st, step, now)
 	}
-	begin, err := step.auth.Begin(ctx, BeginInput{
+	in := BeginInput{
 		Subject:         o.stepSubject(st, step.kind),
 		ClientID:        st.ClientID,
 		AuthTime:        now,
 		RequestedScopes: st.RequestedScopes,
 		Client:          st.Client,
-	})
+	}
+	begin, err := resumeStep(ctx, st, step, in)
+	if err == nil && begin.Prompt == nil {
+		begin, err = step.auth.Begin(ctx, in)
+	}
 	if err != nil {
 		o.reportBeginFailure(ctx, st, step.kind, err)
 		return st, interaction.Step{}, err
@@ -1058,6 +1111,20 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 	// dropping back through advanceOnce's transition guard.
 	st = o.recordLoginFlowResult(ctx, st, step, *begin.Result, now)
 	return o.advanceLoginFlow(ctx, st, now)
+}
+
+// resumeStep asks step's authenticator to re-show the ceremony st already
+// has in flight for it, as on a page reload. A Step without a Prompt means
+// there is nothing to resume and the step begins afresh.
+func resumeStep(ctx context.Context, st State, step compiledStep, in BeginInput) (interaction.Step, error) {
+	if st.ActiveStepKind != step.kind || len(st.FactorScratch) == 0 {
+		return interaction.Step{}, nil
+	}
+	resumer, ok := step.auth.(StepResumer)
+	if !ok {
+		return interaction.Step{}, nil
+	}
+	return resumer.Resume(ctx, in, st.FactorScratch)
 }
 
 // stepSubject is the subject handed to the authenticator of the step of
@@ -1116,9 +1183,8 @@ func (o *Orchestrator) runOneOfStep(ctx context.Context, st State, step compiled
 	}
 	candidates := step.oneOf
 	if step.kind != o.cfg.LoginFlow.primary.kind {
-		enrolled, err := enrolledSteps(ctx, st.Subject, step.oneOf)
+		enrolled, err := o.enrolledCandidates(ctx, st, step.kind, step.oneOf)
 		if err != nil {
-			o.reportBeginFailure(ctx, st, step.kind, err)
 			return st, interaction.Step{}, err
 		}
 		candidates = enrolled
@@ -1206,10 +1272,11 @@ func withRejectedNotice(step interaction.Step) interaction.Step {
 // recordLoginFlowResult folds a step's [interaction.Result] into st:
 // for factor-shaped steps it appends a [Factor] (so [Aggregate]
 // observes the AAL contribution and amr value), for captcha-shaped
-// steps it resets the failure counters without entering
-// [State.Factors] — a captcha is a bot check, not an authentication
-// factor, so it must not contribute to the AAL aggregate or the amr
-// claim.
+// steps it resets the captcha counters ([State.CaptchaFailures],
+// [State.FailuresSinceCaptcha]) without entering [State.Factors] — a
+// captcha is a bot check, not an authentication factor, so it must not
+// contribute to the AAL aggregate or the amr claim, nor discharge a
+// step-up due after [State.LastFailures].
 //
 // In all cases the step's kind is appended to CompletedStepKinds for
 // dedup, followed by its one-of step's kind when it is an inner step,
@@ -1218,7 +1285,7 @@ func withRejectedNotice(step interaction.Step) interaction.Step {
 func (o *Orchestrator) recordLoginFlowResult(ctx context.Context, st State, step compiledStep, res interaction.Result, now time.Time) State {
 	if step.isCaptcha {
 		st.CaptchaFailures = 0
-		st.LastFailures = 0
+		st.FailuresSinceCaptcha = 0
 	} else {
 		st = o.appendFactor(st, step.auth, res)
 		o.observeSuccess(ctx, st, now, step.auth.Type())
@@ -1293,7 +1360,7 @@ func (o *Orchestrator) handleLoginFlowSubmission(ctx context.Context, st State, 
 					return retireActiveFactorToken(st), interaction.Step{}, ErrCaptchaExhausted
 				}
 			} else {
-				st.LastFailures++
+				st = countRejection(st)
 			}
 			// A multi-step factor (e.g. email-OTP on its verify screen)
 			// returns the sub-prompt to re-show alongside ErrFactorRetry.

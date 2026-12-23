@@ -35,6 +35,7 @@ func buildCaptchaOrchestrator(t *testing.T, verify func(context.Context, op.Capt
 	}
 	st := initialState()
 	st.LastFailures = captchaFailureThresholdForTest
+	st.FailuresSinceCaptcha = captchaFailureThresholdForTest
 	return o, st
 }
 
@@ -294,6 +295,7 @@ func TestCaptchaRuleInterposesBeforeDeciderStep(t *testing.T) {
 	st := initialState()
 	st.Subject = "user-1"
 	st.LastFailures = captchaFailureThresholdForTest
+	st.FailuresSinceCaptcha = captchaFailureThresholdForTest
 
 	st, step, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {

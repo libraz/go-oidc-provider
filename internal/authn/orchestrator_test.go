@@ -617,6 +617,7 @@ func TestTickCaptchaAfterThreeFailures(t *testing.T) {
 
 	st := initialState()
 	st.LastFailures = 3
+	st.FailuresSinceCaptcha = 3
 
 	st, captchaStep, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {
@@ -738,6 +739,7 @@ func TestTickCaptchaFailureReemits(t *testing.T) {
 
 	st := initialState()
 	st.LastFailures = 3
+	st.FailuresSinceCaptcha = 3
 
 	st, captchaStep, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {

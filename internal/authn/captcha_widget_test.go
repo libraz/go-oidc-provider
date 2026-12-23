@@ -49,7 +49,7 @@ func TestCaptchaPrompt_CarriesWidgetFromVerifier(t *testing.T) {
 	// Drive past the rule's failure threshold so the captcha step emits
 	// its prompt.
 	st := initialState()
-	st.LastFailures = 99
+	st.FailuresSinceCaptcha = 99
 
 	_, step, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {
@@ -84,7 +84,7 @@ func TestCaptchaPrompt_EmptyWidgetWhenVerifierDoesNotDescribeOne(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	st := initialState()
-	st.LastFailures = 99
+	st.FailuresSinceCaptcha = 99
 
 	_, step, err := o.Tick(context.Background(), st, authn.Input{Now: fakeNow()})
 	if err != nil {

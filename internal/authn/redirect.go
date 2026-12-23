@@ -202,8 +202,8 @@ func (redirectFactor) Continue(context.Context, ContinueInput) (interaction.Step
 // brute-force counter c, as [WithLockoutCounter] gates an authenticator:
 // a locked subject is refused with [ErrFactorLocked] before AuthorizeURL
 // runs, a Callback that reports [ErrFactorRetry] counts one failure, and
-// a Callback that completes resets the count. The callback is not gated
-// again; it is bound to the browser the gate already admitted. The
+// a Callback that completes resets the count, or is refused with
+// [ErrFactorLocked] when a lock engaged during the round trip. The
 // optional [EnrollmentProber] of r stays visible. A nil c returns r
 // unchanged.
 func WithRedirectLockoutCounter(r Redirector, c *lockout.Counter) Redirector { //nolint:ireturn,nolintlint // the wrapper's shape depends on whether r probes enrollment.
@@ -474,8 +474,7 @@ func (o *Orchestrator) failRedirectCallback(ctx context.Context, st State, step 
 	o.recordFactorFailure(ctx, st, now, step.factor, verdict, err)
 	st = retireActiveFactorToken(st)
 	if verdict == credentialRejected {
-		st.LastFailures++
-		return st, interaction.Step{}, errRedirectRetryEnded
+		return countRejection(st), interaction.Step{}, errRedirectRetryEnded
 	}
 	return st, interaction.Step{}, err
 }

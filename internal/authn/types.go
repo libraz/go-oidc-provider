@@ -150,11 +150,15 @@ type State struct {
 	// does not insert the same Interaction twice.
 	InteractionsRun map[string]bool
 
-	// LastFailures is the running count of [AttemptFailure]
-	// outcomes during the active [PhaseAuthn] window. Rule predicates
-	// read it as [LoginFlowContext.FailedAttempts]; a cleared captcha
-	// step resets it.
+	// LastFailures is the count of rejected submissions during this
+	// attempt; it only grows. Factor rules and the Decider read it as
+	// [LoginFlowContext.FailedAttempts].
 	LastFailures int
+
+	// FailuresSinceCaptcha counts the same rejections as LastFailures but
+	// restarts at zero when a captcha step is solved. Rules whose step is
+	// a captcha read it as [LoginFlowContext.FailedAttempts].
+	FailuresSinceCaptcha int `json:"failures_since_captcha,omitempty"`
 
 	// FactorScratch is the opaque byte slice the active factor's
 	// most recent [interaction.Step.Scratch] return populated. The
@@ -599,10 +603,11 @@ var (
 
 	// ErrCredentialRejected marks a terminal factor error that follows an
 	// evaluated, rejected submission: the wrong guess that engaged the
-	// brute-force lock, or the one that made a factor reset required. A
-	// factor wraps it alongside its terminal sentinel so the orchestrator
-	// files that guess as a credential failure, exactly as it files an
-	// [ErrFactorRetry] guess, while a refusal issued before anything was
-	// evaluated stays a plain [ErrFactorLocked].
+	// brute-force lock, the one that made a factor reset required, or a
+	// submission against a code already redeemed. A factor wraps it
+	// alongside its terminal sentinel so the orchestrator files that guess
+	// as a credential failure, exactly as it files an [ErrFactorRetry]
+	// guess, while a refusal issued before anything was evaluated stays a
+	// plain [ErrFactorLocked].
 	ErrCredentialRejected = errors.New("authn: credential rejected")
 )
