@@ -115,14 +115,21 @@ func TestClientLookup_RecordForAnotherIDIsNoClient(t *testing.T) {
 
 	managed := rmRegisterClient(t, tk, nil)
 	for name, id := range map[string]string{"trailing space": managed.clientID + "%20", "other case": strings.ToUpper(managed.clientID)} {
-		t.Run("registration management/"+name, func(t *testing.T) {
-			t.Parallel()
-			resp := rmManage(t, tk, http.MethodGet, tk.Server.URL+"/oidc/register/"+id, managed.registrationAccessToken, nil)
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode != http.StatusUnauthorized {
-				t.Errorf("client_id %q was managed with the token of %q: status %d, want 401", id, managed.clientID, resp.StatusCode)
-			}
-		})
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			t.Run("registration management/"+method+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				var body any
+				if method == http.MethodPut {
+					// The real client_id, so that only the path is at fault.
+					body = map[string]any{"client_id": managed.clientID, "redirect_uris": []string{callback}}
+				}
+				resp := rmManage(t, tk, method, tk.Server.URL+"/oidc/register/"+id, managed.registrationAccessToken, body)
+				defer func() { _ = resp.Body.Close() }()
+				if resp.StatusCode != http.StatusUnauthorized {
+					t.Errorf("client_id %q was managed with the token of %q: status %d, want 401", id, managed.clientID, resp.StatusCode)
+				}
+			})
+		}
 	}
 }
 
