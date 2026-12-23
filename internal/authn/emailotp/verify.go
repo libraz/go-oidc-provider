@@ -33,8 +33,8 @@ const (
 	// stamped if it was zero or older than [lockout.CounterWindow].
 	OutcomeWrongCode
 
-	// OutcomeExpired means rec.ExpiresAt was before the verifier's
-	// clock at the time of the call. The record is unchanged so
+	// OutcomeExpired means the verifier's clock had reached rec.ExpiresAt
+	// at the time of the call. The record is unchanged so
 	// callers can drop it without a Put round-trip.
 	OutcomeExpired
 
@@ -64,8 +64,8 @@ var (
 	// outside the adapter may still observe this error.
 	ErrNoChallenge = fmt.Errorf("emailotp: no pending challenge: %w", authn.ErrFactorAbort)
 
-	// ErrExpired is returned when the persisted record's ExpiresAt
-	// is before the verifier's clock.
+	// ErrExpired is returned when the verifier's clock has reached the
+	// persisted record's ExpiresAt.
 	ErrExpired = fmt.Errorf("emailotp: code expired: %w", authn.ErrFactorAbort)
 
 	// ErrLocked is returned when rec.LockedUntil is in the future. It
@@ -166,7 +166,7 @@ func (v *Verifier) Verify(_ context.Context, rec *store.EmailOTPRecord, code str
 	if rec.LockedUntil.After(now) {
 		return &Result{Outcome: OutcomeLocked, Record: rec}, ErrLocked
 	}
-	if !rec.ExpiresAt.IsZero() && rec.ExpiresAt.Before(now) {
+	if codeExpired(rec, now) {
 		return &Result{Outcome: OutcomeExpired, Record: rec}, ErrExpired
 	}
 	candidate := hashCode(rec.CodeSalt, rec.Subject, code)
@@ -187,4 +187,11 @@ func (v *Verifier) Verify(_ context.Context, rec *store.EmailOTPRecord, code str
 
 func (v *Verifier) now() time.Time {
 	return timex.OrSystem(v.Clock).Now()
+}
+
+// codeExpired reports whether now has reached rec's expiry: a code is no
+// longer redeemable at ExpiresAt itself, the rule every store applies. A
+// zero ExpiresAt never expires.
+func codeExpired(rec *store.EmailOTPRecord, now time.Time) bool {
+	return !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt)
 }

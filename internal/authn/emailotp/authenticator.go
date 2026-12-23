@@ -767,8 +767,7 @@ func (a *Authenticator) Resume(ctx context.Context, in authn.BeginInput, scratch
 		return interaction.Step{}, err
 	}
 	now := a.clock.Now()
-	if rec == nil || !rec.ConsumedAt.IsZero() || rec.LockedUntil.After(now) ||
-		(!rec.ExpiresAt.IsZero() && rec.ExpiresAt.Before(now)) {
+	if rec == nil || !rec.ConsumedAt.IsZero() || rec.LockedUntil.After(now) || codeExpired(rec, now) {
 		return interaction.Step{}, nil
 	}
 	return a.retryVerifyStep(ctx, in.Subject, rec.ExpiresAt), nil

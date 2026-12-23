@@ -147,14 +147,14 @@ func TestReload_KeepsDeliveredCodeRedeemable(t *testing.T) {
 	}
 }
 
-// TestReload_ExpiredCodeRestartsAtSend pins that a reload after the code
-// expired falls back to the send screen.
+// TestReload_ExpiredCodeRestartsAtSend pins that a reload at the code's
+// expiry instant falls back to the send screen.
 func TestReload_ExpiredCodeRestartsAtSend(t *testing.T) {
 	t.Parallel()
 
 	f := newReloadFixture(t)
 	f.send(t)
-	f.clock.T = f.clock.T.Add(emailotp.DefaultCodeTTL + time.Second)
+	f.clock.T = f.clock.T.Add(emailotp.DefaultCodeTTL)
 	assertPromptType(t, f.load(t), emailotp.PromptTypeSend)
 	if len(f.st.FactorScratch) != 0 {
 		t.Errorf("FactorScratch = %v, want it cleared with the restart", f.st.FactorScratch)

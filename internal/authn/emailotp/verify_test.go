@@ -124,14 +124,24 @@ func TestVerifyLockedShortCircuits(t *testing.T) {
 	}
 }
 
-func TestVerifyExpiredReturnsErrExpired(t *testing.T) {
+// TestVerifyExpiry pins the boundary: a correct code works up to the last
+// instant before ExpiresAt and is expired at ExpiresAt itself.
+func TestVerifyExpiry(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)
-	rec := newRecord(t, "sub", "123456", now.Add(-10*time.Minute), now.Add(-5*time.Minute))
-
-	v := &emailotp.Verifier{Clock: &emailotp.FakeClock{T: now}}
-	if _, err := v.Verify(context.Background(), rec, "123456"); !errors.Is(err, emailotp.ErrExpired) {
-		t.Fatalf("Verify err = %v, want ErrExpired", err)
+	expiry := time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		at   time.Duration
+		want error
+	}{
+		{at: -time.Nanosecond},
+		{at: 0, want: emailotp.ErrExpired},
+		{at: 5 * time.Minute, want: emailotp.ErrExpired},
+	} {
+		rec := newRecord(t, "sub", "123456", expiry.Add(-5*time.Minute), expiry)
+		v := &emailotp.Verifier{Clock: &emailotp.FakeClock{T: expiry.Add(tc.at)}}
+		if _, err := v.Verify(context.Background(), rec, "123456"); !errors.Is(err, tc.want) {
+			t.Errorf("Verify at expiry%+v err = %v, want %v", tc.at, err, tc.want)
+		}
 	}
 }
 
