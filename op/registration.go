@@ -360,6 +360,16 @@ type ClientMetadata struct {
 	// only signed value accepted, and selects the JWT response mode.
 	IntrospectionSignedResponseAlg string
 
+	// UserInfoSignedResponseAlg, when non-empty, selects a signed JWT
+	// UserInfo response for every request, whatever its Accept header says.
+	// "none" is normalized to empty, which leaves the shape to the Accept
+	// header, or to UserInfo encryption when that is registered; "none"
+	// beside UserInfo encryption is refused. The algorithm
+	// [WithSigningAlgorithm] selects is the only signed value accepted.
+	//
+	// Stable since v1.6.
+	UserInfoSignedResponseAlg string
+
 	// PostLogoutRedirectURIs lists the candidate URIs the client wants
 	// to register for OpenID Connect RP-Initiated Logout 1.0 §3
 	// post_logout_redirect_uri matching. The library has already

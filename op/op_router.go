@@ -994,6 +994,7 @@ func fromInternalMetadata(m registrationendpoint.ClientMetadata) ClientMetadata 
 		AuthorizationEncryptedResponseAlg: m.AuthorizationEncryptedResponseAlg,
 		AuthorizationEncryptedResponseEnc: m.AuthorizationEncryptedResponseEnc,
 		IntrospectionSignedResponseAlg:    m.IntrospectionSignedResponseAlg,
+		UserInfoSignedResponseAlg:         m.UserInfoSignedResponseAlg,
 		IntrospectionEncryptedResponseAlg: m.IntrospectionEncryptedResponseAlg,
 		IntrospectionEncryptedResponseEnc: m.IntrospectionEncryptedResponseEnc,
 		PostLogoutRedirectURIs:            m.PostLogoutRedirectURIs,

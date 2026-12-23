@@ -1,53 +1,49 @@
 package op
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/registrationendpoint"
 )
 
-// TestFromInternalMetadata_ProjectsIntrospectionSignedResponseAlg keeps the
-// public ValidateMetadata hook aligned with the internal registration shape.
-// A missing projection would let the endpoint persist a requested response
-// algorithm while an embedder's policy hook silently saw the zero value.
-func TestFromInternalMetadata_ProjectsIntrospectionSignedResponseAlg(t *testing.T) {
+// TestFromInternalMetadata_ProjectsEveryMember keeps the ValidateMetadata hook
+// aligned with the registration endpoint. A member missing here would be
+// accepted and stored while the embedder's policy saw its zero value.
+func TestFromInternalMetadata_ProjectsEveryMember(t *testing.T) {
 	t.Parallel()
 
-	got := fromInternalMetadata(registrationendpoint.ClientMetadata{
-		IntrospectionSignedResponseAlg: "ES256",
-	})
-	if got.IntrospectionSignedResponseAlg != "ES256" {
-		t.Fatalf("IntrospectionSignedResponseAlg=%q, want ES256", got.IntrospectionSignedResponseAlg)
+	var in registrationendpoint.ClientMetadata
+	src := reflect.ValueOf(&in).Elem()
+	for i := range src.NumField() {
+		name, field := src.Type().Field(i).Name, src.Field(i)
+		switch field.Kind() { //nolint:exhaustive // the default fails on a kind the struct gains.
+		case reflect.String:
+			field.SetString(name)
+		case reflect.Bool:
+			field.SetBool(true)
+		case reflect.Slice:
+			field.Set(reflect.MakeSlice(field.Type(), i+1, i+1))
+		case reflect.Pointer:
+			field.Set(reflect.New(field.Type().Elem()))
+		default:
+			t.Fatalf("no sample value for %s of kind %s", name, field.Kind())
+		}
 	}
-}
 
-// TestFromInternalMetadata_ProjectsTLSClientAuthMatchers keeps the five
-// RFC 8705 §2.1.2 matchers visible to the ValidateMetadata hook, so a policy
-// can see what a tls_client_auth registration asked for.
-func TestFromInternalMetadata_ProjectsTLSClientAuthMatchers(t *testing.T) {
-	t.Parallel()
-
-	got := fromInternalMetadata(registrationendpoint.ClientMetadata{
-		TLSClientAuthSubjectDN: "CN=rp",
-		TLSClientAuthSANDNS:    "rp.example",
-		TLSClientAuthSANURI:    "https://rp.example/id",
-		TLSClientAuthSANIP:     "192.0.2.1",
-		TLSClientAuthSANEmail:  "rp@example.test",
-	})
-	want := ClientMetadata{
-		TLSClientAuthSubjectDN: "CN=rp",
-		TLSClientAuthSANDNS:    "rp.example",
-		TLSClientAuthSANURI:    "https://rp.example/id",
-		TLSClientAuthSANIP:     "192.0.2.1",
-		TLSClientAuthSANEmail:  "rp@example.test",
+	out := reflect.ValueOf(fromInternalMetadata(in))
+	for i := range src.NumField() {
+		name := src.Type().Field(i).Name
+		got := out.FieldByName(name)
+		if !got.IsValid() {
+			t.Errorf("ClientMetadata has no %s; the hook cannot see the member", name)
+			continue
+		}
+		if !reflect.DeepEqual(got.Interface(), src.Field(i).Interface()) {
+			t.Errorf("%s = %v, want %v", name, got, src.Field(i))
+		}
 	}
-	if got.TLSClientAuthSubjectDN != want.TLSClientAuthSubjectDN ||
-		got.TLSClientAuthSANDNS != want.TLSClientAuthSANDNS ||
-		got.TLSClientAuthSANURI != want.TLSClientAuthSANURI ||
-		got.TLSClientAuthSANIP != want.TLSClientAuthSANIP ||
-		got.TLSClientAuthSANEmail != want.TLSClientAuthSANEmail {
-		t.Fatalf("matchers = %q %q %q %q %q, want %q %q %q %q %q",
-			got.TLSClientAuthSubjectDN, got.TLSClientAuthSANDNS, got.TLSClientAuthSANURI, got.TLSClientAuthSANIP, got.TLSClientAuthSANEmail,
-			want.TLSClientAuthSubjectDN, want.TLSClientAuthSANDNS, want.TLSClientAuthSANURI, want.TLSClientAuthSANIP, want.TLSClientAuthSANEmail)
+	if out.NumField() != src.NumField() {
+		t.Errorf("ClientMetadata has %d fields, the endpoint's metadata %d", out.NumField(), src.NumField())
 	}
 }
