@@ -316,7 +316,7 @@ func validateTerminalConsent(
 		if deps.Grants == nil {
 			return errTerminalConsentUncovered
 		}
-		found, err := findGrantForConsentDecision(ctx, deps.Grants, in.Subject, req.ClientID)
+		found, err := findGrantOf(ctx, deps.Grants, in.Subject, req.ClientID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return errTerminalConsentUncovered

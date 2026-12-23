@@ -995,21 +995,30 @@ func TestAuthorize_GrantLookupFaultIsServerErrorNotMissingConsent(t *testing.T) 
 	}
 }
 
-func TestAuthorize_CorruptGrantLookupIsServerErrorNotMissingConsent(t *testing.T) {
+// A nil record is a fault of the store. The grant of another subject or client
+// is no grant of this one, so the consent it records is missing.
+func TestAuthorize_GrantLookupWithoutTheGrant(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name   string
 		result *store.Grant
+		want   string
 	}{
-		{name: "nil record"},
+		{name: "nil record", want: "server_error"},
 		{
-			name: "mismatched record",
+			name: "record of another subject",
 			result: &store.Grant{
-				ID:       "grant-wrong-owner",
-				Subject:  "other-user",
-				ClientID: "client-1",
+				ID: "grant-other", Subject: "USER-1", ClientID: "client-1", Scope: []string{"openid", "profile"},
 			},
+			want: "consent_required",
+		},
+		{
+			name: "record of another client",
+			result: &store.Grant{
+				ID: "grant-other", Subject: "user-1", ClientID: "CLIENT-1", Scope: []string{"openid", "profile"},
+			},
+			want: "consent_required",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1042,8 +1051,8 @@ func TestAuthorize_CorruptGrantLookupIsServerErrorNotMissingConsent(t *testing.T
 			if err != nil {
 				t.Fatalf("parse Location: %v", err)
 			}
-			if got := location.Query().Get("error"); got != "server_error" {
-				t.Fatalf("error=%q want server_error; Location=%q", got, location.String())
+			if got := location.Query().Get("error"); got != tc.want {
+				t.Fatalf("error=%q want %s; Location=%q", got, tc.want, location.String())
 			}
 		})
 	}

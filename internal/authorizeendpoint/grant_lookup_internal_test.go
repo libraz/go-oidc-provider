@@ -3,6 +3,7 @@ package authorizeendpoint
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,14 +61,6 @@ func TestReuseOrCreateGrant_RejectsCorruptLookupResults(t *testing.T) {
 	}{
 		{name: "nil record"},
 		{
-			name: "mismatched owner",
-			result: &store.Grant{
-				ID:       "grant-1",
-				Subject:  "other-subject",
-				ClientID: "client-1",
-			},
-		},
-		{
 			name: "empty id",
 			result: &store.Grant{
 				Subject:  "user-1",
@@ -91,6 +84,37 @@ func TestReuseOrCreateGrant_RejectsCorruptLookupResults(t *testing.T) {
 			}
 			if grants.saved != nil {
 				t.Fatalf("corrupt lookup created replacement grant: %+v", grants.saved)
+			}
+		})
+	}
+}
+
+// The grant of another subject or client is not found: a new grant is created
+// and the other one is not written.
+func TestReuseOrCreateGrant_GrantOfAnotherOwnerIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	for name, other := range map[string]store.Grant{
+		"subject": {ID: "grant-1", Subject: "USER-1", ClientID: "client-1", Scope: []string{"openid", "email"}},
+		"client":  {ID: "grant-1", Subject: "user-1", ClientID: "CLIENT-1", Scope: []string{"openid", "email"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			grants := &corruptGrantStore{findBySubjectResult: &other}
+			got, _, err := reuseOrCreateGrant(t.Context(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
+				Subject:  "user-1",
+				ClientID: "client-1",
+				Scope:    []string{"openid"},
+				Now:      time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC),
+			})
+			if err != nil {
+				t.Fatalf("reuseOrCreateGrant: %v", err)
+			}
+			if grants.saved != got || got == &other || got.ID == other.ID {
+				t.Fatalf("saved %+v, returned %+v; want one new grant", grants.saved, got)
+			}
+			if got.Subject != "user-1" || got.ClientID != "client-1" || !slices.Equal(got.Scope, []string{"openid"}) {
+				t.Errorf("new grant = %+v, want the scope of this request for user-1 at client-1", got)
 			}
 		})
 	}

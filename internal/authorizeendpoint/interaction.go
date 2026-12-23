@@ -338,7 +338,7 @@ func tickInteraction(
 		return next, step, err
 	}
 	// An unreadable grant shows the screen, which grants nothing by itself.
-	grant, grantErr := findGrantForConsentDecision(ctx, deps.Grants, next.Subject, state.Library.ClientID)
+	grant, grantErr := findGrantOf(ctx, deps.Grants, next.Subject, state.Library.ClientID)
 	covered := grantErr == nil && consentAlreadyCovered(deps, state.Library.ToRequest(), grant)
 	if !covered {
 		return next, step, nil

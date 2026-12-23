@@ -345,6 +345,67 @@ func TestTokenExchange_GrantOfAnotherSubjectOrClientIsNotFound(t *testing.T) {
 	}
 }
 
+// TestAuthorize_GrantOfAnotherSubjectOrClientIsNotFound authorizes over a store
+// that answers with the wider grant of another subject, or of another client.
+// The request gets a grant of its own and the other one stays as it was.
+func TestAuthorize_GrantOfAnotherSubjectOrClientIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []string{"subject", "client"} {
+		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+			st := newFoldingStore()
+			events := scenariokit.NewAuditCapture()
+			tk := testkit.NewProvider(t, testkit.WithOptions(
+				op.WithStore(st), op.WithUserStore(st.Users()), op.WithAuditLogger(events.Logger()),
+			))
+			clientID, otherClient := registerVariants(t, st)
+			subject, otherSubject := "user-variant", "USER-VARIANT"
+			if tc == "subject" {
+				otherClient = clientID
+				*st.id = otherSubject
+			} else {
+				otherSubject = subject
+				*st.id = otherClient
+			}
+			st.PutUser(t.Context(), &store.User{Subject: subject})
+			at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			other := &store.Grant{
+				ID: "grant-other", Subject: otherSubject, ClientID: otherClient,
+				Scope: []string{"openid", "profile"}, CreatedAt: at, UpdatedAt: at,
+			}
+			if err := st.Store.Grants().Save(t.Context(), other); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+
+			flow := scenariokit.RunCodeFlow(t, tk, subject, scenariokit.AuthorizeParams{
+				ClientID: clientID, RedirectURI: ssfRedirectURI, Scope: "openid", PKCE: scenariokit.NewPKCEPair(""),
+			})
+			if flow.Code == "" {
+				t.Fatalf("authorize = %+v, want a code", flow)
+			}
+
+			got, err := st.Store.Grants().FindBySubjectClient(t.Context(), subject, clientID)
+			if err != nil {
+				t.Fatalf("no grant of its own: %v", err)
+			}
+			if got.ID == other.ID || got.Subject != subject || got.ClientID != clientID || strings.Join(got.Scope, " ") != "openid" {
+				t.Errorf("grant = %+v, want a new one with the scope of this request", got)
+			}
+			kept, err := st.Store.Grants().Find(t.Context(), other.ID)
+			if err != nil {
+				t.Fatalf("the other grant: %v", err)
+			}
+			if kept.Subject != otherSubject || kept.ClientID != otherClient || !kept.UpdatedAt.Equal(at) || strings.Join(kept.Scope, " ") != "openid profile" {
+				t.Errorf("the other grant became %+v", kept)
+			}
+			if n := len(events.EventsByName(string(audit.EndpointServerError))); n != 0 {
+				t.Errorf("%d %s events, want none", n, audit.EndpointServerError)
+			}
+		})
+	}
+}
+
 // variantToken posts form to /token as one of the [registerVariants] clients.
 func variantToken(t *testing.T, tk *testkit.Provider, clientID string, form url.Values) (int, map[string]any) {
 	t.Helper()

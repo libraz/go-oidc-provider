@@ -214,13 +214,13 @@ func codeAuthorizationDetails(req *authorize.Request, g *store.Grant) []map[stri
 // approved.
 func reuseOrCreateGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, grantDrops, error) {
 	now := in.Now.UTC()
-	existing, err := deps.Grants.FindBySubjectClient(ctx, in.Subject, in.ClientID)
-	if validationErr := validateReusableGrantLookup(existing, err, in); validationErr != nil {
-		return nil, grantDrops{}, validationErr
-	}
-	if err != nil || existing == nil {
+	existing, err := findGrantOf(ctx, deps.Grants, in.Subject, in.ClientID)
+	if errors.Is(err, store.ErrNotFound) {
 		g, err := createGrant(ctx, deps, in)
 		return g, grantDrops{}, err
+	}
+	if err != nil {
+		return nil, grantDrops{}, err
 	}
 	if len(in.DeclinedScope) > 0 {
 		existing.Scope = removeScopes(existing.Scope, in.DeclinedScope)
@@ -262,30 +262,29 @@ func stampReusedGrantAuthContext(g *store.Grant, in grantUpsert) {
 	g.AMR = append(g.AMR[:0:0], in.AMR...)
 }
 
-func validateReusableGrantLookup(
-	existing *store.Grant,
-	err error,
-	in grantUpsert,
-) error {
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
+// findGrantOf returns the grant subject gave clientID, or [store.ErrNotFound].
+// The grant of another subject or client is not found, see [lookup.Exact]. A
+// nil record without an error, or one without an ID, is a fault of the store.
+func findGrantOf(ctx context.Context, grants store.GrantStore, subject, clientID string) (*store.Grant, error) {
+	g, err := lookup.Exact(ctx, subject, func(ctx context.Context, subject string) (*store.Grant, error) {
+		g, err := grants.FindBySubjectClient(ctx, subject, clientID)
+		switch {
+		case err != nil:
+			return nil, err
+		case g == nil:
+			return nil, errors.New("the store returned no record and no error")
+		case g.ClientID != clientID:
+			return nil, store.ErrNotFound
 		}
-		return fmt.Errorf("authorizeendpoint: find reusable grant: %w", err)
+		return g, nil
+	}, func(g *store.Grant) string { return g.Subject })
+	if err != nil {
+		return nil, fmt.Errorf("authorizeendpoint: find grant of subject and client: %w", err)
 	}
-	return checkLookedUpGrant(existing, in.Subject, in.ClientID, "reusable grant")
-}
-
-// checkLookedUpGrant rejects a grant-store result that is nil or does not
-// belong to (subject, clientID); label names the lookup in the message.
-func checkLookedUpGrant(g *store.Grant, subject, clientID, label string) error {
-	if g == nil {
-		return fmt.Errorf("authorizeendpoint: %s lookup returned nil record", label)
+	if g.ID == "" {
+		return nil, errors.New("authorizeendpoint: the store returned a grant without an ID")
 	}
-	if g.ID == "" || g.Subject != subject || g.ClientID != clientID {
-		return fmt.Errorf("authorizeendpoint: %s lookup returned mismatched record", label)
-	}
-	return nil
+	return g, nil
 }
 
 // createGrant mints a brand-new grant. Grant Management's create action

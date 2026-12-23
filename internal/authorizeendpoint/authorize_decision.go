@@ -3,7 +3,6 @@ package authorizeendpoint
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -167,12 +166,7 @@ func buildHintState(
 		serveErr := sessionMayServe(ctx, deps, req, sessionAuthContext(active).entry(currentSubject(active)), now)
 		out.forceLogin = out.forceLogin || errors.Is(serveErr, errStaleAuthentication)
 		out.acrUnsatisfied = errors.Is(serveErr, errACRUnmet)
-		g, err := findGrantForConsentDecision(
-			ctx,
-			deps.Grants,
-			active.Session.Subject,
-			client.ID,
-		)
+		g, err := findGrantOf(ctx, deps.Grants, active.Session.Subject, client.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return hintState{}, err
 		}
@@ -182,25 +176,6 @@ func buildHintState(
 	}
 	out.needConsent = !consentAlreadyCovered(deps, req, out.existing)
 	return out, nil
-}
-
-func findGrantForConsentDecision(
-	ctx context.Context,
-	grants store.GrantStore,
-	subject,
-	clientID string,
-) (*store.Grant, error) {
-	grant, err := grants.FindBySubjectClient(ctx, subject, clientID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, store.ErrNotFound
-		}
-		return nil, fmt.Errorf("authorizeendpoint: find grant for consent decision: %w", err)
-	}
-	if err := checkLookedUpGrant(grant, subject, clientID, "grant"); err != nil {
-		return nil, err
-	}
-	return grant, nil
 }
 
 // decideHintPromptNone resolves the matrix when prompt=none is present.
