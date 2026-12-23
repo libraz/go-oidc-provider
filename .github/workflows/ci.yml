@@ -278,6 +278,8 @@ jobs:
             op/storeadapter/sql/go.sum
             op/storeadapter/redis/go.sum
             op/storeadapter/dynamodb/go.sum
+            cmd/op-demo/go.sum
+            sample/go.sum
 
       # See the matching lint-job note: release commits need a local root only
       # until the root tag is published after CI is green.
