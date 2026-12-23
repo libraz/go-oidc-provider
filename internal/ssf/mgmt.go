@@ -342,17 +342,14 @@ func (h *Handlers) updateStream(w http.ResponseWriter, r *http.Request, replace 
 	if !ok {
 		return
 	}
-	if err := h.checkImmutable(s, body); err != nil {
-		mgmtWriteBodyError(w, err)
-		return
-	}
-	if err := h.applyConfig(s, body, replace); err != nil {
-		mgmtWriteBodyError(w, err)
-		return
-	}
-	s.UpdatedAt = h.clock.Now()
-	if err := h.tx.UpdateStream(ctx, s, nil); err != nil {
-		h.writeStoreError(w, err)
+	s, err = h.tx.UpdateStream(ctx, s, func(next *store.SSFStream) (*ControlFields, error) {
+		if err := h.checkImmutable(next, body); err != nil {
+			return nil, err
+		}
+		return nil, h.applyConfig(next, body, replace)
+	})
+	if err != nil {
+		h.writeUpdateError(w, err)
 		return
 	}
 	h.emitStream(ctx, auditevent.AuditSSFStreamUpdated, "shared signals stream updated", s, nil)
@@ -447,15 +444,16 @@ func (h *Handlers) setStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var notice *ControlFields
-	if s.Status != status {
-		notice = &ControlFields{Status: status, Reason: reason}
-	}
-	s.Status = status
-	s.StatusReason = reason
-	s.UpdatedAt = h.clock.Now()
-	if err := h.tx.UpdateStream(ctx, s, notice); err != nil {
-		h.writeStoreError(w, err)
+	s, err = h.tx.UpdateStream(ctx, s, func(next *store.SSFStream) (*ControlFields, error) {
+		var notice *ControlFields
+		if next.Status != status {
+			notice = &ControlFields{Status: status, Reason: reason}
+		}
+		next.Status, next.StatusReason = status, reason
+		return notice, nil
+	})
+	if err != nil {
+		h.writeUpdateError(w, err)
 		return
 	}
 	h.emitStream(ctx, auditevent.AuditSSFStreamUpdated, "shared signals stream status set", s,
@@ -521,6 +519,17 @@ func (h *Handlers) writeStoreError(w http.ResponseWriter, err error) {
 		return
 	}
 	mgmtServerError(w)
+}
+
+// writeUpdateError answers a failed [Transmitter.UpdateStream]: the change was
+// refused for what the body asked, or the store failed.
+func (h *Handlers) writeUpdateError(w http.ResponseWriter, err error) {
+	var re *mgmtRequestError
+	if errors.As(err, &re) {
+		mgmtWriteBodyError(w, err)
+		return
+	}
+	h.writeStoreError(w, err)
 }
 
 func mgmtConflict(w http.ResponseWriter) {

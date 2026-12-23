@@ -186,8 +186,10 @@ func TestTransmitter_PausedHoldsDisabledSkips(t *testing.T) {
 	if len(enq) != 1 || enq[0].Extras["held"] != true || enq[0].Extras["stream_id"] != paused.ID {
 		t.Fatalf("enqueued audit = %+v", enq)
 	}
-	paused.Status = store.SSFStreamEnabled
-	if err := tr.UpdateStream(context.Background(), paused, nil); err != nil {
+	if _, err := tr.UpdateStream(context.Background(), paused, func(next *store.SSFStream) (*ControlFields, error) {
+		next.Status = store.SSFStreamEnabled
+		return nil, nil //nolint:nilnil // no notice to send
+	}); err != nil {
 		t.Fatalf("UpdateStream: %v", err)
 	}
 	if got := pendingEvents(t, st, paused.ID); len(got) != 1 {
@@ -423,8 +425,10 @@ func TestTransmitter_UpdateStreamNoticeIgnoresStatus(t *testing.T) {
 	seedReceiver(t, st, "rp-a", "alice")
 	s := seedStream(t, st, "rp-a", store.SSFStreamEnabled, store.SSFDeliveryPoll)
 
-	s.Status = store.SSFStreamDisabled
-	if err := tr.UpdateStream(context.Background(), s, &ControlFields{Status: store.SSFStreamDisabled, Reason: "operator"}); err != nil {
+	if _, err := tr.UpdateStream(context.Background(), s, func(next *store.SSFStream) (*ControlFields, error) {
+		next.Status = store.SSFStreamDisabled
+		return &ControlFields{Status: store.SSFStreamDisabled, Reason: "operator"}, nil
+	}); err != nil {
 		t.Fatalf("UpdateStream: %v", err)
 	}
 	evs := pendingEvents(t, st, s.ID)

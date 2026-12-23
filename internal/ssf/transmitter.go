@@ -26,6 +26,10 @@ const eventTTL = 7 * 24 * time.Hour
 // stream after the store refused it as built from a stale stream state.
 const enqueueAttempts = 4
 
+// updateAttempts bounds how often a stream change is re-applied after losing
+// to a concurrent writer.
+const updateAttempts = 8
+
 const (
 	eventEnqueued      = string(auditevent.AuditSSFSETEnqueued)
 	eventEnqueueFailed = string(auditevent.AuditSSFEnqueueFailed)
@@ -257,26 +261,73 @@ func (t *Transmitter) EnqueueControl(ctx context.Context, s *store.SSFStream, et
 	return t.enqueue(ctx, s, et, controlKind(et), StreamSubject(s.ID), "", payload, t.clock.Now())
 }
 
-// UpdateStream stores s as the stream's new state; the store moves the
-// queued events to match in the same operation. A non-nil notice adds the
-// stream-updated SET announcing it, replacing the stream's pending one.
-func (t *Transmitter) UpdateStream(ctx context.Context, s *store.SSFStream, notice *ControlFields) error {
-	if notice == nil {
-		return t.streams.Update(ctx, s, nil)
+// StreamChange edits next, a copy of the stored stream, and returns the
+// stream-updated SET to announce the edit with, or nil for none. It runs
+// again on a fresh copy when another writer got there first.
+type StreamChange func(next *store.SSFStream) (*ControlFields, error)
+
+// UpdateStream applies change to current, a stream read from the store, and
+// returns the stream it stored; the store moves the queued events to match in
+// the same operation. A notice replaces the stream's pending one. An error of
+// change is returned as it is.
+func (t *Transmitter) UpdateStream(ctx context.Context, current *store.SSFStream, change StreamChange) (*store.SSFStream, error) {
+	for attempt := 1; ; attempt++ {
+		next := *current
+		notice, err := change(&next)
+		if err != nil {
+			return nil, err
+		}
+		next.UpdatedAt = t.nextVersion(current)
+		err = t.replaceStream(ctx, current, &next, notice)
+		if err == nil {
+			return &next, nil
+		}
+		if !errors.Is(err, store.ErrConflict) || attempt == updateAttempts {
+			return nil, err
+		}
+		if current, err = t.streams.Get(ctx, current.ID); err != nil {
+			return nil, err
+		}
 	}
-	payload, err := controlPayload(EventStreamUpdated, *notice)
+}
+
+// nextVersion returns the UpdatedAt for a write derived from read. The value
+// is the stream's version, so it is later than the one read even when the
+// clock is not, in the microseconds every store keeps.
+func (t *Transmitter) nextVersion(read *store.SSFStream) time.Time {
+	now, floor := t.clock.Now().Truncate(time.Microsecond), read.UpdatedAt.Add(time.Microsecond)
+	if now.Before(floor) {
+		return floor
+	}
+	return now
+}
+
+func (t *Transmitter) replaceStream(ctx context.Context, current, next *store.SSFStream, notice *ControlFields) error {
+	var ev *store.SSFEvent
+	if notice != nil {
+		payload, err := controlPayload(EventStreamUpdated, *notice)
+		if err != nil {
+			return err
+		}
+		ev, err = t.build(ctx, next, EventStreamUpdated, controlKind(EventStreamUpdated), StreamSubject(next.ID), "", payload, t.clock.Now())
+		if err != nil {
+			return err
+		}
+	}
+	var err error
+	if cas, ok := t.streams.(store.SSFStreamStoreCAS); ok {
+		err = cas.CompareAndSwap(ctx, current, next, ev)
+	} else {
+		err = t.streams.Update(ctx, next, ev)
+	}
+	if ev == nil || errors.Is(err, store.ErrConflict) {
+		return err
+	}
 	if err != nil {
+		t.emitFailed(ctx, EventStreamUpdated, next.ClientID, next.ID, reasonEnqueue, err)
 		return err
 	}
-	ev, err := t.build(ctx, s, EventStreamUpdated, controlKind(EventStreamUpdated), StreamSubject(s.ID), "", payload, t.clock.Now())
-	if err != nil {
-		return err
-	}
-	if err := t.streams.Update(ctx, s, ev); err != nil {
-		t.emitFailed(ctx, EventStreamUpdated, s.ClientID, s.ID, reasonEnqueue, err)
-		return err
-	}
-	t.emitEnqueued(ctx, s.ClientID, ev, EventStreamUpdated)
+	t.emitEnqueued(ctx, next.ClientID, ev, EventStreamUpdated)
 	return nil
 }
 
