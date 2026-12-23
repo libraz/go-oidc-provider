@@ -770,6 +770,7 @@ func TestScenario_PW_14_RedirectURIsMustProveTheirHost(t *testing.T) {
 		body["client_id"] = created.clientID
 		put := rmManage(t, tk, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, body)
 		requirePairwiseSectorRefusal(t, "PUT "+name, put.StatusCode, decodePairwiseBody(t, put))
+		_ = put.Body.Close()
 	}
 }
 

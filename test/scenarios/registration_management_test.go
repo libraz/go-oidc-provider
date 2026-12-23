@@ -723,6 +723,7 @@ func TestScenario_RM_PUT_18_SubjectIsFixedAtRegistration(t *testing.T) {
 			tc.update["grant_types"], tc.update["scope"] = body["grant_types"], body["scope"]
 			put := rmManage(t, tk, http.MethodPut, tk.Server.URL+"/oidc/register/"+id, rat, tc.update)
 			refused := decodePairwiseBody(t, put)
+			_ = put.Body.Close()
 			if put.StatusCode != http.StatusBadRequest || refused["error"] != "invalid_client_metadata" {
 				t.Errorf("PUT: %d %v, want 400 invalid_client_metadata", put.StatusCode, refused)
 			}
