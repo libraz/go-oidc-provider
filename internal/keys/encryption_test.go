@@ -368,8 +368,7 @@ func TestEncryptionSet_JWKS_OmitsRetiredEntries(t *testing.T) {
 
 // TestEncryptionSet_ExplicitECDHESVariant asserts that an ECDH-ES key
 // can pin a specific key-wrap variant via [EncryptionEntry.Algorithm];
-// the published JWK reflects the explicit alg rather than the inferred
-// "ECDH-ES" default.
+// the published JWK names the explicit alg.
 func TestEncryptionSet_ExplicitECDHESVariant(t *testing.T) {
 	t.Parallel()
 

@@ -3,6 +3,8 @@ package op
 import (
 	"crypto"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
 // EncryptionKey is one entry in an [EncryptionKeyset]. It bundles a
@@ -37,19 +39,23 @@ type EncryptionKey struct {
 	// disjoint sets of key material.
 	PrivateKey crypto.PrivateKey
 
-	// Algorithm pins the JWE alg ("RSA-OAEP-256", "ECDH-ES",
-	// "ECDH-ES+A128KW", "ECDH-ES+A256KW") this key advertises in
-	// JWKS when the embedder needs a specific "alg" claim on the
-	// published JWK.
+	// Algorithm declares the one JWE alg this key serves
+	// ("RSA-OAEP-256", "ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW").
+	// The declaration binds decryption, not only the published JWK: a
+	// ciphertext addressed to this key under any other alg is refused,
+	// and discovery and client registration offer the other algs only
+	// when another entry serves them.
 	//
-	// Empty (the default) infers from the key shape:
-	//   - RSA → "RSA-OAEP-256"
-	//   - ECDSA → "ECDH-ES"
+	// Empty (the default) leaves the key open to every alg that fits its
+	// type and that [WithSupportedEncryptionAlgs] permits. The published
+	// JWK then carries "alg" only when that is a single alg: always
+	// "RSA-OAEP-256" for RSA, and none for ECDSA unless the narrowing
+	// leaves one ECDH-ES variant. The member is optional (RFC 7517 §4.4);
+	// relying parties read the choices from discovery's
+	// request_object_encryption_alg_values_supported.
 	//
-	// Embedders who need to pin an ECDH-ES key-wrap variant
-	// (A128KW / A256KW) supply the explicit value here. Algorithms
-	// outside the closed allow-list ([op.SupportedEncryptionAlgs])
-	// are rejected at construction time.
+	// Algorithms outside the closed allow-list
+	// ([op.SupportedEncryptionAlgs]) are rejected at construction time.
 	Algorithm string
 
 	// NotAfter is the optional retirement deadline for the entry.
@@ -63,6 +69,13 @@ type EncryptionKey struct {
 	NotAfter time.Time
 }
 
+// decryptsAlg reports whether the key decrypts a JWE whose protected header
+// names alg: the key type fits and [EncryptionKey.Algorithm] does not declare
+// another alg.
+func (k EncryptionKey) decryptsAlg(alg jose.JWEAlg) bool {
+	return (k.Algorithm == "" || k.Algorithm == alg.String()) && jose.KeyMatchesJWEAlg(k.PrivateKey, alg)
+}
+
 // EncryptionKeyset is the ordered list of [EncryptionKey] values the
 // OP uses to decrypt inbound JWE and publishes on the JWKs endpoint
 // with use=enc. The keyset is inbound-only: an outbound JWE (id_token /
@@ -73,12 +86,12 @@ type EncryptionKey struct {
 // Slice order is the trial-decryption order for a ciphertext whose
 // protected header omits `kid` (RFC 7516 §4.1.6); a ciphertext that
 // names a kid routes to that entry directly. The kid-less trial set is
-// not the whole slice: retired entries are skipped, entries whose key
-// type does not match the protected-header `alg` are skipped, and a
+// not the whole slice: retired entries are skipped, entries that do
+// not serve the protected-header `alg` are skipped, and a
 // surviving set larger than [MaxKidlessEncryptionTrialKeys] causes the
 // ciphertext to be refused rather than trialled against a prefix. See
 // [WithEncryptionKeyset] for what that means for a deployment holding
-// many keys of one family.
+// many keys for one alg.
 //
 // Entries are published until their respective NotAfter deadline.
 // During a rotation overlap,

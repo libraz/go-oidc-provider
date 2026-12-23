@@ -25,8 +25,14 @@ func requestObjectEncryptionCases(t *testing.T) map[string]requestObjectEncrypti
 	ecKey := op.EncryptionKey{KeyID: "enc-ec", PrivateKey: mustECDSA(t, elliptic.P256())}
 	ecAlgs := []string{"ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"}
 	return map[string]requestObjectEncryptionCase{
-		"no key":  {nil, nil},
-		"EC key":  {[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{ecKey})}, ecAlgs},
+		"no key": {nil, nil},
+		"EC key": {[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{ecKey})}, ecAlgs},
+		"EC key with a declared alg": {
+			[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{
+				{KeyID: "enc-ec", PrivateKey: ecKey.PrivateKey, Algorithm: "ECDH-ES+A256KW"},
+			})},
+			[]string{"ECDH-ES+A256KW"},
+		},
 		"RSA key": {[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{rsaKey})}, []string{"RSA-OAEP-256"}},
 		"both": {
 			[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{rsaKey, ecKey})},

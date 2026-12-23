@@ -85,14 +85,15 @@ const MaxKidlessEncryptionTrialKeys = jose.MaxKidlessTrialKeys
 // Multiple keys allow rotation. An inbound ciphertext that names a
 // `kid` routes straight to that entry. A ciphertext that omits one
 // (RFC 7516 §4.1.6 makes `kid` OPTIONAL) is trial-decrypted in slice
-// order against the entries that are still live and whose key type
-// matches the protected-header `alg` — an RSA key for RSA-OAEP-256, an
-// EC key for the ECDH-ES family. If more than
+// order against the entries that are still live and that serve the
+// protected-header `alg` — an RSA key for RSA-OAEP-256, an EC key for
+// the ECDH-ES family, in both cases unless [EncryptionKey.Algorithm]
+// declares another alg. If more than
 // [MaxKidlessEncryptionTrialKeys] entries survive that filter the
 // ciphertext is refused outright rather than trialled against a prefix,
 // because a result that depended on keyset order and size would turn a
 // rotation into an intermittent, undiagnosable client error. Deployments
-// holding more keys of one family than the cap admits therefore need
+// holding more keys for one alg than the cap admits therefore need
 // their relying parties to send `kid`; [op.New] warns when the keyset is
 // in that shape.
 //
@@ -274,9 +275,9 @@ func (c *config) encryptionInboundEnabled() bool {
 // alg the OP has no key family for is an offer no RP can take up: it
 // selects a recipient absent from the OP's JWKS, and the request object
 // it constructs anyway is refused as invalid_request_object with
-// nothing in the response naming the cause. The membership test is
-// [jose.KeyMatchesJWEAlg], the same predicate the decrypt path applies,
-// so the advertisement cannot drift from what decryption accepts.
+// nothing in the response naming the cause. The same holds for a key that
+// declares another alg, so the test is [EncryptionKey.decryptsAlg], the
+// rule the decrypt path applies.
 //
 // Retirement deadlines are deliberately not consulted. The discovery
 // document is built once at construction while an entry can retire at
@@ -288,17 +289,22 @@ func (c *config) inboundEncryptionAlgs() []string {
 	out := make([]string, 0, len(advertised))
 	for _, raw := range advertised {
 		alg, ok := jose.ParseJWEAlg(raw)
-		if !ok {
-			continue
-		}
-		for _, k := range c.encryptionKeyset {
-			if jose.KeyMatchesJWEAlg(k.PrivateKey, alg) {
-				out = append(out, raw)
-				break
-			}
+		if ok && c.encryptionKeysFor(alg) > 0 {
+			out = append(out, raw)
 		}
 	}
 	return out
+}
+
+// encryptionKeysFor counts the configured keys that decrypt alg.
+func (c *config) encryptionKeysFor(alg jose.JWEAlg) int {
+	n := 0
+	for _, k := range c.encryptionKeyset {
+		if k.decryptsAlg(alg) {
+			n++
+		}
+	}
+	return n
 }
 
 // jwePolicy converts the embedder's narrowing into the value every JWE
@@ -332,9 +338,9 @@ func (c *config) jwePolicy() jose.JWEPolicy {
 	return p
 }
 
-// warnEncryptionKidlessTrialCap reports a keyset holding more keys of
-// one JWE family than [MaxKidlessEncryptionTrialKeys] admits. Every
-// kid-less ciphertext addressed to that family is refused there, so a
+// warnEncryptionKidlessTrialCap reports a keyset holding more keys for
+// one JWE alg than [MaxKidlessEncryptionTrialKeys] admits. Every
+// kid-less ciphertext under that alg is refused there, so a
 // deployment that staged a long HSM rotation would see every kid-less
 // encrypted request object fail as invalid_request_object with nothing
 // in the response, the logs, or the option surface naming the cap as
@@ -358,13 +364,9 @@ func (c *config) warnEncryptionKidlessTrialCap() {
 		return
 	}
 	perFamily := map[string]int{}
-	for _, k := range c.encryptionKeyset {
-		for _, alg := range jose.AllowedJWEAlgs() {
-			if jose.KeyMatchesJWEAlg(k.PrivateKey, alg) {
-				perFamily[familyLabel(alg)]++
-				break
-			}
-		}
+	for _, alg := range jose.AllowedJWEAlgs() {
+		family := familyLabel(alg)
+		perFamily[family] = max(perFamily[family], c.encryptionKeysFor(alg))
 	}
 	for _, family := range []string{"RSA", "EC"} {
 		count := perFamily[family]
@@ -372,7 +374,7 @@ func (c *config) warnEncryptionKidlessTrialCap() {
 			continue
 		}
 		c.startupLog().Warn(
-			"WithEncryptionKeyset holds "+strconv.Itoa(count)+" "+family+" keys, above the "+
+			"WithEncryptionKeyset holds "+strconv.Itoa(count)+" "+family+" keys for one alg, above the "+
 				strconv.Itoa(MaxKidlessEncryptionTrialKeys)+"-key kid-less trial cap, so every "+
 				"encrypted request object whose protected header omits kid is refused as "+
 				"invalid_request_object; require relying parties to send kid, or hold fewer "+
@@ -387,8 +389,8 @@ func (c *config) warnEncryptionKidlessTrialCap() {
 
 // familyLabel names the key family a JWE alg is served by, for the
 // operator-facing warning [warnEncryptionKidlessTrialCap] emits. The
-// trial cap applies per family because [jose.Decrypt] filters candidates
-// by key type before trialling any of them.
+// trial cap applies per alg because [jose.Decrypt] filters candidates by
+// alg before trialling any of them; the warning names the family once.
 func familyLabel(alg jose.JWEAlg) string {
 	if alg == jose.JWEAlgRSAOAEP256 {
 		return "RSA"

@@ -578,6 +578,29 @@ func TestWithEncryptionKeyset_SilentAtKidlessTrialCap(t *testing.T) {
 	}
 }
 
+// TestWithEncryptionKeyset_KidlessTrialCapCountsKeysOfOneAlg holds the count
+// to what a kid-less ciphertext is tried against: a key that declares another
+// alg is not a candidate, so it does not bring the keyset over the cap.
+func TestWithEncryptionKeyset_KidlessTrialCapCountsKeysOfOneAlg(t *testing.T) {
+	t.Parallel()
+
+	ks := make(op.EncryptionKeyset, 0, op.MaxKidlessEncryptionTrialKeys+1)
+	for i := range cap(ks) {
+		alg := "ECDH-ES+A256KW"
+		if i == 0 {
+			alg = "ECDH-ES"
+		}
+		ks = append(ks, op.EncryptionKey{
+			KeyID: "enc-" + strconv.Itoa(i), PrivateKey: mustECDSA(t, elliptic.P256()), Algorithm: alg,
+		})
+	}
+
+	logged := warnings(t, append(validBaseOpts(t), op.WithEncryptionKeyset(ks))...)
+	if strings.Contains(logged, "kid-less trial cap") {
+		t.Errorf("logger output = %q, want no warning: no alg has more keys than the cap", logged)
+	}
+}
+
 // TestWithEncryptionKeyset_RejectsFamilyExcludedByNarrowing pins that
 // op.WithSupportedEncryptionAlgs reaches the published JWK metadata too.
 // A key whose whole family the narrowing removed can never decrypt
@@ -604,8 +627,7 @@ func TestWithEncryptionKeyset_RejectsFamilyExcludedByNarrowing(t *testing.T) {
 func TestJWKS_EncryptionKeyAlgsStayWithinNarrowing(t *testing.T) {
 	t.Parallel()
 
-	// ECDH-ES is the label an EC key carries by default, so narrowing it
-	// away is what forces the advertisement onto a surviving member.
+	// One permitted alg that fits the key is what makes the OP name it.
 	allowed := []string{"ECDH-ES+A128KW"}
 	provider, err := op.New(append(validBaseOpts(t),
 		op.WithEncryptionKeyset(op.EncryptionKeyset{

@@ -38,9 +38,8 @@ type EncryptionEntry struct {
 
 	// Algorithm declares the one JWE alg this key serves: the published
 	// JWK advertises it and decryption accepts no other. Empty (the
-	// default) leaves decryption open to every allowed alg the key fits,
-	// and the advertised value is inferred from the key shape:
-	// RSA-OAEP-256 for *rsa.PublicKey, ECDH-ES for *ecdsa.PublicKey.
+	// default) leaves decryption open to every permitted alg the key fits,
+	// and the published JWK names an alg only when exactly one fits.
 	Algorithm string
 
 	// NotAfter is the optional retirement deadline. Zero means
@@ -145,14 +144,9 @@ func (s *EncryptionSet) JWEPolicy() jose.JWEPolicy {
 }
 
 // encPublicAndAlg extracts the public half of priv and selects the
-// JWK "alg" advertisement. The selection rules:
-//
-//   - RSA: must be at least [jose.MinRSAKeyBits]; alg defaults to
-//     "RSA-OAEP-256" (the supported list does not include 384/512
-//     for dependency reasons).
-//   - ECDSA: must be on P-256 / P-384 / P-521; alg defaults to
-//     "ECDH-ES". Embedders may pin "ECDH-ES+A128KW" / "ECDH-ES+A256KW"
-//     explicitly via [EncryptionEntry.Algorithm].
+// JWK "alg" advertisement. RSA keys must be at least
+// [jose.MinRSAKeyBits]; ECDSA keys must be on P-256 / P-384 / P-521. The
+// label itself is chosen by [chooseEncAlg].
 //
 // An explicit Algorithm value is validated against [jose.JWEAlg.IsAllowed]
 // so an embedder cannot smuggle a non-shipped alg onto the published JWK,
@@ -164,7 +158,7 @@ func encPublicAndAlg(priv crypto.PrivateKey, explicitAlg string, policy jose.JWE
 		if k.N == nil || k.N.BitLen() < jose.MinRSAKeyBits {
 			return nil, "", fmt.Errorf("RSA key must be at least %d bits", jose.MinRSAKeyBits)
 		}
-		return chooseEncAlg(&k.PublicKey, explicitAlg, jose.JWEAlgRSAOAEP256, "RSA", policy)
+		return chooseEncAlg(&k.PublicKey, explicitAlg, "RSA", policy)
 	case *ecdsa.PrivateKey:
 		if k.Curve == nil {
 			return nil, "", errors.New("ECDSA key has nil curve")
@@ -172,7 +166,7 @@ func encPublicAndAlg(priv crypto.PrivateKey, explicitAlg string, policy jose.JWE
 		if _, _, _, ok := jose.KeyShape(&k.PublicKey); !ok {
 			return nil, "", fmt.Errorf("ECDSA curve %q is not on the OP allow-list", k.Curve.Params().Name)
 		}
-		return chooseEncAlg(&k.PublicKey, explicitAlg, jose.JWEAlgECDHES, "ECDSA", policy)
+		return chooseEncAlg(&k.PublicKey, explicitAlg, "ECDSA", policy)
 	default:
 		return nil, "", fmt.Errorf("unsupported PrivateKey type %T", priv)
 	}
@@ -181,15 +175,16 @@ func encPublicAndAlg(priv crypto.PrivateKey, explicitAlg string, policy jose.JWE
 // chooseEncAlg picks the alg label to advertise on the published JWK.
 // A non-empty explicit input is validated against the package
 // allow-list, against the key family (RSA-OAEP-* requires RSA, ECDH-ES*
-// requires ECDSA), and against policy. The empty input infers a label
-// from the family: def when the deployment still permits it, otherwise
-// the first family alg that survives the narrowing.
+// requires ECDSA), and against policy. The empty input names the family
+// alg the deployment permits when there is exactly one, and no alg when
+// there are several: the key decrypts all of them, and a label naming one
+// would contradict the discovery document that lists the others.
 //
 // The published `alg` is metadata a relying party encrypts by, so it
 // MUST name something [jose.Decrypt] would actually accept for this key
 // — otherwise an RP that trusts the JWK over the discovery document is
 // locked out permanently with no diagnosable cause. Two outcomes follow
-// when nothing survives:
+// when no family alg is permitted:
 //
 //   - The narrowing is non-empty but excludes this key's whole family.
 //     Two settings the operator chose contradict each other and the key
@@ -202,7 +197,6 @@ func encPublicAndAlg(priv crypto.PrivateKey, explicitAlg string, policy jose.JWE
 func chooseEncAlg(
 	pub crypto.PublicKey,
 	explicit string,
-	def jose.JWEAlg,
 	family string,
 	policy jose.JWEPolicy,
 ) (crypto.PublicKey, string, error) {
@@ -219,15 +213,16 @@ func chooseEncAlg(
 		}
 		return pub, parsed.String(), nil
 	}
-	if policy.AllowsAlg(def) {
-		return pub, def.String(), nil
-	}
+	var permitted []jose.JWEAlg
 	for _, alg := range jose.AllowedJWEAlgs() {
 		if algMatchesKeyFamily(alg, family) && policy.AllowsAlg(alg) {
-			return pub, alg.String(), nil
+			permitted = append(permitted, alg)
 		}
 	}
-	if len(policy.Algs) == 0 {
+	switch {
+	case len(permitted) == 1:
+		return pub, permitted[0].String(), nil
+	case len(permitted) > 1, len(policy.Algs) == 0:
 		return pub, "", nil
 	}
 	return nil, "", fmt.Errorf(
