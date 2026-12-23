@@ -5,16 +5,16 @@ import (
 	"testing"
 )
 
-// TestMergeRedirectParams_KeepsRegisteredQueryBytes pins that a response adds
-// its parameters to the registered query without rewriting or dropping any.
-func TestMergeRedirectParams_KeepsRegisteredQueryBytes(t *testing.T) {
+// TestMergeRedirectParams_KeepsRegisteredBytes pins that a response adds
+// its parameters to the registered URL without rewriting its path or query.
+func TestMergeRedirectParams_KeepsRegisteredBytes(t *testing.T) {
 	t.Parallel()
 
-	got, err := mergeRedirectParams("https://rp.example.com/cb?z=1&a;b=2", url.Values{"code": {"c"}, "state": {""}})
+	got, err := mergeRedirectParams(`https://rp.example.com/a"b/日本?z=1&a;b=2`, url.Values{"code": {"c"}, "state": {""}})
 	if err != nil {
 		t.Fatalf("mergeRedirectParams: %v", err)
 	}
-	if want := "https://rp.example.com/cb?z=1&a;b=2&code=c"; got != want {
+	if want := `https://rp.example.com/a"b/日本?z=1&a;b=2&code=c`; got != want {
 		t.Errorf("got %s want %s", got, want)
 	}
 }

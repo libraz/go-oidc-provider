@@ -3,6 +3,7 @@ package jarm
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
@@ -40,12 +41,10 @@ func BuildRedirect(mode ResponseMode, redirectURI, jwtToken string) (string, err
 // mergeQueryJWT appends "response=<jwt>" to the existing query string
 // of redirectURI, preserving any other parameters the URI carries.
 func mergeQueryJWT(redirectURI, jwtToken string) (string, error) {
-	u, err := url.Parse(redirectURI)
-	if err != nil {
+	if _, err := url.Parse(redirectURI); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidRedirect, err)
 	}
-	u.RawQuery = httpx.AppendQuery(u.RawQuery, url.Values{"response": {jwtToken}})
-	return u.String(), nil
+	return httpx.AddQuery(redirectURI, url.Values{"response": {jwtToken}}), nil
 }
 
 // mergeFragmentJWT appends "response=<jwt>" to the URL fragment of
@@ -73,8 +72,6 @@ func mergeFragmentJWT(redirectURI, jwtToken string) (string, error) {
 		}
 	}
 	values.Set("response", jwtToken)
-	u.Fragment = ""
-	u.RawFragment = ""
-	out := u.String()
-	return out + "#" + values.Encode(), nil
+	target, _, _ := strings.Cut(redirectURI, "#")
+	return target + "#" + values.Encode(), nil
 }

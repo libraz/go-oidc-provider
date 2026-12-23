@@ -252,8 +252,7 @@ func parseQValue(s string) (float64, error) {
 // Empty values are skipped: an absent state or iss must not surface as
 // a stray "state=" on the wire.
 func mergeRedirectParams(redirectURI string, params url.Values) (string, error) {
-	u, err := url.Parse(redirectURI)
-	if err != nil {
+	if _, err := url.Parse(redirectURI); err != nil {
 		return "", err
 	}
 	present := make(url.Values, len(params))
@@ -262,8 +261,7 @@ func mergeRedirectParams(redirectURI string, params url.Values) (string, error) 
 			present.Set(name, v)
 		}
 	}
-	u.RawQuery = httpx.AppendQuery(u.RawQuery, present)
-	return u.String(), nil
+	return httpx.AddQuery(redirectURI, present), nil
 }
 
 // stampCeremonyHeaders writes the hardening headers every dynamic

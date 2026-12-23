@@ -5,6 +5,22 @@ import (
 	"strings"
 )
 
+// AddQuery adds params to the query of rawURL, see [AppendQuery]. Everything
+// else keeps its bytes: whoever registered or configured the URL compares it
+// as written, and a parse and print would escape its path anew.
+func AddQuery(rawURL string, params url.Values) string {
+	if len(params) == 0 {
+		return rawURL
+	}
+	target, fragment, hasFragment := strings.Cut(rawURL, "#")
+	target, query, _ := strings.Cut(target, "?")
+	target += "?" + AppendQuery(query, params)
+	if hasFragment {
+		target += "#" + fragment
+	}
+	return target
+}
+
 // AppendQuery adds params to raw and returns the result. The pairs already in
 // raw keep their bytes and order, including ones [url.ParseQuery] rejects; a
 // pair whose name params also carries is replaced.

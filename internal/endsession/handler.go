@@ -703,13 +703,8 @@ func buildPostLogoutRedirect(postLogout, state string) (string, bool) {
 	if !authorize.SafeRedirectTarget(postLogout) {
 		return "", false
 	}
-	u, err := url.Parse(postLogout)
-	if err != nil {
-		return "", false
-	}
 	if state == "" {
 		return postLogout, true
 	}
-	u.RawQuery = httpx.AppendQuery(u.RawQuery, url.Values{"state": {state}})
-	return u.String(), true
+	return httpx.AddQuery(postLogout, url.Values{"state": {state}}), true
 }

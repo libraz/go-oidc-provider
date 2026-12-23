@@ -6,16 +6,23 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/jarm"
 )
 
-// TestBuildRedirect_KeepsRegisteredQueryBytes pins that the registered query
-// reaches the client unchanged, including a pair Go's parser refuses.
-func TestBuildRedirect_KeepsRegisteredQueryBytes(t *testing.T) {
+// TestBuildRedirect_KeepsRegisteredBytes pins that the registered URL reaches
+// the client unchanged, including a query pair Go's parser refuses and a path
+// Go's printer escapes.
+func TestBuildRedirect_KeepsRegisteredBytes(t *testing.T) {
 	t.Parallel()
 
-	got, err := jarm.BuildRedirect(jarm.ResponseModeQueryJWT, "https://rp.example.com/cb?z=1&a;b=2", "h.p.s")
-	if err != nil {
-		t.Fatalf("BuildRedirect: %v", err)
-	}
-	if want := "https://rp.example.com/cb?z=1&a;b=2&response=h.p.s"; got != want {
-		t.Errorf("got %s want %s", got, want)
+	const registered = `https://rp.example.com/a"b/日本?z=1&a;b=2`
+	for mode, want := range map[jarm.ResponseMode]string{
+		jarm.ResponseModeQueryJWT:    registered + "&response=h.p.s",
+		jarm.ResponseModeFragmentJWT: registered + "#response=h.p.s",
+	} {
+		got, err := jarm.BuildRedirect(mode, registered, "h.p.s")
+		if err != nil {
+			t.Fatalf("BuildRedirect(%s): %v", mode, err)
+		}
+		if got != want {
+			t.Errorf("%s: got %s want %s", mode, got, want)
+		}
 	}
 }

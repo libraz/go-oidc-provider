@@ -474,14 +474,10 @@ func persist(ctx context.Context, w http.ResponseWriter, deps Deps, in persistIn
 // at construction, so this is a defensive fallback for direct
 // handler embedders.
 func completeVerificationURI(base, userCode string) string {
-	u, err := url.Parse(base)
-	if err != nil {
+	if _, err := url.Parse(base); err != nil {
 		return ""
 	}
-	q := u.Query()
-	q.Set("user_code", userCode)
-	u.RawQuery = q.Encode()
-	return u.String()
+	return httpx.AddQuery(base, url.Values{"user_code": {userCode}})
 }
 
 // saveWithUserCodeRetry generates a fresh user_code and persists
