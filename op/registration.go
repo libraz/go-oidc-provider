@@ -473,8 +473,8 @@ type InitialAccessTokenIssued struct {
 // WithDynamicRegistration enables RFC 7591 / RFC 7592 / OpenID Connect
 // Dynamic Client Registration 1.0 on the [Provider]. The option mounts
 // the /register endpoint, advertises "registration_endpoint" in the
-// discovery document, and unlocks
-// [Provider.IssueInitialAccessToken] /
+// discovery document when the authorization_code grant is enabled, and
+// unlocks [Provider.IssueInitialAccessToken] /
 // [Provider.RevokeInitialAccessToken].
 //
 // Calling the option twice fails at construction time so the operator
@@ -491,9 +491,10 @@ type InitialAccessTokenIssued struct {
 // failing the first POST /register.
 //
 // Registered clients may hold only the authorization_code and refresh_token
-// grants; seed the clients of other grants with [WithStaticClients]. The
-// option stays valid without authorization_code, so that clients registered
-// earlier can still be read, updated and deleted.
+// grants; seed the clients of other grants with [WithStaticClients]. An OP
+// without authorization_code registers no new client; the option stays
+// valid, so that clients registered earlier can still be read, updated and
+// deleted.
 //
 // Stable since v1.0.
 func WithDynamicRegistration(o DynamicRegistration) Option {
