@@ -383,8 +383,13 @@ func (c *Cache[V]) put(key string, value V, err error, negative, hasStale bool, 
 	c.entries[key] = e
 }
 
+// cacheableError reports whether a load failure is retained. A cancellation
+// is not: it says nothing about the upstream. A deadline is: loaders run
+// detached from their callers ([detach]), so the only deadline that can
+// expire is the loader's own, and a peer that never answers would otherwise
+// cost a socket and a full timeout on every request naming it.
 func (c *Cache[V]) cacheableError(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) {
 		return false
 	}
 	return c.shouldCacheError == nil || c.shouldCacheError(err)

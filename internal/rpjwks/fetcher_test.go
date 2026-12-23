@@ -576,43 +576,52 @@ func (t *flakyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.inner.RoundTrip(r)
 }
 
-// TestFetch_DoesNotNegativeCacheContextFailures pins that a fetch that ended in
-// cancellation or a blown deadline leaves no negative entry. Those errors
-// describe the attempt, not the upstream: caching them would let anyone who can
-// trigger an outbound fetch suppress a client's keyset for the whole negative
-// window, taking its request-object and private_key_jwt paths down with it.
-func TestFetch_DoesNotNegativeCacheContextFailures(t *testing.T) {
+// TestFetch_DoesNotNegativeCacheCancellation pins that a cancelled fetch leaves
+// no negative entry: it describes the attempt, not the upstream, and caching it
+// would suppress a client's keyset for the whole negative window.
+func TestFetch_DoesNotNegativeCacheCancellation(t *testing.T) {
 	t.Parallel()
 
-	for name, cause := range map[string]error{
-		"canceled": context.Canceled,
-		"deadline": context.DeadlineExceeded,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	cause := context.Canceled
+	srv := httptest.NewServer(jwksHandler("", "", &atomic.Int32{}))
+	defer srv.Close()
 
-			srv := httptest.NewServer(jwksHandler("", "", &atomic.Int32{}))
-			defer srv.Close()
+	rt := &flakyTransport{inner: http.DefaultTransport, err: cause}
+	rt.failing.Store(1)
+	f := newTestFetcher(t, Config{NegativeTTL: time.Hour, BaseTransport: rt})
 
-			rt := &flakyTransport{inner: http.DefaultTransport, err: cause}
-			rt.failing.Store(1)
-			f := newTestFetcher(t, Config{NegativeTTL: time.Hour, BaseTransport: rt})
+	if _, err := f.Fetch(context.Background(), srv.URL); !errors.Is(err, cause) {
+		t.Fatalf("first fetch err=%v want %v", err, cause)
+	}
+	if _, ok, cached := f.cache.Get(srv.URL); ok {
+		t.Fatalf("%v was negative-cached as %v", cause, cached)
+	}
+	// The retry must reach the upstream rather than replay a cached
+	// failure, even though the negative TTL is an hour.
+	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+		t.Fatalf("retry after %v: %v", cause, err)
+	}
+	if got := rt.hits.Load(); got != 2 {
+		t.Fatalf("round-trips=%d want 2", got)
+	}
+}
 
-			if _, err := f.Fetch(context.Background(), srv.URL); !errors.Is(err, cause) {
-				t.Fatalf("first fetch err=%v want %v", err, cause)
-			}
-			if _, ok, cached := f.cache.Get(srv.URL); ok {
-				t.Fatalf("%v was negative-cached as %v", cause, cached)
-			}
-			// The retry must reach the upstream rather than replay a cached
-			// failure, even though the negative TTL is an hour.
-			if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
-				t.Fatalf("retry after %v: %v", cause, err)
-			}
-			if got := rt.hits.Load(); got != 2 {
-				t.Fatalf("round-trips=%d want 2", got)
-			}
-		})
+// TestFetch_TimeoutIsNegativeCached pins that a jwks_uri host which accepts the
+// request and never answers costs one outbound request per negative window, not
+// one per inbound request.
+func TestFetch_TimeoutIsNegativeCached(t *testing.T) {
+	t.Parallel()
+
+	rt := &flakyTransport{inner: http.DefaultTransport, err: context.DeadlineExceeded}
+	rt.failing.Store(10)
+	f := newTestFetcher(t, Config{NegativeTTL: time.Hour, BaseTransport: rt})
+	for range 3 {
+		if _, err := f.Fetch(context.Background(), "http://127.0.0.1:1/jwks"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Fetch err=%v want context.DeadlineExceeded", err)
+		}
+	}
+	if got := rt.hits.Load(); got != 1 {
+		t.Fatalf("round-trips=%d want 1", got)
 	}
 }
 
