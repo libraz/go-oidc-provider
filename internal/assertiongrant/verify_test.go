@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,6 +72,7 @@ type assertion struct {
 	key    any
 	alg    josev4.SignatureAlgorithm
 	raw    string // when set, replaces the signed output
+	body   []byte // when set, is signed instead of claims
 }
 
 func sign(t *testing.T, a *assertion) string {
@@ -92,6 +94,9 @@ func sign(t *testing.T, a *assertion) string {
 	payload, err := json.Marshal(a.claims)
 	if err != nil {
 		t.Fatalf("marshal claims: %v", err)
+	}
+	if a.body != nil {
+		payload = a.body
 	}
 	obj, err := signer.Sign(payload)
 	if err != nil {
@@ -585,6 +590,49 @@ func TestVerify_TransientKeySourceOutageIsNotAnAssertionDefect(t *testing.T) {
 	}
 	if ok, _ := f.jtis.Has(context.Background(), "jwtbearer:https%3A//idp-plain.example.com:jti-plain-1"); ok {
 		t.Error("a transient outage consumed the jti")
+	}
+}
+
+// TestVerify_IssuerIsReadByExactName pins that the issuer choosing the
+// keys and the iss the resolver sees are the same member: claim names are
+// case-sensitive (RFC 7519 §4), so "ISS" is an unrelated claim.
+func TestVerify_IssuerIsReadByExactName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const foreign = "https://victim.example"
+	body := func(members string) []byte {
+		return fmt.Appendf(nil, `{%s,"sub":"user-1","aud":%q,"exp":%d,"iat":%d,"jti":"jti-exact"}`,
+			members, opIssuer, testNow.Add(2*time.Minute).Unix(), testNow.Unix())
+	}
+	cases := []struct {
+		name       string
+		body       []byte
+		wantPeek   string
+		wantReason assertiongrant.Reason
+	}{
+		{"variant after", body(`"iss":"` + plainIss + `","ISS":"` + foreign + `"`), plainIss, ""},
+		{"variant before", body(`"ISS":"` + foreign + `","iss":"` + plainIss + `"`), plainIss, ""},
+		{"trusted variant after", body(`"iss":"` + foreign + `","ISS":"` + plainIss + `"`), foreign, assertiongrant.ReasonIssuer},
+		{"variant only", body(`"ISS":"` + plainIss + `"`), "", assertiongrant.ReasonIssuer},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := baseAssertion(assertiongrant.ProfileJWT, f.key)
+			a.body = tc.body
+			raw := sign(t, a)
+
+			if got, _ := assertiongrant.PeekIssuer(raw); got != tc.wantPeek {
+				t.Errorf("PeekIssuer = %q, want %q", got, tc.wantPeek)
+			}
+			res, err := f.verifier.Verify(context.Background(), raw, baseClient())
+			if got := reasonOf(err); got != tc.wantReason || (err != nil) != (tc.wantReason != "") {
+				t.Fatalf("Verify: %v, want reason %q", err, tc.wantReason)
+			}
+			if err == nil && (res.Subject.Issuer != plainIss || res.Subject.Claims["iss"] != plainIss) {
+				t.Errorf("Issuer = %q, Claims[iss] = %v; want both %q", res.Subject.Issuer, res.Subject.Claims["iss"], plainIss)
+			}
+		})
 	}
 }
 

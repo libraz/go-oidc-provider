@@ -84,7 +84,11 @@ func PeekIssuer(raw string) (string, error) {
 	if err != nil {
 		return "", reject(ReasonParse, err)
 	}
-	return unverifiedIssuer(jws.UnsafePayloadWithoutVerification())
+	c, err := decodeClaims(jws.UnsafePayloadWithoutVerification())
+	if err != nil {
+		return "", reject(ReasonParse, err)
+	}
+	return c.issuer()
 }
 
 // Verify runs the verification stages on raw for the authenticated client.
@@ -99,7 +103,11 @@ func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext)
 	}
 
 	// issuer: read iss unverified only to pick the keys it must verify under.
-	issName, err := unverifiedIssuer(jws.UnsafePayloadWithoutVerification())
+	unverified, err := decodeClaims(jws.UnsafePayloadWithoutVerification())
+	if err != nil {
+		return nil, reject(ReasonParse, err)
+	}
+	issName, err := unverified.issuer()
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +134,10 @@ func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext)
 	c, err := decodeClaims(payload)
 	if err != nil {
 		return nil, reject(ReasonClaims, err)
+	}
+	// The keys were chosen by issName, so the verified iss must be the same.
+	if verified, err := c.issuer(); err != nil || verified != issName {
+		return nil, reject(ReasonIssuer, errors.New("verified iss is not the one the keys were chosen for"))
 	}
 	now := v.clock.Now()
 	if err := v.checkClaims(iss.Profile, c, now); err != nil {
@@ -181,22 +193,6 @@ func reject(reason Reason, err error) *Error {
 	return &Error{Reason: reason, Err: err}
 }
 
-// unverifiedIssuer reads iss from an unverified payload; it must be a
-// non-empty string.
-func unverifiedIssuer(payload []byte) (string, error) {
-	var head struct {
-		Iss json.RawMessage `json:"iss"`
-	}
-	if err := json.Unmarshal(payload, &head); err != nil {
-		return "", reject(ReasonParse, fmt.Errorf("payload is not a JSON object: %w", err))
-	}
-	iss, ok := stringClaim(head.Iss)
-	if !ok || iss == "" {
-		return "", reject(ReasonIssuer, errors.New("iss missing or not a string"))
-	}
-	return iss, nil
-}
-
 // checkTyp applies the profile's typ rule: ID-JAG requires oauth-id-jag+jwt
 // (with or without the application/ prefix); plain JWT admits only an absent
 // typ or JWT.
@@ -221,7 +217,9 @@ func checkTyp(p Profile, typ any, present bool) error {
 	}
 }
 
-// claims is the decoded payload: the raw members the stages check, from which
+// claims is the decoded payload, the one reading of it every stage uses:
+// members are held by exact name, since claim names are case-sensitive
+// (RFC 7519 §4) and a struct decode would fold them. From these members
 // the full claim map handed to the subject resolver is built once the checks
 // pass.
 type claims struct {
@@ -237,6 +235,15 @@ func decodeClaims(payload []byte) (*claims, error) {
 		return nil, fmt.Errorf("payload is not a JSON object: %w", err)
 	}
 	return c, nil
+}
+
+// issuer returns iss, which must be a non-empty string.
+func (c *claims) issuer() (string, error) {
+	iss, ok := stringClaim(c.raw["iss"])
+	if !ok || iss == "" {
+		return "", reject(ReasonIssuer, errors.New("iss missing or not a string"))
+	}
+	return iss, nil
 }
 
 // all decodes every member into the generic claim map. Each member already
