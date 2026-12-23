@@ -3,6 +3,7 @@ package interaction_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"net/http"
@@ -165,6 +166,28 @@ func goldenCases() []struct {
 				},
 				StateRef:  "ref-consent-cimd",
 				CSRFToken: "csrf-6",
+			},
+		},
+		{
+			// Every RFC 9396 element under its type, with the members as
+			// JSON whose values stay text whatever markup they hold.
+			name: "consent-details",
+			prompt: interaction.Prompt{
+				Type: "consent.scope",
+				Data: interaction.ConsentScopePromptData{
+					Client: interaction.ClientView{ClientID: "rp-1", Name: "Example RP"},
+					Scopes: []interaction.ConsentScope{{Name: "openid", Required: true}},
+					AuthorizationDetails: []map[string]any{
+						{
+							"type":   "payment_initiation",
+							"payee":  `</pre><script>alert("x")</script>`,
+							"amount": map[string]any{"currency": "EUR", "minor": json.Number("9007199254740993")},
+						},
+						{"type": "<b>account_information</b>"},
+					},
+				},
+				StateRef:  "ref-consent-details",
+				CSRFToken: "csrf-7",
 			},
 		},
 		{
@@ -853,6 +876,7 @@ func TestHTMLDriver_ConsentPageIsFullyLocalized(t *testing.T) {
 				{Name: "openid", Required: true},
 				{Name: "profile"},
 			},
+			AuthorizationDetails: []map[string]any{{"type": "payment_initiation"}},
 		},
 		StateRef: "ref-consent",
 	})
@@ -867,13 +891,14 @@ func TestHTMLDriver_ConsentPageIsFullyLocalized(t *testing.T) {
 		`<h1>Example RP を承認</h1>`,
 		`<p>Example RP が次の情報へのアクセスを求めています:</p>`,
 		`<li>openid （必須）</li>`,
+		`<p>承認すると、次の内容をすべて許可します:</p><h2>payment_initiation</h2>`,
 		`<button type="submit">許可する</button>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ja consent page missing %q; got:\n%s", want, out)
 		}
 	}
-	for _, english := range []string{"Client: ", "(required)", "Authorize access", ">Continue<"} {
+	for _, english := range []string{"Client: ", "(required)", "Approving grants", "Authorize access", ">Continue<"} {
 		if strings.Contains(out, english) {
 			t.Errorf("ja consent page still carries the English fallback %q; got:\n%s", english, out)
 		}

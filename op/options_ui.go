@@ -108,7 +108,9 @@ type HTMLUI struct {
 
 	// Consent replaces the consent screen. The template receives
 	// [interaction.ConsentTemplateData]: the client metadata, the scope
-	// list and the CSRF token.
+	// list, the authorization details and the CSRF token. With
+	// [WithAuthorizationDetailTypes] the template MUST show the details,
+	// because approving the page grants them.
 	Consent PageTemplate
 
 	// Chooser replaces the account chooser shown when prompt=select_account

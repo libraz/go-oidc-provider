@@ -50,15 +50,10 @@ func consentAlreadyCovered(req *authorize.Request, existing *store.Grant) bool {
 // silent-minting a code against a grant whose details do not match — which
 // would drop the requested detail from a code the RP believes carries it.
 //
-// The ceremony that routing reaches presents scopes only. Neither the
-// built-in consent step nor [interaction.ConsentScopePromptData] has an
-// element-level row, and the submission answers with approved_scopes, so
-// the elements ride on the authorization request and are persisted
-// verbatim regardless of what the user approves. Routing here buys a fresh
-// ceremony and a fresh grant amendment, not a display of the element's
-// terms. A deployment that must show those terms — a payment amount, a
-// payee — renders them from the authorization request in its own
-// [interaction.Driver].
+// The consent prompt shows the elements ([stampConsentDetails]), but the
+// submission answers with approved_scopes only: the elements are approved
+// or refused as a whole with the request, so approving the prompt persists
+// each one verbatim, whichever scopes the user keeps.
 func authorizationDetailsCovered(requested []map[string]any, grant *store.Grant) bool {
 	if len(requested) == 0 {
 		return true

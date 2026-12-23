@@ -161,6 +161,18 @@ func stampAccountHints(
 	prompt.Data = data
 }
 
+// stampConsentDetails puts the request's authorization_details on the consent
+// prompt: approving it records every element on the grant, so the user has to
+// see them (RFC 9396 §3.1).
+func stampConsentDetails(prompt *interaction.Prompt, reqState authorize.RequestState) {
+	data, ok := prompt.Data.(interaction.ConsentScopePromptData)
+	if !ok {
+		return
+	}
+	data.AuthorizationDetails = reqState.Library.ToRequest().AuthorizationDetails
+	prompt.Data = data
+}
+
 // lockedUsername returns the request's login_hint when it is the username
 // of the account a verified id_token_hint names, and "" otherwise. A bare
 // claims.id_token.sub is not enough: anybody can write one, and the answer

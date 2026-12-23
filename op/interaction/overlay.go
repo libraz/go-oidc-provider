@@ -215,14 +215,15 @@ func (d TemplateOverlayDriver) RenderError(w http.ResponseWriter, r *http.Reques
 // populated from the prompt.
 func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Request, p Prompt, data ConsentScopePromptData) error {
 	td := ConsentTemplateData{
-		Client:              data.Client,
-		Scopes:              data.Scopes,
-		Locale:              p.Locale,
-		StateRef:            p.StateRef,
-		CSRFToken:           p.CSRFToken,
-		ApprovedScopesField: ConsentApprovedScopesField,
-		SubmitMethod:        http.MethodPost,
-		SubmitAction:        r.URL.RequestURI(),
+		Client:               data.Client,
+		Scopes:               data.Scopes,
+		AuthorizationDetails: data.AuthorizationDetails,
+		Locale:               p.Locale,
+		StateRef:             p.StateRef,
+		CSRFToken:            p.CSRFToken,
+		ApprovedScopesField:  ConsentApprovedScopesField,
+		SubmitMethod:         http.MethodPost,
+		SubmitAction:         r.URL.RequestURI(),
 	}
 	return executeOverlay(w, d.ConsentTemplate, td, d.ConsentCSP, "consent")
 }

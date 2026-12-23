@@ -5,6 +5,7 @@
   "consent.button.deny": "Cancel",
   "consent.scope": "Authorize access",
   "consent.scope_required": "(required)",
+  "consent.authorization_details": "Approving grants all of the following:",
   "consent.approved_scopes": "Approved access",
   "consent.metadata_document_host": "Client information published by: {host}",
   "consent.redirect_host": "You will be returned to: {host}",

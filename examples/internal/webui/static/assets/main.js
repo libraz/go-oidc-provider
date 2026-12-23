@@ -289,6 +289,19 @@ function renderConsent(prompt) {
     list.appendChild(li);
   }
   formEl.appendChild(list);
+  const details = data.authorization_details ?? [];
+  if (details.length > 0) {
+    const lead = document.createElement("p");
+    lead.textContent = "Approving grants all of the following:";
+    formEl.appendChild(lead);
+  }
+  for (const { type, ...members } of details) {
+    const heading = document.createElement("h2");
+    heading.textContent = type;
+    const body = document.createElement("pre");
+    body.textContent = JSON.stringify(members, null, 2);
+    formEl.append(heading, body);
+  }
   formEl.appendChild(buildSubmit("Approve"));
   formEl.onsubmit = (ev) => {
     ev.preventDefault();

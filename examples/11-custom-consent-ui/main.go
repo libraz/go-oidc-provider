@@ -81,6 +81,9 @@ const consentTemplateSrc = `<!doctype html>
   <ul>
     {{range .Scopes}}<li><strong>{{.Name}}</strong>{{if .Description}} — {{.Description}}{{end}}{{if .Required}} <em>(required)</em>{{end}}</li>{{end}}
   </ul>
+  {{if .AuthorizationDetails}}<p>Approving grants all of the following:</p>{{end}}
+  {{range .AuthorizationDetails}}<h2>{{.type}}</h2>
+  <dl>{{range $name, $value := .}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}</dl>{{end}}
   <form method="{{.SubmitMethod}}" action="{{.SubmitAction}}">
     <input type="hidden" name="state_ref" value="{{.StateRef}}">
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">

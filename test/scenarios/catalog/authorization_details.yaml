@@ -122,3 +122,16 @@ rows:
       /authorize and /token. Without a profile the type's validator alone
       judges locations.
     status: active
+
+  - id: RAR-034
+    severity: P0
+    spec: RFC 9396 §3.1
+    behaviour: |
+      The consent prompt presents every authorization_details element of
+      the request next to the scopes: the prompt data an SPA reads and
+      the data a consent template receives carry the elements, and the
+      built-in page shows each element's type and members as escaped
+      text. The elements are approved as a whole: a submission that
+      approves only some of the scopes still grants every element, and
+      the built-in page says so.
+    status: active

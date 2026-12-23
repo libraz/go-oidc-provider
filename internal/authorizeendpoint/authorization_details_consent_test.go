@@ -2,9 +2,7 @@ package authorizeendpoint_test
 
 import (
 	"context"
-	"maps"
 	"net/http"
-	"slices"
 	"testing"
 	"time"
 
@@ -15,17 +13,14 @@ import (
 )
 
 // TestEndToEnd_AuthorizationDetails_RideTheRequestNotTheConsentAnswer pins
-// the boundary of what the consent ceremony decides. The scope set comes
-// from the user's answer; the RFC 9396 authorization_details elements come
-// from the authorization request and are persisted verbatim, because the
-// built-in consent step has no element-level row for the user to answer
-// with.
+// the boundary of what the consent ceremony decides. The prompt shows the
+// RFC 9396 authorization_details elements, but only the scope set comes from
+// the user's answer: the elements are approved or refused as a whole with the
+// request.
 //
-// The script drives the sharpest case: a ceremony in which the user
-// approves no scope at all. The grant is left with an empty scope set and
-// the requested element still attached. This is what the coverage
-// predicate's doc describes, and a deployment that needs the element's
-// terms shown and gated has to render them in its own interaction.Driver.
+// The script drives the sharpest case: a ceremony in which the user approves
+// no scope at all. The grant is left with an empty scope set and the shown
+// element still attached.
 func TestEndToEnd_AuthorizationDetails_RideTheRequestNotTheConsentAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -56,17 +51,13 @@ func TestEndToEnd_AuthorizationDetails_RideTheRequestNotTheConsentAnswer(t *test
 			postResp.StatusCode, envelope)
 	}
 
-	// The prompt is scope-only: the payload carries the client
-	// projection and the scope rows and nothing else, so a driver has
-	// no element to render and the submission has no field to answer
-	// with. A driver cannot gate what it is never given.
 	data, _ := envelope["data"].(map[string]any)
-	if data == nil {
-		t.Fatalf("consent prompt carries no data: %v", envelope)
+	details, _ := data["authorization_details"].([]any)
+	if len(details) != 1 {
+		t.Fatalf("consent prompt authorization_details=%v want the one requested element", data["authorization_details"])
 	}
-	got := slices.Sorted(maps.Keys(data))
-	if want := []string{"client", "scopes"}; !slices.Equal(got, want) {
-		t.Errorf("consent prompt data keys=%v want %v; the payload changed and the coverage docs must follow", got, want)
+	if el, _ := details[0].(map[string]any); el["type"] != "payment_initiation" || el["amount"] != "100" {
+		t.Errorf("consent prompt element=%v want the requested one", details[0])
 	}
 
 	stateRef, _ := envelope["state_ref"].(string)

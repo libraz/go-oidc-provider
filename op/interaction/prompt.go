@@ -283,6 +283,17 @@ type ConsentScopePromptData struct {
 	// may also surface the client_name without a separate discovery
 	// call.
 	Client ClientView `json:"client"`
+
+	// AuthorizationDetails lists the RFC 9396 elements of the request,
+	// decoded as sent, with "type" as one of the members. A front end
+	// MUST show them (RFC 9396 §3.1) and say that approving grants them
+	// all: they are approved or refused as a whole with the request, and
+	// approved_scopes does not reach them. The JSON member is absent when
+	// the request carries none. Every value comes from the relying party:
+	// render it as text.
+	//
+	// Stable since v1.6.
+	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
 }
 
 func (ConsentScopePromptData) isPromptData() {}
@@ -298,6 +309,14 @@ type ConsentTemplateData struct {
 	// Scopes is the list of scopes the user is being asked to grant.
 	// Order matches the orchestrator's display order.
 	Scopes []ConsentScope
+
+	// AuthorizationDetails mirrors
+	// [ConsentScopePromptData.AuthorizationDetails]. A template MUST show
+	// every member, for example with
+	// {{range .AuthorizationDetails}}{{range $name, $value := .}}…{{end}}{{end}}.
+	//
+	// Stable since v1.6.
+	AuthorizationDetails []map[string]any
 
 	// Locale is the BCP 47 tag the OP resolved for this prompt.
 	//

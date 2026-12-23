@@ -63,6 +63,11 @@ func TestPromptWireKeys_Golden(t *testing.T) {
 				{Name: "openid", Description: "Sign you in", Required: true},
 			},
 		}},
+		{"consent-details", interaction.ConsentScopePromptData{
+			Client:               interaction.ClientView{ClientID: "rp-1", Name: "Example RP"},
+			Scopes:               []interaction.ConsentScope{{Name: "openid", Required: true}},
+			AuthorizationDetails: []map[string]any{{"type": "payment_initiation", "payee": "<b>ACME</b>", "amount": json.Number("9007199254740993")}},
+		}},
 		{"interaction-chooser", interaction.ChooserPromptData{
 			Accounts: []interaction.ChooserAccount{
 				{SessionID: "sess-A", Subject: "alice", DisplayName: "Alice Example", AuthTime: stamp},

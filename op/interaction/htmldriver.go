@@ -1,10 +1,12 @@
 package interaction
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -466,6 +468,43 @@ func (d HTMLDriver) writeConsentScopeList(b *strings.Builder, locale string, dat
 		b.WriteString(`</li>`)
 	}
 	b.WriteString(`</ul>`)
+	d.writeConsentDetails(b, locale, data.AuthorizationDetails)
+}
+
+// writeConsentDetails emits one block per RFC 9396 element: its type as the
+// heading, then its other members as JSON, since only the embedder knows what
+// they mean.
+func (d HTMLDriver) writeConsentDetails(b *strings.Builder, locale string, details []map[string]any) {
+	if len(details) == 0 {
+		return
+	}
+	writeParagraph(b, d.messageOr(locale, "consent.authorization_details", nil, consentDetailsFallback))
+	for _, el := range details {
+		members := maps.Clone(el)
+		delete(members, "type")
+		b.WriteString(`<h2>`)
+		b.WriteString(html.EscapeString(fmt.Sprint(el["type"])))
+		b.WriteString(`</h2>`)
+		if len(members) > 0 {
+			b.WriteString(`<pre>`)
+			b.WriteString(html.EscapeString(indentedJSON(members)))
+			b.WriteString(`</pre>`)
+		}
+	}
+}
+
+// indentedJSON renders members without the \u003c escapes [json.Marshal]
+// adds, which would make a value unreadable; the caller escapes for HTML. A
+// value JSON cannot hold falls back to Go syntax rather than staying hidden.
+func indentedJSON(members map[string]any) string {
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(members); err != nil {
+		return fmt.Sprintf("%v", members)
+	}
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // writeConsentClient emits the line naming the relying party the user
@@ -509,6 +548,7 @@ func (d HTMLDriver) writeConsentClientOrigin(b *strings.Builder, locale string, 
 const (
 	consentClientFallback       = "Client: "
 	consentRequiredFallback     = "(required)"
+	consentDetailsFallback      = "Approving grants all of the following:"
 	consentDocumentHostFallback = "Client information published by: "
 	consentRedirectHostFallback = "You will be returned to: "
 	consentLoopbackFallback     = "This request returns to an application on this device. Continue only if you started it from an application you trust."

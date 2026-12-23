@@ -300,6 +300,7 @@ func dispatchTick(
 		return
 	}
 	stampAccountHints(r.Context(), deps, &prompt, state)
+	stampConsentDetails(&prompt, state)
 	stampPromptLocale(r, deps, &prompt, next, state)
 	renderPrompt(w, r, deps, rec.ClientID, prompt)
 }

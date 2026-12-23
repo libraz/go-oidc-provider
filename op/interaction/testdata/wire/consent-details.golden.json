@@ -1,0 +1,1 @@
+{"scopes":[{"name":"openid","description":"","required":true}],"client":{"client_id":"rp-1","name":"Example RP","logo_url":"","client_uri":"","policy_uri":"","tos_uri":"","metadata_document_host":"","redirect_host":"","redirect_loopback":false},"authorization_details":[{"amount":9007199254740993,"payee":"\u003cb\u003eACME\u003c/b\u003e","type":"payment_initiation"}]}
