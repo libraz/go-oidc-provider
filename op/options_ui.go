@@ -230,7 +230,8 @@ type SPAUI struct {
 	// LoginMount is the URL path the SPA's login entry HTML lives
 	// under (typically "/login"). MUST be non-empty and MUST start
 	// with "/"; an empty value rejects [WithUI] at the option
-	// site so the misconfiguration surfaces at construction time.
+	// site so the misconfiguration surfaces at construction time. It
+	// admits the same characters as [WithMountPrefix].
 	LoginMount string
 
 	// StaticDir is the on-disk directory the [Provider] serves

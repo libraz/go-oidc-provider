@@ -1251,8 +1251,10 @@ func WithAuditLogger(logger *slog.Logger) Option {
 // Discovery 1.0 §4); every other endpoint is routed under prefix.
 // The supplied prefix MUST be a clean absolute request path beginning with
 // "/" and MUST NOT contain a query, fragment, wildcard, percent-encoding, or
-// trailing slash. Empty values reject; the empty-prefix case (mounting at
-// root) is supported by passing "/" explicitly.
+// trailing slash, nor a character that a URL path has to percent-encode,
+// such as a quote or a non-ASCII letter. Empty values reject; the
+// empty-prefix case (mounting at root) is supported by passing "/"
+// explicitly.
 // Stable since v1.0.
 func WithMountPrefix(prefix string) Option {
 	return optionFunc(func(c *config) error {

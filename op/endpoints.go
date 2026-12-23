@@ -7,8 +7,9 @@ import "net/url"
 // substitutes a value, so callers MAY pass a partially-populated struct to
 // override only the paths they care about.
 // Paths MUST be clean absolute request paths beginning with "/". Query
-// strings, fragments, trailing or duplicate slashes, percent-encoding, and
-// net/http wildcard syntax are rejected at [New] construction time. Values
+// strings, fragments, trailing or duplicate slashes, percent-encoding,
+// net/http wildcard syntax, and characters that a URL path has to
+// percent-encode are rejected at [New] construction time. Values
 // are relative to the configured mount point and to any path carried by the
 // issuer URL.
 // The default values are listed in the matching field comments. They mirror

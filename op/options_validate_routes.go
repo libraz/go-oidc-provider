@@ -39,7 +39,8 @@ func (c *config) validateConfiguredRoutePaths() error {
 		return err
 	}
 	if p := issuerPath(c.issuer); p != "" {
-		if err := validateConfiguredRoutePath("WithIssuer path", p, false); err != nil {
+		// p is decoded, so a character the issuer escapes is not refused here.
+		if err := validateRoutablePath("WithIssuer path", p, false); err != nil {
 			return err
 		}
 	}
@@ -93,7 +94,30 @@ func (c *config) configuredEndpoints() []configuredEndpoint {
 	}
 }
 
+// validateConfiguredRoutePath checks a path an option supplies. The OP
+// publishes the path as written, so on top of [validateRoutablePath] it
+// admits only what a URL path carries without escaping.
 func validateConfiguredRoutePath(name, value string, allowRoot bool) error {
+	if err := validateRoutablePath(name, value, allowRoot); err != nil {
+		return err
+	}
+	for _, r := range value {
+		if r != '/' && !isPathSegmentChar(r) {
+			return newConfigurationError(name+" contains "+strconv.QuoteRuneToASCII(r)+
+				", which a URL path has to percent-encode; use letters, digits and -._~!$&'()*+,;=:@", nil)
+		}
+	}
+	return nil
+}
+
+// isPathSegmentChar reports whether r is an unescaped pchar of RFC 3986 §3.3.
+func isPathSegmentChar(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' ||
+		strings.ContainsRune("-._~!$&'()*+,;=:@", r)
+}
+
+// validateRoutablePath checks that net/http routes value to one endpoint.
+func validateRoutablePath(name, value string, allowRoot bool) error {
 	description := name + " must be a clean absolute path without query, fragment, wildcard, or percent-encoding"
 	if value == "" || !strings.HasPrefix(value, "/") {
 		return newConfigurationError(description, nil)
