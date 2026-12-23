@@ -299,6 +299,10 @@ var (
 	// commitment. Maps to invalid_request.
 	ErrDPoPJKTUnsupported = newErr("invalid_request", "dpop_jkt is not supported by this OP")
 
+	// ErrDPoPJKTInvalid indicates a "dpop_jkt" that is not a SHA-256
+	// thumbprint, which no proof could match. Maps to invalid_request.
+	ErrDPoPJKTInvalid = newErr("invalid_request", "dpop_jkt must be a base64url-encoded SHA-256 thumbprint")
+
 	// ErrIDTokenHintUnsupported indicates the request carried an
 	// id_token_hint while the OP has no keyset to verify it against. Maps
 	// to invalid_request.

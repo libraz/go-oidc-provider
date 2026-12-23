@@ -2,6 +2,8 @@ package authorize
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
@@ -252,7 +254,7 @@ func (req *Request) validateGrantManagement(policy ExtensionPolicy) *Error {
 }
 
 // validateDPoPCommitment refuses a request that commits to a DPoP key while
-// the OP cannot honour the commitment. RFC 9449 §10.1 gives "dpop_jkt"
+// the OP cannot honour the commitment, or to a value no key has. RFC 9449 §10.1 gives "dpop_jkt"
 // exactly one meaning — the token endpoint MUST bind the issued access token
 // to that key and MUST refuse a redemption that does not prove possession of
 // it — and an OP without DPoP can do neither. Accepting the request anyway
@@ -266,8 +268,21 @@ func (req *Request) validateGrantManagement(policy ExtensionPolicy) *Error {
 // object (RFC 9101 §6.1 merges its claims onto the wire values before
 // parsing).
 func (req *Request) validateDPoPCommitment(policy ExtensionPolicy) *Error {
-	if policy.DPoPEnabled || req.DPoPJKT == "" {
+	switch {
+	case req.DPoPJKT == "":
+		return nil
+	case !policy.DPoPEnabled:
+		return ErrDPoPJKTUnsupported
+	case !isSHA256Thumbprint(req.DPoPJKT):
+		return ErrDPoPJKTInvalid
+	default:
 		return nil
 	}
-	return ErrDPoPJKTUnsupported
+}
+
+// isSHA256Thumbprint reports whether s has the one form the thumbprint of a
+// proof key can take: 32 bytes in unpadded base64url (RFC 9449 §10).
+func isSHA256Thumbprint(s string) bool {
+	sum, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	return err == nil && len(sum) == sha256.Size && len(s) == base64.RawURLEncoding.EncodedLen(sha256.Size)
 }
