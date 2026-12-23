@@ -42,7 +42,8 @@ type Object struct {
 
 	// Claims is the decoded payload as a generic map. JSON numbers are
 	// decoded into json.Number values so the claim consumer can pick
-	// the integer / float interpretation explicitly. RFC 9101 §6.1
+	// the integer / float interpretation explicitly, and the parameters
+	// that are JSON documents stay a json.RawMessage. RFC 9101 §6.1
 	// forbids nested "request" / "request_uri" inside the payload;
 	// [Verify] enforces that rule.
 	Claims map[string]any
@@ -100,16 +101,31 @@ func headerString(v any) string {
 }
 
 // decodeClaims decodes payload, the JSON object body of a JWS, into a
-// claim map. [Parse] calls it on the unverified payload so [Object.Claims]
-// is populated before signature verification (the keyset lookup needs the
-// header, not the claims); the caller MUST NOT trust the values until
-// [Verifier.Verify] confirms the signature.
+// claim map under the rules of [jose.DecodeClaims]. [Parse] calls it on the
+// unverified payload so [Object.Claims] is populated before signature
+// verification (the keyset lookup needs the header, not the claims); the
+// caller MUST NOT trust the values until [Verifier.Verify] confirms the
+// signature.
 func decodeClaims(payload []byte) (map[string]any, error) {
-	out := map[string]any{}
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.UseNumber()
-	if err := dec.Decode(&out); err != nil {
+	raw, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return nil, fmt.Errorf("%w: decode payload: %w", ErrParse, err)
+	}
+	out := make(map[string]any, len(raw))
+	for name, value := range raw {
+		// Left undecoded: a decode here would settle a repeated nested
+		// member before the parameter's own parser sees it.
+		if _, isJSON := mergeJSONClaims[name]; isJSON {
+			out[name] = value
+			continue
+		}
+		dec := json.NewDecoder(bytes.NewReader(value))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return nil, fmt.Errorf("%w: decode claim %q: %w", ErrParse, name, err)
+		}
+		out[name] = v
 	}
 	return out, nil
 }

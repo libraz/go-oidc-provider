@@ -818,7 +818,7 @@ func assertTimeClaimShapes(obj *Object) error {
 		if !ok {
 			return fmt.Errorf("%w: %s is not a number", ErrParse, name)
 		}
-		if _, _, err := clientauth.ParseNumericDate(json.RawMessage(n)); err != nil {
+		if _, _, err := jose.ParseNumericDate(json.RawMessage(n)); err != nil {
 			return fmt.Errorf("%w: %s is out of range", ErrParse, name)
 		}
 	}

@@ -28,9 +28,8 @@ var mergeIgnoredClaims = map[string]struct{}{
 
 // mergeJSONClaims is the set of authorization parameters whose canonical
 // wire form is a JSON document. When carried inside a request object
-// they arrive as decoded structures (map / slice); the merge step
-// re-encodes them so the downstream form-level parser receives the same
-// bytes it would have seen on the unsigned wire.
+// they stay undecoded, so the downstream form-level parser receives the
+// document it would have seen on the unsigned wire.
 //
 //   - "claims" — OIDC Core 1.0 §5.5, JSON object.
 //   - "authorization_details" — RFC 9396 §2, JSON array of objects.
@@ -129,11 +128,7 @@ func projectClaim(out url.Values, name string, raw any) error {
 		return nil
 	}
 	if _, isJSON := mergeJSONClaims[name]; isJSON {
-		// "claims" / "authorization_details" arrive inside the
-		// request object as decoded JSON shapes (map / slice); the
-		// downstream form-level parser expects the canonical JSON
-		// document, so re-encode rather than passing the structure
-		// through stringifyClaim (which only flattens primitives).
+		// The form-level parser expects the JSON document itself.
 		encoded, err := json.Marshal(raw)
 		if err != nil {
 			return fmt.Errorf("%w: claim %q is not JSON-encodable: %w", ErrParse, name, err)

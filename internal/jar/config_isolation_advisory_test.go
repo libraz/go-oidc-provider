@@ -143,9 +143,8 @@ func TestVerify_RejectsNonObjectPayloads(t *testing.T) {
 		payload any
 		want    error
 	}{
-		"array": {[]any{}, jar.ErrParse},
-		// null decodes to an empty claim bag and is stopped by the first required-claim check.
-		"null":   {nil, jar.ErrIssMismatch},
+		"array":  {[]any{}, jar.ErrParse},
+		"null":   {nil, jar.ErrParse},
 		"string": {"s", jar.ErrParse},
 		"number": {1, jar.ErrParse},
 	} {
