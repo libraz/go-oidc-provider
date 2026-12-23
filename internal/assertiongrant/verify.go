@@ -1,12 +1,10 @@
 package assertiongrant
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -24,10 +22,6 @@ import (
 // on top so an assertion minted with exp = iat+5m by a peer whose clock runs
 // slightly ahead is not refused.
 const maxLifetime = clientauth.MaxAssertionLifetime
-
-// maxNumericDate (9999-12-31T23:59:59Z) bounds a NumericDate before it is
-// converted to an integer, so an absurd value cannot overflow.
-const maxNumericDate = 253402300799
 
 // leeway is the skew tolerance on exp / nbf / iat, shared with client
 // assertions because both are minted on a peer's clock.
@@ -290,7 +284,7 @@ func (v *Verifier) checkClaims(p Profile, c *claims, now time.Time) error {
 
 // checkExp validates exp and returns it.
 func checkExp(raw json.RawMessage, now time.Time) (time.Time, error) {
-	exp, present, err := numericDate(raw)
+	exp, present, err := clientauth.ParseNumericDate(raw)
 	if err != nil || !present {
 		return time.Time{}, errors.New("exp missing or not a positive NumericDate")
 	}
@@ -305,7 +299,7 @@ func checkExp(raw json.RawMessage, now time.Time) (time.Time, error) {
 
 // checkNotBefore validates the optional nbf claim.
 func checkNotBefore(raw json.RawMessage, now time.Time) error {
-	nbf, present, err := numericDate(raw)
+	nbf, present, err := clientauth.ParseNumericDate(raw)
 	if err != nil {
 		return fmt.Errorf("nbf: %w", err)
 	}
@@ -317,7 +311,7 @@ func checkNotBefore(raw json.RawMessage, now time.Time) error {
 
 // checkIssuedAt validates iat, which the ID-JAG profile requires.
 func checkIssuedAt(raw json.RawMessage, p Profile, now time.Time) error {
-	iat, present, err := numericDate(raw)
+	iat, present, err := clientauth.ParseNumericDate(raw)
 	if err != nil {
 		return fmt.Errorf("iat: %w", err)
 	}
@@ -479,21 +473,4 @@ func stringOrArray(raw json.RawMessage) ([]string, error) {
 		return nil, errors.New("empty member")
 	}
 	return arr, nil
-}
-
-// numericDate decodes an RFC 7519 NumericDate. Absent (or JSON null) is
-// present=false; a non-number, zero, negative or non-finite value is an error.
-func numericDate(raw json.RawMessage) (time.Time, bool, error) {
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		return time.Time{}, false, nil
-	}
-	var f float64
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return time.Time{}, true, errors.New("not a number")
-	}
-	if f <= 0 || math.IsInf(f, 0) || math.IsNaN(f) || f > maxNumericDate {
-		return time.Time{}, true, errors.New("not a positive NumericDate")
-	}
-	sec, frac := math.Modf(f)
-	return time.Unix(int64(sec), int64(frac*1e9)).UTC(), true, nil
 }
