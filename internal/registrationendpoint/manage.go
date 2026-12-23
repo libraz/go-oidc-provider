@@ -398,12 +398,18 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	snapshot := snapshotDeletedClient(ctx, deps, client)
+	// The stream goes before the client; see [deleteSSFStream]. A failure
+	// leaves the registration in place for the RP to retry.
+	if err := deleteSSFStream(ctx, deps, clientID); err != nil {
+		endpointsupport.WriteServerError(w)
+		return
+	}
 	// Delete the client record first, then the RAT. The reverse
 	// order produces the unrecoverable state "RAT gone, client
 	// alive": the RP gets a 500 but can no longer invoke the
 	// management endpoint to retry. This order keeps the client /
 	// RAT pair recoverable in every failure shape:
-	//   - client delete fails  → nothing else touched, RP retries.
+	//   - client delete fails  → RP retries.
 	//   - client delete OK,
 	//     RAT delete fails     → client is gone (the goal); the RAT row
 	//                             is harmless garbage because no client
@@ -431,6 +437,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// Backends that do not implement the optional interface fall
 	// through silently, preserving the prior behaviour.
 	cascadeRevokeByClient(cleanup, deps, clientID)
+	_ = deleteSSFStream(cleanup, deps, clientID) // reported by the helper
 	notifyClientDeleted(ctx, deps, clientID, snapshot)
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRClientDeleted,

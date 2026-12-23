@@ -80,6 +80,11 @@ func TestCatalog_OperationalMetricMappings(t *testing.T) {
 			Metric: auditevent.MetricDCR,
 			Label:  "cascade.opaque_access_token_revoke_failed",
 		},
+		auditevent.AuditDCRCascadeSSFStreamDeleteFailed: {
+			Name:   auditevent.AuditDCRCascadeSSFStreamDeleteFailed,
+			Metric: auditevent.MetricDCR,
+			Label:  "cascade.ssf_stream_delete_failed",
+		},
 		auditevent.AuditGrantManagementRevokeFailed: {
 			Name:   auditevent.AuditGrantManagementRevokeFailed,
 			Metric: auditevent.MetricNone,

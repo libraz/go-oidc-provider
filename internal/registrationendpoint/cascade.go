@@ -2,6 +2,7 @@ package registrationendpoint
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -77,4 +78,47 @@ func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substo
 			Extras:   map[string]any{"error": err.Error()},
 		})
 	}
+}
+
+// deleteSSFStream removes the stream clientID owns and, per
+// [store.SSFStreamStore.Delete], every event queued for it. A client without
+// a stream is done.
+//
+// [handleDelete] runs it before the client row goes, because the push worker
+// looks at the stream and never at the client: a stream left behind would
+// keep receiving, and a client registered again under the same id would
+// inherit it. It runs once more after the row is gone, for a stream the
+// receiver created in between.
+func deleteSSFStream(ctx context.Context, deps Deps, clientID string) error {
+	if deps.SSFStreams == nil {
+		return nil
+	}
+	stream, err := deps.SSFStreams.GetByClient(ctx, clientID)
+	if err == nil {
+		err = deps.SSFStreams.Delete(ctx, stream.ID)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		name := string(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
+		deps.logger().Error(name, "err", err, "client_id", clientID)
+		deps.audit().Emit(ctx, audit.Event{
+			Name:     name,
+			Level:    audit.LevelError,
+			Message:  "dynamic client deletion could not remove the shared signals stream",
+			ClientID: clientID,
+			Extras:   map[string]any{"error": err.Error()},
+		})
+		return err
+	}
+	deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
+		Name:     string(auditevent.AuditSSFStreamDeleted),
+		Level:    audit.LevelInfo,
+		Message:  "shared signals stream deleted with its client",
+		ActorID:  clientID,
+		ClientID: clientID,
+		Extras:   map[string]any{"stream_id": stream.ID, "delivery": string(stream.Delivery.Method)},
+	})
+	return nil
 }

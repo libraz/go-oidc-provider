@@ -285,6 +285,10 @@ type Deps struct {
 	// cascade.
 	OpaqueAccessTokens store.OpaqueAccessTokenStore
 
+	// SSFStreams, when non-nil, is the Shared Signals stream store a
+	// deleted client's stream is removed from, queued events included.
+	SSFStreams store.SSFStreamStore
+
 	// HighEntropyClientSecrets selects the encoding minted for a
 	// confidential registration, and must carry the same OP-wide
 	// setting that chose the token endpoint's secret verifier. A

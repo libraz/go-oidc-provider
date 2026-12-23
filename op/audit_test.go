@@ -25,6 +25,7 @@ func TestAuditEventCatalog_ContainsOperationalAndCustomGrantEvents(t *testing.T)
 		audit.DCRCascadeGrantRevokeFailed:             false,
 		audit.DCRCascadeAccessTokenRevokeFailed:       false,
 		audit.DCRCascadeOpaqueAccessTokenRevokeFailed: false,
+		audit.DCRCascadeSSFStreamDeleteFailed:         false,
 		audit.GrantManagementRevokeFailed:             false,
 		audit.RefreshPriorAccessTokenRevokeFailed:     false,
 		audit.CustomGrantRequested:                    false,

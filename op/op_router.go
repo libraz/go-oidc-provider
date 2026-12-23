@@ -437,6 +437,9 @@ func mountRegistrationEndpoint(
 		AccessTokens:                         cfg.substores().AccessTokens(),
 		OpaqueAccessTokens:                   cfg.substores().OpaqueAccessTokens(),
 	}
+	if cfg.sharedSignals {
+		deps.SSFStreams = ssfSubstores(cfg.store).streams
+	}
 	handler := registrationendpoint.Handler(deps)
 	mux.Handle(registerPath, strictCORS.HandlerWithMethods(handler, http.MethodPost))
 	mux.Handle(registerPath+"/{client_id}", strictCORS.HandlerWithMethods(handler,

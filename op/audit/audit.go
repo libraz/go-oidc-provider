@@ -445,6 +445,15 @@ const (
 	DCRCascadeGrantRevokeFailed             = Event(auditevent.AuditDCRCascadeGrantRevokeFailed)
 	DCRCascadeAccessTokenRevokeFailed       = Event(auditevent.AuditDCRCascadeAccessTokenRevokeFailed)
 	DCRCascadeOpaqueAccessTokenRevokeFailed = Event(auditevent.AuditDCRCascadeOpaqueAccessTokenRevokeFailed)
+
+	// DCRCascadeSSFStreamDeleteFailed fires when deleting a client could not
+	// delete its Shared Signals stream and the events queued for it. Unlike
+	// the other cascade failures it can also fire before the client record is
+	// deleted; the DELETE request then answers 500, the registration stays,
+	// and the relying party can retry.
+	//
+	// Stable since v1.6.
+	DCRCascadeSSFStreamDeleteFailed = Event(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
 )
 
 // Device-flow events. Fire from the /device_authorization endpoint,
