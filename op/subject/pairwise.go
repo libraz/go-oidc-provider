@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -79,14 +80,14 @@ func (g pairwiseGenerator) Generate(_ context.Context, in GeneratorInput) (Subje
 	if err != nil {
 		return "", err
 	}
-	sector, err := resolveSector(in.Client)
+	host, err := resolveSector(in.Client)
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
 	_, _ = h.Write(g.salt)
 	_, _ = h.Write([]byte{':'})
-	_, _ = h.Write([]byte(sector))
+	_, _ = h.Write([]byte(host))
 	_, _ = h.Write([]byte{':'})
 	_, _ = h.Write([]byte(userID))
 	return Subject(base64.RawURLEncoding.EncodeToString(h.Sum(nil))), nil
@@ -117,7 +118,11 @@ func resolveSector(c *store.Client) (string, error) {
 		}
 		return host, nil
 	}
-	return singleRedirectHost(c.RedirectURIs)
+	host, err := sector.RedirectHost(c.RedirectURIs)
+	if err != nil {
+		return "", ErrSectorUnresolved
+	}
+	return host, nil
 }
 
 // hostOf parses raw as an absolute URL and returns the lower-cased
@@ -134,29 +139,6 @@ func hostOf(raw string) (string, error) {
 		return "", ErrInvalidSectorURL
 	}
 	return strings.ToLower(u.Hostname()), nil
-}
-
-// singleRedirectHost returns the one hostname shared by every usable
-// redirect URI (port stripped, matching [hostOf]). Malformed URIs and
-// entries without a host are skipped; zero or two distinct hosts yield
-// [ErrSectorUnresolved], and the scan stops at the second.
-func singleRedirectHost(uris []string) (string, error) {
-	var sector string
-	for _, raw := range uris {
-		host, err := hostOf(raw)
-		if err != nil {
-			continue
-		}
-		if sector == "" {
-			sector = host
-		} else if host != sector {
-			return "", ErrSectorUnresolved
-		}
-	}
-	if sector == "" {
-		return "", ErrSectorUnresolved
-	}
-	return sector, nil
 }
 
 // invalidSaltGenerator surfaces a misconfigured salt at request time
