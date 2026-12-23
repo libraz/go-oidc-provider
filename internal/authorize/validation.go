@@ -136,6 +136,13 @@ func (req *Request) validateRedirectTarget(client *store.Client, policy Policy) 
 	return nil
 }
 
+// IsNative reports whether a client with this application_type is native. New
+// records hold "web" or "native" exactly; one stored earlier may carry another
+// case, so every reader of the stored value asks here.
+func IsNative(applicationType string) bool {
+	return strings.EqualFold(applicationType, "native")
+}
+
 // admitsRedirectScheme reports whether an authorization response may travel
 // to raw when https is required. An empty application_type reads as web.
 func (p Policy) admitsRedirectScheme(client *store.Client, raw string) bool {
@@ -146,7 +153,7 @@ func (p Policy) admitsRedirectScheme(client *store.Client, raw string) bool {
 	if u.Scheme != "http" {
 		return true
 	}
-	return (p.WebLoopbackRedirect || strings.EqualFold(client.ApplicationType, "native")) &&
+	return (p.WebLoopbackRedirect || IsNative(client.ApplicationType)) &&
 		isWildcardLoopbackHost(u.Hostname())
 }
 
@@ -200,7 +207,7 @@ func clientAllowsLoopbackWildcard(client *store.Client) bool {
 	if client == nil {
 		return false
 	}
-	return client.PublicClient || strings.EqualFold(client.ApplicationType, "native")
+	return client.PublicClient || IsNative(client.ApplicationType)
 }
 
 func loopbackRedirectMatchesAnyPort(registered, requested string) bool {
@@ -399,7 +406,7 @@ func ClientRequiresPKCE(client *store.Client) bool {
 		return false
 	}
 	return client.PublicClient ||
-		strings.EqualFold(client.ApplicationType, "native") ||
+		IsNative(client.ApplicationType) ||
 		client.Source == store.ClientSourceMetadataDocument
 }
 

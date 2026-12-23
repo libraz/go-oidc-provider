@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
@@ -42,7 +43,7 @@ func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhos
 	if problem != "" {
 		return errInvalidRedirectURI("redirect_uri " + problem)
 	}
-	if applicationType == applicationTypeNative {
+	if authorize.IsNative(applicationType) {
 		return validateNativeRedirectURIScheme(u, allowLocalhostLoopback)
 	}
 	return validateWebRedirectURIScheme(u, hasImplicit, allowLocalhostLoopback)
@@ -52,7 +53,7 @@ func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhos
 // native or public client is matched on any port, so it may be registered with
 // port 0.
 func redirectURIRules(applicationType string, publicClient bool) urlRules {
-	return urlRules{anyLoopbackPort: publicClient || applicationType == applicationTypeNative}
+	return urlRules{anyLoopbackPort: publicClient || authorize.IsNative(applicationType)}
 }
 
 // validateNativeRedirectURIScheme implements OIDC Registration §2 +
@@ -151,7 +152,7 @@ func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLo
 	if problem != "" {
 		return errInvalidClientMetadata("post_logout_redirect_uris entry " + httpx.EchoValue(raw) + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
 	}
-	if applicationType == applicationTypeNative {
+	if authorize.IsNative(applicationType) {
 		return validateNativePostLogoutScheme(u, allowLocalhostLoopback)
 	}
 	return validateWebPostLogoutScheme(u, allowLocalhostLoopback)

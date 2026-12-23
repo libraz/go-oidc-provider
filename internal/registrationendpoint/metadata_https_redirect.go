@@ -3,6 +3,8 @@ package registrationendpoint
 import (
 	"net/url"
 	"slices"
+
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 )
 
 // validateHTTPSRedirects refuses an http redirect URI of a client that is
@@ -11,11 +13,11 @@ import (
 // record already carries for a non-native client passes, because
 // /authorize and /par refuse it anyway.
 func validateHTTPSRedirects(m ClientMetadata, stored *ClientMetadata) error {
-	if m.ApplicationType == applicationTypeNative {
+	if authorize.IsNative(m.ApplicationType) {
 		return nil
 	}
 	var kept []string
-	if stored != nil && stored.ApplicationType != applicationTypeNative {
+	if stored != nil && !authorize.IsNative(stored.ApplicationType) {
 		kept = stored.RedirectURIs
 	}
 	for _, raw := range m.RedirectURIs {

@@ -109,6 +109,33 @@ func TestApplicationType_StoredUnknownWordStaysUpdatable(t *testing.T) {
 	}
 }
 
+// TestApplicationType_StoredNativeInAnotherCase sends a stored "Native" back
+// with the custom-scheme redirect URI such a client has: /authorize serves it
+// as native, so the update must pass.
+func TestApplicationType_StoredNativeInAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, op.DynamicRegistration{})
+	created := f.register(t, minimalMetadata())
+	stored, err := f.prov.Store.GetClient(t.Context(), created.clientID)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	stored.ApplicationType = "Native"
+	stored.RedirectURIs = []string{"com.example.app:/callback"}
+	if err := f.prov.Store.UpdateClient(t.Context(), stored); err != nil {
+		t.Fatalf("UpdateClient: %v", err)
+	}
+	resp := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, map[string]any{
+		"redirect_uris": stored.RedirectURIs, "application_type": "Native",
+	})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		t.Errorf("status = %d body = %s, want 200", resp.StatusCode, raw)
+	}
+}
+
 // TestApplicationType_SeedsAndDocuments covers the clients that do not pass
 // through /register.
 func TestApplicationType_SeedsAndDocuments(t *testing.T) {
