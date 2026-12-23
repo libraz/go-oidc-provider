@@ -1,5 +1,5 @@
-// Package jsontext holds the check a reader of JSON from outside runs before
-// it decodes.
+// Package jsontext checks the strings of JSON: of a text from outside before it
+// is decoded, and of a value before the OP signs its JSON.
 package jsontext
 
 import (

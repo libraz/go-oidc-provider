@@ -11,11 +11,21 @@ import (
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
-// TestExtraClaims_UnfaithfulTextIsServerError hands the OP claims it cannot
-// sign as given: JSON has no form for a byte that is not UTF-8, so the token
-// would carry U+FFFD in its place. The embedder's code is at fault, not the
-// client.
-func TestExtraClaims_UnfaithfulTextIsServerError(t *testing.T) {
+// claimByPointer writes its own JSON through a method of the pointer.
+type claimByPointer struct{ raw string }
+
+func (c *claimByPointer) MarshalJSON() ([]byte, error) {
+	if c.raw == "" {
+		panic("claimByPointer: nothing to write")
+	}
+	return []byte(c.raw), nil
+}
+
+// TestExtraClaims_UnusableJSONIsServerError hands the OP claims whose JSON it
+// cannot sign: not Unicode text, with a NUL character, or none at all. The
+// embedder's code is at fault, not the client. A byte that is not UTF-8 in a Go
+// string is no such case, since the encoder replaces it.
+func TestExtraClaims_UnusableJSONIsServerError(t *testing.T) {
 	t.Parallel()
 
 	nested := func(s string) map[string]any {
@@ -48,10 +58,11 @@ func TestExtraClaims_UnfaithfulTextIsServerError(t *testing.T) {
 			want   int
 		}{
 			"text":          {nested("日本 \uFFFD"), http.StatusOK},
-			"value":         {map[string]any{"tenant": "a\xff"}, http.StatusInternalServerError},
-			"nested value":  {nested("a\xff"), http.StatusInternalServerError},
-			"nested NUL":    {nested("a\x00"), http.StatusInternalServerError},
-			"name of claim": {map[string]any{"ten\xffant": 1}, http.StatusInternalServerError},
+			"replaced byte": {nested("日本 \xff"), http.StatusOK},
+			"NUL":           {nested("a\x00"), http.StatusInternalServerError},
+			"own JSON":      {map[string]any{"tenant": &claimByPointer{"\"a\xff\""}}, http.StatusInternalServerError},
+			"no JSON":       {map[string]any{"tenant": make(chan int)}, http.StatusInternalServerError},
+			"panic":         {map[string]any{"tenant": &claimByPointer{}}, http.StatusInternalServerError},
 		} {
 			t.Run(grant+"/"+name, func(t *testing.T) {
 				t.Parallel()
@@ -69,8 +80,8 @@ func TestExtraClaims_UnfaithfulTextIsServerError(t *testing.T) {
 				}
 				if tc.want == http.StatusOK {
 					token, _ := scenariokit.DecodeJSON(t, resp)["access_token"].(string)
-					if grant != "custom grant, ID token" && fmtJSON(scenariokit.DecodeJWSClaims(t, token)["tenant"]) != fmtJSON(tc.claims["tenant"]) {
-						t.Error("the token does not carry the claim as given")
+					if grant != "custom grant, ID token" && fmtJSON(scenariokit.DecodeJWSClaims(t, token)["tenant"]) != fmtJSON(nested("日本 \uFFFD")["tenant"]) {
+						t.Error("the token does not carry the claim")
 					}
 					return
 				}

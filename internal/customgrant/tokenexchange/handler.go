@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -469,11 +471,11 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil)
 		return customgrant.Response{}, invalidScope("granted scope cannot be empty")
 	}
-	if !identifier.TextValue(filterReservedClaims(extraClaims)) {
+	if err := jsontext.CheckEncoded(filterReservedClaims(extraClaims)); err != nil {
 		const reason = "extra_claims_unusable"
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange policy returned an unusable decision",
 			customgrant.ClientIDOf(req.Client), subjectView.Subject, map[string]any{"cause": reason})
-		return customgrant.Response{}, serverError(errors.New(reason))
+		return customgrant.Response{}, serverError(fmt.Errorf("%s: %w", reason, err))
 	}
 	// RFC 8693 §2.1 — a policy decision may only narrow, never broaden.
 	// The granted scope MUST remain a subset of the subject-bounded

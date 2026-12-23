@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -112,9 +113,9 @@ var (
 	// server_error.
 	ErrScopeUnusable = errors.New("custom_grant: response scope holds an entry that is empty or has a space")
 
-	// ErrExtraClaimsUnusable signals the handler returned claims with a
-	// string [identifier.TextValue] refuses. Maps to server_error.
-	ErrExtraClaimsUnusable = errors.New("custom_grant: extra claims hold a string with a NUL byte or invalid UTF-8")
+	// ErrExtraClaimsUnusable signals the handler returned claims that
+	// [jsontext.CheckEncoded] refuses. Maps to server_error.
+	ErrExtraClaimsUnusable = errors.New("custom_grant: extra claims cannot be signed as given")
 
 	// ErrAudienceNotAllowed signals the handler's response named
 	// an audience the client did not register as a resource. Maps
@@ -432,6 +433,18 @@ func unansweredCause(ctx context.Context, err error) error {
 	return err
 }
 
+// checkExtraClaims refuses claims that would not be signed as resp gives them.
+func checkExtraClaims(resp *Response) error {
+	err := jsontext.CheckEncoded(resp.ExtraClaims)
+	if err == nil && resp.BoundAccessToken != nil {
+		err = jsontext.CheckEncoded(resp.BoundAccessToken.ExtraClaims)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrExtraClaimsUnusable, err)
+	}
+	return nil
+}
+
 // validateResponse enforces the post-handler invariants the OP
 // guarantees regardless of handler bugs: exactly one of AccessToken /
 // BoundAccessToken is supplied, the lifetime is issuable
@@ -455,9 +468,8 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 		(resp.BoundAccessToken != nil && !identifier.Acceptable(resp.BoundAccessToken.Subject)) {
 		return ErrSubjectUnusable
 	}
-	if !identifier.TextValue(resp.ExtraClaims) ||
-		(resp.BoundAccessToken != nil && !identifier.TextValue(resp.BoundAccessToken.ExtraClaims)) {
-		return ErrExtraClaimsUnusable
+	if err := checkExtraClaims(resp); err != nil {
+		return err
 	}
 	if !resp.IssuesAccessToken() {
 		return nil
