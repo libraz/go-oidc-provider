@@ -2,7 +2,6 @@ package op
 
 import (
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/devicecode"
@@ -93,8 +92,7 @@ func WithDeviceCodeGrant(g DeviceCodeGrant) Option {
 		if err := c.claimOnce("WithDeviceCodeGrant"); err != nil {
 			return err
 		}
-		verificationURI, err := deviceVerificationURI(g.VerificationURI)
-		if err != nil {
+		if err := checkVerificationURI(g.VerificationURI); err != nil {
 			return err
 		}
 		if err := errors.Join(
@@ -108,27 +106,23 @@ func WithDeviceCodeGrant(g DeviceCodeGrant) Option {
 		// option has run, so the result cannot depend on whether this
 		// option or [WithGrants] was applied first.
 		c.deviceCodeGrantEnabled = true
-		c.deviceVerificationURI = verificationURI
+		c.deviceVerificationURI = g.VerificationURI
 		c.deviceCodeExpiry = g.TTL
 		c.deviceCodePollInterval = g.PollInterval
 		return nil
 	})
 }
 
-// deviceVerificationURI trims raw and checks it is an absolute URI with a
-// host. Empty leaves the OP's own verification page in place.
-func deviceVerificationURI(raw string) (string, error) {
-	uri := strings.TrimSpace(raw)
+// checkVerificationURI checks that raw may be published. Empty leaves the
+// OP's own verification page in place.
+func checkVerificationURI(raw string) error {
 	if raw == "" {
-		return "", nil
+		return nil
 	}
-	if uri == "" {
-		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI must not be blank", nil)
+	if problem := publishedURLProblem(raw, publishedURLRules{anyHTTP: true, fragment: true}); problem != "" {
+		return newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI "+problem, nil)
 	}
-	if problem := publishedURLProblem(uri, publishedURLRules{anyHTTP: true, fragment: true}); problem != "" {
-		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI "+problem, nil)
-	}
-	return uri, nil
+	return nil
 }
 
 // effectiveDeviceCodeExpiry returns the device_code lifetime the
