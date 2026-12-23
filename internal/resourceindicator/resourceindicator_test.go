@@ -21,6 +21,21 @@ func TestCanonicalize_Table(t *testing.T) {
 		wantErr error
 	}{
 		{
+			name:    "byte that is not UTF-8 in the query is rejected",
+			raw:     "https://api.example.com/?a=\xff",
+			wantErr: resourceindicator.ErrParse,
+		},
+		{
+			name:    "byte that is not UTF-8 in the host is rejected",
+			raw:     "https://api\xff.example.com/",
+			wantErr: resourceindicator.ErrParse,
+		},
+		{
+			name: "byte that is not UTF-8 in the path is escaped",
+			raw:  "https://api.example.com/\xff",
+			want: "https://api.example.com/%FF",
+		},
+		{
 			name: "lowercase already canonical",
 			raw:  "https://api.example.com/orders",
 			want: "https://api.example.com/orders",

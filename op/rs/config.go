@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
@@ -306,6 +307,10 @@ func (c Config) validate(rule schemeRule) error {
 		return errors.New("rs: Config.Issuer is required")
 	case c.Audience == "":
 		return errors.New("rs: Config.Audience is required")
+	case !utf8.ValidString(c.Issuer):
+		return errors.New("rs: Config.Issuer is not valid UTF-8, so no token can carry it")
+	case !utf8.ValidString(c.Audience):
+		return errors.New("rs: Config.Audience is not valid UTF-8, so no token can carry it")
 	}
 	switch c.DPoP {
 	case DPoPAllowed, DPoPRequired:

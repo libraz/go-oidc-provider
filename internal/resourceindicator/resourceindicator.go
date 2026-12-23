@@ -38,6 +38,8 @@
 //     by the registration validator.
 //   - The query component is preserved verbatim: RFC 8707 §2 allows the
 //     resource to carry query parameters that further scope the audience.
+//   - A host or query that is not valid UTF-8 is rejected: the "aud" claim is
+//     JSON and could not carry it. In the path such a byte is percent-encoded.
 //
 // # Equality
 //
@@ -60,6 +62,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Sentinel errors. Callers compare via [errors.Is] and translate to the
@@ -72,7 +75,7 @@ var (
 	ErrEmpty = errors.New("resourceindicator: value is empty")
 
 	// ErrParse indicates the value did not parse as a URI at all
-	// ([url.Parse] returned an error). The caller wraps this onto an
+	// ([url.Parse] returned an error) or is not valid UTF-8. The caller wraps this onto an
 	// OAuth invalid_target response.
 	ErrParse = errors.New("resourceindicator: value is not a valid URI")
 
@@ -147,6 +150,11 @@ func Canonicalize(raw string) (string, error) {
 	// be rejected here.
 	if u.Fragment != "" || u.RawFragment != "" {
 		return "", ErrFragment
+	}
+
+	// Checked before the host is lowercased, which would replace the byte.
+	if !utf8.ValidString(u.Host) || !utf8.ValidString(u.RawQuery) {
+		return "", ErrParse
 	}
 
 	u.Scheme = strings.ToLower(u.Scheme)

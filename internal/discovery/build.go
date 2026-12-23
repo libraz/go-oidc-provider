@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/jose"
@@ -400,6 +401,10 @@ func ValidateIssuer(raw string) error {
 func ValidateIssuerWithLocalhostName(raw string, allowLocalhostName bool) error {
 	if raw == "" {
 		return fmt.Errorf("%w: empty issuer", ErrIssuerInvalid)
+	}
+	// JSON replaces such a byte, so tokens would name another issuer.
+	if !utf8.ValidString(raw) {
+		return fmt.Errorf("%w: must be valid UTF-8", ErrIssuerInvalid)
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
