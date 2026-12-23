@@ -38,7 +38,8 @@ func TestResolveRecipient_HonoursKeyOps(t *testing.T) {
 				t.Fatalf("marshal jwks: %v", err)
 			}
 			_, err = clientencjwks.New(clientencjwks.Config{}).ResolveRecipient(
-				context.Background(), &store.Client{ID: "rp", JWKs: jwks}, "RSA-OAEP-256", "A256GCM")
+				context.Background(), &store.Client{ID: "rp", JWKs: jwks}, "RSA-OAEP-256", "A256GCM",
+			)
 			if !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
