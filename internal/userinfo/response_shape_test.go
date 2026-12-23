@@ -2,9 +2,13 @@ package userinfo_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	josev4 "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op"
@@ -35,6 +39,53 @@ func TestHandler_AcceptQualityValues(t *testing.T) {
 		resp.Body.Close()
 		if got := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || !strings.HasPrefix(got, want) {
 			t.Errorf("Accept %q: status=%d Content-Type=%q, want 200 %s", accept, resp.StatusCode, got, want)
+		}
+	}
+}
+
+// TestHandler_RegisteredSigningAlgSelectsTheJWT: a client that registered
+// userinfo_signed_response_alg receives a signed response whatever it
+// accepts; "none" names the JSON default, which Accept still overrides.
+func TestHandler_RegisteredSigningAlgSelectsTheJWT(t *testing.T) {
+	t.Parallel()
+	f := newUserInfoFixture(t)
+	f.putUser(t, "user-1", map[string]any{"email": "alice@example.com"})
+	for _, tc := range []struct{ alg, accept, want string }{
+		{"ES256", "", "application/jwt"},
+		{"ES256", "application/json", "application/jwt"},
+		{"none", "", "application/json"},
+		{"none", "application/jwt", "application/jwt"},
+		{"", "", "application/json"},
+	} {
+		id := "client-" + tc.alg + strings.ReplaceAll(tc.accept, "/", "-")
+		f.putClient(t, &store.Client{ID: id, UserInfoSignedResponseAlg: tc.alg})
+		req := f.newGet(t, f.signAccessToken(t, func(c *tokens.AccessTokenClaims) { c.ClientID = id }))
+		if tc.accept != "" {
+			req.Header.Set("Accept", tc.accept)
+		}
+		resp := f.doRequest(t, req)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		if got := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || !strings.HasPrefix(got, tc.want) {
+			t.Errorf("alg %q Accept %q: %d %q, want 200 %s", tc.alg, tc.accept, resp.StatusCode, got, tc.want)
+			continue
+		}
+		if tc.want != "application/jwt" {
+			continue
+		}
+		parsed, err := jwt.ParseSigned(string(body), []josev4.SignatureAlgorithm{josev4.ES256})
+		if err != nil {
+			t.Fatalf("ParseSigned: %v", err)
+		}
+		claims := map[string]any{}
+		if err := parsed.Claims(f.signer.Signer.Public(), &claims); err != nil {
+			t.Fatalf("verify: %v", err)
+		}
+		if claims["sub"] != "user-1" || claims["aud"] != id {
+			t.Errorf("alg %q: sub=%v aud=%v, want user-1 and %s", tc.alg, claims["sub"], claims["aud"], id)
 		}
 	}
 }

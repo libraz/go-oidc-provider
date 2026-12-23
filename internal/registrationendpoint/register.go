@@ -69,12 +69,12 @@ type registrationResponse struct {
 	IntrospectionEncryptedResponseAlg string          `json:"introspection_encrypted_response_alg,omitempty"`
 	IntrospectionEncryptedResponseEnc string          `json:"introspection_encrypted_response_enc,omitempty"`
 	IntrospectionSignedResponseAlg    string          `json:"introspection_signed_response_alg,omitempty"`
+	UserInfoSignedResponseAlg         string          `json:"userinfo_signed_response_alg,omitempty"`
 	PostLogoutRedirectURIs            []string        `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelLogoutURI              string          `json:"backchannel_logout_uri,omitempty"`
 	BackchannelLogoutSessionRequired  bool            `json:"backchannel_logout_session_required,omitempty"`
 
 	// Not stored per client: what the OP applies to every one.
-	UserInfoSignedResponseAlg      string `json:"userinfo_signed_response_alg,omitempty"`
 	AuthorizationSignedResponseAlg string `json:"authorization_signed_response_alg,omitempty"`
 	RequireSignedRequestObject     bool   `json:"require_signed_request_object,omitempty"`
 }
@@ -112,7 +112,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 			"software_statement is not supported in v1.0")
 		return
 	}
-	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy()); err != nil {
+	if err := validateUnpersistedMetadata(extras, deps.profilePolicy()); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
@@ -293,6 +293,7 @@ func clientFromMetadata(m ClientMetadata, clientID, secretHash string) *store.Cl
 		IntrospectionEncryptedResponseAlg: m.IntrospectionEncryptedResponseAlg,
 		IntrospectionEncryptedResponseEnc: m.IntrospectionEncryptedResponseEnc,
 		IntrospectionSignedResponseAlg:    m.IntrospectionSignedResponseAlg,
+		UserInfoSignedResponseAlg:         m.UserInfoSignedResponseAlg,
 		PostLogoutRedirectURIs:            slices.Clone(m.PostLogoutRedirectURIs),
 		BackchannelLogoutURI:              m.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  m.BackchannelLogoutSessionRequired,

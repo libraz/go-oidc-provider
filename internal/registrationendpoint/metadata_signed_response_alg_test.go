@@ -1,6 +1,7 @@
 package registrationendpoint_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
@@ -54,12 +55,17 @@ func TestRegister_SignedResponseAlgNamesTheShapeTheOPServes(t *testing.T) {
 			want: http.StatusCreated,
 		},
 		{
-			name: "signed UserInfo response for a client the OP answers in JSON",
+			name: "UserInfo response signed with the algorithm the OP holds",
 			body: withMember("userinfo_signed_response_alg", "ES256"),
+			want: http.StatusCreated,
+		},
+		{
+			name: "UserInfo response signed with an algorithm the OP does not hold",
+			body: withMember("userinfo_signed_response_alg", "RS256"),
 			want: http.StatusBadRequest,
 		},
 		{
-			name: "unsigned UserInfo response, which is the shape the client receives",
+			name: "unsigned UserInfo response, which is the default shape",
 			body: withMember("userinfo_signed_response_alg", "none"),
 			want: http.StatusCreated,
 		},
@@ -136,5 +142,56 @@ func TestManage_Update_RefusesJARMSigningAlgTheOPWillNotUse(t *testing.T) {
 	}
 	if got := decodeBody(t, resp); got["error"] != "invalid_client_metadata" {
 		t.Errorf("error=%v want invalid_client_metadata", got["error"])
+	}
+}
+
+// TestManage_Update_UserInfoSignedResponseAlg follows the member through
+// the stored record: registered, set again by an update, and cleared by one
+// that omits it or names the unsigned default.
+func TestManage_Update_UserInfoSignedResponseAlg(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, op.DynamicRegistration{})
+	initial := minimalMetadata()
+	initial["userinfo_signed_response_alg"] = "ES256"
+	created := f.register(t, initial)
+	rat := created.registrationAccessToken
+	stored := func() string {
+		t.Helper()
+		client, err := f.prov.Store.GetClient(context.Background(), created.clientID)
+		if err != nil {
+			t.Fatalf("GetClient: %v", err)
+		}
+		return client.UserInfoSignedResponseAlg
+	}
+	if got := stored(); got != "ES256" {
+		t.Errorf("stored after registration = %q, want ES256", got)
+	}
+	for _, step := range []struct {
+		name string
+		alg  any
+		want string
+	}{
+		{"none", "none", ""},
+		{"set", "ES256", "ES256"},
+		{"omitted", nil, ""},
+	} {
+		body := minimalMetadata()
+		if step.alg != nil {
+			body["userinfo_signed_response_alg"] = step.alg
+		}
+		resp := f.manage(t, http.MethodPut, created.registrationClientURI, rat, body)
+		got := decodeBody(t, resp)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status=%d body=%v", step.name, resp.StatusCode, got)
+		}
+		rat, _ = got["registration_access_token"].(string)
+		if echoed, _ := got["userinfo_signed_response_alg"].(string); echoed != step.want {
+			t.Errorf("%s: response names %q, want %q", step.name, echoed, step.want)
+		}
+		if alg := stored(); alg != step.want {
+			t.Errorf("%s: stored %q, want %q", step.name, alg, step.want)
+		}
 	}
 }

@@ -111,6 +111,7 @@ var putFieldDispositions = map[string]putDisposition{
 	"AuthorizationEncryptedResponseAlg": dispositionMetadata,
 	"AuthorizationEncryptedResponseEnc": dispositionMetadata,
 	"IntrospectionSignedResponseAlg":    dispositionMetadata,
+	"UserInfoSignedResponseAlg":         dispositionMetadata,
 	"IntrospectionEncryptedResponseAlg": dispositionMetadata,
 	"IntrospectionEncryptedResponseEnc": dispositionMetadata,
 }

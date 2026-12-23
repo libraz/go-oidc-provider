@@ -134,7 +134,7 @@ func parseMetadataDocument(raw []byte, documentURL string, profile profilePolicy
 	if len(extras.ClientSecret) != 0 || len(extras.ClientSecretExp) != 0 {
 		return ClientMetadata{}, errInvalidClientMetadata("client metadata document must not carry client_secret members")
 	}
-	if err := validateUnpersistedMetadata(m, extras, profile); err != nil {
+	if err := validateUnpersistedMetadata(extras, profile); err != nil {
 		return ClientMetadata{}, err
 	}
 	return m, nil

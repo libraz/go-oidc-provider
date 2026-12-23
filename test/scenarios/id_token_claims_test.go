@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -1104,16 +1105,111 @@ func TestScenario_IDT_51_UserinfoReleasesClaimsParameterEntries(t *testing.T) {
 	}
 }
 
-// TestScenario_IDT_52_SignedUserinfoResponse is OOS — see catalog out_of_scope_reason.
+// TestScenario_IDT_52_SignedUserinfoResponse registers a client with
+// userinfo_signed_response_alg and expects a signed JWT without asking for
+// one; clearing the member returns the client to JSON.
+//
+// Spec: OIDC Core 1.0 §5.3.2 / OIDC Dynamic Client Registration 1.0 §2.
 func TestScenario_IDT_52_SignedUserinfoResponse(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: IDT-52 (see catalog out_of_scope_reason)")
+
+	tk := newPairwiseDCRProvider(t)
+	metadata := map[string]any{"redirect_uris": []string{idtUserInfoCallback}, "userinfo_signed_response_alg": "ES256"}
+	client := registerUserInfoClient(t, tk, metadata)
+	token := client.accessToken(t, tk)
+
+	contentType, body := fetchUserInfoBody(t, tk, token)
+	if !strings.HasPrefix(contentType, "application/jwt") {
+		t.Fatalf("Content-Type=%q want application/jwt; body=%s", contentType, body)
+	}
+	claims := scenariokit.DecodeJWSClaims(t, body)
+	if claims["sub"] == nil || claims["iss"] != tk.Issuer || claims["aud"] != client.id {
+		t.Errorf("claims=%v want sub, iss=%s and aud=%s", claims, tk.Issuer, client.id)
+	}
+
+	delete(metadata, "userinfo_signed_response_alg")
+	put := rmManage(t, tk, http.MethodPut, tk.Server.URL+"/oidc/register/"+client.id, client.rat, metadata)
+	_ = put.Body.Close()
+	if put.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status=%d want 200", put.StatusCode)
+	}
+	if contentType, body = fetchUserInfoBody(t, tk, token); !strings.HasPrefix(contentType, "application/json") {
+		t.Errorf("after clearing the member: Content-Type=%q want application/json; body=%s", contentType, body)
+	}
 }
 
-// TestScenario_IDT_53_EncryptedUserinfoResponse is OOS — see catalog out_of_scope_reason.
+// TestScenario_IDT_53_EncryptedUserinfoResponse registers userinfo
+// encryption and expects a nested JWE without asking for a JWT.
+//
+// Spec: OIDC Core 1.0 §5.3.2.
 func TestScenario_IDT_53_EncryptedUserinfoResponse(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: IDT-53 (see catalog out_of_scope_reason)")
+
+	tk := newPairwiseDCRProvider(t)
+	rp := scenariokit.NewRPEncryptionKey(t, "rp-idt-53-key")
+	client := registerUserInfoClient(t, tk, map[string]any{
+		"redirect_uris": []string{idtUserInfoCallback}, "jwks": json.RawMessage(rp.JWKS), "userinfo_signed_response_alg": "ES256",
+		"userinfo_encrypted_response_alg": "RSA-OAEP-256", "userinfo_encrypted_response_enc": "A256GCM",
+	})
+	contentType, body := fetchUserInfoBody(t, tk, client.accessToken(t, tk))
+	if !strings.HasPrefix(contentType, "application/jwt") || strings.Count(body, ".") != 4 {
+		t.Errorf("Content-Type=%q body=%s, want an application/jwt JWE", contentType, body)
+	}
+}
+
+const idtUserInfoCallback = "https://rp.example.com/cb"
+
+type registeredUserInfoClient struct{ id, secret, rat string }
+
+func registerUserInfoClient(t *testing.T, tk *testkit.Provider, metadata map[string]any) registeredUserInfoClient {
+	t.Helper()
+	status, resp := postPairwiseRegistration(t, tk, metadata)
+	if status != http.StatusCreated {
+		t.Fatalf("register: %d %v", status, resp)
+	}
+	var c registeredUserInfoClient
+	c.id, _ = resp["client_id"].(string)
+	c.secret, _ = resp["client_secret"].(string)
+	c.rat, _ = resp["registration_access_token"].(string)
+	return c
+}
+
+func (c registeredUserInfoClient) accessToken(t *testing.T, tk *testkit.Provider) string {
+	t.Helper()
+	pkce := scenariokit.NewPKCEPair("")
+	flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+		ClientID: c.id, RedirectURI: idtUserInfoCallback, Scope: "openid", PKCE: pkce,
+	})
+	tok := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: idtUserInfoCallback, Verifier: pkce.Verifier, ClientID: c.id, ClientSecret: c.secret,
+	})
+	if tok.AccessToken == "" {
+		t.Fatalf("no access token: %d %v", tok.StatusCode, tok.Raw)
+	}
+	return tok.AccessToken
+}
+
+// fetchUserInfoBody calls /userinfo without an Accept header.
+func fetchUserInfoBody(t *testing.T, tk *testkit.Provider, token string) (contentType, body string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, tk.Server.URL+"/oidc/userinfo", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("GET /userinfo: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/userinfo status=%d body=%s", resp.StatusCode, raw)
+	}
+	return resp.Header.Get("Content-Type"), string(raw)
 }
 
 // TestScenario_IDT_60_NoUnsolicitedSensitiveDataEmbedded asserts the

@@ -105,7 +105,7 @@ func TestValidateSignedResponseAlg_FollowsOPAlg(t *testing.T) {
 		{
 			name:    "userinfo",
 			surface: userInfoSignedResponseSurface(false),
-			accepts: func(_, req string) bool { return req == "" || req == "none" },
+			accepts: func(opAlg, req string) bool { return req == "" || req == opAlg || req == "none" },
 		},
 		{
 			name:    "authorization",

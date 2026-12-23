@@ -252,7 +252,7 @@ func respondBearerRejected(w http.ResponseWriter, err error) {
 // default OIDC Core 1.0 §5.3.1.1 shape is application/json; the
 // JWT-shape (signed-only or signed-then-encrypted) fires when the
 // request opts into it via Accept: application/jwt or when the
-// AT-bound client registered userinfo_encrypted_response_alg / _enc.
+// AT-bound client's registration selects it ([registeredJWTResponse]).
 //
 // On the JWT-shape path the handler MUST resolve the AT-bound client
 // before answering so a deleted client surfaces as invalid_token rather
@@ -291,8 +291,7 @@ func dispatchUserInfoResponse(
 		respondGenericInvalidToken(w)
 		return
 	}
-	encryptionRegistered := client != nil && client.UserInfoEncryptedResponseAlg != ""
-	if !wantsJWT && !encryptionRegistered {
+	if !wantsJWT && !registeredJWTResponse(client) {
 		writeJSON(w, body)
 		return
 	}
@@ -302,6 +301,18 @@ func dispatchUserInfoResponse(
 	// (maybeEncryptUserInfo will short-circuit on
 	// ErrNoEncryptionConfigured).
 	writeUserInfoJWT(r.Context(), w, deps, clientID, client, body)
+}
+
+// registeredJWTResponse reports whether the client's registration alone
+// selects the JWT shape: it asked for a signed response, or for an encrypted
+// one, which is signed first (OIDC Core 1.0 §5.3.2). A stored "none" names
+// the JSON default.
+func registeredJWTResponse(client *store.Client) bool {
+	if client == nil {
+		return false
+	}
+	signed := client.UserInfoSignedResponseAlg != "" && client.UserInfoSignedResponseAlg != "none"
+	return signed || client.UserInfoEncryptedResponseAlg != ""
 }
 
 // bearerError discriminates the three RFC 6750 §3 failure shapes the

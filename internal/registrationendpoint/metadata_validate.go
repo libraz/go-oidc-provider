@@ -94,7 +94,12 @@ func validatePolicy(
 	if err := validateSignedResponseAlg(introspectionSignedResponseSurface(), opAlg, canonical.IntrospectionSignedResponseAlg); err != nil {
 		return ClientMetadata{}, err
 	}
-	canonical.IntrospectionSignedResponseAlg = normalizeIntrospectionSignedResponseAlg(canonical.IntrospectionSignedResponseAlg)
+	canonical.IntrospectionSignedResponseAlg = normalizeSignedResponseAlg(canonical.IntrospectionSignedResponseAlg)
+	userInfo := userInfoSignedResponseSurface(canonical.UserInfoEncryptedResponseAlg != "")
+	if err := validateSignedResponseAlg(userInfo, opAlg, canonical.UserInfoSignedResponseAlg); err != nil {
+		return ClientMetadata{}, err
+	}
+	canonical.UserInfoSignedResponseAlg = normalizeSignedResponseAlg(canonical.UserInfoSignedResponseAlg)
 	checks := []func() error{
 		func() error {
 			return validateRedirectURIs(canonical.RedirectURIs, canonical.ApplicationType, hasImplicitResponseType(canonical.ResponseTypes), allowLocalhostLoopback)
@@ -156,13 +161,10 @@ func validatePolicy(
 //
 // The members fall into two groups:
 //
-//   - Response-signing algorithms for the surfaces whose shape is not
-//     client-configurable: UserInfo and the JARM authorization response.
-//     Both are held against [validateSignedResponseAlg] exactly like the
-//     persisted introspection member, so a client learns at registration
-//     time which shape it will receive. m supplies the UserInfo
-//     encryption metadata the UserInfo surface depends on; see
-//     [userInfoSignedResponseSurface].
+//   - The JARM signing algorithm. The authorization response's shape is not
+//     client-configurable, but the member is held against
+//     [validateSignedResponseAlg] exactly like the persisted ones, so a
+//     client learns at registration time which shape it will receive.
 //   - Per-client enforcement flags. Asking the OP to require DPoP
 //     (RFC 9449 §5.2), certificate-bound access tokens (RFC 8705 §3.4),
 //     pushed authorization requests (RFC 9126 §6.2) or signed request
@@ -172,12 +174,8 @@ func validatePolicy(
 //     enforcing it would leave the client believing a protection is in
 //     place, so the request is refused instead. A false value is the
 //     protocol default and is accepted as the no-op it is.
-func validateUnpersistedMetadata(m ClientMetadata, extras metadataExtras, profile profilePolicy) error {
+func validateUnpersistedMetadata(extras metadataExtras, profile profilePolicy) error {
 	opAlg := profile.opAlg()
-	userInfo := userInfoSignedResponseSurface(m.UserInfoEncryptedResponseAlg != "")
-	if err := validateSignedResponseAlg(userInfo, opAlg, extras.UserInfoSignedResponseAlg); err != nil {
-		return err
-	}
 	if err := validateSignedResponseAlg(authorizationSignedResponseSurface(), opAlg, extras.AuthorizationSignedResponseAlg); err != nil {
 		return err
 	}
@@ -243,11 +241,9 @@ func idTokenSignedResponseSurface() signedResponseAlgSurface {
 }
 
 // introspectionSignedResponseSurface returns the introspection-response
-// surface, the one surface whose shape the client selects: a JWT
-// response is emitted when the client registers the signed shape and a
-// JSON body otherwise (RFC 9701 §4). The value is persisted on
-// [ClientMetadata] and honoured unconditionally, which is the shape the
-// other three surfaces are held against.
+// surface, whose shape the client selects: a JWT response is emitted when
+// the client registers the signed shape and a JSON body otherwise (RFC 9701
+// §4). The value is persisted on [ClientMetadata].
 func introspectionSignedResponseSurface() signedResponseAlgSurface {
 	return signedResponseAlgSurface{
 		field:    "introspection_signed_response_alg",
@@ -267,29 +263,16 @@ func authorizationSignedResponseSurface() signedResponseAlgSurface {
 	}
 }
 
-// userInfoSignedResponseSurface returns the /userinfo surface for a
-// client that did or did not register UserInfo response encryption.
-//
-// A UserInfo response is signed before it is encrypted (OIDC Core 1.0
-// §5.3.2), so a client that registered userinfo_encrypted_response_alg
-// receives a JWS on every call and may name the OP's signing algorithm.
-// Without registered encryption the JWT shape is chosen per request by
-// `Accept: application/jwt` and never by registration, so naming an
-// algorithm there would ask for a response shape the OP will not switch
-// to; only the unsigned JSON default may be named.
+// userInfoSignedResponseSurface returns the /userinfo surface for a client
+// that did or did not register UserInfo response encryption. The client
+// selects the shape, as it does for introspection, except that an encrypted
+// response is always signed first (OIDC Core 1.0 §5.3.2).
 func userInfoSignedResponseSurface(encryptionRegistered bool) signedResponseAlgSurface {
-	if encryptionRegistered {
-		return signedResponseAlgSurface{
-			field:   "userinfo_signed_response_alg",
-			signed:  true,
-			refusal: "a UserInfo response encrypted for this client is signed before it is encrypted",
-		}
-	}
 	return signedResponseAlgSurface{
 		field:    "userinfo_signed_response_alg",
-		unsigned: true,
-		refusal: "the OP serves the signed UserInfo shape to a request carrying " +
-			"Accept: application/jwt, not to a registration",
+		signed:   true,
+		unsigned: !encryptionRegistered,
+		refusal:  "a UserInfo response encrypted for this client is signed before it is encrypted",
 	}
 }
 
@@ -320,7 +303,9 @@ func validateSignedResponseAlg(surface signedResponseAlgSurface, opAlg, alg stri
 	}
 }
 
-func normalizeIntrospectionSignedResponseAlg(alg string) string {
+// normalizeSignedResponseAlg maps the explicit unsigned default to the value
+// stored for a client that names no alg.
+func normalizeSignedResponseAlg(alg string) string {
 	if alg == "none" {
 		return ""
 	}

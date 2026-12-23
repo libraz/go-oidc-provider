@@ -357,8 +357,7 @@ rows:
       When userinfo_signed_response_alg is configured, /userinfo
       returns a signed JWT with content-type application/jwt instead
       of JSON.
-    status: out-of-scope
-    out_of_scope_reason: "The OP does sign UserInfo responses — internal/userinfo/serve_jwt.go returns a JWT in the OP's issuing algorithm with content-type application/jwt — but the trigger is the request's Accept header, not this metadata field. Honouring the field would make a signed response the per-client default, which needs a store.Client member the record does not carry, so the exact behaviour this row asserts has no path. Rebind once the client record can express it."
+    status: active
 
   - id: IDT-53
     severity: P1
@@ -366,8 +365,7 @@ rows:
     behaviour: |
       When userinfo_encrypted_response_alg is configured, the signed
       JWT is encrypted before delivery.
-    status: out-of-scope
-    out_of_scope_reason: "Encrypted UserInfo ships (op.ClientMetadata.UserInfoEncryptedResponseAlg) and is asserted by encryption#ENC-110 / ENC-111. This row stays out of scope because, like IDT-52, it describes the response as selected by the metadata field alone, while the OP selects the JWT shape from the request's Accept header."
+    status: active
     cross_refs:
       - encryption#ENC-110
       - encryption#ENC-111

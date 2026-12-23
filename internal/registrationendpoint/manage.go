@@ -88,7 +88,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, endpointsupport.ErrInvalidRequest, err.Error())
 		return
 	}
-	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy()); err != nil {
+	if err := validateUnpersistedMetadata(extras, deps.profilePolicy()); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
@@ -254,11 +254,8 @@ var errUpdateNotStored = errors.New("registration: client update not stored")
 //     preserving the secret.
 func applyMetadataToClient(existing *store.Client, m ClientMetadata, secretHash string) *store.Client {
 	updated := *existing
-	// introspection_signed_response_alg is persisted client metadata. RFC
-	// 7592 §2.2 treats an omitted member as a request to clear it, just like
-	// the other metadata fields below; do not carry an operator's old value
-	// through a client-authenticated PUT that omits the member.
-	updated.IntrospectionSignedResponseAlg = normalizeIntrospectionSignedResponseAlg(m.IntrospectionSignedResponseAlg)
+	updated.IntrospectionSignedResponseAlg = m.IntrospectionSignedResponseAlg
+	updated.UserInfoSignedResponseAlg = m.UserInfoSignedResponseAlg
 	updated.RedirectURIs = slices.Clone(m.RedirectURIs)
 	updated.GrantTypes = slices.Clone(m.GrantTypes)
 	updated.ResponseTypes = slices.Clone(m.ResponseTypes)
@@ -529,8 +526,8 @@ func cloneClientForDeletion(client *store.Client) *store.Client {
 // the client originally registered.
 func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) registrationResponse {
 	profile := deps.profilePolicy()
-	userInfoAlg := ""
-	if c.UserInfoEncryptedResponseAlg != "" {
+	userInfoAlg := normalizeSignedResponseAlg(c.UserInfoSignedResponseAlg)
+	if userInfoAlg == "" && c.UserInfoEncryptedResponseAlg != "" {
 		userInfoAlg = profile.opAlg()
 	}
 	return registrationResponse{
@@ -579,7 +576,7 @@ func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) 
 		AuthorizationEncryptedResponseEnc: c.AuthorizationEncryptedResponseEnc,
 		IntrospectionEncryptedResponseAlg: c.IntrospectionEncryptedResponseAlg,
 		IntrospectionEncryptedResponseEnc: c.IntrospectionEncryptedResponseEnc,
-		IntrospectionSignedResponseAlg:    normalizeIntrospectionSignedResponseAlg(c.IntrospectionSignedResponseAlg),
+		IntrospectionSignedResponseAlg:    normalizeSignedResponseAlg(c.IntrospectionSignedResponseAlg),
 		PostLogoutRedirectURIs:            slices.Clone(c.PostLogoutRedirectURIs),
 		BackchannelLogoutURI:              c.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  c.BackchannelLogoutSessionRequired,

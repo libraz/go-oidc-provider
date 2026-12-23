@@ -302,6 +302,7 @@ func staticClientToMetadata(c store.Client) ClientMetadata {
 		IntrospectionEncryptedResponseAlg: c.IntrospectionEncryptedResponseAlg,
 		IntrospectionEncryptedResponseEnc: c.IntrospectionEncryptedResponseEnc,
 		IntrospectionSignedResponseAlg:    c.IntrospectionSignedResponseAlg,
+		UserInfoSignedResponseAlg:         c.UserInfoSignedResponseAlg,
 		PostLogoutRedirectURIs:            c.PostLogoutRedirectURIs,
 		BackchannelLogoutURI:              c.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  c.BackchannelLogoutSessionRequired,

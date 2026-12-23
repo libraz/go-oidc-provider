@@ -61,6 +61,7 @@ type ClientMetadata struct {
 	IntrospectionEncryptedResponseAlg string
 	IntrospectionEncryptedResponseEnc string
 	IntrospectionSignedResponseAlg    string
+	UserInfoSignedResponseAlg         string
 	PostLogoutRedirectURIs            []string
 	BackchannelLogoutURI              string
 	BackchannelLogoutSessionRequired  bool
@@ -111,6 +112,7 @@ type metadataWire struct {
 	IntrospectionEncryptedResponseAlg string          `json:"introspection_encrypted_response_alg,omitempty"`
 	IntrospectionEncryptedResponseEnc string          `json:"introspection_encrypted_response_enc,omitempty"`
 	IntrospectionSignedResponseAlg    string          `json:"introspection_signed_response_alg,omitempty"`
+	UserInfoSignedResponseAlg         string          `json:"userinfo_signed_response_alg,omitempty"`
 	PostLogoutRedirectURIs            []string        `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelLogoutURI              string          `json:"backchannel_logout_uri,omitempty"`
 	BackchannelLogoutSessionRequired  bool            `json:"backchannel_logout_session_required,omitempty"`
@@ -135,7 +137,6 @@ type metadataWire struct {
 	// the published metadata or quietly drop a hardening the client
 	// asked for, so they are parsed and checked by
 	// [validateUnpersistedMetadata].
-	UserInfoSignedResponseAlg             string `json:"userinfo_signed_response_alg,omitempty"`
 	AuthorizationSignedResponseAlg        string `json:"authorization_signed_response_alg,omitempty"`
 	DPoPBoundAccessTokens                 bool   `json:"dpop_bound_access_tokens,omitempty"`
 	TLSClientCertificateBoundAccessTokens bool   `json:"tls_client_certificate_bound_access_tokens,omitempty"`
@@ -178,7 +179,6 @@ type metadataExtras struct {
 
 	// Members the OP validates but does not persist. See
 	// [validateUnpersistedMetadata] for the rule applied to each.
-	UserInfoSignedResponseAlg             string
 	AuthorizationSignedResponseAlg        string
 	DPoPBoundAccessTokens                 bool
 	TLSClientCertificateBoundAccessTokens bool
@@ -254,6 +254,7 @@ func parseClientMetadataWithExtras(r io.Reader) (ClientMetadata, metadataExtras,
 		IntrospectionEncryptedResponseAlg: w.IntrospectionEncryptedResponseAlg,
 		IntrospectionEncryptedResponseEnc: w.IntrospectionEncryptedResponseEnc,
 		IntrospectionSignedResponseAlg:    w.IntrospectionSignedResponseAlg,
+		UserInfoSignedResponseAlg:         w.UserInfoSignedResponseAlg,
 		PostLogoutRedirectURIs:            cloneStrings(w.PostLogoutRedirectURIs),
 		BackchannelLogoutURI:              w.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  w.BackchannelLogoutSessionRequired,
@@ -267,7 +268,6 @@ func parseClientMetadataWithExtras(r io.Reader) (ClientMetadata, metadataExtras,
 		RegAccessToken:    append(json.RawMessage(nil), w.RegistrationAccessToken...),
 		RegClientURI:      append(json.RawMessage(nil), w.RegistrationClientURI...),
 
-		UserInfoSignedResponseAlg:             w.UserInfoSignedResponseAlg,
 		AuthorizationSignedResponseAlg:        w.AuthorizationSignedResponseAlg,
 		DPoPBoundAccessTokens:                 w.DPoPBoundAccessTokens,
 		TLSClientCertificateBoundAccessTokens: w.TLSClientCertificateBoundAccessTokens,
