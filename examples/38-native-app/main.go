@@ -43,6 +43,8 @@
 //     default profile requires on every authorization-code request.
 //   - The client checks the RFC 9207 "iss" response parameter against the
 //     issuer before it trusts the callback.
+//   - The client verifies the ID token (signature, iss, aud, exp, nonce) and
+//     requires /userinfo to report the same sub.
 //
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
@@ -71,6 +73,9 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
 	"github.com/libraz/go-oidc-provider/examples/internal/serve"
@@ -164,6 +169,10 @@ func nativeLogin(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	nonce, err := randomString(16)
+	if err != nil {
+		return err
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
@@ -178,7 +187,7 @@ func nativeLogin(ctx context.Context) error {
 	done := make(chan error, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		sub, err := finishLogin(r, meta, redirectURI, state, verifier)
+		sub, err := finishLogin(r, meta, redirectURI, state, nonce, verifier)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
@@ -201,6 +210,7 @@ func nativeLogin(ctx context.Context) error {
 	q.Set("redirect_uri", redirectURI)
 	q.Set("scope", "openid profile")
 	q.Set("state", state)
+	q.Set("nonce", nonce)
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
 	authorizeURL := meta.AuthorizationEndpoint + "?" + q.Encode()
@@ -229,28 +239,71 @@ type opMetadata struct {
 	AuthorizationEndpoint string `json:"authorization_endpoint"`
 	TokenEndpoint         string `json:"token_endpoint"`
 	UserinfoEndpoint      string `json:"userinfo_endpoint"`
+	JWKSURI               string `json:"jwks_uri"`
+	// IssParameterSupported is the RFC 9207 §3 metadata member.
+	IssParameterSupported bool `json:"authorization_response_iss_parameter_supported"`
 }
 
 func discover(ctx context.Context) (*opMetadata, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, issuer+"/.well-known/openid-configuration", nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("discovery: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
 	var meta opMetadata
-	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
-		return nil, fmt.Errorf("decode discovery document: %w", err)
+	if err := getJSON(ctx, issuer+"/.well-known/openid-configuration", &meta); err != nil {
+		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	return &meta, nil
 }
 
-// finishLogin validates the redirect, redeems the code and returns the sub
-// reported by /userinfo for the resulting access token.
-func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, verifier string) (string, error) {
+func getJSON(ctx context.Context, target string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %d from %s", resp.StatusCode, target)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// verifyIDToken applies OIDC Core §3.1.3.7 and returns the token's sub.
+func verifyIDToken(ctx context.Context, meta *opMetadata, raw, wantNonce string) (string, error) {
+	parsed, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.ES256})
+	if err != nil {
+		return "", err
+	}
+	var keys jose.JSONWebKeySet
+	if err := getJSON(ctx, meta.JWKSURI, &keys); err != nil {
+		return "", fmt.Errorf("fetch jwks: %w", err)
+	}
+	var claims struct {
+		jwt.Claims
+		Nonce string `json:"nonce"`
+	}
+	if err := parsed.Claims(&keys, &claims); err != nil {
+		return "", fmt.Errorf("signature: %w", err)
+	}
+	now := time.Now() //nolint:forbidigo // demo RP; embedders pass their own clock.
+	switch {
+	case claims.Issuer != meta.Issuer:
+		return "", fmt.Errorf("unexpected iss %q", claims.Issuer)
+	case !claims.Audience.Contains(clientID):
+		return "", fmt.Errorf("aud %v does not contain %q", claims.Audience, clientID)
+	case claims.Expiry == nil || !now.Before(claims.Expiry.Time()):
+		return "", errors.New("expired or carries no exp")
+	case claims.Nonce != wantNonce:
+		return "", errors.New("nonce mismatch")
+	case claims.Subject == "":
+		return "", errors.New("carries no sub")
+	}
+	return claims.Subject, nil
+}
+
+// finishLogin validates the redirect, redeems the code, verifies the ID
+// token and returns its sub once /userinfo agrees with it.
+func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, wantNonce, verifier string) (string, error) {
 	q := r.URL.Query()
 	if code := q.Get("error"); code != "" {
 		return "", fmt.Errorf("authorization failed: %s %s", code, q.Get("error_description"))
@@ -259,7 +312,7 @@ func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, veri
 		return "", errors.New("state mismatch")
 	}
 	// RFC 9207: a response naming a different issuer is a mix-up attempt.
-	if iss := q.Get("iss"); iss != "" && iss != meta.Issuer {
+	if iss := q.Get("iss"); iss != meta.Issuer && (iss != "" || meta.IssParameterSupported) {
 		return "", fmt.Errorf("unexpected issuer %q", iss)
 	}
 	code := q.Get("code")
@@ -287,6 +340,11 @@ func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, veri
 		return "", fmt.Errorf("token response lacks access_token or id_token: %s", body)
 	}
 
+	sub, err := verifyIDToken(r.Context(), meta, tok.IDToken, wantNonce)
+	if err != nil {
+		return "", fmt.Errorf("id_token: %w", err)
+	}
+
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, meta.UserinfoEndpoint, nil)
 	if err != nil {
 		return "", err
@@ -307,7 +365,11 @@ func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, veri
 	if err := json.Unmarshal(raw, &info); err != nil || info.Sub == "" {
 		return "", fmt.Errorf("userinfo response lacks sub: %s", raw)
 	}
-	return info.Sub, nil
+	// OIDC Core §5.3.2: a differing sub means the response is another user's.
+	if info.Sub != sub {
+		return "", fmt.Errorf("userinfo sub %q differs from id_token sub %q", info.Sub, sub)
+	}
+	return sub, nil
 }
 
 func postForm(ctx context.Context, endpoint string, form url.Values) ([]byte, error) {
