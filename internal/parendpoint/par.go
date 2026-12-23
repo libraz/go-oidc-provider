@@ -2,7 +2,6 @@ package parendpoint
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -314,7 +313,7 @@ func writeAuthorizeError(w http.ResponseWriter, err error) {
 func persist(ctx context.Context, w http.ResponseWriter, deps Deps, req *authorize.Request) {
 	now := deps.now().UTC()
 	snapshot := authorize.SnapshotFrom(req, now)
-	raw, err := json.Marshal(snapshot)
+	raw, err := authorize.EncodeStored(snapshot)
 	if err != nil {
 		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not marshal request snapshot")
 		return

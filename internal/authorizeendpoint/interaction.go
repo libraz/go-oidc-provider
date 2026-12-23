@@ -702,7 +702,7 @@ func decodeAuthnState(raw json.RawMessage) (authn.State, error) {
 
 // encodeAuthnState marshals the chain state for persistence.
 func encodeAuthnState(s authn.State) (json.RawMessage, error) {
-	out, err := json.Marshal(s)
+	out, err := authorize.EncodeStored(s)
 	if err != nil {
 		return nil, fmt.Errorf("authorizeendpoint: encode authn state: %w", err)
 	}

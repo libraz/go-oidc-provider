@@ -332,10 +332,22 @@ type CompletionSessionIntent struct {
 	UpdatedAt         time.Time `json:"updated_at,omitempty"`
 }
 
-// MarshalState serialises s for storage. The function is a thin wrapper over
-// [json.Marshal]; it exists so callers do not need to know the encoding.
+// EncodeStored returns v as JSON for a store. The text never reaches a page, so
+// "<", ">" and "&" stay single bytes: escaped, they take six each, and a
+// request within the size limit would outgrow the record of a store.
+func EncodeStored(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+
+// MarshalState serialises s for storage with [EncodeStored].
 func MarshalState(s RequestState) ([]byte, error) {
-	out, err := json.Marshal(s)
+	out, err := EncodeStored(s)
 	if err != nil {
 		return nil, fmt.Errorf("authorize: marshal state: %w", err)
 	}
