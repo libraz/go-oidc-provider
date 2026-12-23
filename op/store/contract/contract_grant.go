@@ -3,7 +3,9 @@ package contract
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ var grantCases = []subtest{
 	{"ListSubjectsByClientEmpty", grantListSubjectsByClientEmpty},
 	{"ListSubjectsByClientRejectsInvalidLimit", grantListSubjectsByClientRejectsInvalidLimit},
 	{"Delete", grantDelete},
+	{"SaveReplacesClaims", grantSaveReplacesClaims},
 }
 
 func grantSaveFind(t *testing.T, f Factory) {
@@ -42,6 +45,71 @@ func grantSaveFind(t *testing.T, f Factory) {
 	}
 	if got.Subject != "sub-1" || got.ClientID != "client-1" {
 		t.Fatalf("unexpected grant: %+v", got)
+	}
+}
+
+// grantSaveReplacesClaims pins that a second Save leaves nothing of the claims
+// the first one stored. The OP takes an approval back this way: with a map that
+// lacks it, or with no map at all once nothing is left. A backend that reads
+// "no claims" as "keep them" would release a claim the user has refused.
+func grantSaveReplacesClaims(t *testing.T, f Factory) {
+	recorded := recordedClaimsRequest()
+	unapproved := map[string]any{"request": recorded["request"]}
+	for how, amend := range map[string]func(context.Context, store.Store, *store.Grant) error{
+		"Direct": func(ctx context.Context, s store.Store, g *store.Grant) error { return s.Grants().Save(ctx, g) },
+		"Staged": func(ctx context.Context, s store.Store, g *store.Grant) error {
+			return amendGrantInTx(ctx, requireTransactional(t, s), g)
+		},
+	} {
+		b := f(t)
+		ctx := context.Background()
+		g := newGrant(b.Now(), "g-claims", "sub-claims", "client")
+		if err := b.Store.Grants().Save(ctx, g); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		for step, claims := range []map[string]any{recorded, unapproved, recorded, nil, recorded, {}} {
+			g.Claims = claims
+			if err := amend(ctx, b.Store, g); err != nil {
+				t.Fatalf("%s, step %d: Save: %v", how, step, err)
+			}
+			requireGrantClaims(t, b.Store, g, how+", step "+strconv.Itoa(step))
+		}
+	}
+}
+
+// amendGrantInTx reads the grant and writes g over it, as the OP amends one.
+func amendGrantInTx(ctx context.Context, txr store.Transactional, g *store.Grant) error {
+	tx, err := txr.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Grants().Find(ctx, g.ID); err != nil {
+		return err
+	}
+	if err := tx.Grants().Save(ctx, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// requireGrantClaims asserts that both lookups return the claims of want. No
+// claims may read back as a nil or an empty map.
+func requireGrantClaims(t *testing.T, s store.Store, want *store.Grant, step string) {
+	t.Helper()
+	ctx := context.Background()
+	byID, err := s.Grants().Find(ctx, want.ID)
+	if err != nil {
+		t.Fatalf("%s: Find: %v", step, err)
+	}
+	byPair, err := s.Grants().FindBySubjectClient(ctx, want.Subject, want.ClientID)
+	if err != nil {
+		t.Fatalf("%s: FindBySubjectClient: %v", step, err)
+	}
+	for lookup, got := range map[string]map[string]any{"Find": byID.Claims, "FindBySubjectClient": byPair.Claims} {
+		if len(got)+len(want.Claims) > 0 && !reflect.DeepEqual(got, want.Claims) {
+			t.Errorf("%s: %s claims = %v, want %v", step, lookup, got, want.Claims)
+		}
 	}
 }
 
