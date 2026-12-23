@@ -3,6 +3,7 @@ package op //nolint:testpackage // exercises package-private buildSubjectProject
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -285,6 +286,40 @@ func TestBuildSubjectProjector_EmptyInputReachesTheCatalog(t *testing.T) {
 	}
 	if !errors.Is(err, subject.ErrInputEmpty) {
 		t.Errorf("bridging dropped the originating sentinel from the chain: %v", err)
+	}
+}
+
+// fixedGenerator answers every input with the same sub.
+type fixedGenerator string
+
+func (g fixedGenerator) Generate(context.Context, subject.GeneratorInput) (subject.Subject, error) {
+	return subject.Subject(g), nil
+}
+
+// TestBuildSubjectProjector_RefusesUnusableSub holds a generated sub to the
+// rule every other subject meets.
+func TestBuildSubjectProjector_RefusesUnusableSub(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		sub  string
+		want bool
+	}{
+		"plain":         {"acct-1", true},
+		"longest":       {strings.Repeat("a", 255), true},
+		"too long":      {strings.Repeat("a", 256), false},
+		"NUL":           {"acct\x00", false},
+		"not UTF-8":     {"acct\xff", false},
+		"outer space":   {"acct ", false},
+		"not in ASCII":  {"利用者", true},
+		"control inner": {"a\u0001b", true},
+	} {
+		sub, err := buildSubjectProjector(&config{subjectGenerator: fixedGenerator(tc.sub)})(t.Context(), "u1", &store.Client{ID: "c1"})
+		if tc.want && (err != nil || sub != tc.sub) {
+			t.Errorf("%s: projector = %q, %v; want the sub unchanged", name, sub, err)
+		}
+		if !tc.want && (sub != "" || !IsServerError(err)) {
+			t.Errorf("%s: projector = %q, %v; want server_error", name, sub, err)
+		}
 	}
 }
 

@@ -52,7 +52,9 @@ type Generator interface {
 	// Returning an empty Subject is treated as a server-side
 	// configuration error and propagated to the caller as
 	// codeServerError; the library does not silently substitute a
-	// default value.
+	// default value. So is a Subject longer than 255 characters, with
+	// leading or trailing white space, with a NUL byte, or that is not
+	// valid UTF-8.
 	Generate(ctx context.Context, in GeneratorInput) (Subject, error)
 }
 

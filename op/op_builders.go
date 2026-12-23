@@ -23,6 +23,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/discovery"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/i18n"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/internal/jarm"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -1167,6 +1168,14 @@ func (c *config) servedMetadata() *discovery.Document {
 	return &doc
 }
 
+// errGeneratedSubject reports a sub [identifier.Acceptable] refuses. Invalid
+// bytes all encode as U+FFFD, so two users would share one sub at a client.
+var errGeneratedSubject = &Error{
+	Code: codeServerError,
+	Description: "the subject generator returned a sub that begins or ends with white space, is longer than 255 characters, " +
+		"or has a NUL byte or invalid UTF-8",
+}
+
 // buildSubjectProjector returns the closure that converts a recorded
 // OP-internal subject into the "sub" a given client is served. The
 // closure adapts the [SubjectGenerator] surface to the function-typed
@@ -1219,7 +1228,8 @@ func (c *config) servedMetadata() *discovery.Document {
 // A generator failure leaves the closure bridged onto the public error
 // catalog (see bridgeSubjectError), so a sector that cannot be resolved
 // reaches the issuance path as [ErrPairwiseSectorUnresolved] rather
-// than as an op/subject sentinel no catalog entry names.
+// than as an op/subject sentinel no catalog entry names. A generated value
+// that is not a usable sub fails with errGeneratedSubject.
 func buildSubjectProjector(cfg *config) func(ctx context.Context, raw string, client *store.Client) (string, error) {
 	// pick selects the generator for one client. With built-in pairwise
 	// wiring it dispatches on the per-client subject_type: the pairwise
@@ -1245,6 +1255,9 @@ func buildSubjectProjector(cfg *config) func(ctx context.Context, raw string, cl
 		})
 		if err != nil {
 			return "", bridgeSubjectError(err)
+		}
+		if !identifier.Acceptable(string(sub)) {
+			return "", errGeneratedSubject
 		}
 		if cfg.pairwiseEnabled() {
 			cfg.reportUnprovenSector(ctx, client)
