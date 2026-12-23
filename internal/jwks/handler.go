@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 )
@@ -43,6 +46,10 @@ type HandlerOptions struct {
 	// both use=sig and use=enc; the op layer enforces the constraint
 	// at construction time so this handler can concatenate freely.
 	EncryptionSet *keys.EncryptionSet
+
+	// Audit receives the event raised when the document cannot be
+	// rendered. Nil discards.
+	Audit audit.Emitter
 }
 
 // Handler returns an [http.Handler] that serves the public JWKS for set.
@@ -71,7 +78,9 @@ func HandlerWithOptions(set *keys.Set, opts HandlerOptions) http.Handler {
 		}
 		body, etag, err := cache.render()
 		if err != nil {
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			endpointsupport.FailPlain(r.Context(), w, opts.Audit, endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointJWKS, Stage: auditevent.StageResponseEncode, Err: err,
+			})
 			return
 		}
 

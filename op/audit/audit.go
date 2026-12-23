@@ -395,12 +395,16 @@ const (
 	//
 	// Extras:
 	//
-	//   - "endpoint": backchannel_authentication, device_authorization, par,
-	//     token.
-	//   - "failure_stage": ciba_request_save, client_certificate_read,
-	//     client_keys_fetch, configuration, device_code_save,
-	//     dpop_proof_check, pushed_request_encode, pushed_request_save,
-	//     random_generate.
+	//   - "endpoint": backchannel_authentication, device_authorization,
+	//     end_session, grant_management, introspection, jwks, par,
+	//     shared_signals, token, userinfo.
+	//   - "failure_stage": access_token_check, ciba_request_save,
+	//     claims_build, client_certificate_read, client_keys_fetch,
+	//     client_lookup, configuration, device_code_save, dpop_proof_check,
+	//     grant_lookup, page_render, pushed_request_encode,
+	//     pushed_request_save, random_generate, response_encode,
+	//     response_encrypt, response_sign, ssf_event_lookup, ssf_event_save,
+	//     ssf_stream_lookup, ssf_stream_save, user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code or an
 	//     auth_req_id) may already be used up, true otherwise.

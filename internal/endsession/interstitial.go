@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/csrf"
 	"github.com/libraz/go-oidc-provider/internal/displaytext"
@@ -42,14 +43,14 @@ func renderLogoutConfirmation(w http.ResponseWriter, r *http.Request, deps Deps,
 		// crypto/rand can only fail under exotic conditions (no
 		// entropy source) — emit the generic error page so the wire
 		// surface is uniform.
-		writeLogoutError(w, http.StatusInternalServerError, descInternalError)
+		failLogout(r.Context(), w, deps, auditevent.StageRandomGenerate, f.clientID(), err)
 		return
 	}
 	c, err := cookie.Build(cookie.LogoutCSRFProfile, token)
 	if err != nil {
 		// The profile is a package constant that validates; a failure
 		// here is a programming bug, not a request-shaped one.
-		writeLogoutError(w, http.StatusInternalServerError, descInternalError)
+		failLogout(r.Context(), w, deps, auditevent.StageConfiguration, f.clientID(), err)
 		return
 	}
 	http.SetCookie(w, c)
@@ -66,7 +67,7 @@ func renderLogoutConfirmation(w http.ResponseWriter, r *http.Request, deps Deps,
 		page:             resolveConfirmationPage(r, deps, f),
 	}
 	if deps.ConfirmTemplate != nil {
-		writeTemplatedPage(w, deps, deps.ConfirmTemplate, confirmTemplateData(token, form, f))
+		writeTemplatedPage(r.Context(), w, deps, f.clientID(), deps.ConfirmTemplate, confirmTemplateData(token, form, f))
 		return
 	}
 	stampStaticHeaders(w)

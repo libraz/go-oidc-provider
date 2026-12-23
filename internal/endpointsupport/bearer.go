@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
@@ -252,6 +254,23 @@ func (e *BearerError) WriteResponse(w http.ResponseWriter) {
 	w.WriteHeader(e.Status)
 }
 
+// RejectBearer answers a token [AcceptBearer] or [AcceptBearerToken] did not
+// admit, raising the event of endpoint when the reason lies inside the OP.
+func RejectBearer(ctx context.Context, w http.ResponseWriter, emitter audit.Emitter, endpoint auditevent.Endpoint, err error) {
+	var rejection *BearerError
+	if errors.As(err, &rejection) && rejection.Status != http.StatusInternalServerError {
+		rejection.WriteResponse(w)
+		return
+	}
+	cause := err
+	if rejection != nil {
+		cause = rejection.cause
+	}
+	FailPlain(ctx, w, emitter, ServerFault{
+		Endpoint: endpoint, Stage: auditevent.StageAccessTokenCheck, Err: cause,
+	})
+}
+
 // NewUseDPoPNonceError builds the RFC 9449 §9 rejection, issuing a
 // fresh nonce from nonces on every call (never echoing the client's).
 // A nil issuer, or one returning "", leaves Nonce empty.
@@ -370,14 +389,16 @@ func acceptJWTBearer(r *http.Request, raw string, deps BearerDeps) (*BearerAcces
 	if err := checkBearerCnf(r, deps, claims.ClientID, claims.Confirmation, raw); err != nil {
 		return nil, err
 	}
+	var fault error
 	revoked, ok := revocation.JWTAccessTokenRevoked(r.Context(), revocation.JWTRevocationOpts{
 		AccessTokens:       deps.AccessTokens,
 		GrantRevocations:   deps.GrantRevocations,
 		Clients:            deps.Clients,
 		RevocationStrategy: deps.RevocationStrategy,
+		OnStoreFault:       func(err error) { fault = err },
 	}, claims)
 	if !ok {
-		return nil, bearerStoreFault(errBearerRevocationLookup)
+		return nil, bearerStoreFault(errors.Join(errBearerRevocationLookup, fault))
 	}
 	if revoked {
 		return nil, invalidBearer(bearerDescRevoked)

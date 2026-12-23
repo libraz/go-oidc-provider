@@ -232,6 +232,14 @@ type flow struct {
 	session sessionLookup
 }
 
+// clientID names the resolved client, or "" when the request named none.
+func (f flow) clientID() string {
+	if f.client == nil {
+		return ""
+	}
+	return f.client.ID
+}
+
 // serve is the request-scoped entry point. It validates the shape,
 // resolves the requesting client, terminates the session, and emits
 // the response. Decomposing the body keeps the function under the
@@ -627,12 +635,12 @@ func validatePostLogout(w http.ResponseWriter, client *store.Client, postLogout 
 // ends on the static confirmation page instead of a Location header.
 func emitResponse(w http.ResponseWriter, r *http.Request, deps Deps, f flow) {
 	if f.req.postLogout == "" {
-		writeLoggedOutPage(w, deps, resolveLoggedOutPage(r, deps, f))
+		writeLoggedOutPage(r.Context(), w, deps, f.clientID(), resolveLoggedOutPage(r, deps, f))
 		return
 	}
 	target, ok := buildPostLogoutRedirect(f.req.postLogout, f.req.state)
 	if !ok {
-		writeLoggedOutPage(w, deps, resolveLoggedOutPage(r, deps, f))
+		writeLoggedOutPage(r.Context(), w, deps, f.clientID(), resolveLoggedOutPage(r, deps, f))
 		return
 	}
 	http.Redirect(w, r, target, http.StatusFound)

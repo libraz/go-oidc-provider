@@ -214,7 +214,10 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 		// the grant is already gone, and DELETE's idempotency makes that a
 		// reason not to retry — the grant and its token chain would survive
 		// the incident. Surface the fault so the caller retries.
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, endpointsupport.ErrServerError, "could not resolve grant")
+		endpointsupport.FailServerError(r.Context(), w, deps.audit(), endpointsupport.ServerFault{
+			Endpoint: auditevent.EndpointGrantManagement, Stage: auditevent.StageGrantLookup,
+			ClientID: client.ID, Err: err, Description: "could not resolve grant",
+		})
 		return nil, nil, false
 	}
 	if err != nil || g == nil || g.ClientID != client.ID {
@@ -268,7 +271,7 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 				"retryable":     true,
 			},
 		})
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, endpointsupport.ErrServerError, "could not revoke grant")
+		endpointsupport.WriteReportedServerError(w, "could not revoke grant")
 		return
 	}
 	deps.audit().Emit(r.Context(), audit.Event{

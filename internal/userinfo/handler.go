@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/clientencjwks"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
@@ -166,6 +168,10 @@ type HandlerDeps struct {
 	// the OP signals upstream as a configuration mismatch via the
 	// validator at registration time.
 	ClientEncJWKs *clientencjwks.Resolver
+
+	// Audit receives the event raised when a request fails for a reason
+	// inside the OP. Nil discards.
+	Audit audit.Emitter
 }
 
 // Handler returns the /userinfo [http.Handler]. Behaviour follows
@@ -201,7 +207,7 @@ func serveUserInfo(w http.ResponseWriter, r *http.Request, deps HandlerDeps) {
 	}
 	access, err := endpointsupport.AcceptBearerToken(r, raw, bearerDeps(deps))
 	if err != nil {
-		respondBearerRejected(w, err)
+		endpointsupport.RejectBearer(r.Context(), w, deps.Audit, auditevent.EndpointUserInfo, err)
 		return
 	}
 	claims := access.Claims
@@ -234,17 +240,6 @@ func bearerDeps(deps HandlerDeps) endpointsupport.BearerDeps {
 	}
 }
 
-// respondBearerRejected writes the challenge for a token
-// [endpointsupport.AcceptBearerToken] refused.
-func respondBearerRejected(w http.ResponseWriter, err error) {
-	var be *endpointsupport.BearerError
-	if !errors.As(err, &be) {
-		writeInternalError(w)
-		return
-	}
-	be.WriteResponse(w)
-}
-
 // dispatchUserInfoResponse picks the response shape based on the
 // request's Accept header and the configured client metadata. The
 // default OIDC Core 1.0 §5.3.1.1 shape is application/json; the
@@ -270,7 +265,7 @@ func dispatchUserInfoResponse(
 	if err != nil {
 		// Serving JSON here would hand plaintext claims to a client
 		// that may have registered userinfo encryption.
-		writeInternalError(w)
+		fail(r.Context(), w, deps, auditevent.StageClientLookup, clientID, err)
 		return
 	}
 	if !ok {
@@ -280,7 +275,7 @@ func dispatchUserInfoResponse(
 		return
 	}
 	if !wantsJWT && !registeredJWTResponse(client) {
-		writeJSON(w, body)
+		writeJSON(r.Context(), w, deps, clientID, body)
 		return
 	}
 	// JWT-shape path requires the client metadata. Without it the
@@ -439,10 +434,12 @@ func respondGenericInvalidToken(w http.ResponseWriter) {
 	endpointsupport.NewInvalidTokenError().WriteResponse(w)
 }
 
-// writeInternalError writes the opaque 500 every unanswerable store or
-// signing fault collapses onto.
-func writeInternalError(w http.ResponseWriter) {
-	http.Error(w, "internal server error", http.StatusInternalServerError)
+// fail reports a store, encoding or signing failure and answers it with the
+// opaque 500.
+func fail(ctx context.Context, w http.ResponseWriter, deps HandlerDeps, stage auditevent.FailureStage, clientID string, err error) {
+	endpointsupport.FailPlain(ctx, w, deps.Audit, endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointUserInfo, Stage: stage, ClientID: clientID, Err: err,
+	})
 }
 
 // assembleClaims looks the subject up in the user store, projects the
@@ -483,10 +480,10 @@ func assembleClaims(
 		// The grant store did not answer. Serving the request anyway
 		// would fall back to scope-derived claim release and project a
 		// set the grant never authorised.
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageGrantLookup, claims.ClientID, err)
 		return nil, false
 	}
-	rawSubject, ok := resolveRawSubject(w, deps, claims, grant)
+	rawSubject, ok := resolveRawSubject(ctx, w, deps, claims, grant)
 	if !ok {
 		return nil, false
 	}
@@ -502,7 +499,7 @@ func assembleClaims(
 			respondGenericInvalidToken(w)
 			return nil, false
 		}
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageUserLookup, claims.ClientID, err)
 		return nil, false
 	}
 	source := userclaims.Source(user)
@@ -514,7 +511,7 @@ func assembleClaims(
 		Claims:            tokenClaimsRequest(deps, claims, claimsRecorded, grant),
 	})
 	if err != nil {
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageClaimsBuild, claims.ClientID, err)
 		return nil, false
 	}
 	return out, true
@@ -577,6 +574,7 @@ func resolveGrant(
 // consent the token descends from is gone. Without a projector the "sub"
 // is taken as the internal value.
 func resolveRawSubject(
+	ctx context.Context,
 	w http.ResponseWriter,
 	deps HandlerDeps,
 	claims *tokens.AccessTokenClaims,
@@ -590,7 +588,8 @@ func resolveRawSubject(
 		return claims.Subject, true
 	}
 	if grant.Subject == "" {
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageGrantLookup, claims.ClientID,
+			errors.New("userinfo: the grant names no subject"))
 		return "", false
 	}
 	return grant.Subject, true
@@ -628,10 +627,10 @@ func tokenClaimsRequest(deps HandlerDeps, claims *tokens.AccessTokenClaims, reco
 // Cache-Control (RFC 6749 §5.1 calls both out as MUST). The "private"
 // modifier on Cache-Control is preserved for downstream caches that
 // honour the OIDC Core hint while still seeing the no-store gate.
-func writeJSON(w http.ResponseWriter, body map[string]any) {
+func writeJSON(ctx context.Context, w http.ResponseWriter, deps HandlerDeps, clientID string, body map[string]any) {
 	payload, err := json.Marshal(body)
 	if err != nil {
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageResponseEncode, clientID, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

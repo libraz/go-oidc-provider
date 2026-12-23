@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"maps"
@@ -463,5 +464,156 @@ func TestServerErrorEvent_OwnEventStandsAlone(t *testing.T) {
 		f.faults.arm("client.get", errors.New(storeFaultText))
 		requireWire(t, f.post(t, "/par", url.Values{}, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
 		requireNoServerErrorEvent(t, f.events, audit.ClientAuthnFailure)
+	})
+}
+
+// codeFlow signs the default user in and returns the authorization code.
+func (f *serverErrorFixture) codeFlow(t *testing.T, scope string) string {
+	t.Helper()
+	flow := scenariokit.RunCodeFlow(t, f.tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+		ClientID: f.client.ID, RedirectURI: f.client.RedirectURIs[0], Scope: scope, PKCE: scenariokit.NewPKCEPair(""),
+	})
+	if flow.Code == "" {
+		t.Fatalf("authorize callback missing code: %+v", flow)
+	}
+	return flow.Code
+}
+
+// codeForm is the /token request that redeems code.
+func (f *serverErrorFixture) codeForm(code string) url.Values {
+	return url.Values{
+		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {f.client.RedirectURIs[0]},
+		"code_verifier": {scenariokit.DefaultPKCEVerifier},
+	}
+}
+
+// token sends form to /token and returns the tokens of the answer.
+func (f *serverErrorFixture) token(t *testing.T, form url.Values) scenariokit.TokenResponse {
+	t.Helper()
+	resp := f.post(t, "/token", form, nil)
+	defer resp.Body.Close()
+	body := scenariokit.DecodeJSON(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/token = %d %v, want 200", resp.StatusCode, body)
+	}
+	out := scenariokit.TokenResponse{Raw: body}
+	out.AccessToken, _ = body["access_token"].(string)
+	out.RefreshToken, _ = body["refresh_token"].(string)
+	return out
+}
+
+// get sends a GET to path with the given Authorization header.
+func (f *serverErrorFixture) get(t *testing.T, path, authorization string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.tk.Server.URL+"/oidc"+path, http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	resp, err := f.tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	return resp
+}
+
+// failingLogoutUI returns templates that pass the checks of op.New, where the
+// title is sample data, and fail on a request.
+func failingLogoutUI() op.LogoutUI {
+	return op.LogoutUI{
+		ConfirmTemplate: template.Must(template.New("confirm").Parse(
+			`{{if ne .Title "Title"}}{{slice .Title 9999}}{{end}}` +
+				`{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}`,
+		)),
+		SignedOutTemplate: template.Must(template.New("signed-out").Parse(`signed out`)),
+	}
+}
+
+// TestServerErrorEvent_BearerAndLogoutEndpoints fails one step of each
+// endpoint an access token or a browser reaches.
+func TestServerErrorEvent_BearerAndLogoutEndpoints(t *testing.T) {
+	t.Parallel()
+
+	const plain = "internal server error\n"
+	accessToken := func(t *testing.T, f *serverErrorFixture) string {
+		t.Helper()
+		return f.token(t, f.codeForm(f.codeFlow(t, "openid"))).AccessToken
+	}
+
+	t.Run("userinfo", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t)
+		bearer := "Bearer " + accessToken(t, f)
+		f.faults.arm("user.find", errors.New(storeFaultText))
+		requireWire(t, f.get(t, "/userinfo", bearer), http.StatusInternalServerError, plain)
+		requireServerErrorEvent(t, f.events, "userinfo", "user_lookup", f.client.ID, true)
+	})
+
+	t.Run("introspection", func(t *testing.T) {
+		t.Parallel()
+
+		signer := newExternalSigner(t, op.AlgES256)
+		f := newServerErrorFixture(t, op.WithFeature(feature.Introspect),
+			op.WithKeyset(op.Keyset{{KeyID: "external", Signer: signer}}))
+		token := accessToken(t, f)
+		signer.deny(errors.New(storeFaultText))
+		resp := f.post(t, "/introspect", url.Values{"token": {token}}, http.Header{"Accept": {jintJWTAccept}})
+		requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
+		requireServerErrorEvent(t, f.events, "introspection", "response_sign", f.client.ID, true)
+	})
+
+	t.Run("grant management", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t, op.WithGrantManagement(op.GrantManagement{
+			Actions: []op.GrantManagementAction{op.GrantActionQuery},
+		}))
+		f.faults.arm("grant.find", errors.New(storeFaultText))
+		req := &http.Request{Header: http.Header{}}
+		req.SetBasicAuth(f.client.ID, serverErrorSecret)
+		requireWire(t, f.get(t, "/grant_management/some-grant", req.Header.Get("Authorization")),
+			http.StatusInternalServerError, `{"error":"server_error","error_description":"could not resolve grant"}`)
+		requireServerErrorEvent(t, f.events, "grant_management", "grant_lookup", f.client.ID, true)
+	})
+
+	t.Run("shared signals", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t, scenariokit.WithClientCredentials(), op.WithSharedSignals())
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := f.tk.OP.Shutdown(ctx); err != nil {
+				t.Errorf("Shutdown: %v", err)
+			}
+		})
+		token := f.token(t, url.Values{"grant_type": {"client_credentials"}, "scope": {"ssf.manage"}}).AccessToken
+		f.faults.arm("stream.create", errors.New(storeFaultText))
+		status, _, raw := ssfReq(t, f.tk, http.MethodPost, "/oidc/ssf/streams", &token, map[string]any{
+			"delivery": map[string]any{"method": "urn:ietf:rfc:8936"},
+		})
+		if want := `{"error":"server_error"}`; status != http.StatusInternalServerError || string(raw) != want {
+			t.Errorf("answer = %d %q, want 500 %q", status, raw, want)
+		}
+		requireServerErrorEvent(t, f.events, "shared_signals", "ssf_stream_save", f.client.ID, true)
+	})
+
+	t.Run("end session", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t, op.WithLogoutUI(failingLogoutUI()))
+		resp := f.get(t, "/end_session", "")
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		if resp.StatusCode != http.StatusInternalServerError || strings.Contains(string(raw), "slice") {
+			t.Errorf("answer = %d %q, want 500 without the template's error", resp.StatusCode, raw)
+		}
+		requireServerErrorEvent(t, f.events, "end_session", "page_render", "", true)
 	})
 }

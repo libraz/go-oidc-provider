@@ -84,25 +84,25 @@ func (h *Handlers) poll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.pollAcknowledge(ctx, s, req); err != nil {
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageSSFEventSave, clientID, err)
 		return
 	}
 	resp := pollResponse{Sets: map[string]string{}}
 	if req.maxEvents > 0 {
 		evs, more, err := h.pollPending(ctx, s.ID, req)
 		if err != nil {
-			mgmtServerError(w)
+			h.serverError(ctx, w, auditevent.StageSSFEventLookup, clientID, err)
 			return
 		}
 		if err := h.pollSign(ctx, s, evs, resp.Sets); err != nil {
-			mgmtServerError(w)
+			h.serverError(ctx, w, auditevent.StageResponseSign, clientID, err)
 			return
 		}
 		resp.MoreAvailable = more
 	} else {
 		evs, _, err := h.events.Pending(ctx, s.ID, 1)
 		if err != nil {
-			mgmtServerError(w)
+			h.serverError(ctx, w, auditevent.StageSSFEventLookup, clientID, err)
 			return
 		}
 		resp.MoreAvailable = len(evs) > 0

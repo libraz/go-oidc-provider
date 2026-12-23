@@ -131,6 +131,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 		publicCORS.Handler(jwks.HandlerWithOptions(keySet, jwks.HandlerOptions{
 			RotationActive: cfg.jwksRotationActive,
 			EncryptionSet:  encSet,
+			Audit:          auditEmitter,
 		})),
 	)
 	mux.Handle(
@@ -156,6 +157,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			GrantRevocations:       cfg.substores().GrantRevocations(),
 			RevocationStrategy:     cfg.atRevocation,
 			ClientEncJWKs:          encResolver,
+			Audit:                  auditEmitter,
 		}), http.MethodGet, http.MethodHead, http.MethodPost),
 	)
 	customGrants, err := buildExtensionDispatcher(cfg, keySet, auditEmitter)

@@ -1,11 +1,13 @@
 package ssf
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -49,12 +51,7 @@ func (h *Handlers) authorize(w http.ResponseWriter, r *http.Request, level authL
 	access, err := endpointsupport.AcceptBearer(r, bearer)
 	if err != nil {
 		httpx.StampNoStore(w)
-		var be *endpointsupport.BearerError
-		if errors.As(err, &be) {
-			be.WriteResponse(w)
-			return "", false
-		}
-		mgmtServerError(w)
+		endpointsupport.RejectBearer(r.Context(), w, h.audit, auditevent.EndpointSharedSignals, err)
 		return "", false
 	}
 	claims := access.Claims
@@ -155,9 +152,11 @@ func (e *mgmtRequestError) Error() string { return "ssf: " + e.desc }
 
 func mgmtBadRequest(desc string) error { return &mgmtRequestError{desc: desc} }
 
-// mgmtServerError writes an opaque 500.
-func mgmtServerError(w http.ResponseWriter) {
-	endpointsupport.WriteServerError(w)
+// serverError reports a failure inside the OP and answers it.
+func (h *Handlers) serverError(ctx context.Context, w http.ResponseWriter, stage auditevent.FailureStage, clientID string, err error) {
+	endpointsupport.FailServerError(ctx, w, h.audit, endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointSharedSignals, Stage: stage, ClientID: clientID, Err: err,
+	})
 }
 
 // mgmtNotFound writes the 404 that hides another receiver's stream.

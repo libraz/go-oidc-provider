@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -43,12 +44,12 @@ func writeUserInfoJWT(
 
 	signed, err := signUserInfoJWT(deps.Keys, body)
 	if err != nil {
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageResponseSign, clientID, err)
 		return
 	}
 	out, err := maybeEncryptUserInfo(ctx, deps, client, signed)
 	if err != nil {
-		writeInternalError(w)
+		fail(ctx, w, deps, auditevent.StageResponseEncrypt, clientID, err)
 		return
 	}
 	w.Header().Set("Content-Type", userInfoJWTContentType)

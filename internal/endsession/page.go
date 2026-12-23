@@ -2,11 +2,14 @@ package endsession
 
 import (
 	"bytes"
+	"context"
 	"html"
 	"html/template"
 	"net/http"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 )
@@ -66,10 +69,10 @@ const errorBodyTemplate = `<!DOCTYPE html>
 // resolver selected for this request. The Content-Security-Policy
 // header is the strictest possible value compatible with the document
 // so a future regression that introduces dynamic content fails closed.
-func writeLoggedOutPage(w http.ResponseWriter, deps Deps, page loggedOutPage) {
+func writeLoggedOutPage(ctx context.Context, w http.ResponseWriter, deps Deps, clientID string, page loggedOutPage) {
 	if deps.SignedOutTemplate != nil {
 		page = page.withDefaults()
-		writeTemplatedPage(w, deps, deps.SignedOutTemplate, interaction.LogoutSignedOutTemplateData{
+		writeTemplatedPage(ctx, w, deps, clientID, deps.SignedOutTemplate, interaction.LogoutSignedOutTemplateData{
 			Locale: page.locale,
 			Title:  page.title,
 			Body:   page.body,
@@ -130,10 +133,10 @@ func (p loggedOutPage) withDefaults() loggedOutPage {
 // writes it with the static headers. Execution failure answers with the
 // fixed error page so no partial output is sent. A declared
 // Content-Security-Policy replaces the strict default.
-func writeTemplatedPage(w http.ResponseWriter, deps Deps, tpl *template.Template, data any) {
+func writeTemplatedPage(ctx context.Context, w http.ResponseWriter, deps Deps, clientID string, tpl *template.Template, data any) {
 	var buf bytes.Buffer
 	if err := tpl.Execute(&buf, data); err != nil {
-		writeLogoutError(w, http.StatusInternalServerError, descInternalError)
+		failLogout(ctx, w, deps, auditevent.StagePageRender, clientID, err)
 		return
 	}
 	stampStaticHeaders(w)
@@ -142,6 +145,15 @@ func writeTemplatedPage(w http.ResponseWriter, deps Deps, tpl *template.Template
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = buf.WriteTo(w)
+}
+
+// failLogout reports a failure inside the OP and answers it with the static
+// error page.
+func failLogout(ctx context.Context, w http.ResponseWriter, deps Deps, stage auditevent.FailureStage, clientID string, err error) {
+	endpointsupport.ReportServerError(ctx, deps.audit(), endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointEndSession, Stage: stage, ClientID: clientID, Err: err,
+	})
+	writeLogoutError(w, http.StatusInternalServerError, descInternalError)
 }
 
 // writeLogoutError emits the static error page. The Content-Type and

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jose"
@@ -106,12 +107,16 @@ func writeJWTResponse(
 ) {
 	signed, err := signIntrospectionJWT(deps, audience, body)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(), endpointsupport.ServerFault{
+			Endpoint: auditevent.EndpointIntrospection, Stage: auditevent.StageResponseSign, ClientID: client.ID, Err: err,
+		})
 		return
 	}
 	out, err := maybeEncryptIntrospection(ctx, deps, client, signed)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(), endpointsupport.ServerFault{
+			Endpoint: auditevent.EndpointIntrospection, Stage: auditevent.StageResponseEncrypt, ClientID: client.ID, Err: err,
+		})
 		return
 	}
 	httpx.StampNoStore(w)

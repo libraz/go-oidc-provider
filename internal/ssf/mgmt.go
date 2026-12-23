@@ -261,12 +261,12 @@ func (h *Handlers) createStream(w http.ResponseWriter, r *http.Request) {
 		mgmtConflict(w)
 		return
 	case !errors.Is(err, store.ErrNotFound):
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageSSFStreamLookup, clientID, err)
 		return
 	}
 	id, err := NewID()
 	if err != nil {
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageRandomGenerate, clientID, err)
 		return
 	}
 	now := h.clock.Now()
@@ -280,7 +280,7 @@ func (h *Handlers) createStream(w http.ResponseWriter, r *http.Request) {
 			mgmtConflict(w)
 			return
 		}
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageSSFStreamSave, clientID, err)
 		return
 	}
 	// A failed enqueue is audited as ssf.enqueue_failed by the
@@ -309,7 +309,7 @@ func (h *Handlers) readStream(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNotFound):
 			_ = httpx.WriteJSON(w, http.StatusOK, []streamConfigJSON{})
 		case err != nil:
-			mgmtServerError(w)
+			h.serverError(ctx, w, auditevent.StageSSFStreamLookup, clientID, err)
 		default:
 			_ = httpx.WriteJSON(w, http.StatusOK, []streamConfigJSON{h.streamConfig(s)})
 		}
@@ -350,7 +350,7 @@ func (h *Handlers) updateStream(w http.ResponseWriter, r *http.Request, replace 
 		return nil, h.applyConfig(next, body, replace)
 	})
 	if err != nil {
-		h.writeUpdateError(w, err)
+		h.writeUpdateError(ctx, w, clientID, err)
 		return
 	}
 	h.emitStream(ctx, auditevent.AuditSSFStreamUpdated, "shared signals stream updated", s, nil)
@@ -376,7 +376,7 @@ func (h *Handlers) deleteStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.streams.Delete(ctx, s.ID); err != nil {
-		h.writeStoreError(w, err)
+		h.writeStoreError(ctx, w, clientID, err)
 		return
 	}
 	h.emitStream(ctx, auditevent.AuditSSFStreamDeleted, "shared signals stream deleted", s, nil)
@@ -455,7 +455,7 @@ func (h *Handlers) setStatus(w http.ResponseWriter, r *http.Request) {
 		return notice, nil
 	})
 	if err != nil {
-		h.writeUpdateError(w, err)
+		h.writeUpdateError(ctx, w, clientID, err)
 		return
 	}
 	h.emitStream(ctx, auditevent.AuditSSFStreamUpdated, "shared signals stream status set", s,
@@ -490,7 +490,7 @@ func (h *Handlers) verify(w http.ResponseWriter, r *http.Request) {
 	}
 	// The store replaces the stream's pending verification.
 	if _, err := h.tx.EnqueueControl(ctx, s, EventVerification, ControlFields{State: state}); err != nil {
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageSSFEventSave, clientID, err)
 		return
 	}
 	httpx.StampNoStore(w)
@@ -510,7 +510,7 @@ func (h *Handlers) ownedStream(ctx context.Context, w http.ResponseWriter, clien
 		mgmtNotFound(w)
 		return nil, false
 	case err != nil:
-		mgmtServerError(w)
+		h.serverError(ctx, w, auditevent.StageSSFStreamLookup, clientID, err)
 		return nil, false
 	case s.ClientID != clientID:
 		mgmtNotFound(w)
@@ -519,23 +519,23 @@ func (h *Handlers) ownedStream(ctx context.Context, w http.ResponseWriter, clien
 	return s, true
 }
 
-func (h *Handlers) writeStoreError(w http.ResponseWriter, err error) {
+func (h *Handlers) writeStoreError(ctx context.Context, w http.ResponseWriter, clientID string, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		mgmtNotFound(w)
 		return
 	}
-	mgmtServerError(w)
+	h.serverError(ctx, w, auditevent.StageSSFStreamSave, clientID, err)
 }
 
 // writeUpdateError answers a failed [Transmitter.UpdateStream]: the change was
 // refused for what the body asked, or the store failed.
-func (h *Handlers) writeUpdateError(w http.ResponseWriter, err error) {
+func (h *Handlers) writeUpdateError(ctx context.Context, w http.ResponseWriter, clientID string, err error) {
 	var re *mgmtRequestError
 	if errors.As(err, &re) {
 		mgmtWriteBodyError(w, err)
 		return
 	}
-	h.writeStoreError(w, err)
+	h.writeStoreError(ctx, w, clientID, err)
 }
 
 func mgmtConflict(w http.ResponseWriter) {
