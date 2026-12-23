@@ -29,7 +29,9 @@ lint_module() {
   (
     cd "$mod" || exit 1
     [ "$workspace" = auto ] || export GOWORK="$workspace"
-    GOMAXPROCS="$go_max_procs" "$LINT" run --concurrency "$lint_parallel" "$@" ./...
+    # Wait for another linter's machine-wide lock: giving up on it exits
+    # nonzero, which would read as a finding.
+    GOMAXPROCS="$go_max_procs" "$LINT" run --allow-serial-runners --concurrency "$lint_parallel" "$@" ./...
   ) || failed+=("${mod#"$REPO_ROOT"/}")
 }
 

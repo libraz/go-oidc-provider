@@ -25,8 +25,9 @@ type lintRun struct {
 
 // runLintScript runs scripts/lint.sh against a stand-in linter that records
 // where and with which build tags it is started, and reports a finding in the
-// directories whose base name is in failIn. It returns the runs, the output
-// and whether the script exited zero.
+// directories whose base name is in failIn. Another linter always holds the
+// machine-wide lock, so the stand-in gives up unless it is told to wait. It
+// returns the runs, the output and whether the script exited zero.
 func runLintScript(tb testing.TB, failIn ...string) (runs []lintRun, out string, ok bool) {
 	tb.Helper()
 
@@ -42,10 +43,14 @@ func runLintScript(tb testing.TB, failIn ...string) (runs []lintRun, out string,
 	record := filepath.Join(bin, "runs")
 	linter := `#!/bin/sh
 [ "$1" = run ] || exit 0
-tags=
-for arg; do case "$arg" in --build-tags=*) tags="${arg#--build-tags=}" ;; esac; done
+tags= waits=
+for arg; do case "$arg" in
+--build-tags=*) tags="${arg#--build-tags=}" ;;
+--allow-serial-runners) waits=1 ;;
+esac; done
 printf '%s\t%s\n' "$(pwd -P)" "$tags" >> '` + record + `'
 case " ` + strings.Join(failIn, " ") + ` " in *" $(basename "$PWD") "*) exit 1 ;; esac
+[ -n "$waits" ] || { echo 'parallel golangci-lint is running'; exit 3; }
 `
 	goStub := "#!/bin/sh\n[ \"$1\" = version ] && echo 'mod github.com/golangci/golangci-lint/v2 " + string(pin[1]) + "' || echo '" + bin + "'\n"
 	for name, script := range map[string]string{"golangci-lint": linter, "go": goStub} {
