@@ -12,9 +12,9 @@
 //	export GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 //	(cd examples/39-upstream-oidc && GOWORK=off go run -tags example .)
 //
-// Register http://localhost:8080/oidc/callback/google as an authorized
-// redirect URI of the Google OAuth client, then open http://localhost:9090/.
-// The login screen offers a password (demo / demo) or "google".
+// Register http://127.0.0.1:8080/oidc/callback/example.google as an authorized
+// redirect URI of the Google OAuth client, then open http://127.0.0.1:9090/.
+// The login screen offers a password (demo / demo) or "example.google".
 //
 // PRODUCTION CAVEATS:
 //   - Keys and store: ephemeral and in-memory; use a vault and a real store.
@@ -50,8 +50,8 @@ import (
 const (
 	opAddr      = ":8080"
 	rpAddr      = ":9090"
-	issuer      = "http://localhost" + opAddr
-	rpBase      = "http://localhost" + rpAddr
+	issuer      = "http://127.0.0.1" + opAddr
+	rpBase      = "http://127.0.0.1" + rpAddr
 	clientID    = "demo-rp"
 	redirectURI = rpBase + "/callback"
 
