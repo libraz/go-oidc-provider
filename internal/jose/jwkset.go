@@ -17,6 +17,9 @@ import (
 // key this build understands.
 var ErrNoUsableJWK = errors.New("jose: JWK set contains no usable key")
 
+// errDegenerateJWK reports a member that decodes but holds no valid key.
+var errDegenerateJWK = errors.New("jose: JWK is not a valid key")
+
 // KeyRestrictionError reports a public key whose "use" and "key_ops" members
 // leave it no purpose here, or contradict each other.
 type KeyRestrictionError struct {
@@ -73,21 +76,13 @@ func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restrict
 	}
 	set = &josev4.JSONWebKeySet{Keys: make([]josev4.JSONWebKey, 0, len(envelope.Keys))}
 	for _, member := range envelope.Keys {
-		var key josev4.JSONWebKey
-		// Valid rejects decodable-but-degenerate keys (an RSA exponent of 0,
-		// say) that would otherwise reach Thumbprint and verification.
-		if err := key.UnmarshalJSON(member); err != nil || !key.Valid() {
-			continue
-		}
-		if key.IsPublic() {
-			use, ok := declaredUse(key, member)
-			if !ok {
-				if restricted == nil {
-					restricted = &KeyRestrictionError{KeyID: key.KeyID}
-				}
-				continue
+		key, err := decodeJWK(member)
+		if err != nil {
+			var restriction *KeyRestrictionError
+			if restricted == nil && errors.As(err, &restriction) {
+				restricted = restriction
 			}
-			key.Use = use
+			continue
 		}
 		set.Keys = append(set.Keys, key)
 	}
@@ -95,6 +90,30 @@ func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restrict
 		return nil, len(envelope.Keys), restricted, ErrNoUsableJWK
 	}
 	return set, len(envelope.Keys), restricted, nil
+}
+
+// decodeJWK decodes one member of a key set, with a public key's "key_ops"
+// folded into its Use. A key those two leave without a purpose is a
+// [KeyRestrictionError].
+func decodeJWK(member []byte) (josev4.JSONWebKey, error) {
+	var key josev4.JSONWebKey
+	if err := key.UnmarshalJSON(member); err != nil {
+		return josev4.JSONWebKey{}, err
+	}
+	// Valid rejects decodable-but-degenerate keys (an RSA exponent of 0,
+	// say) that would otherwise reach Thumbprint and verification.
+	if !key.Valid() {
+		return josev4.JSONWebKey{}, errDegenerateJWK
+	}
+	if !key.IsPublic() {
+		return key, nil
+	}
+	use, ok := declaredUse(key, member)
+	if !ok {
+		return josev4.JSONWebKey{}, &KeyRestrictionError{KeyID: key.KeyID}
+	}
+	key.Use = use
+	return key, nil
 }
 
 // declaredUse returns the one "use" value that states what key's "use" and
