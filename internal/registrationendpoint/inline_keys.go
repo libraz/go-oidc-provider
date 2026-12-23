@@ -47,6 +47,8 @@ func inlineKeySetError(err error) error {
 		return errInvalidClientMetadata("jwks key use and key_ops permit no operation the OP performs with a public key; kid " + httpx.EchoValue(restricted.KeyID))
 	case errors.Is(err, internaljose.ErrUnsupportedKeyShape):
 		return errInvalidClientMetadata("jwks must contain public asymmetric keys only")
+	case errors.Is(err, internaljose.ErrDuplicateClaim):
+		return errInvalidClientMetadata("jwks names a member twice")
 	case errors.Is(err, internaljose.ErrNoUsableJWK):
 		return errInvalidClientMetadata("jwks must contain at least one supported key")
 	default:

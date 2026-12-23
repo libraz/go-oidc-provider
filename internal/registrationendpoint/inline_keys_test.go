@@ -171,3 +171,15 @@ func TestInlineJWKS_PrivateKeyRefusalSaysSo(t *testing.T) {
 		t.Errorf("err = %v, want it to ask for public keys", err)
 	}
 }
+
+// TestInlineJWKS_RepeatedMemberIsRefused pins that a set handed over with a
+// member named twice is refused, since the kept bytes would hold both.
+func TestInlineJWKS_RepeatedMemberIsRefused(t *testing.T) {
+	t.Parallel()
+	public := marshalJWK(t, josev4.JSONWebKey{Key: newECKey(t, elliptic.P256()).Public(), KeyID: "k"})
+	jwks := `{"keys":[{"kty":"oct","k":"c2VjcmV0"}],"keys":[` + public + `]}`
+	err := handOver(jwks, op.AuthPrivateKeyJWT.String())
+	if err == nil || !strings.Contains(err.Error(), "names a member twice") {
+		t.Errorf("err = %v, want it to name the repeated member", err)
+	}
+}

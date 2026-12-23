@@ -336,3 +336,25 @@ func TestJWKSet_MemberNamesAreExact(t *testing.T) {
 		t.Errorf("key with \"Key_Ops\" = %+v, %v, want the key without a restriction", keys, err)
 	}
 }
+
+// TestParseJWKSet_RefusesRepeatedMember pins that a member name repeated in the
+// set or in a key refuses a set handed over: the reader takes one of the two,
+// and the stored document keeps the other. A fetched set is read as before.
+func TestParseJWKSet_RefusesRepeatedMember(t *testing.T) {
+	t.Parallel()
+
+	for name, set := range map[string]string{
+		"keys, secret first": `{"keys":[` + octJWK + `],"keys":[` + ecSigJWK + `]}`,
+		"keys, secret last":  `{"keys":[` + ecSigJWK + `],"keys":[` + octJWK + `]}`,
+		"kty in a key":       `{"keys":[` + ecSigJWK + `,` + strings.Replace(octJWK, `{`, `{"kty":"oct",`, 1) + `]}`,
+		"private member":     `{"keys":[` + ecSigJWK + `,` + strings.Replace(ecSigJWK, `{`, `{"d":"AA","d":null,`, 1) + `]}`,
+	} {
+		if keys, err := jose.ParseJWKSet([]byte(set)); !errors.Is(err, jose.ErrDuplicateClaim) {
+			t.Errorf("%s: ParseJWKSet = %+v, %v, want ErrDuplicateClaim", name, keys, err)
+		}
+	}
+	fetched := `{"keys":[` + octJWK + `],"keys":[` + ecSigJWK + `]}`
+	if keys, err := jose.ParseFetchedJWKSet([]byte(fetched)); err != nil || len(keys) != 1 {
+		t.Errorf("ParseFetchedJWKSet = %+v, %v, want the last set", keys, err)
+	}
+}

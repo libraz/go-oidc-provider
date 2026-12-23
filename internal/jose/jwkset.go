@@ -196,7 +196,14 @@ func keyOpsUse(pub crypto.PublicKey, ops []string) (use string, ok bool) {
 // for its "use" and "key_ops" is a [*KeyRestrictionError]: whoever hands over
 // the document can still correct it, which the reader of a fetched one cannot
 // ask for. That reader calls [ParseFetchedJWKSet].
+//
+// A member name repeated in the set or in one of its keys is
+// [ErrDuplicateClaim]: readers take one of the two, and the other could hide a
+// secret in the document that is kept.
 func ParseJWKSet(raw []byte) ([]JWK, error) {
+	if err := refuseRepeatedMember(raw); err != nil {
+		return nil, err
+	}
 	if declaresSecretKey(raw) {
 		return nil, fmt.Errorf("%w: a public key set holds a private or symmetric key", ErrUnsupportedKeyShape)
 	}
@@ -223,6 +230,24 @@ func ParseFetchedJWKSet(raw []byte) ([]JWK, error) {
 		return nil, ErrNoUsableJWK
 	}
 	return publicJWKs(set)
+}
+
+// refuseRepeatedMember returns [ErrDuplicateClaim] when the set, or one of its
+// keys, names a member twice. Any other fault is left to the decoder.
+func refuseRepeatedMember(raw []byte) error {
+	if _, err := decodeObject(raw); errors.Is(err, ErrDuplicateClaim) {
+		return err
+	}
+	members, err := jwkSetMembers(raw)
+	if err != nil {
+		return nil //nolint:nilerr // The decoder reports a malformed document.
+	}
+	for _, member := range members {
+		if _, err := decodeObject(member); errors.Is(err, ErrDuplicateClaim) {
+			return err
+		}
+	}
+	return nil
 }
 
 // declaresSecretKey reports whether a member of the set carries secret key

@@ -50,6 +50,12 @@ func DecodeClaims(payload []byte) (Claims, error) {
 	if deeperThan(payload, MaxClaimsDepth) {
 		return nil, fmt.Errorf("%w: nested deeper than %d", ErrClaimsMalformed, MaxClaimsDepth)
 	}
+	return decodeObject(payload)
+}
+
+// decodeObject decodes the top level of one JSON object by exact member
+// name and refuses a repeated name with [ErrDuplicateClaim].
+func decodeObject(payload []byte) (Claims, error) {
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, fmt.Errorf("%w: not a JSON object", ErrClaimsMalformed)
