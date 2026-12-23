@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
@@ -30,7 +29,6 @@ const (
 	opAuditConsentClaimsDropped    = string(auditevent.AuditConsentClaimsDropped)
 	opAuditSessionCreated          = string(auditevent.AuditSessionCreated)
 	opAuditInteractionRenderFailed = string(auditevent.AuditInteractionRenderFailed)
-	opAuditRedirectURIMismatch     = string(auditevent.AuditRedirectURIMismatch)
 
 	opAuditInteractionCallbackRejected = string(auditevent.AuditInteractionCallbackRejected)
 )
@@ -228,17 +226,9 @@ func writeAuthorizeValidationError(w http.ResponseWriter, r *http.Request, req *
 	if errors.Is(err, authorize.ErrPKCERequired) && client != nil && !authorize.ClientRequiresPKCE(client) {
 		logPKCERequiredHint(r.Context(), deps, client.ID)
 	}
-	if errors.Is(err, authorize.ErrRedirectURIInvalid) {
-		deps.auditEmitter().Emit(r.Context(), audit.Event{
-			Name:     opAuditRedirectURIMismatch,
-			Level:    audit.LevelWarn,
-			Message:  "redirect_uri is not registered for this client",
-			ClientID: req.ClientID,
-			Extras: map[string]any{
-				"endpoint":     "authorize",
-				"redirect_uri": req.RedirectURI,
-			},
-		})
+	if authorize.RefusesRedirectURI(err) {
+		endpointsupport.ReportRedirectRefused(r.Context(), deps.auditEmitter(), auditevent.EndpointAuthorize, req.ClientID,
+			req.RedirectURI, client != nil && authorize.RegistersURI(client, client.RedirectURIs, req.RedirectURI))
 	}
 	if !authorize.IsRedirectSafe(err) {
 		renderBrowserError(w, r, deps.Driver, http.StatusBadRequest, ae.Code, ae.Description, req.State)

@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/audit"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -124,6 +125,20 @@ func TestRedirectURISpelling_LogoutGoesToTheRegisteredHost(t *testing.T) {
 		}
 		if ended != wantEnded {
 			t.Errorf("%+q: %d session.destroyed events, want %d", row.uri, ended, wantEnded)
+		}
+		refused := 0
+		for _, ev := range events.EventsByName(string(audit.RedirectURIMismatch)) {
+			if auditValue(ev, "redirect_uri") == row.uri && auditValue(ev, "registered") == "true" &&
+				auditValue(ev, "endpoint") == "end_session" && auditValue(ev, "client_id") == "rp-logout" {
+				refused++
+			}
+		}
+		wantRefused := 0
+		if wantStatus == http.StatusOK {
+			wantRefused = 1
+		}
+		if refused != wantRefused {
+			t.Errorf("%+q: %d events name the refused target, want %d", row.uri, refused, wantRefused)
 		}
 	}
 }

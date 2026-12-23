@@ -293,7 +293,7 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if f.client, ok = resolveClient(r.Context(), w, deps, f.req, f.hint); !ok {
 		return
 	}
-	if !validatePostLogout(w, f.client, f.req.postLogout) {
+	if !validatePostLogout(r.Context(), w, deps, f.client, f.req.postLogout) {
 		return
 	}
 	if answerWithheldCookie(w, r, deps, f, values) {
@@ -600,7 +600,7 @@ func resolveByClientID(
 // loopback any-port match a native or public client is allowed. An
 // empty value is always valid; the handler renders the static
 // confirmation page in that case.
-func validatePostLogout(w http.ResponseWriter, client *store.Client, postLogout string) bool {
+func validatePostLogout(ctx context.Context, w http.ResponseWriter, deps Deps, client *store.Client, postLogout string) bool {
 	if postLogout == "" {
 		return true
 	}
@@ -608,16 +608,10 @@ func validatePostLogout(w http.ResponseWriter, client *store.Client, postLogout 
 		writeLogoutError(w, http.StatusBadRequest, descPostLogoutRequiresClient)
 		return false
 	}
-	for _, uri := range client.PostLogoutRedirectURIs {
-		// Honour the same RFC 8252 §7.3 loopback any-port allowance as the
-		// /authorize redirect_uri check: a native client registers a fixed
-		// loopback URI but binds an ephemeral port at logout time, so an
-		// exact-match-only gate here would reject a callback /authorize
-		// would have accepted.
-		if authorize.LoopbackURIMatches(client, uri, postLogout) {
-			return true
-		}
+	if authorize.RegistersURI(client, client.PostLogoutRedirectURIs, postLogout) {
+		return true
 	}
+	endpointsupport.ReportRedirectRefused(ctx, deps.audit(), auditevent.EndpointEndSession, client.ID, postLogout, false)
 	writeLogoutError(w, http.StatusBadRequest, descPostLogoutNotRegistered)
 	return false
 }
@@ -637,6 +631,7 @@ func emitResponse(w http.ResponseWriter, r *http.Request, deps Deps, f flow) {
 	}
 	target, ok := buildPostLogoutRedirect(f.req.postLogout, f.req.state)
 	if !ok {
+		endpointsupport.ReportRedirectRefused(r.Context(), deps.audit(), auditevent.EndpointEndSession, f.clientID(), f.req.postLogout, true)
 		writeLoggedOutPage(r.Context(), w, deps, f.clientID(), resolveLoggedOutPage(r, deps, f))
 		return
 	}

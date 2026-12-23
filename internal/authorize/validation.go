@@ -162,15 +162,22 @@ func (p Policy) admitsRedirectScheme(client *store.Client, raw string) bool {
 // OP may redirect or post to. A target [SafeRedirectTarget] refuses never
 // matches, even when the client record lists it.
 func redirectURIMatches(client *store.Client, requested string) bool {
-	if !SafeRedirectTarget(requested) {
-		return false
-	}
-	for _, candidate := range client.RedirectURIs {
-		if LoopbackURIMatches(client, candidate, requested) {
-			return true
-		}
-	}
-	return false
+	return SafeRedirectTarget(requested) && RegistersURI(client, client.RedirectURIs, requested)
+}
+
+// RefusesRedirectURI reports whether err refuses the redirect_uri a request
+// names, as unregistered or as one the OP does not redirect to.
+func RefusesRedirectURI(err error) bool {
+	return errors.Is(err, ErrRedirectURIInvalid) || errors.Is(err, ErrRedirectURINotHTTPS)
+}
+
+// RegistersURI reports whether requested names an entry of registered, one of
+// client's lists, as [LoopbackURIMatches] compares them. It does not say that
+// the OP may redirect there, see [SafeRedirectTarget].
+func RegistersURI(client *store.Client, registered []string, requested string) bool {
+	return slices.ContainsFunc(registered, func(candidate string) bool {
+		return LoopbackURIMatches(client, candidate, requested)
+	})
 }
 
 // LoopbackURIMatches reports whether requested matches the registered

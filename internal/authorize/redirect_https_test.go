@@ -50,6 +50,9 @@ func TestRequest_Validate_HTTPSRedirectRequired(t *testing.T) {
 						t.Errorf("%q application_type=%q required=%v webLoopback=%v: err=%v want %v",
 							uri, applicationType, required, webLoopback, err, want)
 					}
+					if authorize.RefusesRedirectURI(err) != (want != nil) {
+						t.Errorf("%q: RefusesRedirectURI(%v) = %t", uri, err, want == nil)
+					}
 					if want != nil && authorize.IsRedirectSafe(err) {
 						t.Errorf("%q: %v is reported as redirect-safe", uri, err)
 					}

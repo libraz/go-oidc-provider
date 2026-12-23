@@ -338,12 +338,17 @@ const (
 	// verifier itself.
 	PKCEViolation = Event(auditevent.AuditPKCEViolation)
 
-	// RedirectURIMismatch fires when /authorize receives a
-	// redirect_uri the client never registered, and when the token
-	// endpoint receives one that differs from the authorization request.
-	// Extras carry endpoint ("authorize" or "token") and the presented
-	// redirect_uri. The wire answer stays generic at the token endpoint,
-	// so this event is where the cause is visible.
+	// RedirectURIMismatch fires when the OP refuses a redirect URI: a
+	// redirect_uri at /authorize or /par, a post_logout_redirect_uri at
+	// /end_session, and at the token endpoint a redirect_uri that differs
+	// from the authorization request. Extras carry endpoint ("authorize",
+	// "par", "end_session" or "token") and the presented redirect_uri.
+	//
+	// Except at the token endpoint, Extras also carry registered. It is
+	// false for a URI the client never registered. It is true for one the
+	// stored client lists but the OP does not redirect to: its host is one a
+	// browser reads as another, or the profile requires https. That goes on
+	// until the client record is repaired.
 	RedirectURIMismatch = Event(auditevent.AuditRedirectURIMismatch)
 
 	// Reserved vocabulary: the library never emits AlgLegacyUsed. A

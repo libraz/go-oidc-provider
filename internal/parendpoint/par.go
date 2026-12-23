@@ -69,6 +69,10 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	// RFC 9126 §2.1 has the AS validate the pushed parameters here, so
 	// /par admits exactly the effective request /authorize would.
 	if err := req.ValidateEffectiveRequest(client, deps.Scopes, deps.RequestPolicy, deps.ACRValuesSupported); err != nil {
+		if authorize.RefusesRedirectURI(err) {
+			endpointsupport.ReportRedirectRefused(r.Context(), deps.auditEmitter(), auditevent.EndpointPAR, client.ID,
+				req.RedirectURI, authorize.RegistersURI(client, client.RedirectURIs, req.RedirectURI))
+		}
 		writeAuthorizeError(w, err)
 		return
 	}
