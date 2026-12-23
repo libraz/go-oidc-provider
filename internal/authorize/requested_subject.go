@@ -79,10 +79,7 @@ func (r *Request) validateRequestedSubject(ctx context.Context, client *store.Cl
 // not as proof that anybody is signed in.
 func hintSubject(ctx context.Context, client *store.Client, policy ExtensionPolicy, raw string) (string, bool) {
 	claims, err := idtokenhint.Verify(ctx, policy.IDTokenHintKeys, policy.Issuer, raw)
-	if err != nil || client == nil || !idtokenhint.Contains(claims.Audience, client.ID) {
-		return "", false
-	}
-	if claims.AZP != "" && claims.AZP != client.ID {
+	if err != nil || client == nil || !claims.IssuedTo(client.ID) {
 		return "", false
 	}
 	return claims.Subject, claims.Subject != ""
