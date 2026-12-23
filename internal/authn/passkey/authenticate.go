@@ -144,7 +144,7 @@ func (v *Verifier) BeginLogin(_ context.Context, subject, name string, credentia
 //     caller-supplied credentials slice;
 //   - [ErrAssertionInvalid] when the parsed response fails any
 //     WebAuthn L3 §7.2 check (challenge mismatch, signature failure,
-//     BackupEligible flip, ...);
+//     BackupEligible flip, ...) or the stored key is out of bounds;
 //   - [ErrCloneDetected] when the sign counter did not strictly
 //     increase. The returned [*Credential] is non-nil in this case so
 //     the caller can stamp the audit trail with the clone-warning
@@ -198,6 +198,11 @@ func (v *Verifier) FinishLogin(_ context.Context, session *Session, subject, nam
 		return nil, rerr
 	}
 
+	// A stored key may predate the bounds registration enforces.
+	if err := checkCredentialKey(stored.PublicKey); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAssertionInvalid, err)
+	}
+
 	user := newWebauthnUser(subject, name, name, credentials)
 	sd := decodeSession(*session)
 	sd.Expires = time.Time{}
@@ -235,8 +240,8 @@ type credentialLookup func(credentialID []byte) (subject string, cred Credential
 // asserted credential. The owner comes from the stored record, and the
 // assertion's userHandle must equal it.
 //
-// An unknown credential, a userHandle mismatch, a missing UV flag and a
-// bad signature all return bare [ErrAssertionInvalid], so the response
+// An unknown credential, a userHandle mismatch, an out-of-bounds stored
+// key, a missing UV flag and a bad signature all return bare [ErrAssertionInvalid], so the response
 // does not reveal which check failed or whether the credential exists.
 // The AAGUID re-check runs only after the signature has verified, for the
 // same reason. A lookup fault is returned unchanged.
@@ -266,6 +271,10 @@ func (v *Verifier) finishDiscoverableLogin(session *Session, lookup credentialLo
 			return nil, lerr
 		}
 		if !bytes.Equal(userHandle, []byte(sub)) {
+			return nil, ErrAssertionInvalid
+		}
+		// A stored key may predate the bounds registration enforces.
+		if checkCredentialKey(cred.PublicKey) != nil {
 			return nil, ErrAssertionInvalid
 		}
 		subject, stored = sub, cred

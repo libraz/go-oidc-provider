@@ -133,9 +133,11 @@ func (v *Verifier) BeginRegistration(_ context.Context, subject, name, displayNa
 //   - [ErrStoreRequired] when owners is nil;
 //   - [ErrChallengeExpired] when the session has expired against the
 //     verifier's clock;
-//   - [ErrInvalidResponse] when the response payload cannot be parsed;
+//   - [ErrInvalidResponse] when the response payload cannot be parsed or
+//     exceeds [registrationMaxBytes];
 //   - [ErrAttestationInvalid] when the parsed response fails any
-//     WebAuthn L3 §7.1 check;
+//     WebAuthn L3 §7.1 check, or its credential key or an attestation
+//     certificate key is out of bounds;
 //   - [ErrCredentialAlreadyExists] when the credential ID is already
 //     present in the caller-supplied "existing" slice (intended to be
 //     populated from [PasskeyStore.ListBySubject]) or is held in owners
@@ -154,9 +156,19 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 		return nil, err
 	}
 
+	if len(response) > registrationMaxBytes {
+		return nil, fmt.Errorf("%w: response exceeds %d bytes", ErrInvalidResponse, registrationMaxBytes)
+	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+	}
+	att := parsed.Response.AttestationObject
+	if err := checkCredentialKey(att.AuthData.AttData.CredentialPublicKey); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
+	}
+	if err := checkAttestationKeys(att); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
 	}
 
 	user := newWebauthnUser(subject, name, displayName, existing)
@@ -202,7 +214,6 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 		if err := requireVouchedAttestation(wc.AttestationType); err != nil {
 			return nil, err
 		}
-		att := parsed.Response.AttestationObject
 		if err := v.verifyAttestationChain(att.Format, att.AttStatement, wc.Authenticator.AAGUID); err != nil {
 			return nil, err
 		}
