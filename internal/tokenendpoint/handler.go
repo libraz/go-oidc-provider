@@ -2,7 +2,9 @@ package tokenendpoint
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -559,6 +561,7 @@ func acceptTokenRequest(w http.ResponseWriter, r *http.Request, deps Deps) (stri
 	if !endpointsupport.ParseFormRequest(w, r, tokenSingleValuedParams) {
 		return "", false
 	}
+	dropValuelessParams(r.PostForm)
 	grantType := r.PostForm.Get("grant_type")
 	if grantType != "" && !deps.grantEnabled(grantType) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errUnsupportedGrantType,
@@ -566,6 +569,15 @@ func acceptTokenRequest(w http.ResponseWriter, r *http.Request, deps Deps) (stri
 		return "", false
 	}
 	return grantType, true
+}
+
+// dropValuelessParams removes every parameter sent without a value, which
+// RFC 6749 §3.2 treats as omitted. A name repeated with and without a
+// value is kept whole, so the repetition rules still see it.
+func dropValuelessParams(form url.Values) {
+	maps.DeleteFunc(form, func(_ string, values []string) bool {
+		return !slices.ContainsFunc(values, func(v string) bool { return v != "" })
+	})
 }
 
 // serve is the request-scoped entry point. It admits the request through

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
@@ -89,7 +90,9 @@ func handleClientCredentials(w http.ResponseWriter, r *http.Request, deps Deps) 
 // allowlist check runs.
 func parseClientCredsRequest(w http.ResponseWriter, r *http.Request) ([]string, string, bool) {
 	scope := oidcscope.Parse(r.PostForm.Get("scope"))
-	values := r.PostForm["resource"]
+	// Unlike other parameters resource may repeat (RFC 8707 §2), so an empty
+	// occurrence is dropped rather than refused as a repeat.
+	values := slices.DeleteFunc(slices.Clone(r.PostForm["resource"]), func(v string) bool { return v == "" })
 	if len(values) == 0 {
 		return scope, "", true
 	}
