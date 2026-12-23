@@ -202,7 +202,8 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 		if err := requireVouchedAttestation(wc.AttestationType); err != nil {
 			return nil, err
 		}
-		if err := v.verifyAttestationChain(parsed.Response.AttestationObject.AttStatement, wc.Authenticator.AAGUID); err != nil {
+		att := parsed.Response.AttestationObject
+		if err := v.verifyAttestationChain(att.Format, att.AttStatement, wc.Authenticator.AAGUID); err != nil {
 			return nil, err
 		}
 	}
@@ -288,17 +289,21 @@ func requireVouchedAttestation(attestationType string) error {
 // authenticator data. An attestation without x5c (none, self, ECDAA,
 // compound, SafetyNet) is refused, as nothing it carries can be chained
 // to a root.
-func (v *Verifier) verifyAttestationChain(attStmt map[string]any, aaguid []byte) error {
+func (v *Verifier) verifyAttestationChain(format string, attStmt map[string]any, aaguid []byte) error {
 	certs, err := parseX5C(attStmt)
 	if err != nil {
 		return err
+	}
+	leaf := certs[0]
+	if format == string(protocol.AttestationFormatTPM) {
+		leaf = withoutUnhandledSAN(leaf)
 	}
 	intermediates := x509.NewCertPool()
 	for _, c := range certs[1:] {
 		intermediates.AddCert(c)
 	}
 	// FIDO attestation certificates commonly carry no EKU, so any is accepted.
-	if _, err := certs[0].Verify(x509.VerifyOptions{
+	if _, err := leaf.Verify(x509.VerifyOptions{
 		Roots:         v.attestationRoots,
 		Intermediates: intermediates,
 		CurrentTime:   v.clock().Now(),
@@ -306,7 +311,18 @@ func (v *Verifier) verifyAttestationChain(attStmt map[string]any, aaguid []byte)
 	}); err != nil {
 		return fmt.Errorf("%w: attestation chain does not verify to a configured root: %w", ErrAttestationInvalid, err)
 	}
-	return checkCertAAGUID(certs[0], aaguid)
+	return checkCertAAGUID(leaf, aaguid)
+}
+
+// withoutUnhandledSAN returns a copy of leaf that no longer lists
+// subjectAltName as unhandled. A TPM AIK certificate (WebAuthn §8.3.1) has
+// an empty subject and a critical SAN holding only a directoryName.
+func withoutUnhandledSAN(leaf *x509.Certificate) *x509.Certificate {
+	oid := asn1.ObjectIdentifier{2, 5, 29, 17}
+	out := *leaf
+	out.UnhandledCriticalExtensions = slices.DeleteFunc(
+		slices.Clone(leaf.UnhandledCriticalExtensions), oid.Equal)
+	return &out
 }
 
 // parseX5C decodes the attestation statement's x5c array, leaf first.

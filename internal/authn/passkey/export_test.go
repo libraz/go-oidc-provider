@@ -108,6 +108,13 @@ func RequireVouchedAttestationForTest(attestationType string) error {
 	return requireVouchedAttestation(attestationType)
 }
 
+// VerifyAttestationChainForTest exposes the x5c chain check so tests can
+// drive format-specific certificate shapes without building a complete
+// attestation statement for each format.
+func (v *Verifier) VerifyAttestationChainForTest(format string, attStmt map[string]any, aaguid []byte) error {
+	return v.verifyAttestationChain(format, attStmt, aaguid)
+}
+
 // CheckAAGUIDOnAssertionForTest exposes the helper so tests can drive
 // the AAGUID re-check without standing up a soft authenticator. The
 // seam invokes the same helper [Verifier.FinishLogin] calls before
