@@ -147,8 +147,7 @@ rows:
     severity: P1
     spec: RFC 6749 §3.3 / §5.1
     behaviour: |
-      A handler that returns a scope entry which is not a scope-token is
-      answered with 500 server_error and no token, because an entry with a
-      space would read as two scopes. A request that names such a scope is
-      refused with 400 invalid_scope.
+      A handler that returns a scope entry which is empty or holds a
+      space is answered with 500 server_error and no token, because the
+      entry would not reach the client as one scope.
     status: active

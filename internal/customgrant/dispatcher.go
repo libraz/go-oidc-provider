@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -106,14 +107,10 @@ var (
 	// Maps to invalid_scope.
 	ErrScopeNotAllowed = errors.New("custom_grant: response scope exceeds the client's allowed set")
 
-	// ErrRequestScopeMalformed signals a requested scope that is no
-	// scope-token (RFC 6749 §3.3). Maps to invalid_scope.
-	ErrRequestScopeMalformed = errors.New("custom_grant: requested scope is malformed")
-
 	// ErrScopeUnusable signals the handler returned a scope entry that is
-	// no scope-token; an entry with a space would read as two scopes. Maps
-	// to server_error.
-	ErrScopeUnusable = errors.New("custom_grant: response scope holds an entry that is not a scope-token (RFC 6749 section 3.3)")
+	// empty or holds a space, which would read as two scopes. Maps to
+	// server_error.
+	ErrScopeUnusable = errors.New("custom_grant: response scope holds an entry that is empty or has a space")
 
 	// ErrAudienceNotAllowed signals the handler's response named
 	// an audience the client did not register as a resource. Maps
@@ -307,18 +304,14 @@ func (d *Dispatcher) attempt(ctx context.Context, handler Handler, in DispatchIn
 	if err != nil {
 		return Response{}, failure{reason: "form_policy_violation"}, err
 	}
-	requested := oidcscope.Parse(in.Form.Get("scope"))
-	if !oidcscope.AllTokens(requested) {
-		return Response{}, failure{reason: "scope_malformed"}, ErrRequestScopeMalformed
-	}
 	// The handler gets its own copy of the client: the gates below and
 	// the token endpoint after them read in.Client, which a handler that
-	// edits its view must not be able to widen. A stored scope that is no
-	// scope-token is left out, so a handler that grants what the client
-	// holds still grants the others.
+	// edits its view must not be able to widen. A stored scope with a space
+	// is left out, so a handler that grants what the client holds still
+	// grants the others.
 	view := cloneClient(in.Client)
 	if view != nil {
-		view.Scopes = slices.DeleteFunc(view.Scopes, func(s string) bool { return !oidcscope.IsToken(s) })
+		view.Scopes = slices.DeleteFunc(view.Scopes, func(s string) bool { return !oneScope(s) })
 	}
 	req := Request{
 		Client:         view,
@@ -327,7 +320,7 @@ func (d *Dispatcher) attempt(ctx context.Context, handler Handler, in DispatchIn
 		Form:           form,
 		DPoPJKT:        in.DPoPJKT,
 		DPoPJTI:        in.DPoPJTI,
-		RequestedScope: requested,
+		RequestedScope: oidcscope.Parse(in.Form.Get("scope")),
 	}
 	if cert, ok := in.MTLSCert.(*x509.Certificate); ok {
 		req.MTLSCert = cert
@@ -340,6 +333,13 @@ func (d *Dispatcher) attempt(ctx context.Context, handler Handler, in DispatchIn
 		return Response{}, failure{reason: "response_invalid"}, err
 	}
 	return resp, failure{}, nil
+}
+
+// oneScope reports whether s reaches the client as one scope. Whether s is a
+// scope-token is judged where a scope is configured; a client record written
+// before that rule keeps what it holds.
+func oneScope(s string) bool {
+	return s != "" && !strings.Contains(s, " ")
 }
 
 // cloneClient returns a copy of c that shares no slice, map or pointer
@@ -448,7 +448,7 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	if !oidcscope.Subset(resp.Scope, client.Scopes) {
 		return ErrScopeNotAllowed
 	}
-	if !oidcscope.AllTokens(resp.Scope) {
+	if slices.ContainsFunc(resp.Scope, func(s string) bool { return !oneScope(s) }) {
 		return ErrScopeUnusable
 	}
 	if !resourceindicator.SubsetLabel(resp.Audience, client.Resources) {

@@ -67,6 +67,8 @@ type profilePolicy struct {
 	// equal to its stored value is not held against the storage bounds or
 	// [validateURIHosts].
 	stored *ClientMetadata
+	// storedScopes are the scopes of the client an update replaces.
+	storedScopes []string
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -150,7 +152,7 @@ func validatePolicy(
 		func() error {
 			return validateSignedResponseAlg(idTokenSignedResponseSurface(), opAlg, canonical.IDTokenSignedResponseAlg)
 		},
-		func() error { return validateRequestedScopes(canonical.Scope, iatScopes, scopes) },
+		func() error { return validateRequestedScopes(canonical.Scope, profile.storedScopes, iatScopes, scopes) },
 		func() error { return validateMetadataURIs(canonical, allowInsecureBackchannelLogoutForDev) },
 		func() error {
 			return validateSigningAlg("request_object_signing_alg", canonical.RequestObjectSigningAlg, profile.signingAlgs)
@@ -673,13 +675,14 @@ func validateSubjectType(t string, pairwiseEnabled bool) error {
 // validateRequestedScopes enforces (1) the IAT-bound AllowedScopes
 // allowlist when present, (2) registration in the OP scope catalog, and
 // (3) absence of an AllowedClients restriction on dynamic registrations.
+// A scope the client already holds passes: the record is sent back as it was.
 // An empty Scope value is permitted; defaultScopeIfEmpty decides whether
 // the registration path supplies a default before this validator runs.
-func validateRequestedScopes(scope string, iatAllowed []string, scopes *scoperegistry.Registry) error {
-	if scope == "" {
-		return nil
-	}
-	for _, s := range oidcscope.Parse(scope) {
+func validateRequestedScopes(scope string, stored, iatAllowed []string, scopes *scoperegistry.Registry) error {
+	for _, s := range scopeNames(scope, stored) {
+		if slices.Contains(stored, s) {
+			continue
+		}
 		if len(iatAllowed) > 0 && !slices.Contains(iatAllowed, s) {
 			return errInvalidClientMetadata("scope outside IAT allowlist")
 		}
@@ -691,6 +694,15 @@ func validateRequestedScopes(scope string, iatAllowed []string, scopes *scopereg
 		}
 	}
 	return nil
+}
+
+// scopeNames splits a submitted scope member. The member a read of the client
+// returns yields the stored scopes themselves, also where one holds a space.
+func scopeNames(scope string, stored []string) []string {
+	if len(stored) > 0 && scope == oidcscope.Join(stored) {
+		return slices.Clone(stored)
+	}
+	return oidcscope.Parse(scope)
 }
 
 func validateMetadataURIs(m ClientMetadata, allowInsecureBackchannelLogoutForDev bool) error {

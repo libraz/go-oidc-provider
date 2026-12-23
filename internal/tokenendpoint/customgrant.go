@@ -38,25 +38,7 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 	if !ok {
 		return
 	}
-	// DPoPJKT / DPoPJTI / MTLSCert ride into the dispatcher so the
-	// handler can bind the issued access token (cnf.jkt /
-	// cnf.x5t#S256) and so its audit emission can correlate the
-	// wire request with the verified proof / leaf cert. The OP does
-	// not synthesise cnf for handler-supplied access tokens — the
-	// dispatcher writes resp.AccessToken verbatim — so a JWT-shape
-	// access token MUST embed the binding claims itself, and an
-	// opaque-shape access token MUST surface the binding through
-	// the handler's own introspection backend.
-	dispatchIn := customgrant.DispatchInput{
-		GrantType: grantType,
-		Client:    client,
-		Form:      r.PostForm,
-		DPoPJKT:   dpopOut.JKT,
-		DPoPJTI:   dpopOut.JTI,
-	}
-	if mtlsOut.Cert != nil {
-		dispatchIn.MTLSCert = mtlsOut.Cert
-	}
+	dispatchIn := customGrantInput(r, client, grantType, dpopOut, mtlsOut)
 	if grantType != tokenexchange.GrantType {
 		// Only the handler knows whether its credential is used up now.
 		deps.faults.spend()
@@ -128,6 +110,25 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 		Scope:           oidcscope.Join(resp.Scope),
 		IssuedTokenType: resp.IssuedTokenType,
 	})
+}
+
+// customGrantInput collects what the dispatcher needs of the request.
+// DPoPJKT / DPoPJTI / MTLSCert let the handler bind the token it issues
+// (cnf.jkt / cnf.x5t#S256): the OP writes resp.AccessToken verbatim and
+// synthesises no cnf, so a JWT access token embeds the binding itself and an
+// opaque one surfaces it through the handler's own introspection backend.
+func customGrantInput(r *http.Request, client *store.Client, grantType string, dpopOut *dpopOutcome, mtlsOut *mtlsOutcome) customgrant.DispatchInput {
+	in := customgrant.DispatchInput{
+		GrantType: grantType,
+		Client:    client,
+		Form:      r.PostForm,
+		DPoPJKT:   dpopOut.JKT,
+		DPoPJTI:   dpopOut.JTI,
+	}
+	if mtlsOut.Cert != nil {
+		in.MTLSCert = mtlsOut.Cert
+	}
+	return in
 }
 
 // refuseCustomGrantSubject refuses a response that descends from a
@@ -513,19 +514,7 @@ func resolveCustomGrantIDToken(ctx context.Context, deps Deps, client *store.Cli
 func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, err error) {
 	var hookErr opErrorWriter
 	if errors.As(err, &hookErr) {
-		// RFC 6749 §5.2: a client that used the Authorization header is
-		// answered with the matching challenge.
-		var coded interface{ OAuthCode() string }
-		if _, _, basic := r.BasicAuth(); basic && errors.As(err, &coded) && coded.OAuthCode() == endpointsupport.ErrInvalidClient {
-			w.Header().Set("WWW-Authenticate", endpointsupport.BasicChallenge)
-		}
-		staged := httpx.NewBufferedWriter(http.StatusOK)
-		hookErr.WriteOAuthError(staged)
-		var faulty interface{ InternalFault() error }
-		if staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil {
-			reportTokenFault(r.Context(), deps, auditevent.StageCustomGrant, err)
-		}
-		_ = staged.Commit(w)
+		writeHandlerError(w, r, deps, err, hookErr)
 		return
 	}
 	switch {
@@ -540,8 +529,6 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, er
 		errors.Is(err, customgrant.ErrDuplicateCapExceeded):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
 			sanitizeMessage(err))
-	case errors.Is(err, customgrant.ErrRequestScopeMalformed):
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope, "scope is malformed")
 	case errors.Is(err, customgrant.ErrScopeNotAllowed):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"response scope exceeds the client's allowed set")
@@ -560,6 +547,24 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, er
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 			"the supplied grant could not be honoured")
 	}
+}
+
+// writeHandlerError answers with the wire shape hookErr, found in the chain of
+// err, carries.
+func writeHandlerError(w http.ResponseWriter, r *http.Request, deps Deps, err error, hookErr opErrorWriter) {
+	// RFC 6749 §5.2: a client that used the Authorization header is
+	// answered with the matching challenge.
+	var coded interface{ OAuthCode() string }
+	if _, _, basic := r.BasicAuth(); basic && errors.As(err, &coded) && coded.OAuthCode() == endpointsupport.ErrInvalidClient {
+		w.Header().Set("WWW-Authenticate", endpointsupport.BasicChallenge)
+	}
+	staged := httpx.NewBufferedWriter(http.StatusOK)
+	hookErr.WriteOAuthError(staged)
+	var faulty interface{ InternalFault() error }
+	if staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil {
+		reportTokenFault(r.Context(), deps, auditevent.StageCustomGrant, err)
+	}
+	_ = staged.Commit(w)
 }
 
 // opErrorWriter is the structural interface a handler-supplied

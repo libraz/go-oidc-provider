@@ -9,15 +9,14 @@ import (
 	"testing"
 )
 
-// TestDispatch_ScopeToken pins that a scope entry is one scope-token (RFC 6749
-// §3.3) on both sides of the handler, and that a stored entry which is none
-// leaves the client's other scopes usable.
-func TestDispatch_ScopeToken(t *testing.T) {
+// TestDispatch_ScopeEntry pins that every scope entry a handler returns reaches
+// the client as one scope, and that a client keeps the scopes its record holds.
+func TestDispatch_ScopeEntry(t *testing.T) {
 	t.Parallel()
 
 	const grant = "urn:example:grant-type:scoped"
 	client := newClient(grant)
-	client.Scopes = []string{"read", "a b", "日本"}
+	client.Scopes = []string{"read", "a b", "日本", ""}
 	for name, tc := range map[string]struct {
 		request string
 		respond func(Request) []string
@@ -25,13 +24,19 @@ func TestDispatch_ScopeToken(t *testing.T) {
 		scope   []string
 	}{
 		"handler grants what the client holds": {
-			respond: func(r Request) []string { return r.Client.Scopes }, scope: []string{"read"},
+			respond: func(r Request) []string { return r.Client.Scopes }, scope: []string{"read", "日本"},
 		},
 		"handler grants an entry with a space": {
 			respond: func(Request) []string { return []string{"read", "a b"} }, want: ErrScopeUnusable,
 		},
-		"request names a scope outside ASCII": {
-			request: "read 日本", respond: func(r Request) []string { return r.RequestedScope }, want: ErrRequestScopeMalformed,
+		"handler grants an empty entry": {
+			respond: func(Request) []string { return []string{""} }, want: ErrScopeUnusable,
+		},
+		"request names a held scope outside ASCII": {
+			request: "日本", respond: func(r Request) []string { return r.RequestedScope }, scope: []string{"日本"},
+		},
+		"request names one the client does not hold": {
+			request: "é", respond: func(r Request) []string { return r.RequestedScope }, want: ErrScopeNotAllowed,
 		},
 		"request names a token": {
 			request: "read", respond: func(r Request) []string { return r.RequestedScope }, scope: []string{"read"},

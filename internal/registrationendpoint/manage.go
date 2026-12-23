@@ -17,7 +17,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
-	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -50,6 +49,7 @@ func (d *Deps) updatePolicy(existing *store.Client, metadata *ClientMetadata) pr
 	policy := d.profilePolicy()
 	stored := staticClientToMetadata(*existing)
 	policy.stored = &stored
+	policy.storedScopes = existing.Scopes
 	policy.sectorKept = keepsPairwiseSector(existing, *metadata)
 	if keepsJWKS(existing, *metadata) {
 		policy.jwksKept = true
@@ -290,7 +290,7 @@ func applyMetadataToClient(existing *store.Client, m ClientMetadata, secretHash 
 	updated.RedirectURIs = slices.Clone(m.RedirectURIs)
 	updated.GrantTypes = slices.Clone(m.GrantTypes)
 	updated.ResponseTypes = slices.Clone(m.ResponseTypes)
-	updated.Scopes = oidcscope.Parse(m.Scope)
+	updated.Scopes = scopeNames(m.Scope, existing.Scopes)
 	updated.TokenEndpointAuthMethod = m.TokenEndpointAuthMethod
 	updated.TokenEndpointAuthSigningAlg = m.TokenEndpointAuthSigningAlg
 	updated.TLSClientAuthSubjectDN = m.TLSClientAuthSubjectDN
