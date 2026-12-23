@@ -484,6 +484,11 @@ func validateIssuerCanonicalForm(raw string, u *url.URL) error {
 	if u.Host != strings.ToLower(u.Host) {
 		return fmt.Errorf("%w: host must be lowercase", ErrIssuerInvalid)
 	}
+	// The router matches decoded paths, so nothing would answer at the URLs
+	// published under an escaped slash.
+	if strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+		return fmt.Errorf("%w: path must not contain an escaped slash (%%2F)", ErrIssuerInvalid)
+	}
 	if u.Path != "" {
 		// Reject ".." / "." segments and duplicate slashes. These
 		// confuse the issuer concatenation that produces the

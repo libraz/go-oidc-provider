@@ -2,7 +2,6 @@ package op
 
 import (
 	"encoding/hex"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -39,10 +38,11 @@ func (c *config) validateConfiguredRoutePaths() error {
 	if err := validateConfiguredRoutePath("WithMountPrefix", c.mountPrefix, true); err != nil {
 		return err
 	}
-	if p := issuerPath(c.issuer); p != "" {
-		// p is decoded, so a character the issuer escapes is not refused here.
-		if err := validateRoutablePath("WithIssuer path", p, false); err != nil {
-			return err
+	// The issuer's own validation has checked the shape of its path.
+	for _, r := range issuerPath(c.issuer) {
+		if strings.ContainsRune("?#{}%\\", r) || r <= ' ' || r == 0x7f {
+			return newConfigurationError("WithIssuer: issuer "+strconv.Quote(c.issuer)+": path contains "+
+				strconv.QuoteRuneToASCII(r)+", which the OP cannot route, percent-encoded or not", nil)
 		}
 	}
 	for _, endpoint := range c.configuredEndpoints() {
@@ -96,11 +96,12 @@ func (c *config) configuredEndpoints() []configuredEndpoint {
 }
 
 // validateConfiguredRoutePath checks a path an option supplies. The OP
-// publishes the path as written, so on top of [validateRoutablePath] it
-// admits only what a URL path carries without escaping.
+// publishes the path as written, so it admits only what a URL path carries
+// without escaping, which leaves out net/http wildcards too.
 func validateConfiguredRoutePath(name, value string, allowRoot bool) error {
-	if err := validateRoutablePath(name, value, allowRoot); err != nil {
-		return err
+	if !strings.HasPrefix(value, "/") || (!allowRoot && value == "/") || path.Clean(value) != value {
+		return newConfigurationError(name+" must start with \"/\" and have no trailing slash and no empty, "+
+			"\".\" or \"..\" segment", nil)
 	}
 	for _, r := range value {
 		if r != '/' && !isPathSegmentChar(r) {
@@ -129,29 +130,6 @@ func escapePath(p string) string {
 		}
 	}
 	return b.String()
-}
-
-// validateRoutablePath checks that net/http routes value to one endpoint.
-func validateRoutablePath(name, value string, allowRoot bool) error {
-	description := name + " must be a clean absolute path without query, fragment, wildcard, or percent-encoding"
-	if value == "" || !strings.HasPrefix(value, "/") {
-		return newConfigurationError(description, nil)
-	}
-	if (!allowRoot && value == "/") ||
-		strings.ContainsAny(value, "?#{}%\\") ||
-		path.Clean(value) != value {
-		return newConfigurationError(description, nil)
-	}
-	for _, r := range value {
-		if r <= ' ' || r == 0x7f {
-			return newConfigurationError(description, nil)
-		}
-	}
-	u, err := url.ParseRequestURI(value)
-	if err != nil || u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" {
-		return newConfigurationError(description, err)
-	}
-	return nil
 }
 
 // interactionRouteReservations is the browser-facing login surface the
