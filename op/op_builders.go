@@ -1160,9 +1160,11 @@ func buildDiscoveryInput(cfg *config, scopes *scoperegistry.Registry, locales *i
 //
 // It is invoked when a subject leaves the OP, not when a grant is
 // created: the grant and the authorization code record the OP-internal
-// subject verbatim, and token issuance, /userinfo, introspection,
-// end-session and back-channel logout each project it again as they
-// answer. Keeping the recorded value unprojected is what lets
+// subject verbatim, and token issuance, introspection of a refresh token,
+// end-session and back-channel logout each project it as they answer.
+// /userinfo and introspection of an access token answer with the "sub"
+// the token was issued with; only a stored token record without that
+// value is projected. Keeping the recorded value unprojected is what lets
 // prompt=none and silent renewal look a grant up by (subject,
 // client_id); it also means the generator runs once per releasing
 // request rather than once per grant.

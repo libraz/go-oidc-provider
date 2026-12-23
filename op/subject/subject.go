@@ -27,13 +27,12 @@ func (s Subject) IsZero() bool { return s == "" }
 // Generate twice with identical [GeneratorInput] MUST return the same
 // [Subject].
 //
-// Determinism is load-bearing rather than an optimisation, because the
-// library does not persist the projected value. A grant records the
-// OP-internal subject, and every surface that releases a "sub" — token
-// issuance, /userinfo, introspection, end-session and back-channel
-// logout — projects that recorded value again through the Generator
-// when it answers. Generate is therefore called on each of those
-// requests, not once when the grant is created: an implementation that
+// Determinism is load-bearing rather than an optimisation. A grant
+// records the OP-internal subject, and Generate is called on each token
+// issuance, introspection of a refresh token, end-session and
+// back-channel logout, not once when the grant is created. /userinfo and
+// introspection of an access token answer with the "sub" the token was
+// issued with, so the two must agree. An implementation that
 // returns a fresh value per call, or that carries a side effect priced
 // as "once per (user, client)", will misbehave. Switching the active
 // Generator after grants have been issued is rejected at construction
