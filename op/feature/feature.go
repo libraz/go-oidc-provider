@@ -36,6 +36,11 @@ const (
 
 	// JAR enables RFC 9101 JWT-Secured Authorization Requests. The
 	// request and request_uri parameters are validated as signed JWTs.
+	//
+	// Clients should set the request object's typ to oauth-authz-req+jwt
+	// and keep their client_id out of sub (RFC 9101 §10.8): an untyped
+	// request object whose sub is the client_id also has the shape of a
+	// client_assertion.
 	JAR
 
 	// JARM enables JWT Secured Authorization Response Mode (OpenID
