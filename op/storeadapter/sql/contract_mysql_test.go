@@ -13,7 +13,9 @@ import (
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/testcontainers/testcontainers-go"
 	mysqlmod "github.com/testcontainers/testcontainers-go/modules/mysql"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -77,12 +79,21 @@ func newMySQLFactoryWithClientFoundRows(t *testing.T, clientFoundRows bool) cont
 // the per-database driver config before it is opened.
 func newMySQLDBFactory(t *testing.T, clientFoundRows bool, opts ...func(*mysqldriver.Config)) func(*testing.T) *databasesql.DB {
 	t.Helper()
+	return newMySQLServerDBFactory(t, mysqlImage, clientFoundRows, opts...)
+}
+
+// newMySQLServerDBFactory is newMySQLDBFactory for another server image.
+func newMySQLServerDBFactory(t *testing.T, image string, clientFoundRows bool, opts ...func(*mysqldriver.Config)) func(*testing.T) *databasesql.DB {
+	t.Helper()
 	ctx := context.Background()
 
-	ctr, err := mysqlmod.Run(ctx, mysqlImage,
+	ctr, err := mysqlmod.Run(ctx, image,
 		mysqlmod.WithUsername("root"),
 		mysqlmod.WithPassword("oidcpw"),
 		mysqlmod.WithDatabase("oidc_admin"),
+		// Servers side by side can use up the host's fs.aio-max-nr, and the next one exits.
+		testcontainers.WithCmdArgs("--innodb-use-native-aio=OFF"),
+		testcontainers.WithWaitStrategy(wait.ForLog("port: 3306  ")),
 	)
 	container.Require(t, "mysql", err)
 	t.Cleanup(func() {

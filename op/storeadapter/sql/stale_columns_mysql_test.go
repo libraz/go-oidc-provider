@@ -30,6 +30,8 @@ func TestMySQL_SchemaCheckSeesUnappliedColumnChanges(t *testing.T) {
 			{s.OpaqueAccessTokens(), []string{"column acr of oidc_opaque_access_tokens holds 64"}},
 			{s.Grants(), []string{"column acr of oidc_grants holds 64"}},
 			{s.Sessions(), []string{"column acr of oidc_sessions holds 64"}},
+			{s.DeviceCodes(), []string{"column deny_reason of oidc_device_codes holds 64"}},
+			{s.CIBARequests(), []string{"column deny_reason of oidc_ciba_requests holds 64"}},
 			{s.Users(), []string{"column username of oidc_users has collation utf8mb4_bin, not utf8mb4_0900_bin"}},
 		} {
 			v, ok := c.substore.(store.SchemaValidator)
