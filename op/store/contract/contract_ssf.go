@@ -34,6 +34,7 @@ const ssfLease = time.Minute
 //nolint:gochecknoglobals // sub-test table; declared once so the Run* entry point and the coverage check can iterate.
 var ssfCases = []factorCase[SSFBackend]{
 	{"StreamMissing", ssfStreamMissing},
+	{"StreamLookupsMatchVerbatim", ssfStreamLookupsVerbatim},
 	{"StreamCreateGetRoundTrip", ssfStreamRoundTrip},
 	{"StreamCreateRejectsSecondStreamForClient", ssfStreamConflict},
 	{"StreamListActiveSkipsDisabled", ssfStreamListActive},
@@ -95,6 +96,22 @@ func ssfStreamMissing(t *testing.T, b SSFBackend) {
 	if err := b.Streams.Delete(ctx, "missing"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Delete(missing) = %v, want ErrNotFound", err)
 	}
+}
+
+func ssfStreamLookupsVerbatim(t *testing.T, b SSFBackend) {
+	t.Helper()
+	ctx := context.Background()
+	if err := b.Streams.Create(ctx, ssfStream("stream-1", "client-1", store.SSFStreamEnabled)); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	assertOtherSpellingsMissing(t, "Get", "stream-1", func(id string) error {
+		_, err := b.Streams.Get(ctx, id)
+		return err
+	})
+	assertOtherSpellingsMissing(t, "GetByClient", "client-1", func(id string) error {
+		_, err := b.Streams.GetByClient(ctx, id)
+		return err
+	})
 }
 
 func ssfStreamRoundTrip(t *testing.T, b SSFBackend) {
@@ -614,10 +631,12 @@ func ssfAck(t *testing.T, b SSFBackend) {
 	}
 	assertPending(t, b, "stream-a", []string{"a-2"})
 	assertPending(t, b, "stream-b", []string{"b-1"})
-	if err := b.Events.Ack(ctx, "STREAM-A", []string{"a-2"}); err != nil {
-		t.Fatalf("Ack for another stream: %v", err)
+	for _, other := range []string{"STREAM-A", "stream-a "} {
+		if err := b.Events.Ack(ctx, other, []string{"a-2"}); err != nil {
+			t.Fatalf("Ack for stream %q: %v", other, err)
+		}
+		assertPending(t, b, "stream-a", []string{"a-2"})
 	}
-	assertPending(t, b, "stream-a", []string{"a-2"})
 	if err := b.Events.Ack(ctx, "stream-a", nil); err != nil {
 		t.Fatalf("Ack(nil): %v", err)
 	}

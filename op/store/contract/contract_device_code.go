@@ -159,6 +159,12 @@ func deviceCodeUserCodeVerbatim(t *testing.T, f Factory) {
 			t.Fatalf("Save %s: %v", code, err)
 		}
 	}
+	if _, err := dc.FindByUserCode(ctx, "AAAA-000z"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("FindByUserCode in a third case = %v, want ErrNotFound", err)
+	}
+	if _, err := dc.FindByUserCode(ctx, "AAAA-000Z "); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("FindByUserCode with a trailing space = %v, want ErrNotFound", err)
+	}
 	if err := dc.ApproveByUserCode(ctx, "aaaa-000z", "sub", b.Now()); err != nil {
 		t.Fatalf("ApproveByUserCode: %v", err)
 	}

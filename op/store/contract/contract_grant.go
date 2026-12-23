@@ -18,6 +18,7 @@ import (
 var grantCases = []subtest{
 	{"SaveFind", grantSaveFind},
 	{"FindMissing", grantFindMissing},
+	{"LookupsMatchVerbatim", grantLookupsVerbatim},
 	{"FindBySubjectClient", grantFindBySubjectClient},
 	{"FindBySubjectClientMissing", grantFindBySubjectClientMissing},
 	{"ListBySubject", grantListBySubject},
@@ -160,6 +161,27 @@ func grantFindBySubjectClient(t *testing.T, f Factory) {
 	if got.ID != newest.ID {
 		t.Fatalf("FindBySubjectClient returned %q, want the most recent grant %q", got.ID, newest.ID)
 	}
+}
+
+func grantLookupsVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	grants := b.Store.Grants()
+	if err := grants.Save(ctx, newGrant(b.Now(), "g-1", "sub-1", "client-1")); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	assertOtherSpellingsMissing(t, "Find", "g-1", func(id string) error {
+		_, err := grants.Find(ctx, id)
+		return err
+	})
+	assertOtherSpellingsMissing(t, "FindBySubjectClient by subject", "sub-1", func(id string) error {
+		_, err := grants.FindBySubjectClient(ctx, id, "client-1")
+		return err
+	})
+	assertOtherSpellingsMissing(t, "FindBySubjectClient by client", "client-1", func(id string) error {
+		_, err := grants.FindBySubjectClient(ctx, "sub-1", id)
+		return err
+	})
 }
 
 func grantFindBySubjectClientMissing(t *testing.T, f Factory) {

@@ -22,6 +22,7 @@ import (
 //nolint:gochecknoglobals // sub-test table; declared once so [Run] can iterate.
 var sessionCases = []subtest{
 	{"SaveFind", sessionSaveFind},
+	{"FindMatchesVerbatim", sessionFindVerbatim},
 	{"SaveReplacesPastDatedRecord", sessionSaveReplacesWithPastDated},
 	{"Touch", sessionTouch},
 	{"TouchWithUnchangedValues", sessionTouchUnchanged},
@@ -72,6 +73,18 @@ func sessionSaveFind(t *testing.T, f Factory) {
 	if got.ID != "s-1" {
 		t.Fatalf("unexpected session: %+v", got)
 	}
+}
+
+func sessionFindVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	if err := b.Store.Sessions().Save(ctx, newSession(b.Now(), "s-1")); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	assertOtherSpellingsMissing(t, "Find", "s-1", func(id string) error {
+		_, err := b.Store.Sessions().Find(ctx, id)
+		return err
+	})
 }
 
 func sessionTouch(t *testing.T, f Factory) {

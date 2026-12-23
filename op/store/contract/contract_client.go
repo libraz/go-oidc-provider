@@ -66,6 +66,7 @@ func requireStaticClientReconciler(t *testing.T, s store.Store) store.StaticClie
 var clientStoreCases = []subtest{
 	{"RoundTrip", clientRoundTrip},
 	{"Missing", clientMissing},
+	{"LookupMatchesVerbatim", clientLookupVerbatim},
 }
 
 func clientRoundTrip(t *testing.T, f Factory) {
@@ -96,6 +97,18 @@ func clientMissing(t *testing.T, f Factory) {
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("GetClient missing: want ErrNotFound, got %v", err)
 	}
+}
+
+func clientLookupVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	if err := requireRegistry(t, b.Store).RegisterClient(ctx, &store.Client{ID: "client-1"}); err != nil {
+		t.Fatalf("RegisterClient: %v", err)
+	}
+	assertOtherSpellingsMissing(t, "GetClient", "client-1", func(id string) error {
+		_, err := b.Store.Clients().GetClient(ctx, id)
+		return err
+	})
 }
 
 //nolint:gochecknoglobals // sub-test table; declared once so [Run] can iterate.
