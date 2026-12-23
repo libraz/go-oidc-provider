@@ -231,8 +231,8 @@ func (c *config) mtlsClientAuthEnabled() bool {
 }
 
 // clientSigningAlgs returns the JWS alg set the active profiles admit on
-// client-signed input (client assertions, request objects, CIBA signed
-// requests), or nil when no profile narrows the library allow-list. It
+// signed input (client assertions, request objects, CIBA signed requests,
+// jwt-bearer assertions), or nil when no profile narrows the library allow-list. It
 // is the single source every verifier, the discovery advertisement and
 // the registration validator read, so the three cannot disagree.
 func (c *config) clientSigningAlgs() []string {

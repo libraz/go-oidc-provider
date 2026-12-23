@@ -335,10 +335,10 @@ func AllowedClientAuthMethods(p Profile) []string {
 }
 
 // AllowedClientSigningAlgs returns the JWS "alg" values the profile
-// admits on client-signed input the OP verifies: private_key_jwt client
-// assertions, JAR / PAR request objects, and CIBA signed authentication
-// requests. The same set bounds what discovery advertises for those
-// surfaces and what dynamic registration accepts for
+// admits on input the OP verifies: private_key_jwt client assertions,
+// JAR / PAR request objects, CIBA signed authentication requests, and the
+// assertions trusted issuers sign for the jwt-bearer grant. The same set
+// bounds what discovery advertises for the client-signed surfaces and what dynamic registration accepts for
 // token_endpoint_auth_signing_alg and request_object_signing_alg.
 //
 // The FAPI family returns PS256, ES256 and EdDSA (FAPI 2.0 Security

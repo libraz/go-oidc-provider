@@ -766,6 +766,7 @@ func buildJWTBearerDeps(cfg *config) (jwtBearerDeps, error) {
 		Clock:            cfg.clock,
 		OPIssuer:         cfg.issuer,
 		TokenEndpointURL: absoluteEndpointURL(cfg, cfg.endpoints.Token),
+		AllowedAlgs:      cfg.clientSigningJOSEAlgs(),
 	})
 	if err != nil {
 		return jwtBearerDeps{}, newConfigurationError("jwt-bearer assertion verifier construction failed", err)
