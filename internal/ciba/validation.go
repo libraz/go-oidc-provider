@@ -1,6 +1,7 @@
 package ciba
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -111,7 +112,8 @@ func ExpiryFromSeconds(seconds int64, upper time.Duration) time.Duration {
 	if seconds == 0 {
 		return 0
 	}
-	d := time.Duration(seconds) * time.Second
+	// Saturate: the product wraps past the range of time.Duration.
+	d := time.Duration(min(seconds, math.MaxInt64/int64(time.Second))) * time.Second
 	if upper > 0 && d > upper {
 		return upper
 	}

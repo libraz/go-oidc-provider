@@ -2,6 +2,7 @@ package ciba_test
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +248,14 @@ func TestExpiryFromSeconds(t *testing.T) {
 	}
 	if got := ciba.ExpiryFromSeconds(300, 0); got != 300*time.Second {
 		t.Errorf("no upper = %v, want 300s", got)
+	}
+	// Past the range of time.Duration the product would wrap.
+	for _, seconds := range []int64{math.MaxInt64/int64(time.Second) + 1, math.MaxInt64} {
+		if got := ciba.ExpiryFromSeconds(seconds, time.Minute); got != time.Minute {
+			t.Errorf("%d seconds with upper = %v, want clamp to 1m", seconds, got)
+		}
+		if got := ciba.ExpiryFromSeconds(seconds, 0); got <= 300*time.Second {
+			t.Errorf("%d seconds without upper = %v, want a saturated lifetime", seconds, got)
+		}
 	}
 }
