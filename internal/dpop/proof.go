@@ -1,7 +1,6 @@
 package dpop
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
-	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
@@ -50,33 +48,31 @@ func SupportedProofAlgs() []string {
 // Without that config the field is parsed but unread, so a proof
 // minted with a nonce claim still round-trips.
 type proofClaims struct {
-	JTI      string    `json:"jti"`
-	HTM      string    `json:"htm"`
-	HTU      string    `json:"htu"`
-	IssuedAt proofTime `json:"iat"`
-	ATH      string    `json:"ath,omitempty"`
-	Nonce    string    `json:"nonce,omitempty"`
+	JTI      string
+	HTM      string
+	HTU      string
+	IssuedAt int64
+	ATH      string
+	Nonce    string
 }
 
-// proofTime is a NumericDate in whole seconds; the wire form may carry a
-// fraction (RFC 7519 §2), which the acceptance window does not need.
-type proofTime int64
-
-// UnmarshalJSON implements [json.Unmarshaler].
-func (t *proofTime) UnmarshalJSON(raw []byte) error {
+// proofIssuedAt reads iat in whole seconds, 0 when absent; the wire form
+// may carry a fraction (RFC 7519 §2) the acceptance window does not need.
+func proofIssuedAt(claims jose.Claims) (int64, error) {
+	if !claims.Has("iat") {
+		return 0, nil
+	}
 	// An integer keeps its value whatever its size: the acceptance window
 	// is what refuses one far from now.
-	if err := json.Unmarshal(raw, (*int64)(t)); err == nil {
-		return nil
+	var sec int64
+	if err := json.Unmarshal(claims["iat"], &sec); err == nil {
+		return sec, nil
 	}
-	at, present, err := clientauth.ParseNumericDate(raw)
+	at, _, err := claims.Time("iat")
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if present {
-		*t = proofTime(at.Unix())
-	}
-	return nil
+	return at.Unix(), nil
 }
 
 // parsedProof is the internal projection of a successfully-parsed proof
@@ -167,9 +163,20 @@ func assertProofTyp(sig josev4.Signature) error {
 // RFC 9449 §4.2 allows extension members so the decoder tolerates them
 // silently: the package only projects the claims it acts on.
 func decodeProofClaims(payload []byte) (proofClaims, error) {
-	var c proofClaims
-	if err := json.NewDecoder(bytes.NewReader(payload)).Decode(&c); err != nil {
+	claims, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return proofClaims{}, fmt.Errorf("%w: decode payload: %w", ErrProofMalformed, err)
+	}
+	var c proofClaims
+	for name, dst := range map[string]*string{
+		"jti": &c.JTI, "htm": &c.HTM, "htu": &c.HTU, "ath": &c.ATH, "nonce": &c.Nonce,
+	} {
+		if *dst, _, err = claims.String(name); err != nil {
+			return proofClaims{}, fmt.Errorf("%w: %w", ErrProofMalformed, err)
+		}
+	}
+	if c.IssuedAt, err = proofIssuedAt(claims); err != nil {
+		return proofClaims{}, fmt.Errorf("%w: %w", ErrProofMalformed, err)
 	}
 	if c.JTI == "" {
 		return proofClaims{}, ErrProofMissingJTI

@@ -12,9 +12,8 @@ import (
 )
 
 // TestVerify_RejectsNonObjectPayloads pins that a correctly signed proof
-// whose payload is not a JSON object is rejected: a malformed-proof error
-// for non-objects, and the missing-jti error for JSON null (which decodes to
-// an empty claim bag).
+// whose payload is not a JSON object, JSON null included, is rejected as
+// malformed.
 //
 // Tracks: CVE-2026-107723 (fast-jwt — claim validation silently skipped when
 // the payload was a JSON array)
@@ -29,7 +28,7 @@ func TestVerify_RejectsNonObjectPayloads(t *testing.T) {
 		want    error
 	}{
 		"array":  {`[]`, dpop.ErrProofMalformed},
-		"null":   {`null`, dpop.ErrProofMissingJTI},
+		"null":   {`null`, dpop.ErrProofMalformed},
 		"string": {`"s"`, dpop.ErrProofMalformed},
 		"number": {`1`, dpop.ErrProofMalformed},
 	} {
