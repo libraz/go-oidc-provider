@@ -2,6 +2,7 @@ package registrationendpoint
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/weburi"
 )
@@ -11,7 +12,7 @@ func (m *ClientMetadata) uriMembers() []listMember {
 	return []listMember{
 		{memberRedirectURIs, m.RedirectURIs},
 		{"post_logout_redirect_uris", m.PostLogoutRedirectURIs},
-		{"request_uris", m.RequestURIs},
+		{memberRequestURIs, m.RequestURIs},
 		{"client_uri", []string{m.ClientURI}},
 		{"logo_uri", []string{m.LogoURI}},
 		{"policy_uri", []string{m.PolicyURI}},
@@ -23,10 +24,14 @@ func (m *ClientMetadata) uriMembers() []listMember {
 	}
 }
 
-const memberRedirectURIs = "redirect_uris"
+const (
+	memberRedirectURIs = "redirect_uris"
+	memberRequestURIs  = "request_uris"
+)
 
-// validateURISyntax holds every URI member to [weburi.Problem]. A URI the
-// member already stores passes.
+// validateURISyntax holds every URI member to [weburi.Problem], and a
+// request_uris fragment, which carries a hash, to one that is not empty. A URI
+// the member already stores passes.
 func validateURISyntax(m ClientMetadata, stored *ClientMetadata) error {
 	if stored == nil {
 		stored = &ClientMetadata{}
@@ -35,6 +40,9 @@ func validateURISyntax(m ClientMetadata, stored *ClientMetadata) error {
 	for i, member := range m.uriMembers() {
 		for _, raw := range member.values {
 			problem := weburi.Problem(raw)
+			if problem == "" && member.name == memberRequestURIs && emptyFragment(raw) {
+				problem = "must not end in an empty fragment"
+			}
 			if problem == "" || slices.Contains(kept[i].values, raw) {
 				continue
 			}
@@ -45,4 +53,9 @@ func validateURISyntax(m ClientMetadata, stored *ClientMetadata) error {
 		}
 	}
 	return nil
+}
+
+func emptyFragment(raw string) bool {
+	_, fragment, found := strings.Cut(raw, "#")
+	return found && fragment == ""
 }

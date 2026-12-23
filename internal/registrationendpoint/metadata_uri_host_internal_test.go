@@ -154,6 +154,24 @@ func TestValidatePolicy_URIMemberSyntax(t *testing.T) {
 	}
 }
 
+// TestRequestURIs_EmptyFragment keeps a stored value usable while refusing it
+// from a client that sends it for the first time.
+func TestRequestURIs_EmptyFragment(t *testing.T) {
+	t.Parallel()
+
+	m := ClientMetadata{
+		RedirectURIs: []string{"https://rp.example.com/cb"}, JWKsURI: "https://rp.example.com/jwks",
+		RequestURIs: []string{"https://rp.example.com/r.jwt#"},
+	}
+	var ve *validationError
+	if err := policyErrorFor(m, nil); !errors.As(err, &ve) || ve.description != "request_uris must not end in an empty fragment" {
+		t.Errorf("new value: error = %v", err)
+	}
+	if err := policyErrorFor(m, &m); err != nil {
+		t.Errorf("as stored: %v", err)
+	}
+}
+
 // TestParseClientMetadata_RefusesNonUnicode keeps a value from being stored
 // with a replacement character the client never sent.
 func TestParseClientMetadata_RefusesNonUnicode(t *testing.T) {
