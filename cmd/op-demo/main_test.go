@@ -317,7 +317,7 @@ func TestBuildOptions_SigningAlgRS256(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := baseTestConfig("127.0.0.1:0")
+	cfg := baseTestConfig("127.0.0.1:9090") // the issuer only; nothing listens.
 	cfg.signingAlg = algRS256
 
 	priv, err := generateSigningKey(cfg.signingAlg)
