@@ -3,6 +3,7 @@ package op
 import (
 	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/protectedresource"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -28,11 +29,13 @@ type ProtectedResource struct {
 	ScopesSupported []string
 
 	// BearerMethodsSupported lists the RFC 6750 methods the resource
-	// accepts ("header", "body", "query"). Empty omits the field.
+	// accepts ("header", "body", "query"); [New] rejects any other
+	// value. Empty omits the field.
 	BearerMethodsSupported []string
 
 	// ResourceSigningAlgValuesSupported lists the JWS alg values the
 	// resource uses to sign resource responses, when it signs them.
+	// RFC 9728 §2 forbids "none"; [New] rejects it and an empty value.
 	ResourceSigningAlgValuesSupported []string
 
 	// JWKSURI is the resource's JWK Set URL, when it publishes one.
@@ -113,6 +116,23 @@ func checkProtectedResource(at string, r ProtectedResource) error {
 	if _, err := protectedresource.MetadataPath(r.Resource); err != nil {
 		return newConfigurationError(at+": resource "+strconv.Quote(r.Resource)+
 			" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
+	}
+	return checkResourceLists(at, r)
+}
+
+// checkResourceLists refuses a value the resource's metadata may not list.
+func checkResourceLists(at string, r ProtectedResource) error {
+	for i, method := range r.BearerMethodsSupported {
+		if method != "header" && method != "body" && method != "query" {
+			return newConfigurationError(at+".BearerMethodsSupported["+strconv.Itoa(i)+"]: "+strconv.Quote(method)+
+				" must be header, body or query (RFC 9728 section 2)", nil)
+		}
+	}
+	for i, alg := range r.ResourceSigningAlgValuesSupported {
+		if alg == "" || alg == "none" || !identifier.Text(alg) {
+			return newConfigurationError(at+".ResourceSigningAlgValuesSupported["+strconv.Itoa(i)+"]: "+strconv.Quote(alg)+
+				" must name a JWS algorithm other than none (RFC 9728 section 2)", nil)
+		}
 	}
 	for i, scope := range r.ScopesSupported {
 		if !oidcscope.IsToken(scope) {

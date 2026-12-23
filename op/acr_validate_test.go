@@ -113,7 +113,7 @@ func TestValidateACRAdvertisement(t *testing.T) {
 				op.WithACRPolicy(stubACRPolicy{}),
 				op.WithACRValuesSupported("urn:\xff"),
 			},
-			wantError: "WithACRValuesSupported: value",
+			wantError: "WithACRValuesSupported[0]",
 		},
 	}
 	for _, tc := range tests {

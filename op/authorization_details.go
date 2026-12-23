@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -63,7 +64,7 @@ type AuthorizationDetailType struct {
 //
 // Validation:
 //   - At least one [AuthorizationDetailType] is required.
-//   - Each Type MUST be non-empty; each Validate MUST be non-nil.
+//   - Each Type MUST be non-empty, valid UTF-8 and free of NUL bytes; each Validate MUST be non-nil.
 //   - Duplicate Type values are rejected; the cross-call check runs
 //     against the live config so repeated calls and a single variadic
 //     call behave identically.
@@ -84,6 +85,10 @@ func WithAuthorizationDetailTypes(types ...AuthorizationDetailType) Option {
 		for i, dt := range types {
 			if dt.Type == "" {
 				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Type must not be empty", nil)
+			}
+			if !identifier.Text(dt.Type) {
+				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Type "+strconv.Quote(dt.Type)+
+					" must be valid UTF-8 without a NUL byte", nil)
 			}
 			if dt.Validate == nil {
 				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Validate must not be nil for type "+strconv.Quote(dt.Type), nil)

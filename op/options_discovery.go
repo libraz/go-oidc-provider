@@ -6,8 +6,12 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/libraz/go-oidc-provider/internal/discovery"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/profile"
 )
@@ -41,13 +45,20 @@ import (
 // Passing a nil or empty slice records the empty list (the discovery
 // document still omits the field — the omitempty JSON tag covers
 // both cases) so the option doubles as an "explicitly no claims"
-// declaration when an embedder needs that posture.
+// declaration when an embedder needs that posture. A name that is empty, or
+// that no request can carry (a NUL byte, invalid UTF-8), is rejected.
 //
 // Stable since v1.0.
 func WithClaimsSupported(claims ...string) Option {
 	return optionFunc(func(c *config) error {
 		if err := c.claimOnce("WithClaimsSupported"); err != nil {
 			return err
+		}
+		for i, name := range claims {
+			if name == "" || !identifier.Text(name) {
+				return newConfigurationError("WithClaimsSupported["+strconv.Itoa(i)+"]: "+strconv.Quote(name)+
+					" must be a non-empty claim name in valid UTF-8 without a NUL byte", nil)
+			}
 		}
 		c.claimsSupported = slices.Clone(claims)
 		if c.claimsSupported == nil {
@@ -84,9 +95,11 @@ func WithClaimsSupported(claims ...string) Option {
 // tag, but the option-was-set signal is preserved. Each value MUST be
 // non-empty; an empty-string entry is rejected at construction time
 // because OIDC Discovery 1.0 §3 leaves the value format open but an
-// empty class reference cannot be matched against a request. A value over
-// 255 characters, or with a NUL byte or invalid UTF-8, is rejected by
-// [New]: it could be advertised but never recorded.
+// empty class reference cannot be matched against a request. A value
+// with white space, a control character or invalid UTF-8 is rejected too:
+// the acr_values parameter separates its values by white space, so no
+// client could request it there. [New] rejects a value over 255
+// characters: it could be advertised but never recorded.
 //
 // Stable since v1.0.
 func WithACRValuesSupported(values ...string) Option {
@@ -97,6 +110,10 @@ func WithACRValuesSupported(values ...string) Option {
 		for i, v := range values {
 			if v == "" {
 				return newConfigurationError("WithACRValuesSupported received an empty value at index "+strconv.Itoa(i), nil)
+			}
+			if strings.ContainsFunc(v, unicode.IsSpace) || !httpx.WellFormedParameter("acr_values", v) {
+				return newConfigurationError("WithACRValuesSupported["+strconv.Itoa(i)+"]: "+strconv.Quote(v)+
+					" must be valid UTF-8 without white space and control characters; acr_values separates its values by white space", nil)
 			}
 		}
 		c.acrValuesSupported = slices.Clone(values)

@@ -3,7 +3,9 @@ package op
 import (
 	"errors"
 	"math"
+	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/grant"
 )
@@ -133,6 +135,10 @@ func validateCustomGrantIdentity(g CustomGrantHandler) (string, error) {
 	name := g.Name()
 	if name == "" {
 		return "", ErrCustomGrantNameEmpty
+	}
+	if !httpx.WellFormedParameter("grant_type", name) {
+		return "", newConfigurationError("WithCustomGrant: CustomGrantHandler.Name "+strconv.Quote(name)+
+			" must be valid UTF-8 without control characters; no grant_type parameter can carry it", nil)
 	}
 	if _, builtin := builtinGrantTypeWires[name]; builtin {
 		return "", ErrCustomGrantBuiltinCollision
