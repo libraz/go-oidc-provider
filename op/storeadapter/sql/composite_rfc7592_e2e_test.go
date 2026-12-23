@@ -64,7 +64,7 @@ func TestCompositeRFC7592Delete_CascadesSQLAccessTokens(t *testing.T) {
 		AccessTokens:             routed.AccessTokens(),
 		OpaqueAccessTokens:       routed.OpaqueAccessTokens(),
 	})
-	req := httptest.NewRequest(http.MethodDelete, "/register/"+clientID, nil)
+	req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/register/"+clientID, nil)
 	req.Header.Set("Authorization", "Bearer "+rat)
 	resp := httptest.NewRecorder()
 	h.ServeHTTP(resp, req)
