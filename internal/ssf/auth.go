@@ -6,11 +6,11 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 )
 
@@ -115,8 +115,8 @@ func authChallenge(w http.ResponseWriter, status int, scheme, code, desc, scope 
 // errMgmtBodyTooLarge reports a request body past [mgmtMaxBody].
 var errMgmtBodyTooLarge = errors.New("ssf: request body too large")
 
-// mgmtReadBody reads the bounded request body and refuses one that is not
-// UTF-8. An empty body is returned as nil without error.
+// mgmtReadBody reads the bounded request body and refuses one with a
+// string that is not Unicode. An empty body is returned as nil without error.
 func mgmtReadBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.Body == nil {
 		return nil, nil
@@ -130,10 +130,10 @@ func mgmtReadBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 		}
 		return nil, err
 	}
-	// RFC 8259 §8.1. Decoding would turn each such byte into a replacement
-	// character of three bytes.
-	if !utf8.Valid(b) {
-		return nil, mgmtBadRequest("request body must be valid UTF-8")
+	// Decoding would turn each such byte or escape into a replacement character
+	// of three bytes.
+	if !jsontext.IsUnicode(b) {
+		return nil, mgmtBadRequest("request body must be valid UTF-8 without an unpaired surrogate escape")
 	}
 	return b, nil
 }
