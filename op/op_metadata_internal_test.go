@@ -17,7 +17,7 @@ func TestFromInternalMetadata_ProjectsEveryMember(t *testing.T) {
 	src := reflect.ValueOf(&in).Elem()
 	for i := range src.NumField() {
 		name, field := src.Type().Field(i).Name, src.Field(i)
-		switch field.Kind() { //nolint:exhaustive // the default fails on a kind the struct gains.
+		switch field.Kind() {
 		case reflect.String:
 			field.SetString(name)
 		case reflect.Bool:
