@@ -605,6 +605,8 @@ func TestRequest_Validate_DuplicateResourceParametersRejected(t *testing.T) {
 //     via `..;/` in the OIDC auth endpoint).
 //   - CVE-2026-7504 (another OP; wildcard redirect URI parser confusion
 //     through multiple `@` bytes in the userinfo / authority segment).
+//   - CVE-2026-137431 (another OP; redirect_uri carrying its own "code"
+//     response parameter).
 //   - RFC 6749 §3.1.2.3 / RFC 9700 §4.1 which mandate "complete client
 //     redirection URI matching" for non-loopback URIs.
 func TestRequest_Validate_RedirectURIAttackVariants(t *testing.T) {
@@ -625,6 +627,8 @@ func TestRequest_Validate_RedirectURIAttackVariants(t *testing.T) {
 		{"trailing_slash", "https://rp.example.com/cb/"},
 		{"fragment_appended", "https://rp.example.com/cb#frag"},
 		{"query_appended", "https://rp.example.com/cb?evil=1"},
+		{"response_parameter_appended", "https://rp.example.com/cb?code=x"},
+		{"response_parameter_after_double_question_mark", "https://rp.example.com/cb??code=x"},
 		{"path_case_variant", "https://rp.example.com/CB"},
 		{"path_case_variant_mixed", "https://rp.example.com/Cb"},
 		{"path_double_slash", "https://rp.example.com//cb"},
