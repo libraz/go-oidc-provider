@@ -37,27 +37,6 @@ ALLOWED_LICENSES=(
   MPL-2.0
 )
 
-# Classifications the scanner cannot make, resolved by reading the module's
-# own license file.
-#
-# go-licenses reports a license only when the classifier clears its
-# confidence threshold, so a module that restates permissive terms in its
-# own words instead of copying the canonical text comes back as `Unknown`.
-# Lowering the threshold would weaken every other row, so the classification
-# is pinned per module instead. An override still has to name a license the
-# allowlist accepts — it corrects what the scanner could not read, it does
-# not grant an exemption.
-#
-# Fields are `<module path>|<SPDX id>|<source URL>`. The URL is the module's
-# license page rather than a tag-pinned blob, because the scanner supplies no
-# URL for these rows and a hand-written tag would go stale at the next bump.
-LICENSE_OVERRIDES=(
-  # modernc.org/mathutil ships a three-clause BSD license (retain the notice
-  # in source, reproduce it in binary form, no endorsement) rewritten in the
-  # authors' own wording.
-  'modernc.org/mathutil|BSD-3-Clause|https://pkg.go.dev/modernc.org/mathutil?tab=licenses'
-)
-
 # The repository's own modules, as a line anchor for the report. The storage
 # adapters ship no license file of their own — the root LICENSE states the
 # terms for every module in the tree — so the scanner cannot classify them,
@@ -83,24 +62,6 @@ is_allowed_license() {
   return 1
 }
 
-# apply_overrides writes a go-licenses report to stdout with each overridden
-# module's license and source replaced.
-apply_overrides() {
-  local report="$1" mod link lic entry key spdx url
-  while IFS=, read -r mod link lic || [ -n "$mod" ]; do
-    [ -z "$mod" ] && continue
-    for entry in "${LICENSE_OVERRIDES[@]}"; do
-      IFS='|' read -r key spdx url <<< "$entry"
-      if [ "$mod" = "$key" ]; then
-        link="$url"
-        lic="$spdx"
-        break
-      fi
-    done
-    printf '%s,%s,%s\n' "$mod" "$link" "$lic"
-  done < "$report"
-}
-
 # check_report measures every row of a go-licenses report against the
 # allowlist and reports failure if any row is left unaccounted for.
 #
@@ -121,32 +82,24 @@ check_report() {
   return "$rejected"
 }
 
-# gate_report resolves the overrides into a report in place, then fails the
-# run unless every dependency it lists is positively allowed.
+# gate_report fails the run unless every dependency a report lists is
+# positively allowed.
 gate_report() {
-  local report="$1" resolved
-  resolved="$(mktemp)"
-  apply_overrides "$report" > "$resolved"
-  mv "$resolved" "$report"
-  if ! check_report "$report"; then
+  if ! check_report "$1"; then
     die "dependency license is not on the project allowlist (see above)"
   fi
   log "All dependencies pass the license allowlist."
 }
 
 # `--check <report>` runs the classification half of this script over an
-# existing go-licenses report: overrides are applied, every row is measured
-# against the allowlist, and nothing is scanned or rewritten. Collecting the
-# report needs the full module graph and a network fetch; deciding on it
-# needs neither. Without this split the gate could only ever be exercised by
+# existing go-licenses report: every row is measured against the allowlist, and
+# nothing is scanned or rewritten. Collecting the report needs the full module
+# graph and a network fetch; deciding on it needs neither. Without this split the gate could only ever be exercised by
 # the run it guards, which is to say never against an input that must fail.
 if [ "${1:-}" = "--check" ]; then
   [ "$#" -eq 2 ] || die "usage: licenses.sh --check <go-licenses.csv>"
   [ -f "$2" ] || die "report not found: $2"
-  CHECKED="$(mktemp)"
-  trap 'rm -f "$CHECKED"' EXIT
-  cp "$2" "$CHECKED"
-  gate_report "$CHECKED"
+  gate_report "$2"
   exit 0
 fi
 

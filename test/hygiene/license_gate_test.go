@@ -116,19 +116,6 @@ func TestLicenseGateAcceptsAllowlistedLicenses(t *testing.T) {
 	}
 }
 
-// TestLicenseGateResolvesPinnedClassification covers the escape hatch for a
-// module the scanner cannot classify. Pinning the license by hand is the
-// only way such a module can pass, and the pin has to be visible here:
-// otherwise the row that fails the gate above and the row that ships in the
-// index are the same row, and nothing says which one the project meant.
-func TestLicenseGateResolvesPinnedClassification(t *testing.T) {
-	t.Parallel()
-
-	if out, ok := checkReport(t, "modernc.org/mathutil,Unknown,Unknown\n"); !ok {
-		t.Errorf("gate rejected a module whose license is pinned in the script:\n%s", out)
-	}
-}
-
 // TestThirdPartyIndexIsFullyClassified checks the published artifact rather
 // than the gate. THIRD_PARTY.md is the notice file an embedder reads to
 // discharge their own attribution duty, and a row saying the license is
@@ -160,7 +147,7 @@ func TestThirdPartyIndexIsFullyClassified(t *testing.T) {
 
 	if len(unclassified) > 0 {
 		t.Errorf("%d dependency row(s) in THIRD_PARTY.md carry no license.\n"+
-			"Read the module's own license file and pin the identifier in scripts/licenses.sh, then regenerate.\n\t%s",
+			"The license gate refuses such a row; settle the module's license, then run make licenses.\n\t%s",
 			len(unclassified), strings.Join(unclassified, "\n\t"))
 	}
 }
