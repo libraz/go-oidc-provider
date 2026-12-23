@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -133,6 +134,17 @@ func (r *cibaRig) jwt(t *testing.T, claims map[string]any) string {
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
+// postForm is [http.Client.PostForm] under the test's context.
+func postForm(t *testing.T, client *http.Client, target string, form url.Values) (*http.Response, error) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, target, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return client.Do(req)
+}
+
 // post sends form with a client assertion addressed to the aliased token
 // endpoint, the audience the conformance suite uses once one is published.
 func (r *cibaRig) post(t *testing.T, client *http.Client, target string, form url.Values) (int, map[string]any) {
@@ -142,7 +154,7 @@ func (r *cibaRig) post(t *testing.T, client *http.Client, target string, form ur
 	form.Set("client_assertion", r.jwt(t, map[string]any{
 		"iss": "demo-fapi-ciba", "sub": "demo-fapi-ciba", "aud": r.aliases["token_endpoint"],
 	}))
-	resp, err := client.PostForm(target, form)
+	resp, err := postForm(t, client, target, form)
 	if err != nil {
 		t.Fatalf("POST %s: %v", target, err)
 	}
@@ -207,7 +219,7 @@ func TestMTLSListener_DiscoveryMatchesWhatIsServed(t *testing.T) {
 		if want := origin + c.Path; target != want {
 			t.Errorf("alias %s = %q, want %q", name, target, want)
 		}
-		resp, err := r.holder.PostForm(target, nil)
+		resp, err := postForm(t, r.holder, target, nil)
 		if err != nil {
 			t.Errorf("alias %s: %v", name, err)
 			continue
@@ -218,7 +230,7 @@ func TestMTLSListener_DiscoveryMatchesWhatIsServed(t *testing.T) {
 			t.Errorf("alias %s is advertised but not served", name)
 		}
 	}
-	if resp, err := r.bare.PostForm(r.aliases["token_endpoint"], nil); err == nil {
+	if resp, err := postForm(t, r.bare, r.aliases["token_endpoint"], nil); err == nil {
 		_ = resp.Body.Close()
 		t.Errorf("the alias listener answered a client without a certificate: %d", resp.StatusCode)
 	}

@@ -80,10 +80,18 @@ import (
 //     multiple-call-to-token-endpoint module exercises the slow_down
 //     ladder more times than the default cap (5) permits, locking the
 //     record to access_denied mid-test under the production default.
-//   - op.WithDiscoveryMetadata(MTLSEndpointAliases) — only with
-//     -mtls-listen; see [mtlsEndpointAliases].
+//   - op.WithDiscoveryMetadata — carries MTLSEndpointAliases with
+//     -mtls-listen, nothing without it; see [mtlsEndpointAliases].
 func fapiCIBAOptions(cfg runConfig) ([]op.Option, error) {
-	opts := []op.Option{
+	var metadata op.DiscoveryMetadata
+	if cfg.mtlsListen != "" {
+		aliases, err := mtlsEndpointAliases(cfg)
+		if err != nil {
+			return nil, err
+		}
+		metadata.MTLSEndpointAliases = aliases
+	}
+	return []op.Option{
 		op.WithProfile(profile.FAPICIBA),
 		op.WithFeature(feature.MTLS),
 		op.WithGrants(opgrant.AuthorizationCode, opgrant.CIBA, opgrant.RefreshToken),
@@ -92,15 +100,8 @@ func fapiCIBAOptions(cfg runConfig) ([]op.Option, error) {
 			PollInterval:      time.Second,
 			MaxPollViolations: 50,
 		}),
-	}
-	if cfg.mtlsListen == "" {
-		return opts, nil
-	}
-	aliases, err := mtlsEndpointAliases(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return append(opts, op.WithDiscoveryMetadata(op.DiscoveryMetadata{MTLSEndpointAliases: aliases})), nil
+		op.WithDiscoveryMetadata(metadata),
+	}, nil
 }
 
 // mtlsEndpointAliases names the endpoints a client calls with its

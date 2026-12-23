@@ -281,20 +281,46 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 	}
 	defer closeBackend()
 
-	// Non-CIBA profiles serve the bare provider so the listener layout
-	// is the minimal shape an embedder would copy. Under -profile=fapi-ciba
-	// the OFCS runner needs the /_test/ciba-mode override (see
-	// profile_fapi_ciba_testmode.go) so a thin mux wraps the provider
-	// just for that case. The /_test/ surface is dev-only — production
-	// embedders MUST NOT mount it.
-	var handler http.Handler = provider
-	if isCIBAProfile(cfg.profile) {
-		mux := http.NewServeMux()
-		mux.Handle("/_test/ciba-mode", CIBATestModeHandler())
-		mux.Handle("/", provider)
-		handler = mux
-	}
+	servers := demoServers(cfg, demoHandler(cfg, provider))
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	drained := drainWhenDone(ctx, servers, provider, logger)
 
+	logger.Info("op-demo: listening",
+		"addr", cfg.listen,
+		"issuer", cfg.issuer,
+		"mount", cfg.mount,
+		"client_id", cfg.clientID,
+		"tls", cfg.tlsCert != "",
+		"fapi_tls", isFAPIProfile(cfg.profile),
+		"mtls_addr", cfg.mtlsListen,
+	)
+
+	if err := serveAll(cfg, servers, stop); err != nil {
+		return err
+	}
+	<-drained
+	return nil
+}
+
+// demoHandler serves the bare provider, the minimal shape an embedder would
+// copy. Under -profile=fapi-ciba the OFCS runner also needs the
+// /_test/ciba-mode override (see profile_fapi_ciba_testmode.go), so a thin mux
+// wraps the provider. The /_test/ surface is dev-only — production embedders
+// MUST NOT mount it.
+func demoHandler(cfg runConfig, provider http.Handler) http.Handler {
+	if !isCIBAProfile(cfg.profile) {
+		return provider
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/_test/ciba-mode", CIBATestModeHandler())
+	mux.Handle("/", provider)
+	return mux
+}
+
+// demoServers returns the main server, and the certificate-only one when
+// -mtls-listen is set.
+func demoServers(cfg runConfig, handler http.Handler) []*http.Server {
 	srv := &http.Server{
 		Addr:              cfg.listen,
 		Handler:           handler,
@@ -312,21 +338,24 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		// only needs the leaf for the x5t#S256 thumbprint.
 		srv.TLSConfig.ClientAuth = tls.RequestClientCert
 	}
-
 	servers := []*http.Server{srv}
 	if cfg.mtlsListen != "" {
 		servers = append(servers, mtlsAliasServer(cfg.mtlsListen, handler))
 	}
+	return servers
+}
 
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	idleClosed := make(chan struct{})
+// drainWhenDone shuts the servers and then the provider down once ctx ends.
+// The returned channel closes when that is finished.
+func drainWhenDone(ctx context.Context, servers []*http.Server, provider *op.Provider, logger *slog.Logger) <-chan struct{} {
+	drained := make(chan struct{})
 	// Shutdown deliberately uses a fresh background context: by the
 	// time this goroutine wakes, the parent ctx is already done, so
 	// reusing it would deny the server its drain window. The 5-second
 	// grace is a server drain budget, not a request-scoped deadline.
 	//nolint:gosec // G118: deliberate background ctx — see comment above.
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		logger.Info("op-demo: shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
@@ -339,26 +368,18 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		if err := provider.Shutdown(shutdownCtx); err != nil {
 			logger.Error("op-demo: drain", "err", err)
 		}
-		close(idleClosed)
 	}()
+	return drained
+}
 
-	tlsEnabled := cfg.tlsCert != ""
-	logger.Info("op-demo: listening",
-		"addr", cfg.listen,
-		"issuer", cfg.issuer,
-		"mount", cfg.mount,
-		"client_id", cfg.clientID,
-		"tls", tlsEnabled,
-		"fapi_tls", srv.TLSConfig != nil,
-		"mtls_addr", cfg.mtlsListen,
-	)
-
-	// One listener going down takes the other with it, so discovery never
-	// advertises an address nobody serves.
+// serveAll serves until every server has stopped and reports the ones that
+// did not stop by shutdown. One listener going down calls stop to take the
+// other with it, so discovery never advertises an address nobody serves.
+func serveAll(cfg runConfig, servers []*http.Server, stop context.CancelFunc) error {
 	served := make(chan error, len(servers))
 	for _, s := range servers {
 		go func() {
-			if tlsEnabled {
+			if cfg.tlsCert != "" {
 				served <- s.ListenAndServeTLS(cfg.tlsCert, cfg.tlsKey)
 				return
 			}
@@ -372,11 +393,7 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 			stop()
 		}
 	}
-	if failed != nil {
-		return failed
-	}
-	<-idleClosed
-	return nil
+	return failed
 }
 
 // validateRunConfig rejects listener and issuer combinations that would make
