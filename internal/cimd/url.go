@@ -15,11 +15,11 @@ const maxClientIDBytes = 255
 // validClientIDURL reports whether id satisfies the draft's client_id URL
 // rules as this OP tightens them: https (http only when allowHTTP), an ASCII
 // host, a path other than "/", no dot segments, fragment, userinfo or query,
-// no outer white space, and at most [maxClientIDBytes] bytes. The raw string is inspected rather
-// than a re-serialised form because the id is compared byte-for-byte with the
-// document's client_id.
+// valid UTF-8 without outer white space, and at most [maxClientIDBytes] bytes.
+// The raw string is inspected rather than a re-serialised form because the id
+// is compared byte-for-byte with the document's client_id.
 func validClientIDURL(id string, allowHTTP bool) bool {
-	if id == "" || len(id) > maxClientIDBytes || identifier.HasOuterSpace(id) {
+	if id == "" || len(id) > maxClientIDBytes || !identifier.Acceptable(id) {
 		return false
 	}
 	// "?" and "#" cannot appear unescaped anywhere but as the query and

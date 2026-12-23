@@ -46,6 +46,7 @@ func TestValidClientIDURL(t *testing.T) {
 		{"port without host", "https://:443/a", false, false},
 		{"empty", "", false, false},
 		{"plain client id", "rp-1", false, false},
+		{"invalid UTF-8", "https://example.com/a\xff", false, false},
 		{"leading space", " https://example.com/a", false, false},
 		{"trailing space", "https://example.com/a ", false, false},
 		{"trailing ideographic space", "https://example.com/a\u3000", false, false},
