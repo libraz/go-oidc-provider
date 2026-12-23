@@ -165,31 +165,13 @@ type VerifierConfig struct {
 	// object first.
 	MaxAge time.Duration
 
-	// RequireNbf, when true, rejects request objects whose "nbf"
-	// claim is absent. The flag exists so callers can pin the
-	// FAPI 2.0 Message Signing §5.6 posture explicitly; the
-	// runtime default is also true and is suppressed only by
-	// [VerifierConfig.AllowMissingNbf]. RFC 9101 §6.1 marks "nbf"
-	// optional but every modern signed-request-object flow expects
-	// it.
+	// RequireNbf rejects request objects whose "nbf" claim is absent.
+	// RFC 9101 §6.1 marks the claim optional and the zero value follows
+	// it; the FAPI 2.0 Message Signing §5.6 wiring turns the flag on.
 	RequireNbf bool
 
-	// AllowMissingNbf, when true, restores the back-compat posture
-	// of admitting request objects without an "nbf" claim. The
-	// default (false) rejects nbf-less request objects so the
-	// safer FAPI 2.0 Message Signing §5.6 stance applies uniformly
-	// to every JAR-enabling deployment. Embedders that need to
-	// admit nbf-less RPs (legacy clients that pre-date the FAPI 2.0
-	// mandate) opt in by setting the flag; the explicit opt-in
-	// surfaces the looser stance in the embedder's boot code so a
-	// future audit can locate it with a grep.
-	//
-	// Mutually independent of [VerifierConfig.RequireNbf]: when
-	// both are set, AllowMissingNbf wins (the explicit opt-out
-	// dominates). The two-flag shape exists so the zero value of
-	// the struct does not silently flip the default behaviour
-	// when an existing call site adds new fields above the
-	// RequireNbf entry.
+	// AllowMissingNbf cancels [VerifierConfig.RequireNbf], so a caller
+	// can admit an RP that omits "nbf" under a profile that requires it.
 	AllowMissingNbf bool
 
 	// RequireIAT, when true, rejects request objects whose "iat"
@@ -597,7 +579,11 @@ func mapJWEError(err error) error {
 // the function then admits every request object regardless of jti
 // presence. The opt-in is the only path that bypasses the gate.
 func (v *Verifier) consumeJTI(ctx context.Context, obj *Object, clientID string, use jtiUse) error {
-	jti, _ := obj.Claims["jti"].(string)
+	raw, present := obj.Claims["jti"]
+	jti, isString := raw.(string)
+	if present && !isString {
+		return fmt.Errorf("%w: jti is not a string", ErrParse)
+	}
 	if jti == "" {
 		if v.allowMissJTI {
 			return nil
@@ -712,7 +698,13 @@ func (v *Verifier) validateClaims(obj *Object, expectedClientID string) error {
 	if err := assertIssuer(obj, expectedClientID); err != nil {
 		return err
 	}
+	if err := assertClientID(obj, expectedClientID); err != nil {
+		return err
+	}
 	if err := assertAudience(obj, v.issuer); err != nil {
+		return err
+	}
+	if err := assertTimeClaimShapes(obj); err != nil {
 		return err
 	}
 	now := v.clock.Now()
@@ -787,6 +779,49 @@ func assertIssuer(obj *Object, expectedClientID string) error {
 	}
 	if got != expectedClientID {
 		return fmt.Errorf("%w: iss=%q wire=%q", ErrIssMismatch, got, expectedClientID)
+	}
+	return nil
+}
+
+// assertClientID enforces that a "client_id" inside the request object names
+// the client the endpoint identified. It compares against that identity, not
+// the wire parameter, which a client authenticating at /par may omit.
+func assertClientID(obj *Object, expectedClientID string) error {
+	raw, present := obj.Claims["client_id"]
+	if !present {
+		return nil
+	}
+	got, ok := raw.(string)
+	if !ok {
+		return fmt.Errorf("%w: client_id is not a string", ErrParse)
+	}
+	if got != expectedClientID {
+		return fmt.Errorf("%w: wire=%q jwt=%q", ErrClientIDMismatch, expectedClientID, got)
+	}
+	return nil
+}
+
+// maxNumericDate (9999-12-31T23:59:59Z) bounds a time claim, so converting
+// it to an integer cannot overflow.
+const maxNumericDate = 253402300799
+
+// assertTimeClaimShapes rejects a time claim that is present but not a
+// usable NumericDate. The window checks read such a value as absent, which
+// for the optional claims would skip the check it was meant to satisfy.
+func assertTimeClaimShapes(obj *Object) error {
+	for _, name := range []string{"exp", "nbf", "iat"} {
+		raw, present := obj.Claims[name]
+		if !present {
+			continue
+		}
+		n, ok := raw.(json.Number)
+		if !ok {
+			return fmt.Errorf("%w: %s is not a number", ErrParse, name)
+		}
+		f, err := n.Float64()
+		if err != nil || f < 0 || f > maxNumericDate {
+			return fmt.Errorf("%w: %s is out of range", ErrParse, name)
+		}
 	}
 	return nil
 }
