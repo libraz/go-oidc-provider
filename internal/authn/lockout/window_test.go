@@ -181,3 +181,30 @@ func TestReserve_HangUpDuringSwapStillSettles(t *testing.T) {
 		})
 	}
 }
+
+// anchorlessStore keeps the count but not the time of the first failure.
+type anchorlessStore struct{ store.AuthnLockoutStore }
+
+func (s anchorlessStore) CompareAndSwap(ctx context.Context, expected uint64, next *store.AuthnLockoutRecord) (bool, error) {
+	kept := *next
+	kept.FirstFailureAt = time.Time{}
+	return s.AuthnLockoutStore.CompareAndSwap(ctx, expected, &kept)
+}
+
+// TestCounter_CountWithoutAnchorStillLocks pins that a count read back without
+// its window anchor is kept, so the threshold is still reached.
+func TestCounter_CountWithoutAnchorStillLocks(t *testing.T) {
+	t.Parallel()
+
+	clock := &fakeClock{t: time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)}
+	c, err := lockout.New(anchorlessStore{inmem.New(inmem.WithClock(clock)).AuthnLockouts()}, clock)
+	if err != nil {
+		t.Fatalf("lockout.New: %v", err)
+	}
+	for range lockout.ThresholdShort {
+		mustReserve(t, c).Fail(context.Background())
+	}
+	if _, err := c.Reserve(context.Background(), "alice"); !errors.Is(err, lockout.ErrLocked) {
+		t.Fatalf("Reserve after %d failures = %v; want ErrLocked", lockout.ThresholdShort, err)
+	}
+}
