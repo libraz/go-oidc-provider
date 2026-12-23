@@ -118,6 +118,7 @@ func parseProof(raw string) (*parsedProof, error) {
 	if err := assertProofTyp(jws.Signatures[0]); err != nil {
 		return nil, err
 	}
+	// use and key_ops are not consulted: the signer sends them with the proof, so they bind nobody.
 	jwk := jws.Signatures[0].Header.JSONWebKey
 	if jwk == nil {
 		return nil, fmt.Errorf("%w: missing jwk header", ErrProofMalformed)

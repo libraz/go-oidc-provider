@@ -292,6 +292,7 @@ func VerifySelfSignedTLSClientAuthKeySet(cert *x509.Certificate, set *josev4.JSO
 	if err != nil {
 		return fmt.Errorf("%w: derive cert JWK thumbprint: %w", ErrCertMalformed, err)
 	}
+	// use is not consulted: the JWK only names the certificate, and TLS proves possession of the key.
 	for _, key := range set.Keys {
 		if key.Key == nil {
 			continue
