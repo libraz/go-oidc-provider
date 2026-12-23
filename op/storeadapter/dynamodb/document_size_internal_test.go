@@ -2,6 +2,9 @@ package oidcdynamo
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -101,6 +104,42 @@ func TestMFAItems_KeepTheEscapedEncoding(t *testing.T) {
 	for name, entry := range map[string]item{"totp": totp, "email OTP": otp, "passkey": passkey} {
 		if doc := readBytes(entry, attrDoc); !bytes.Contains(doc, []byte(`"a\u0026b"`)) {
 			t.Errorf("%s document = %s, want the subject HTML-escaped", name, doc)
+		}
+	}
+}
+
+// A node running v1.5 and one running v1.6 share the grants table: a document
+// with the HTML escapes v1.5 writes and one without them are the same grant.
+// Both releases decode with the same unmarshalDoc.
+func TestGrantItem_DecodesInEitherEncoding(t *testing.T) {
+	t.Parallel()
+	const text = "a<b>&c\u2028\"認"
+	grant := &store.Grant{
+		ID: "grant", Subject: text, ClientID: "client", Scope: []string{"openid"},
+		Claims:               map[string]any{"userinfo": map[string]any{text: text}},
+		AuthorizationDetails: []map[string]any{{"type": "t", "v": text}},
+	}
+	current, err := grantItem(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	escaped, err := json.Marshal(grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(escaped, readBytes(current, attrDoc)) {
+		t.Fatal("both encodings are the same bytes, so the test compares nothing")
+	}
+	previous := maps.Clone(current)
+	previous[attrDoc] = &types.AttributeValueMemberB{Value: escaped}
+
+	for name, entry := range map[string]item{"v1.5 item": previous, "v1.6 item": current} {
+		got, err := decodeGrant(entry)
+		if err != nil {
+			t.Fatalf("%s: decodeGrant: %v", name, err)
+		}
+		if !reflect.DeepEqual(got, grant) {
+			t.Errorf("%s = %+v, want %+v", name, got, grant)
 		}
 	}
 }

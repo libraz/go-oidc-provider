@@ -37,6 +37,13 @@
 // the opaque document in their CAS predicates so legacy rows and
 // delete/recreate ABA lifecycles cannot pass an old snapshot.
 //
+// The document is written without HTML escaping, so "<", ">" and "&" take
+// one byte each. The TOTP, email OTP and passkey records are the exception
+// and keep the escaped form: their CAS predicates compare the stored bytes
+// with a fresh encoding, and a node running v1.5 encodes with the escapes.
+// Either form decodes to the same record, so v1.5 and v1.6 nodes can share
+// the tables.
+//
 // # Expiry
 //
 // The TTL attribute lets DynamoDB reclaim storage, but expiry is always
