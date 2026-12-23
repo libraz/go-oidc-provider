@@ -159,10 +159,11 @@ type RiskOutcome struct {
 	//
 	// The Config.LoginFlow path matches the set against the
 	// [Authenticator.Type] behind each declared Step and runs the first
-	// match that has not completed yet, before the chain is allowed to
-	// leave the authentication phase. A captcha-shaped Step never
-	// matches: it contributes no Factor. When no declared Step can
-	// satisfy the set the attempt fails closed — granting would mint a
+	// match that has not completed yet and that the subject is enrolled
+	// in, before the chain is allowed to leave the authentication phase.
+	// A captcha-shaped Step never matches: it contributes no Factor. When
+	// no declared Step can satisfy the set, or the subject is enrolled in
+	// none of them, the attempt fails closed — granting would mint a
 	// session at the assurance the assessor refused.
 	RequiredFactors []FactorType
 
