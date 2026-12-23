@@ -107,11 +107,11 @@ func runCLIFlow(logger *slog.Logger) error {
 	}
 	fmt.Printf("[cli] access_token=%s... (truncated)\n", truncate(tok.AccessToken, 24))
 	if tok.IDToken != "" {
-		sub, aud, err := decodeIDTokenClaims(tok.IDToken)
+		claims, err := decodeIDTokenClaims(tok.IDToken)
 		if err != nil {
 			return fmt.Errorf("decode id_token: %w", err)
 		}
-		fmt.Printf("[cli] id_token sub=%s aud=%s\n", sub, aud)
+		fmt.Printf("[cli] id_token sub=%s aud=%s acr=%s amr=%v\n", claims.Sub, claims.Aud, claims.ACR, claims.AMR)
 	}
 
 	select {
@@ -339,44 +339,31 @@ func truncate(s string, n int) string {
 	return string(r[:n])
 }
 
-// decodeIDTokenClaims pulls the sub and aud claims out of a
-// JWS-formatted id_token without verifying the signature. The
-// example is a single-process demo: the OP that signed the token
-// is the same process that decodes it, so signature verification
-// would only confirm what we already know. Production CLI tools
-// MUST verify the signature against the OP's published JWKS.
-func decodeIDTokenClaims(idToken string) (sub, aud string, err error) {
+// idTokenClaims is what the CLI reads from its id_token. acr and amr say how
+// the user signed in on the verification page.
+type idTokenClaims struct {
+	Sub string `json:"sub"`
+	// A device-code id_token names the one client that polled.
+	Aud string   `json:"aud"`
+	ACR string   `json:"acr"`
+	AMR []string `json:"amr"`
+}
+
+// decodeIDTokenClaims reads the claims of a JWS-formatted id_token without
+// verifying the signature: the OP that signed it is this same process.
+// Production CLI tools MUST verify it against the OP's published JWKS.
+func decodeIDTokenClaims(idToken string) (idTokenClaims, error) {
 	parts := strings.Split(idToken, ".")
 	if len(parts) != 3 {
-		return "", "", fmt.Errorf("id_token does not have three segments: got %d", len(parts))
+		return idTokenClaims{}, fmt.Errorf("id_token does not have three segments: got %d", len(parts))
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return "", "", fmt.Errorf("decode payload: %w", err)
+		return idTokenClaims{}, fmt.Errorf("decode payload: %w", err)
 	}
-	var claims struct {
-		Sub string `json:"sub"`
-		// aud is either a single string or an array per RFC 7519
-		// §4.1.3. The device-code grant issues a single-audience
-		// id_token; the example decodes the scalar shape and falls
-		// back to the array shape for forward compatibility.
-		Aud any `json:"aud"`
-	}
+	var claims idTokenClaims
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", "", fmt.Errorf("decode claims: %w", err)
+		return idTokenClaims{}, fmt.Errorf("decode claims: %w", err)
 	}
-	switch v := claims.Aud.(type) {
-	case string:
-		aud = v
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				if aud != "" {
-					aud += ","
-				}
-				aud += s
-			}
-		}
-	}
-	return claims.Sub, aud, nil
+	return claims, nil
 }

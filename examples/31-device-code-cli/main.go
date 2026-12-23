@@ -58,8 +58,8 @@
 //     observes the pending record while a goroutine simulates the
 //     user approving the request on a second device; that approval
 //     writes a second device_code.verification.approved audit record.
-//  5. "[cli] id_token sub=user-alice aud=cli-tool" — the decoded
-//     claims confirming the round-trip.
+//  5. "[cli] id_token sub=user-alice aud=cli-tool acr=… amr=…" — the
+//     decoded claims, including how the user signed in on the page.
 //
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.

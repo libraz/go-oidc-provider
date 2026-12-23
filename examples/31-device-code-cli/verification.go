@@ -9,7 +9,8 @@
 //
 //   - approval is a POST carrying a CSRF token bound to the session, and
 //     cross-origin POSTs are refused before any handler runs;
-//   - subject and auth_time come from that session, never from the form;
+//   - subject, auth_time, acr and amr come from that session, never from
+//     the form;
 //   - the client and scopes shown come from the stored record;
 //   - scopes that outlive the visit need a second factor first.
 
@@ -24,10 +25,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/devicecodekit"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -62,6 +63,15 @@ type pageSession struct {
 	attemptKey string
 	// userCode is the code this session verified; only it can be decided.
 	userCode string
+}
+
+// authContext is what the issued tokens may say about this login.
+func (s pageSession) authContext() devicecodekit.AuthContext {
+	auth := devicecodekit.AuthContext{ACR: op.AAL1.ACRURI(), AMR: []string{"pwd"}, AuthTime: s.authTime}
+	if s.mfa {
+		auth.ACR, auth.AMR = op.AAL2.ACRURI(), []string{"pwd", "otp", "mfa"}
+	}
+	return auth
 }
 
 type verificationPage struct {
@@ -140,13 +150,13 @@ func (p *verificationPage) login(w http.ResponseWriter, r *http.Request) {
 // submitCode checks the typed code and asks for the decision, showing the
 // client and scopes the record holds.
 func (p *verificationPage) submitCode(w http.ResponseWriter, r *http.Request, id string, sess pageSession) {
-	code := canonicalUserCode(r.PostFormValue("user_code"))
+	code := r.PostFormValue("user_code")
 	matched, err := devicecodekit.VerifyUserCodeByAttemptKey(r.Context(), p.deps, sess.attemptKey, code)
 	if err != nil || !matched {
 		writeKitError(w, err)
 		return
 	}
-	rec, err := p.deps.DeviceCodes.FindByUserCode(r.Context(), code)
+	rec, err := devicecodekit.PendingRequest(r.Context(), p.deps, code)
 	if err != nil {
 		writeKitError(w, err)
 		return
@@ -166,7 +176,7 @@ func (p *verificationPage) decide(w http.ResponseWriter, r *http.Request, id str
 	switch r.PostFormValue("decision") {
 	case "allow":
 		var rec *store.DeviceCode
-		if rec, err = p.deps.DeviceCodes.FindByUserCode(r.Context(), sess.userCode); err != nil {
+		if rec, err = devicecodekit.PendingRequest(r.Context(), p.deps, sess.userCode); err != nil {
 			break
 		}
 		// The device grant enforces no acr, so the page's own policy is
@@ -175,7 +185,7 @@ func (p *verificationPage) decide(w http.ResponseWriter, r *http.Request, id str
 			http.Error(w, "sign in again with your one-time code to allow long-lived access", http.StatusForbidden)
 			return
 		}
-		err = devicecodekit.ApproveUserCode(r.Context(), p.deps, sess.userCode, sess.subject, sess.authTime)
+		err = devicecodekit.ApproveUserCodeWithAuthContext(r.Context(), p.deps, sess.userCode, sess.subject, sess.authContext())
 	case "deny":
 		err = devicecodekit.DenyUserCode(r.Context(), p.deps, sess.userCode, devicecodekit.DenyReasonUserDenied)
 	default:
@@ -235,17 +245,11 @@ func writeKitError(w http.ResponseWriter, err error) {
 	case errors.Is(err, devicecodekit.ErrAttemptLocked):
 		http.Error(w, "too many attempts, sign in again later", http.StatusTooManyRequests)
 	case err == nil, errors.Is(err, devicecodekit.ErrUnknownDeviceCode),
-		errors.Is(err, devicecodekit.ErrAlreadyDecided), errors.Is(err, store.ErrNotFound):
+		errors.Is(err, devicecodekit.ErrAlreadyDecided):
 		http.Error(w, "code not recognised", http.StatusBadRequest)
 	default:
 		http.Error(w, "try again later", http.StatusInternalServerError)
 	}
-}
-
-// canonicalUserCode is the form the store looks a code up by: upper case,
-// no separators, and the look-alikes O, I and L folded to digits.
-func canonicalUserCode(typed string) string {
-	return strings.NewReplacer(" ", "", "-", "", "_", "", "O", "0", "I", "1", "L", "1").Replace(strings.ToUpper(typed))
 }
 
 func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }

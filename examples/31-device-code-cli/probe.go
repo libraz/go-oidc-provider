@@ -16,9 +16,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/devicecodekit"
 )
 
 // selfVerify requests a code, checks that the page refuses every approval
@@ -45,12 +48,9 @@ func selfVerify(logger *slog.Logger) error {
 	if err := refusedApprovals(ctx, srv.URL, authz.UserCode); err != nil {
 		return err
 	}
-	rec, err := st.DeviceCodes().FindByUserCode(ctx, canonicalUserCode(authz.UserCode))
-	if err != nil {
-		return fmt.Errorf("find device code: %w", err)
-	}
-	if rec.Status != store.DeviceCodeStatusPending {
-		return errors.New("a refused approval decided the device code")
+	deps := &devicecodekit.Deps{DeviceCodes: st.DeviceCodes()}
+	if _, err := devicecodekit.PendingRequest(ctx, deps, authz.UserCode); err != nil {
+		return fmt.Errorf("a refused approval decided the device code: %w", err)
 	}
 
 	b, err := newBrowser(srv.URL)
@@ -60,7 +60,9 @@ func selfVerify(logger *slog.Logger) error {
 	if err := b.signIn(ctx, authz.UserCode, demoOTP); err != nil {
 		return fmt.Errorf("sign in: %w", err)
 	}
-	if err := b.submitCode(ctx, authz.UserCode); err != nil {
+	// Typed the way a person would, in lower case with a dash.
+	typed := strings.ToLower(authz.UserCode[:4] + "-" + authz.UserCode[4:])
+	if err := b.submitCode(ctx, typed); err != nil {
 		return fmt.Errorf("submit user_code: %w", err)
 	}
 	// Only the token is missing here, so nothing else can be what refuses it.
@@ -77,6 +79,13 @@ func selfVerify(logger *slog.Logger) error {
 	}
 	if tok.AccessToken == "" {
 		return errors.New("token response missing access_token")
+	}
+	claims, err := decodeIDTokenClaims(tok.IDToken)
+	if err != nil {
+		return err
+	}
+	if claims.ACR != op.AAL2.ACRURI() || !slices.Contains(claims.AMR, "otp") {
+		return fmt.Errorf("id_token acr=%q amr=%v does not report the page's two-factor login", claims.ACR, claims.AMR)
 	}
 	return nil
 }
