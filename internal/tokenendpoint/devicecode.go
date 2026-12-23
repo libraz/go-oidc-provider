@@ -84,7 +84,7 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 		endpointsupport.WriteServerError(w)
 		return
 	}
-	if !consumeDeviceCode(ctx, w, deps, in.DeviceCode) {
+	if !consumeDeviceCode(ctx, w, deps, in.DeviceCode, client.ID) {
 		issued.cleanup(ctx, deps)
 		return
 	}
@@ -155,7 +155,11 @@ func applyPollDecision(
 		},
 		reject: func(ctx context.Context, code string) { emitDeviceCodeReject(ctx, deps, clientID, code) },
 		slowDown: func(ctx context.Context, d pollinterval.Output) {
-			emitDeviceCodeSlowDown(ctx, deps, clientID, rec.Interval, d.NextInterval)
+			emitDeviceCodeSlowDown(ctx, deps, clientID, pollIntervals{
+				observed:  now.Sub(derefTime(rec.LastPolledAt)),
+				effective: rec.Interval,
+				next:      d.NextInterval,
+			})
 			if d.CountThisAsViolation {
 				strikes, err := deps.DeviceCodes.IncrementPollViolation(ctx, deviceCode)
 				if err == nil && strikes >= devicecode.MaxPollViolations {
@@ -295,7 +299,7 @@ func consumeDeviceCode(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
-	deviceCode string,
+	deviceCode, clientID string,
 ) bool {
 	consumed, err := deps.DeviceCodes.Consume(ctx, deviceCode)
 	if err == nil && consumed == nil {
@@ -307,9 +311,11 @@ func consumeDeviceCode(
 		switch {
 		case errors.Is(err, store.ErrAlreadyConsumed),
 			errors.Is(err, store.ErrNotFound):
+			emitDeviceCodeReject(ctx, deps, clientID, errExpiredToken)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errExpiredToken,
 				"device_code expired or already consumed")
 		case errors.Is(err, store.ErrConflict):
+			emitDeviceCodeReject(ctx, deps, clientID, errInvalidGrant)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 				"device_code is not in a consumable state")
 		default:
@@ -345,6 +351,8 @@ func emitDeviceCodeIssued(ctx context.Context, deps Deps, in deviceCodeIssuedExt
 		ActorID:  in.Subject,
 		ClientID: in.ClientID,
 		Extras: map[string]any{
+			"client_id":         in.ClientID,
+			"subject":           in.Subject,
 			"scope":             append([]string(nil), in.Scopes...),
 			"audience":          append([]string(nil), in.Audience...),
 			"sender_constraint": in.SenderConstraint,
@@ -370,18 +378,13 @@ func emitDeviceCodeReject(ctx context.Context, deps Deps, clientID, reason strin
 
 // emitDeviceCodeSlowDown logs a slow_down rejection alongside the
 // rejection event so SOC tooling can see the ladder step
-// without parsing the audit name. observed is the gap the device
-// polled at; effective is the bar the poll was measured against;
-// next is the raised bar.
-func emitDeviceCodeSlowDown(ctx context.Context, deps Deps, clientID string, effective, next time.Duration) {
+// without parsing the audit name.
+func emitDeviceCodeSlowDown(ctx context.Context, deps Deps, clientID string, step pollIntervals) {
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     devicecode.AuditTokenSlowDown,
 		Level:    audit.LevelWarn,
 		Message:  "device_code poll triggered slow_down",
 		ClientID: clientID,
-		Extras: map[string]any{
-			"effective_interval": effective.String(),
-			"next_interval":      next.String(),
-		},
+		Extras:   step.auditExtras(),
 	})
 }

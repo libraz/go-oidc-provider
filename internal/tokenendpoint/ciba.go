@@ -87,7 +87,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 		endpointsupport.WriteServerError(w)
 		return
 	}
-	if !consumeCIBARequest(ctx, w, deps, in.AuthReqID) {
+	if !consumeCIBARequest(ctx, w, deps, in.AuthReqID, client.ID) {
 		issued.cleanup(ctx, deps)
 		return
 	}
@@ -161,7 +161,11 @@ func applyCIBAPollDecision(
 		},
 		reject: func(ctx context.Context, code string) { emitCIBAReject(ctx, deps, clientID, code) },
 		slowDown: func(ctx context.Context, d pollinterval.Output) {
-			emitCIBASlowDown(ctx, deps, clientID, rec.Interval, d.NextInterval)
+			emitCIBASlowDown(ctx, deps, clientID, pollIntervals{
+				observed:  now.Sub(derefTime(rec.LastPolledAt)),
+				effective: rec.Interval,
+				next:      d.NextInterval,
+			})
 			recordCIBAPollViolation(ctx, deps, authReqID, clientID)
 		},
 		expiredDescription:  "auth_req_id expired",
@@ -330,7 +334,7 @@ func consumeCIBARequest(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
-	authReqID string,
+	authReqID, clientID string,
 ) bool {
 	consumed, err := deps.CIBARequests.Consume(ctx, authReqID)
 	if err == nil && consumed == nil {
@@ -341,12 +345,15 @@ func consumeCIBARequest(
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrAlreadyConsumed):
+			emitCIBAReject(ctx, deps, clientID, errInvalidGrant)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 				"auth_req_id was already redeemed")
 		case errors.Is(err, store.ErrNotFound):
+			emitCIBAReject(ctx, deps, clientID, errExpiredToken)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errExpiredToken,
 				"auth_req_id expired or unknown")
 		case errors.Is(err, store.ErrConflict):
+			emitCIBAReject(ctx, deps, clientID, errInvalidGrant)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 				"auth_req_id is not in a consumable state")
 		default:
@@ -411,17 +418,13 @@ func emitCIBARejectWithExtras(ctx context.Context, deps Deps, clientID, reason s
 
 // emitCIBASlowDown logs a slow_down rejection alongside the
 // rejection event so SOC tooling can see the ladder step
-// without parsing the audit name. effective is the bar the poll was
-// measured against; next is the raised bar.
-func emitCIBASlowDown(ctx context.Context, deps Deps, clientID string, effective, next time.Duration) {
+// without parsing the audit name.
+func emitCIBASlowDown(ctx context.Context, deps Deps, clientID string, step pollIntervals) {
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     ciba.AuditTokenSlowDown,
 		Level:    audit.LevelWarn,
 		Message:  "auth_req_id poll triggered slow_down",
 		ClientID: clientID,
-		Extras: map[string]any{
-			"effective_interval": effective.String(),
-			"next_interval":      next.String(),
-		},
+		Extras:   step.auditExtras(),
 	})
 }

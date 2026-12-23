@@ -53,6 +53,22 @@ func pollAuthError(err error, m pollAuthMap) (code string, status int, descripti
 	}
 }
 
+// pollIntervals is one step of the slow_down ladder as the audit stream
+// reports it: the gap the client polled at, the bar it was measured
+// against, and the raised bar.
+type pollIntervals struct {
+	observed, effective, next time.Duration
+}
+
+// auditExtras renders the step onto a slow_down event.
+func (p pollIntervals) auditExtras() map[string]any {
+	return map[string]any{
+		"observed_interval":  p.observed.String(),
+		"effective_interval": p.effective.String(),
+		"next_interval":      p.next.String(),
+	}
+}
+
 // pollSpec parameterises [applyPollOutcome] for one polling grant.
 type pollSpec struct {
 	// observationFailedEvent and observationFailedMessage describe the
@@ -113,9 +129,7 @@ func applyPollOutcome(
 		return reject(errAuthorizationPending, "authorization request is still pending")
 	case pollinterval.OutcomeSlowDown:
 		spec.slowDown(ctx, decision)
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errSlowDown,
-			"polling interval has been increased; back off and retry")
-		return false
+		return reject(errSlowDown, "polling interval has been increased; back off and retry")
 	case pollinterval.OutcomeDenied:
 		return reject(errAccessDenied, "authorization request was denied")
 	case pollinterval.OutcomeExpired:
