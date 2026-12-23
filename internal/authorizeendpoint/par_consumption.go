@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -99,6 +100,10 @@ func resolvePARIfNeeded(
 			return nil, true
 		}
 		renderServerError(w, r, deps, "PAR backend unavailable", err)
+		return nil, true
+	}
+	if timex.Expired(rec.ExpiresAt, deps.now()) {
+		renderAuthorizeError(w, r, deps, authorize.ErrInvalidRequestURI)
 		return nil, true
 	}
 	if rec.ConsumedAt != nil {

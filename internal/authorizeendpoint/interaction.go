@@ -16,6 +16,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/csrf"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -485,12 +486,7 @@ func persistAuthnState(
 			"authorizeendpoint: save interaction: %w", err,
 		)
 	}
-	current, err := deps.Interactions.Find(ctx, rec.ID)
-	if err == nil && current == nil {
-		// A nil record alongside a nil error violates the store contract;
-		// the concurrent writer's state cannot be read without it.
-		err = store.ErrNotFound
-	}
+	current, err := findInteraction(ctx, deps, rec.ID, now)
 	if err != nil {
 		return nil, authorize.RequestState{}, err
 	}
@@ -503,6 +499,19 @@ func persistAuthnState(
 	return current, currentState, store.ErrConflict
 }
 
+// findInteraction reads one live interaction. A record whose lifetime is
+// over is absent, whether or not the store still returns it.
+func findInteraction(ctx context.Context, deps resolved, id string, now time.Time) (*store.Interaction, error) {
+	rec, err := requireFound(deps.Interactions.Find(ctx, id))
+	if err != nil {
+		return nil, err
+	}
+	if timex.Expired(rec.ExpiresAt, now) {
+		return nil, store.ErrNotFound
+	}
+	return rec, nil
+}
+
 // loadInteraction fetches the persisted record and decodes its state
 // payload. On failure the handler emits the matching response and
 // returns ok=false so the caller can stop.
@@ -512,12 +521,7 @@ func loadInteraction(
 	deps resolved,
 	uid string,
 ) (*store.Interaction, authorize.RequestState, bool) {
-	rec, err := deps.Interactions.Find(r.Context(), uid)
-	if err == nil && rec == nil {
-		// A nil record alongside a nil error violates the store contract;
-		// an interaction the backend cannot produce is treated as absent.
-		err = store.ErrNotFound
-	}
+	rec, err := findInteraction(r.Context(), deps, uid, deps.now())
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.NotFound(w, r)

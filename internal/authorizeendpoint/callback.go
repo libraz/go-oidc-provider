@@ -90,7 +90,7 @@ func claimCallback(
 	arrival authn.CallbackArrival,
 	now time.Time,
 ) (*store.Interaction, authorize.RequestState, authn.State, bool) {
-	rec, err := requireFound(deps.Interactions.Find(r.Context(), uid))
+	rec, err := findInteraction(r.Context(), deps, uid, now)
 	if errors.Is(err, store.ErrNotFound) {
 		rejectCallback(w, r, deps, arrival.Kind, "", authn.NewCallbackRejected(authn.CallbackRejectNoPending))
 		return nil, authorize.RequestState{}, authn.State{}, false
