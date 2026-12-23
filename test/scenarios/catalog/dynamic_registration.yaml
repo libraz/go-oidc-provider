@@ -455,7 +455,7 @@ rows:
     spec: OIDC Core §8.1
     behaviour: |
       For subject_type=pairwise without sector_identifier_uri, all
-      redirect_uris MUST share the same host.
+      redirect_uris MUST be https and share the same host.
     status: active
 
   - id: DCR-VAL-08

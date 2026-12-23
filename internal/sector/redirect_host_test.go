@@ -28,3 +28,25 @@ func TestRedirectHost(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPSRedirectHost(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		uris []string
+		want string
+		err  error
+	}{
+		{"one host", []string{"https://RP.example.com:8443/a", "https://rp.example.com/b"}, "rp.example.com", nil},
+		{"two hosts", []string{"https://a.example.com/cb", "https://b.example.com/cb"}, "", sector.ErrRedirectHostsDiffer},
+		{"private-use authority", []string{"com.example.app://rp.example.com/cb"}, "", sector.ErrRedirectNotHTTPS},
+		{"hostless beside https", []string{"com.example.app:/cb", "https://rp.example.com/cb"}, "", sector.ErrRedirectNotHTTPS},
+		{"loopback", []string{"http://127.0.0.1/cb"}, "", sector.ErrRedirectNotHTTPS},
+		{"none", nil, "", sector.ErrNoRedirectHost},
+	} {
+		got, err := sector.HTTPSRedirectHost(tc.uris)
+		if got != tc.want || !errors.Is(err, tc.err) {
+			t.Errorf("%s: HTTPSRedirectHost = %q, %v; want %q, %v", tc.name, got, err, tc.want, tc.err)
+		}
+	}
+}

@@ -10,12 +10,28 @@ import (
 var (
 	ErrNoRedirectHost      = errors.New("sector: no redirect_uri has a host")
 	ErrRedirectHostsDiffer = errors.New("sector: redirect_uris span multiple hosts")
+	ErrRedirectNotHTTPS    = errors.New("sector: a redirect_uri is not https")
 )
 
-// RedirectHost returns the sector of a client without a
+// HTTPSRedirectHost is [RedirectHost] for admitting a client: it also
+// requires every redirect URI to be https. Any other scheme proves no
+// control of the host it names, so such a client could claim the sector,
+// and with it the pairwise subjects, of the site at that host.
+func HTTPSRedirectHost(redirectURIs []string) (string, error) {
+	for _, raw := range redirectURIs {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+			return "", ErrRedirectNotHTTPS
+		}
+	}
+	return RedirectHost(redirectURIs)
+}
+
+// RedirectHost returns the sector of an admitted client without a
 // sector_identifier_uri (OIDC Core 1.0 §8.1): the one host its redirect URIs
-// share, lower-cased and without the port. A URI without a host, such as a
-// private-use scheme, does not count.
+// share, lower-cased and without the port. URIs without a host do not count,
+// and the scheme is not checked: that is [HTTPSRedirectHost]'s rule, so a
+// client admitted earlier keeps its subjects.
 func RedirectHost(redirectURIs []string) (string, error) {
 	host := ""
 	for _, raw := range redirectURIs {

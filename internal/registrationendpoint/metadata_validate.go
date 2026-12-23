@@ -1095,20 +1095,21 @@ func validateJWEAlgEncPair(algField, encField, alg, enc string, policy internalj
 	return nil
 }
 
-// validatePairwiseMetadata refuses a pairwise client no sector can be
-// derived for: without sector_identifier_uri its redirect URIs must share
-// exactly one host. URIs without a host, such as a private-use scheme, do
-// not count.
+// validatePairwiseMetadata refuses a pairwise client whose sector would rest
+// on a host it has not proven: without sector_identifier_uri every redirect
+// URI must be https and all must share one host (OIDC Core 1.0 §8.1).
 func validatePairwiseMetadata(m ClientMetadata) error {
 	if m.SubjectType != store.SubjectModePairwise || m.SectorIdentifierURI != "" {
 		return nil
 	}
-	_, err := sector.RedirectHost(m.RedirectURIs)
+	_, err := sector.HTTPSRedirectHost(m.RedirectURIs)
 	switch {
 	case errors.Is(err, sector.ErrRedirectHostsDiffer):
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")
+	case errors.Is(err, sector.ErrRedirectNotHTTPS):
+		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when a redirect_uri is not https")
 	case err != nil:
-		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when no redirect_uri has a host")
+		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when there is no redirect_uri")
 	}
 	return nil
 }

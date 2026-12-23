@@ -90,6 +90,16 @@ rows:
     status: out-of-scope
     out_of_scope_reason: "Pairwise sector resolution for clients without redirect_uris (CIBA / Device flow) depends on PW-30..PW-32 which are themselves OOS until the OP grows CIBA / Device-flow handlers. PW-13 cannot stand alone: when the dependent flows ship, this row should flip back to pending and bind alongside them."
 
+  - id: PW-14
+    severity: P0
+    spec: OIDC Core §8.1
+    behaviour: |
+      A redirect_uri that is not https proves no control of the host
+      it names. When any redirect_uri uses a private-use or loopback
+      scheme and sector_identifier_uri is absent, registration and
+      update of a pairwise client are refused.
+    status: active
+
   - id: PW-20
     severity: P0
     spec: OIDC Core §8.1

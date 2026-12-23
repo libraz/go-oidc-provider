@@ -747,6 +747,50 @@ func TestScenario_PW_11_MultiHostRequiresSectorURI(t *testing.T) {
 	}
 }
 
+// TestScenario_PW_14_RedirectURIsMustProveTheirHost pins that a sector is
+// taken from redirect_uris only when every one of them is https: another
+// scheme names a host without controlling it, so the client would receive
+// the pairwise sub of the site at that host.
+//
+// Spec: OIDC Core 1.0 §8.1.
+func TestScenario_PW_14_RedirectURIsMustProveTheirHost(t *testing.T) {
+	t.Parallel()
+
+	tk := newPairwiseDCRProvider(t)
+	for name, uris := range map[string][]string{
+		"authority in a private-use scheme": {"com.evil.app://victim.example/cb"},
+		"hostless beside https":             {"com.evil.app:/cb", "https://victim.example/cb"},
+		"loopback":                          {"http://127.0.0.1/cb"},
+	} {
+		body := map[string]any{"redirect_uris": uris, "application_type": "native", "subject_type": "pairwise"}
+		status, resp := postPairwiseRegistration(t, tk, body)
+		requirePairwiseSectorRefusal(t, "POST "+name, status, resp)
+
+		created := rmRegisterClient(t, tk, nil)
+		body["client_id"] = created.clientID
+		put := rmManage(t, tk, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, body)
+		requirePairwiseSectorRefusal(t, "PUT "+name, put.StatusCode, decodePairwiseBody(t, put))
+	}
+}
+
+func requirePairwiseSectorRefusal(t *testing.T, label string, status int, resp map[string]any) {
+	t.Helper()
+	desc, _ := resp["error_description"].(string)
+	if status != http.StatusBadRequest || resp["error"] != "invalid_client_metadata" || !strings.Contains(desc, "sector_identifier_uri") {
+		t.Errorf("%s: %d %v, want invalid_client_metadata naming sector_identifier_uri", label, status, resp)
+	}
+}
+
+func decodePairwiseBody(t *testing.T, resp *http.Response) map[string]any {
+	t.Helper()
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	return out
+}
+
 // TestScenario_PW_12_PathDifferenceOnSameHostAllowed pins that the
 // single-host check looks only at the URL host: two redirect_uris
 // that share a host but differ in path register without a sector

@@ -7,10 +7,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// TestPairwise_NeedsADerivableSector holds the registration rule to the one
-// subject generation applies: a client accepted here must not fail at its
-// first token.
-func TestPairwise_NeedsADerivableSector(t *testing.T) {
+// TestPairwise_NeedsAnHTTPSHost admits a sector taken from redirect URIs only
+// when every one of them is https on one host: any other URI proves no
+// control of a host, so it could borrow another client's sector.
+func TestPairwise_NeedsAnHTTPSHost(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
@@ -18,10 +18,13 @@ func TestPairwise_NeedsADerivableSector(t *testing.T) {
 		admit bool
 	}{
 		{"one host", []string{"https://rp.example.com/a", "https://rp.example.com/b"}, true},
+		{"one host, two ports", []string{"https://RP.example.com/a", "https://rp.example.com:8443/b"}, true},
 		{"private-use scheme only", []string{"com.example.app:/cb"}, false},
-		{"private-use scheme beside one host", []string{"com.example.app:/cb", "https://rp.example.com/a"}, true},
+		{"private-use scheme with an authority", []string{"com.example.app://rp.example.com/cb"}, false},
+		{"private-use scheme beside one host", []string{"com.example.app:/cb", "https://rp.example.com/a"}, false},
+		{"loopback", []string{"http://127.0.0.1/cb"}, false},
+		{"loopback beside one host", []string{"https://rp.example.com/a", "http://[::1]/cb"}, false},
 		{"two hosts", []string{"https://rp.example.com/a", "https://other.example.com/a"}, false},
-		{"two hosts around a private-use scheme", []string{"https://rp.example.com/a", "com.example.app:/cb", "https://other.example.com/a"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -29,6 +32,40 @@ func TestPairwise_NeedsADerivableSector(t *testing.T) {
 			if err := validatePairwiseMetadata(m); (err == nil) != tc.admit {
 				t.Errorf("err = %v, want admitted = %t", err, tc.admit)
 			}
+			m.SectorIdentifierURI = "https://rp.example.com/sector.json"
+			if err := validatePairwiseMetadata(m); err != nil {
+				t.Errorf("with sector_identifier_uri: %v", err)
+			}
+		})
+	}
+}
+
+// TestPairwise_EveryEntryPointNeedsAnHTTPSHost holds static seeds and client
+// ID metadata documents to the rule /register applies.
+func TestPairwise_EveryEntryPointNeedsAnHTTPSHost(t *testing.T) {
+	t.Parallel()
+	for name, uris := range map[string][]string{
+		"authority in a private-use scheme": {"com.evil.app://victim.example/cb"},
+		"hostless beside https":             {"com.evil.app:/cb", "https://victim.example/cb"},
+		"loopback":                          {"http://127.0.0.1/cb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			seed := store.Client{
+				ID: "native", RedirectURIs: uris, ApplicationType: "native", TokenEndpointAuthMethod: "none",
+				GrantTypes: []string{"authorization_code"}, ResponseTypes: []string{"code"},
+				SubjectType: store.SubjectModePairwise, Source: store.ClientSourceStatic,
+			}
+			opts := StaticClientValidationOptions{
+				AllowedGrantTypes: []string{"authorization_code"}, AllowedResponseTypes: []string{"code"}, PairwiseEnabled: true,
+			}
+			if err := ValidateStaticClient(seed, opts); err == nil {
+				t.Error("static seed accepted")
+			}
+			raw := documentJSON(t, map[string]any{
+				"redirect_uris": uris, "application_type": "native", "subject_type": "pairwise",
+			})
+			requireDocumentRejected(t, raw, MetadataDocumentOptions{PairwiseEnabled: true}, codeInvalidClientMetadata)
 		})
 	}
 }
