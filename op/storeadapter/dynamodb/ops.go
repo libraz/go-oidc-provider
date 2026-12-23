@@ -98,6 +98,9 @@ func key(pk string) map[string]types.AttributeValue {
 // and deletes below answer that nothing is stored under it.
 const maxPartitionKeyBytes = 2048
 
+// maxSortKeyBytes is DynamoDB's limit for a sort key value.
+const maxSortKeyBytes = 1024
+
 // get reads one item by primary key. The read is strongly consistent:
 // every caller is making a security decision on the result, and an
 // eventually consistent read can return an authorization code that was

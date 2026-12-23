@@ -721,8 +721,12 @@ func (s *ssfEventStore) Reschedule(ctx context.Context, jti string, next time.Ti
 }
 
 // Ack removes each listed event from the stream's own queue partition, so
-// a receiver cannot remove another stream's events.
+// a receiver cannot remove another stream's events. A jti too long for the
+// sort key is queued for nobody, and DynamoDB would refuse the whole batch.
 func (s *ssfEventStore) Ack(ctx context.Context, streamID string, jtis []string) error {
+	jtis = slices.DeleteFunc(slices.Clone(jtis), func(jti string) bool {
+		return len(ssfEventPrefix)+len(jti) > maxSortKeyBytes
+	})
 	if err := s.removeMany(ctx, streamID, jtis); err != nil {
 		return wrapErr("ssfEvents.Ack", err)
 	}
