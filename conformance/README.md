@@ -14,7 +14,7 @@ are scaffolded:
 | `plans/oidcc-back-channel-logout.json`  | `oidcc-back-channel-rp-initiated-logout` | RP-Initiated + back-channel `logout_token` |
 | `plans/fapi2-baseline.json`             | `fapi2-baseline`         | + PAR, JAR, DPoP                             |
 | `plans/fapi2-message-signing.json`      | `fapi2-message-signing`  | + JARM, signed introspection                 |
-| `plans/fapi-ciba.json`                  | `fapi-ciba-id1`          | CIBA poll mode (signed JAR + DPoP)           |
+| `plans/fapi-ciba.json`                  | `fapi-ciba-id1`          | CIBA poll mode (signed request + mTLS)       |
 
 ## Prerequisites
 
@@ -49,7 +49,7 @@ That target runs, in order:
    to answer.
 3. `scripts/conformance.sh op-up` — builds and launches `cmd/op-demo`
    on `https://127.0.0.1:9443`, seeded with redirect URIs for all
-   three plan aliases. PID lands in `conformance/op-demo.pid`, logs
+   nine plan aliases. PID lands in `conformance/op-demo.pid`, logs
    in `conformance/op-demo.log`.
 4. `scripts/conformance.sh seed-plans` — POSTs each plan template
    from `plans/` to OFCS via its REST API, injecting mtls/mtls2 PEM
