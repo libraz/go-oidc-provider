@@ -3,6 +3,7 @@ package lockout_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -191,6 +192,15 @@ func (s anchorlessStore) CompareAndSwap(ctx context.Context, expected uint64, ne
 	return s.AuthnLockoutStore.CompareAndSwap(ctx, expected, &kept)
 }
 
+// minuteStore cuts the time of the first failure to the minute.
+type minuteStore struct{ store.AuthnLockoutStore }
+
+func (s minuteStore) CompareAndSwap(ctx context.Context, expected uint64, next *store.AuthnLockoutRecord) (bool, error) {
+	kept := *next
+	kept.FirstFailureAt = next.FirstFailureAt.Truncate(time.Minute)
+	return s.AuthnLockoutStore.CompareAndSwap(ctx, expected, &kept)
+}
+
 // TestCounter_CountWithoutAnchorStillLocks pins that a count read back without
 // its window anchor is kept, so the threshold is still reached.
 func TestCounter_CountWithoutAnchorStillLocks(t *testing.T) {
@@ -206,5 +216,67 @@ func TestCounter_CountWithoutAnchorStillLocks(t *testing.T) {
 	}
 	if _, err := c.Reserve(context.Background(), "alice"); !errors.Is(err, lockout.ErrLocked) {
 		t.Fatalf("Reserve after %d failures = %v; want ErrLocked", lockout.ThresholdShort, err)
+	}
+}
+
+// outrunStore reports the next swap lost once outrun is set.
+type outrunStore struct {
+	store.AuthnLockoutStore
+	outrun bool
+}
+
+func (s *outrunStore) CompareAndSwap(ctx context.Context, expected uint64, next *store.AuthnLockoutRecord) (bool, error) {
+	if s.outrun {
+		s.outrun = false
+		return false, nil
+	}
+	return s.AuthnLockoutStore.CompareAndSwap(ctx, expected, next)
+}
+
+// TestAttempt_RefundWithoutExactAnchor pins that a store that drops or cuts the
+// anchor still gets every reservation back that was not a wrong guess. With one slot left,
+// each attempt engages the lock and has to lift it again.
+func TestAttempt_RefundWithoutExactAnchor(t *testing.T) {
+	t.Parallel()
+
+	const attempts = lockout.ThresholdShort + 10
+	ctx := context.Background()
+	for name, settle := range map[string]func(*lockout.Attempt, *outrunStore) error{
+		"success that keeps the count": func(a *lockout.Attempt, _ *outrunStore) error { return a.Release(ctx) },
+		"success after a lost swap": func(a *lockout.Attempt, s *outrunStore) error {
+			s.outrun = true
+			return a.Succeed(ctx)
+		},
+		"cancelled": func(a *lockout.Attempt, _ *outrunStore) error { a.Cancel(ctx); return nil },
+	} {
+		for _, failed := range []int{0, lockout.ThresholdShort - 1} {
+			for _, dropped := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%d failures before/dropped=%v", name, failed, dropped), func(t *testing.T) {
+					t.Parallel()
+					clock := &fakeClock{t: time.Date(2026, 4, 27, 12, 0, 30, 0, time.UTC)}
+					var inner store.AuthnLockoutStore = minuteStore{inmem.New(inmem.WithClock(clock)).AuthnLockouts()}
+					if dropped {
+						inner = anchorlessStore{inner}
+					}
+					st := &outrunStore{AuthnLockoutStore: inner}
+					c, err := lockout.New(st, clock)
+					if err != nil {
+						t.Fatalf("lockout.New: %v", err)
+					}
+					for range failed {
+						mustReserve(t, c).Fail(ctx)
+					}
+					for i := range attempts {
+						if err := settle(mustReserve(t, c), st); err != nil {
+							t.Fatalf("settle %d: %v", i+1, err)
+						}
+						got, err := c.Status(ctx, "alice")
+						if err != nil || got.Remaining != lockout.ThresholdShort-failed {
+							t.Fatalf("Status after %d = %+v, %v; want %d failures counted", i+1, got, err, failed)
+						}
+					}
+				})
+			}
+		}
 	}
 }

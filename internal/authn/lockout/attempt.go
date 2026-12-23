@@ -168,9 +168,11 @@ func (a *Attempt) Cancel(ctx context.Context) {
 }
 
 // refund takes this attempt's reservation back out of rec. A reset or a new
-// window has already dropped it, and the count then holds only others.
+// window has already dropped it, and the count then holds only others. A later
+// window always has a later anchor, so one a store lost or truncated still
+// counts as this window: correct sign-ins must not add up to a lock.
 func (a *Attempt) refund(rec *store.AuthnLockoutRecord) {
-	if rec.FirstFailureAt.Unix() != a.window {
+	if rec.FirstFailureAt.Unix() > a.window {
 		return
 	}
 	if rec.FailedCount > 0 {
