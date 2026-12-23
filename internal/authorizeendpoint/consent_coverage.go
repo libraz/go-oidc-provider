@@ -3,9 +3,9 @@ package authorizeendpoint
 import (
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
-	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -61,8 +61,9 @@ func authorizationDetailsCovered(requested []map[string]any, grant *store.Grant)
 	if grant == nil {
 		return false
 	}
+	held := authorizationdetails.NewSet(grant.AuthorizationDetails)
 	for _, want := range requested {
-		if !tokens.ContainsAuthorizationDetail(grant.AuthorizationDetails, want) {
+		if !held.Has(want) {
 			return false
 		}
 	}

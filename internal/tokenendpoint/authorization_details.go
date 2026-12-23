@@ -7,7 +7,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
-	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -62,8 +61,9 @@ func reduceAuthorizationDetails(w http.ResponseWriter, requested, granted []map[
 	if len(requested) == 0 {
 		return granted, true
 	}
+	held := authorizationdetails.NewSet(granted)
 	for _, want := range requested {
-		if !tokens.ContainsAuthorizationDetail(granted, want) {
+		if !held.Has(want) {
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidAuthzDetails, "authorization_details exceeds the granted authorization")
 			return nil, false
 		}

@@ -3,10 +3,10 @@ package tokens
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -81,19 +81,17 @@ func fillFromGrant(out *Authorization, g *store.Grant) {
 	}
 }
 
-// ContainsAuthorizationDetail reports whether set holds an element deeply
-// equal to el.
-func ContainsAuthorizationDetail(set []map[string]any, el map[string]any) bool {
-	return slices.ContainsFunc(set, func(have map[string]any) bool { return reflect.DeepEqual(have, el) })
-}
-
 // narrowAuthorizationDetails keeps the elements of own the grant still
 // holds. A grant holding none withdraws all of them, as a Grant Management
 // replace without authorization_details does.
 func narrowAuthorizationDetails(own, granted []map[string]any) []map[string]any {
+	if len(own) == 0 {
+		return nil
+	}
+	held := authorizationdetails.NewSet(granted)
 	out := make([]map[string]any, 0, len(own))
 	for _, el := range own {
-		if ContainsAuthorizationDetail(granted, el) {
+		if held.Has(el) {
 			out = append(out, el)
 		}
 	}

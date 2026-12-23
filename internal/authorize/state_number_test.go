@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
-	"github.com/libraz/go-oidc-provider/internal/tokens"
 )
 
 // TestPersistedRequest_KeepsLargeIntegers pins that authorization_details
@@ -48,7 +48,7 @@ func TestPersistedRequest_KeepsLargeIntegers(t *testing.T) {
 		if n := got.AuthorizationDetails[0]["amount"]; n != big {
 			t.Errorf("%s: amount=%v (%T) want %s", name, n, n, big)
 		}
-		if !tokens.ContainsAuthorizationDetail([]map[string]any{detail}, got.AuthorizationDetails[0]) {
+		if !authorizationdetails.NewSet([]map[string]any{detail}).Has(got.AuthorizationDetails[0]) {
 			t.Errorf("%s: detail no longer matches the granted one", name)
 		}
 	}

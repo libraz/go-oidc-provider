@@ -65,6 +65,9 @@ func TestGrantWrites_KeepTheDetailLimit(t *testing.T) {
 		"merge, many small elements":          {"merge", numberedDetails(0, 1000, 1), request, "0", 0, false},
 		"merge, past the limit":               {"merge", numberedDetails(0, 15, large), numberedDetails(100, 1, large), "0", 0, true},
 		"merge, over it, nothing added":       {"merge", numberedDetails(0, 20, large), nil, "5", 5, false},
+		"merge, past it, with duplicates": {
+			"merge", append(numberedDetails(0, 15, large), numberedDetails(0, 5, large)...), numberedDetails(100, 1, large), "0", 0, true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

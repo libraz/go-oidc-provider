@@ -135,3 +135,15 @@ rows:
       approves only some of the scopes still grants every element, and
       the built-in page says so.
     status: active
+
+  - id: RAR-035
+    severity: P1
+    spec: RFC 9396 §5 / RFC 8259 §6
+    behaviour: |
+      Numbers in authorization_details compare by value: a request whose
+      element spells an approved number another way (10.5 for 10.50) needs
+      no new consent, and two large integers that a double cannot tell
+      apart stay different. A number that a store cannot return unchanged
+      (an integer beyond 64 bits, or a value a double cannot hold) is
+      rejected with invalid_authorization_details.
+    status: active

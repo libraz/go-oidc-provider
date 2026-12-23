@@ -13,7 +13,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
-	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -341,8 +340,9 @@ func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*st
 		g.AuthorizationDetails = authorize.CloneAuthorizationDetails(in.AuthorizationDetails)
 	case gmActionMerge:
 		g.Scope = oidcscope.Union(g.Scope, in.Scope)
-		merged := appendAuthorizationDetails(g.AuthorizationDetails, in.AuthorizationDetails)
-		if len(merged) > len(g.AuthorizationDetails) && !authorizationdetails.WithinGrantLimit(merged) {
+		held := appendAuthorizationDetails(g.AuthorizationDetails, nil)
+		merged := appendAuthorizationDetails(held, in.AuthorizationDetails)
+		if len(merged) > len(held) && !authorizationdetails.WithinGrantLimit(merged) {
 			return nil, 0, errGrantDetailsTooLarge
 		}
 		g.AuthorizationDetails = merged
@@ -363,9 +363,7 @@ func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*st
 // of a grant, oldest by position first, and returns the number dropped. The
 // elements of the current request stay.
 func trimGrantDetails(g *store.Grant, requested []map[string]any) int {
-	kept, dropped := authorizationdetails.TrimToGrantLimit(g.AuthorizationDetails, func(el map[string]any) bool {
-		return tokens.ContainsAuthorizationDetail(requested, el)
-	})
+	kept, dropped := authorizationdetails.TrimToGrantLimit(g.AuthorizationDetails, authorizationdetails.NewSet(requested).Has)
 	g.AuthorizationDetails = kept
 	return dropped
 }
@@ -388,14 +386,15 @@ func removeScopes(base, drop []string) []string {
 // appendAuthorizationDetails merges the existing and new
 // authorization_details for a Grant Management merge. Elements are
 // deep-cloned so the persisted grant does not alias the request's maps, and
-// an added element that is deep-equal to one already present is skipped so a
-// repeated merge of the same authorization_details does not accumulate
-// unbounded duplicates on the grant.
+// of equal elements the first alone stays, including duplicates base holds.
 func appendAuthorizationDetails(base, add []map[string]any) []map[string]any {
-	out := authorize.CloneAuthorizationDetails(base)
-	for _, el := range authorize.CloneAuthorizationDetails(add) {
-		if !tokens.ContainsAuthorizationDetail(out, el) {
-			out = append(out, el)
+	held := make(authorizationdetails.Set, len(base)+len(add))
+	out := make([]map[string]any, 0, len(base)+len(add))
+	for _, elems := range [][]map[string]any{base, add} {
+		for _, el := range authorize.CloneAuthorizationDetails(elems) {
+			if held.Add(el) {
+				out = append(out, el)
+			}
 		}
 	}
 	if len(out) == 0 {

@@ -61,6 +61,10 @@ var (
 	// member twice, which two parsers may read differently.
 	ErrRepeatedMember = errors.New("authorizationdetails: repeated member name")
 
+	// ErrNumberNotStorable signals a number that not every shipped store
+	// returns unchanged. A client that needs more digits sends a string.
+	ErrNumberNotStorable = errors.New("authorizationdetails: number out of range or with too many digits")
+
 	// ErrTypeMissing signals an element lacked a non-empty string "type".
 	ErrTypeMissing = errors.New("authorizationdetails: element is missing a string \"type\"")
 
@@ -180,6 +184,9 @@ func validateElement(ctx context.Context, index int, el map[string]any, client *
 	validate, known := registry[typ]
 	if !known {
 		return fmt.Errorf("%w: %q", ErrUnknownType, typ)
+	}
+	if !holdsOnlyStorableNumbers(el) {
+		return fmt.Errorf("%w (index %d)", ErrNumberNotStorable, index)
 	}
 	if err := validate(ctx, el, client); err != nil {
 		return fmt.Errorf("authorizationdetails: type %q rejected: %w", typ, err)

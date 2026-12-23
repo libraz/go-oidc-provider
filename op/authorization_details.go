@@ -48,6 +48,11 @@ type AuthorizationDetailType struct {
 // client still reads the full granted set by introspecting its own refresh
 // token or querying the grant ([WithGrantManagement]).
 //
+// Numbers compare by value, so 10.5 and 10.50 are one amount. A number that a
+// store cannot return unchanged (an integer beyond 64 bits, or a value a
+// float64 cannot hold) is refused with invalid_authorization_details; send it
+// as a string.
+//
 // Under a FAPI profile each location MUST be one of the client's registered
 // Resources, or the request is refused with invalid_authorization_details; a
 // client with none registered may send only elements without "locations".

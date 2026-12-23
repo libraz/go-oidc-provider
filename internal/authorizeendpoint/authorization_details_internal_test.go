@@ -1,6 +1,7 @@
 package authorizeendpoint
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -9,14 +10,17 @@ import (
 
 // TestAuthorizationDetailsCovered pins the consent-coverage predicate that
 // gates silent-mint: a request is "covered" only when every requested RFC
-// 9396 authorization_details element deep-equals an element already on the
-// grant. An empty request is trivially covered; a nil grant or a single new
+// 9396 authorization_details element equals one already on the grant, a
+// number by value. An empty request is trivially covered; a nil grant or a single new
 // element is not, forcing the dispatcher through consent.
 func TestAuthorizationDetailsCovered(t *testing.T) {
 	t.Parallel()
 
 	payment := map[string]any{"type": "payment_initiation", "amount": "100"}
 	other := map[string]any{"type": "account_information"}
+	amount := func(v string) []map[string]any {
+		return []map[string]any{{"type": "payment_initiation", "amount": json.Number(v)}}
+	}
 
 	tests := []struct {
 		name      string
@@ -52,6 +56,24 @@ func TestAuthorizationDetailsCovered(t *testing.T) {
 			name:      "grant without authorization_details cannot cover",
 			requested: []map[string]any{payment},
 			grant:     &store.Grant{AuthorizationDetails: nil},
+			want:      false,
+		},
+		{
+			name:      "the same number with a trailing zero is covered",
+			requested: amount("10.50"),
+			grant:     &store.Grant{AuthorizationDetails: amount("10.5")},
+			want:      true,
+		},
+		{
+			name:      "the same number with an exponent is covered",
+			requested: amount("1e2"),
+			grant:     &store.Grant{AuthorizationDetails: amount("100")},
+			want:      true,
+		},
+		{
+			name:      "an integer one float64 cannot tell apart is not covered",
+			requested: amount("9007199254740993"),
+			grant:     &store.Grant{AuthorizationDetails: amount("9007199254740992")},
 			want:      false,
 		},
 	}
@@ -101,6 +123,25 @@ func TestAppendAuthorizationDetails(t *testing.T) {
 		out := appendAuthorizationDetails(base, add)
 		if len(out) != 2 {
 			t.Fatalf("length=%d want 2 (dedup mixed with new)", len(out))
+		}
+	})
+
+	t.Run("numbers are equal by value", func(t *testing.T) {
+		t.Parallel()
+		amounts := func(values ...string) []map[string]any {
+			out := make([]map[string]any, len(values))
+			for i, v := range values {
+				out[i] = map[string]any{"type": "payment_initiation", "amount": json.Number(v)}
+			}
+			return out
+		}
+		out := appendAuthorizationDetails(amounts("10.5", "9007199254740992"), amounts("10.50", "9007199254740993"))
+		if want := amounts("10.5", "9007199254740992", "9007199254740993"); !reflect.DeepEqual(out, want) {
+			t.Errorf("merged = %v, want %v", out, want)
+		}
+		out = appendAuthorizationDetails(amounts("10.5", "10.50", "7", "10.5"), amounts("8"))
+		if want := amounts("10.5", "7", "8"); !reflect.DeepEqual(out, want) {
+			t.Errorf("duplicates of the grant: %v, want %v", out, want)
 		}
 	})
 
