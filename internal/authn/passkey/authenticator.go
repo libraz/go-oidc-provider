@@ -384,8 +384,8 @@ func (a *Authenticator) parseContinueInput(in authn.ContinueInput) ([]byte, *Ses
 
 // continueResult dispatches the [Verifier.FinishLogin] outcome. A nil
 // error persists the rotated credential and returns Result, unless the
-// persisted counter shows a concurrent assertion already went past this
-// one's; that, like an [ErrCloneDetected] error, persists the
+// persisted record shows a concurrent assertion already spent this one's
+// counter; that, like an [ErrCloneDetected] error, persists the
 // clone-warning bit and surfaces [ErrCloneDetected] so the orchestrator
 // can stop the chain; any other error flows through unchanged.
 func (a *Authenticator) continueResult(ctx context.Context, subject string, authTime time.Time, cred *Credential, ferr error) (interaction.Step, error) {
@@ -395,10 +395,10 @@ func (a *Authenticator) continueResult(ctx context.Context, subject string, auth
 		if perr != nil {
 			return interaction.Step{}, perr
 		}
-		if cred != nil && cred.Authenticator.SignCount != 0 && persisted.Authenticator.SignCount > cred.Authenticator.SignCount {
+		if cred != nil && staleAssertion(cred, persisted) {
 			cred.Authenticator.CloneWarning = true
 			return a.reportClone(ctx, subject, cred, fmt.Errorf(
-				"%w: sign count %d is below the stored %d", ErrCloneDetected,
+				"%w: sign count %d did not advance the stored %d", ErrCloneDetected,
 				cred.Authenticator.SignCount, persisted.Authenticator.SignCount,
 			))
 		}
@@ -421,6 +421,15 @@ func (a *Authenticator) continueResult(ctx context.Context, subject string, auth
 	default:
 		return interaction.Step{}, ferr
 	}
+}
+
+// staleAssertion reports whether the store found cred's counter already
+// spent. A credential that carried a warning never verifies, so a warning
+// on the persisted record was raised since; the counter comparison covers
+// a store that does not raise it itself.
+func staleAssertion(cred, persisted *Credential) bool {
+	return persisted.Authenticator.CloneWarning ||
+		(cred.Authenticator.SignCount != 0 && persisted.Authenticator.SignCount > cred.Authenticator.SignCount)
 }
 
 // reportClone persists cred, which carries the clone-warning bit, so the

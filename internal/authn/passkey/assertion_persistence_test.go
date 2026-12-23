@@ -15,14 +15,15 @@ import (
 // reverseAssertionStore blocks the lower counter until the higher
 // counter has committed. This models two assertions that verified
 // against the same snapshot but completed persistence in the adverse
-// order that used to rewind the record through blind Put. The lower
-// counter is written a second time when it is found stale, so only its
-// first arrival is gated.
+// order that used to rewind the record through blind Put. A counter is
+// written a second time when the record carries a clone warning, so only
+// the first arrival of each is gated.
 type reverseAssertionStore struct {
 	store.PasskeyStore
 	lowArrived chan struct{}
 	highDone   chan struct{}
 	lowOnce    sync.Once
+	highOnce   sync.Once
 }
 
 func (s *reverseAssertionStore) UpdateAssertion(
@@ -38,7 +39,7 @@ func (s *reverseAssertionStore) UpdateAssertion(
 	}
 	rec, err := s.PasskeyStore.UpdateAssertion(ctx, credentialID, update)
 	if update.SignCount == 9 {
-		close(s.highDone)
+		s.highOnce.Do(func() { close(s.highDone) })
 	}
 	return rec, err
 }
@@ -182,5 +183,59 @@ func TestPersistCredentialStaleConcurrentAssertionIsClone(t *testing.T) {
 	}
 	if len(hooked) != 1 {
 		t.Errorf("clone hook ran %d times, want 1", len(hooked))
+	}
+}
+
+// TestPersistCredentialRepeatedCounterAdmitsOneAssertion pins that of
+// concurrent assertions carrying the same new counter exactly one signs in.
+func TestPersistCredentialRepeatedCounterAdmitsOneAssertion(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	base := inmem.New().Passkeys()
+	if err := base.Put(ctx, &store.PasskeyRecord{
+		CredentialID: []byte("credential"),
+		Subject:      "subject",
+		PublicKey:    []byte("public-key"),
+		SignCount:    7,
+	}); err != nil {
+		t.Fatalf("Put seed: %v", err)
+	}
+	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+	a, err := passkey.NewAuthenticator(newTestVerifier(t, now), base)
+	if err != nil {
+		t.Fatalf("NewAuthenticator: %v", err)
+	}
+
+	const racers = 8
+	errs := make([]error, racers)
+	var wg sync.WaitGroup
+	for i := range racers {
+		wg.Go(func() {
+			c := &passkey.Credential{ID: []byte("credential"), Authenticator: passkey.AuthenticatorData{SignCount: 8}}
+			passkey.SetExpectedSignCountForTest(c, 7)
+			_, errs[i] = a.ContinueResultErrForTest(ctx, "subject", now, c)
+		})
+	}
+	wg.Wait()
+
+	admitted := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			admitted++
+		case !errors.Is(err, passkey.ErrCloneDetected):
+			t.Errorf("assertion failed with %v, want ErrCloneDetected", err)
+		}
+	}
+	if admitted != 1 {
+		t.Errorf("%d assertions with one counter signed in, want 1", admitted)
+	}
+	got, err := base.Get(ctx, []byte("credential"))
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !got.CloneWarning || got.SignCount != 8 {
+		t.Errorf("stored record = %+v, want CloneWarning set and SignCount 8", got)
 	}
 }
