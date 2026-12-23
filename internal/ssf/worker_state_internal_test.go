@@ -78,6 +78,9 @@ func (f workerRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { re
 func TestWorker_PushDeadlineCoversResolution(t *testing.T) {
 	t.Parallel()
 	e := newWorkerEnv(t)
+	if got := e.w.fetch.Policy().Timeout; got != workerPushTimeout {
+		t.Fatalf("push client timeout = %v, want %v: nothing else bounds a stalled receiver", got, workerPushTimeout)
+	}
 	var limit, deadline time.Time
 	e.w.fetch = securefetch.NewClient(securefetch.Policy{
 		AllowedSchemes: []string{"https"},

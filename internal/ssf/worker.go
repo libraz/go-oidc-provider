@@ -384,12 +384,9 @@ func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, e
 	return true
 }
 
-// post sends set to endpoint and classifies the response.
+// post sends set to endpoint and classifies the response. The client's
+// timeout covers the whole push, the bound the lease is sized for.
 func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOutcome {
-	// NewRequest resolves the host under a timeout of its own; one deadline
-	// over both keeps a push inside the bound the lease is sized for.
-	ctx, cancel := context.WithTimeout(ctx, workerPushTimeout)
-	defer cancel()
 	req, err := w.fetch.NewRequest(ctx, http.MethodPost, endpoint, strings.NewReader(set))
 	if err != nil {
 		return workerOutcome{cause: err}
