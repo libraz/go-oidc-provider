@@ -36,15 +36,20 @@ func TestSQLite_KeepsAnOverlongValueWhole(t *testing.T) {
 
 func assertKeepsOverlongName(t *testing.T, s *oidcsql.Store) {
 	t.Helper()
-	if err := s.RegisterClient(t.Context(), &store.Client{ID: "long-name", ClientName: overlongName}); err != nil {
+	assertKeepsName(t, s, overlongName)
+}
+
+func assertKeepsName(t *testing.T, s *oidcsql.Store, name string) {
+	t.Helper()
+	if err := s.RegisterClient(t.Context(), &store.Client{ID: "kept-name", ClientName: name}); err != nil {
 		t.Fatalf("RegisterClient: %v", err)
 	}
-	client, err := s.Clients().GetClient(t.Context(), "long-name")
+	client, err := s.Clients().GetClient(t.Context(), "kept-name")
 	if err != nil {
 		t.Fatalf("GetClient: %v", err)
 	}
-	if client.ClientName != overlongName {
-		t.Errorf("stored a name of %d characters, want %d", len(client.ClientName), len(overlongName))
+	if client.ClientName != name {
+		t.Errorf("stored a name of %d bytes, want %d", len(client.ClientName), len(name))
 	}
 }
 

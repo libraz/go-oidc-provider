@@ -17,9 +17,15 @@ import (
 	"github.com/libraz/go-oidc-provider/op/testkit"
 )
 
+// widestName is the longest client_name the OP registers, in characters of
+// four bytes.
+var widestName = strings.Repeat("\U0001F3EA", 255)
+
 func TestPostgres_KeepsAnOverlongValueWhole(t *testing.T) {
 	t.Parallel()
-	assertKeepsOverlongName(t, migratedStore(t, newPostgresDBFactory(t)(t), oidcsql.Postgres()))
+	openDB := newPostgresDBFactory(t)
+	assertKeepsOverlongName(t, migratedStore(t, openDB(t), oidcsql.Postgres()))
+	assertKeepsName(t, migratedStore(t, openDB(t), oidcsql.Postgres()), widestName)
 }
 
 // TestMySQL_RefusesANonStrictSession: without a strict mode MySQL cuts an
@@ -64,6 +70,7 @@ func TestMySQL_RefusesANonStrictSession(t *testing.T) {
 			db := openDB(t)
 			setSessionMode(t, db, mode)
 			s := migratedStore(t, db, oidcsql.MySQL())
+			assertKeepsName(t, s, widestName)
 			err := s.RegisterClient(t.Context(), &store.Client{ID: "long-name", ClientName: overlongName})
 			var refused *mysqldriver.MySQLError
 			if !errors.As(err, &refused) || refused.Number != 1406 {
