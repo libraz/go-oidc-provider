@@ -639,10 +639,7 @@ func (s *recoveryStore) Get(ctx context.Context, subject string) (*store.Recover
 	return batch, nil
 }
 
-// Put replaces the batch wholesale. The delete and the re-insert go out
-// as one transaction so a regeneration cannot leave a partially
-// replaced slot list behind — a reader that observed one could redeem a
-// code the user believes they revoked.
+// Put replaces the batch wholesale; see [recoveryStore.replaceSlots].
 func (s *recoveryStore) Put(ctx context.Context, b *store.RecoveryBatch) error {
 	if b == nil {
 		return errors.New("oidcdynamo: nil recovery batch")
@@ -650,48 +647,88 @@ func (s *recoveryStore) Put(ctx context.Context, b *store.RecoveryBatch) error {
 	if b.Subject == "" {
 		return errors.New("oidcdynamo: recovery batch missing Subject")
 	}
-	existing, err := s.parent.queryPartition(ctx, s.parent.names.recoveryCodes, b.Subject)
-	if err != nil {
-		return wrapErr("recovery.Put.read", err)
-	}
-
-	var actions []types.TransactWriteItem
-	for _, slot := range existing {
-		// The key comes from the slot's own index rather than from a loop
-		// position: a partition left with a gap by an older adapter would
-		// otherwise keep the slots this batch does not overwrite, and the
-		// user would still be able to redeem a code the regeneration was
-		// meant to revoke. Deriving the key from the item repairs such a
-		// partition as a side effect of the next regeneration.
-		if index := readN(slot, attrSlotIndex); index >= int64(len(b.Codes)) {
-			actions = append(actions, types.TransactWriteItem{Delete: &types.Delete{
-				TableName: aws.String(s.parent.names.recoveryCodes),
-				Key:       recoverySlotKey(b.Subject, int(index)),
-			}})
-		}
-	}
+	next := make([]item, 0, len(b.Codes))
 	for i, code := range b.Codes {
 		entry := newCompositeItem(b.Subject, attrSlotIndex, avN(int64(i)))
 		entry[attrCodeHash] = avS(code.Hash)
 		entry.setTime(attrConsumedAt, code.ConsumedAt)
 		entry.setTime(attrIssuedAt, b.GeneratedAt)
-		actions = append(actions, types.TransactWriteItem{Put: &types.Put{
-			TableName: aws.String(s.parent.names.recoveryCodes),
-			Item:      entry,
-		}})
+		next = append(next, entry)
 	}
-	if len(actions) == 0 {
-		return nil
-	}
-	if len(actions) > maxTransactionItems {
-		return ErrTransactionTooLarge
-	}
-	if _, err := s.parent.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: actions,
-	}); err != nil {
+	if _, err := s.replaceSlots(ctx, b.Subject, next); err != nil {
 		return wrapErr("recovery.Put", err)
 	}
 	return nil
+}
+
+// replaceSlots makes next, indexed by slot, the subject's whole batch and
+// reports whether it replaced one. It is one transaction, so no reader sees
+// a partly replaced batch whose old codes still redeem.
+//
+// Every action asserts the slot is still as the read found it. Two calls
+// that read the same state share at least one slot, so the later one is
+// refused and reads again rather than leaving slots it never saw.
+func (s *recoveryStore) replaceSlots(ctx context.Context, subject string, next []item) (bool, error) {
+	for range mfaPutAttempts {
+		existing, err := s.parent.queryPartition(ctx, s.parent.names.recoveryCodes, subject)
+		if err != nil {
+			return false, err
+		}
+		actions := s.replaceActions(subject, existing, next)
+		if len(actions) == 0 {
+			return false, nil
+		}
+		if len(actions) > maxTransactionItems {
+			return false, ErrTransactionTooLarge
+		}
+		_, err = s.parent.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: actions})
+		if err == nil {
+			return len(existing) > 0, nil
+		}
+		if !isTransactionCanceledByCondition(err) && !isTransactionConflict(err) {
+			return false, err
+		}
+	}
+	return false, store.ErrConflict
+}
+
+// replaceActions renders the writes that turn the existing slots into next.
+// Slots are matched by their own index rather than by position, so a
+// partition an older adapter left with a gap is repaired.
+func (s *recoveryStore) replaceActions(subject string, existing, next []item) []types.TransactWriteItem {
+	table := aws.String(s.parent.names.recoveryCodes)
+	hashName := map[string]string{"#hash": attrCodeHash}
+	unchanged := func(slot item) map[string]types.AttributeValue {
+		return map[string]types.AttributeValue{":hash": avS(readS(slot, attrCodeHash))}
+	}
+	const sameHash = "#hash = :hash"
+
+	actions := make([]types.TransactWriteItem, 0, len(existing)+len(next))
+	stored := make(map[int64]item, len(existing))
+	for _, slot := range existing {
+		index := readN(slot, attrSlotIndex)
+		if index < int64(len(next)) {
+			stored[index] = slot
+			continue
+		}
+		actions = append(actions, types.TransactWriteItem{Delete: &types.Delete{
+			TableName:                 table,
+			Key:                       recoverySlotKey(subject, int(index)),
+			ConditionExpression:       aws.String(sameHash),
+			ExpressionAttributeNames:  hashName,
+			ExpressionAttributeValues: unchanged(slot),
+		}})
+	}
+	for i, entry := range next {
+		put := &types.Put{TableName: table, Item: entry, ConditionExpression: aws.String(absentKeyCondition)}
+		if slot, ok := stored[int64(i)]; ok {
+			put.ConditionExpression = aws.String(sameHash)
+			put.ExpressionAttributeNames = hashName
+			put.ExpressionAttributeValues = unchanged(slot)
+		}
+		actions = append(actions, types.TransactWriteItem{Put: put})
+	}
+	return actions
 }
 
 func (s *recoveryStore) Consume(ctx context.Context, b *store.RecoveryBatch, index int) error {
@@ -749,36 +786,16 @@ func (s *recoveryStore) explainRejectedConsume(ctx context.Context, subject stri
 	return store.ErrAlreadyConsumed
 }
 
-// Delete removes the whole batch in one transaction, the same shape
-// [recoveryStore.Put] takes. A per-slot loop would let a failure part-way
-// through leave the remaining slots behind: Get would keep reporting a
-// live batch, the account UI would keep showing recovery codes as
-// enabled, and the codes in those slots would stay redeemable. Each key
-// comes from the slot's own index rather than from the loop position, so
-// a retry against a partition an older adapter left with a gap still
-// removes every slot instead of deleting keys that do not exist.
+// Delete removes the whole batch; see [recoveryStore.replaceSlots]. A
+// per-slot loop that failed part-way would leave the remaining codes
+// redeemable.
 func (s *recoveryStore) Delete(ctx context.Context, subject string) error {
-	slots, err := s.parent.queryPartition(ctx, s.parent.names.recoveryCodes, subject)
+	existed, err := s.replaceSlots(ctx, subject, nil)
 	if err != nil {
-		return wrapErr("recovery.Delete.read", err)
-	}
-	if len(slots) == 0 {
-		return store.ErrNotFound
-	}
-	if len(slots) > maxTransactionItems {
-		return ErrTransactionTooLarge
-	}
-	actions := make([]types.TransactWriteItem, 0, len(slots))
-	for _, slot := range slots {
-		actions = append(actions, types.TransactWriteItem{Delete: &types.Delete{
-			TableName: aws.String(s.parent.names.recoveryCodes),
-			Key:       recoverySlotKey(subject, int(readN(slot, attrSlotIndex))),
-		}})
-	}
-	if _, err := s.parent.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: actions,
-	}); err != nil {
 		return wrapErr("recovery.Delete", err)
+	}
+	if !existed {
+		return store.ErrNotFound
 	}
 	return nil
 }

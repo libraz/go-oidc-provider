@@ -24,8 +24,6 @@ const conditionField = "ConditionExpression"
 //   - Store.putUserClaimingUsername stages the directory entry beside
 //     the username reservation that carries the claim, and a
 //     transaction is arbitrated as a unit.
-//   - recoveryStore.Put replaces one subject's own slot list wholesale,
-//     so no key is contended.
 //
 // Extending this set is the change that needs the argument, which is
 // why the entries are spelled out rather than inferred.
@@ -33,7 +31,6 @@ var unconditionalWriters = map[string]bool{
 	"Store.overwrite":               true,
 	"txOp.action":                   true,
 	"Store.putUserClaimingUsername": true,
-	"recoveryStore.Put":             true,
 }
 
 // TestEveryItemWriteIsGuarded walks the adapter's sources and fails when
