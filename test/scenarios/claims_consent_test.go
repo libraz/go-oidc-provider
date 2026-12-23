@@ -400,6 +400,62 @@ func TestScenario_CL_79_RefusedAnswerRecordsNoClaims(t *testing.T) {
 	}
 }
 
+// TestScenario_CL_83_GrantManagementAmendsClaimApprovals approves claims by
+// name, then merges into the grant and replaces it. Access tokens issued before
+// are read again after each step.
+//
+// Spec: OIDC Core 1.0 §5.5, Grant Management for OAuth 2.0.
+func TestScenario_CL_83_GrantManagementAmendsClaimApprovals(t *testing.T) {
+	t.Parallel()
+	f := newClaimsConsentFixture(t, op.WithGrantManagement(op.GrantManagement{Actions: []op.GrantManagementAction{
+		op.GrantActionCreate, op.GrantActionMerge, op.GrantActionReplace,
+	}}))
+	manage := func(action op.GrantManagementAction, grantID string, claims ...string) url.Values {
+		v := url.Values{}
+		if len(claims) > 0 {
+			v = claimsMembers(claims...)
+		}
+		v.Set("grant_management_action", string(action))
+		if grantID != "" {
+			v.Set("grant_id", grantID)
+		}
+		return v
+	}
+	stillReleased := func(step string, tok scenariokit.TokenResponse, want ...string) {
+		t.Helper()
+		_, _, info := callUserinfo(t, f.tk, tok.AccessToken)
+		for _, name := range []string{"email", "name", "tenant", "phone_number"} {
+			if _, got := info[name]; got != slices.Contains(want, name) {
+				t.Errorf("%s: %s released to the older token = %t, want %t", step, name, got, !got)
+			}
+		}
+	}
+
+	created := f.authorize(t, "openid", manage(op.GrantActionCreate, "", "email", "tenant"))
+	f.requireClaims(t, "create", created, "email", "tenant")
+	grantID, _ := created.Raw["grant_id"].(string)
+	if grantID == "" {
+		t.Fatalf("no grant_id in %v", created.Raw)
+	}
+
+	f.driver.approve = "openid" // refuses the email scope of the next page
+	merged := f.authorize(t, "openid email", manage(op.GrantActionMerge, grantID, "email", "name"))
+	f.requireClaims(t, "merge", merged, "name")
+	stillReleased("merge", created, "tenant")
+
+	f.authorize(t, "openid", manage(op.GrantActionMerge, grantID))
+	stillReleased("merge without claims", created, "tenant")
+	stillReleased("merge without claims", merged, "name")
+
+	replaced := f.authorize(t, "openid", manage(op.GrantActionReplace, grantID, "name"))
+	f.requireClaims(t, "replace", replaced, "name")
+	stillReleased("replace", created)
+	stillReleased("replace", merged, "name")
+
+	f.authorize(t, "openid", manage(op.GrantActionReplace, grantID))
+	stillReleased("replace without claims", replaced)
+}
+
 // sameOriginTransport marks every request as a same-origin navigation.
 type sameOriginTransport struct{ next http.RoundTripper }
 

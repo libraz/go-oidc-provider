@@ -535,6 +535,15 @@ rows:
       yield identical parsing results.
     status: active
 
+  - id: CL-83
+    severity: P0
+    spec: OIDC Core §5.5
+    behaviour: |
+      A Grant Management merge keeps the claims approved by name except
+      those of a scope the user refused; a replace keeps none. Access
+      tokens issued before follow the grant at /userinfo.
+    status: active
+
   - id: CL-90
     severity: P1
     spec: OIDC Core §5.5
