@@ -42,19 +42,21 @@ func TestRegistration_ConformanceSuiteMetadata(t *testing.T) {
 		// and for RS256 at an OP that signs with ES256.
 		refused, needsRS256 string
 	}{
-		"oidcc-server":                        {},
-		"oidcc-idtoken-rs256":                 {members: map[string]any{"id_token_signed_response_alg": "RS256"}, needsRS256: "id_token_signed_response_alg RS256 is not supported (the OP signs with ES256)"},
-		"oidcc-userinfo-rs256":                {members: map[string]any{"userinfo_signed_response_alg": "RS256"}, needsRS256: "userinfo_signed_response_alg RS256 is not supported (the OP signs with ES256)"},
-		"oidcc-ensure-redirect-uri":           {members: map[string]any{"redirect_uris": []string{suiteBase + "/callback", "https://example.org/redirect"}}},
-		"oidcc-redirect-uri-query-ok":         {members: map[string]any{"redirect_uris": []string{suiteBase + "/callback?foo=bar"}}},
-		"oidcc-registration-logo-uri":         {members: map[string]any{"logo_uri": "https://localhost.emobix.co.uk:8443/images/openid.png"}},
-		"oidcc-registration-policy-uri":       {members: map[string]any{"policy_uri": "https://localhost.emobix.co.uk:8443/images/openid.png"}},
-		"oidcc-registration-tos-uri":          {members: map[string]any{"tos_uri": "https://openid.net/"}},
-		"oidcc-registration-jwks-uri":         {members: map[string]any{"jwks": nil, "jwks_uri": suiteBase + "/client1_jwks"}},
-		"oidcc-refresh-token":                 {members: map[string]any{"grant_types": bothGrants}},
-		"oidcc-refresh-token-rp-key-rotation": {members: map[string]any{"jwks": nil, "jwks_uri": suiteBase + "/client1_jwks", "grant_types": bothGrants}},
-		"oidcc-request-uri-unsigned":          {members: map[string]any{"request_uris": requestURI}},
-		"oidcc-request-uri-signed-rs256":      {members: map[string]any{"request_uris": requestURI, "request_object_signing_alg": "RS256"}},
+		"oidcc-server":                         {},
+		"oidcc-idtoken-rs256":                  {members: map[string]any{"id_token_signed_response_alg": "RS256"}, needsRS256: "id_token_signed_response_alg RS256 is not supported (the OP signs with ES256)"},
+		"oidcc-userinfo-rs256":                 {members: map[string]any{"userinfo_signed_response_alg": "RS256"}, needsRS256: "userinfo_signed_response_alg RS256 is not supported (the OP signs with ES256)"},
+		"oidcc-ensure-redirect-uri":            {members: map[string]any{"redirect_uris": []string{suiteBase + "/callback", "https://example.org/redirect"}}},
+		"oidcc-redirect-uri-query-ok":          {members: map[string]any{"redirect_uris": []string{suiteBase + "/callback?foo=bar"}}},
+		"oidcc-registration-logo-uri":          {members: map[string]any{"logo_uri": "https://localhost.emobix.co.uk:8443/images/openid.png"}},
+		"oidcc-registration-policy-uri":        {members: map[string]any{"policy_uri": "https://localhost.emobix.co.uk:8443/images/openid.png"}},
+		"oidcc-registration-tos-uri":           {members: map[string]any{"tos_uri": "https://openid.net/"}},
+		"oidcc-registration-jwks-uri":          {members: map[string]any{"jwks": nil, "jwks_uri": suiteBase + "/client1_jwks"}},
+		"oidcc-refresh-token":                  {members: map[string]any{"grant_types": bothGrants}},
+		"oidcc-refresh-token-rp-key-rotation":  {members: map[string]any{"jwks": nil, "jwks_uri": suiteBase + "/client1_jwks", "grant_types": bothGrants}},
+		"oidcc-request-uri-unsigned":           {members: map[string]any{"request_uris": requestURI}},
+		"oidcc-request-uri-signed-rs256":       {members: map[string]any{"request_uris": requestURI, "request_object_signing_alg": "RS256"}},
+		"private_key_jwt naming its algorithm": {members: map[string]any{"token_endpoint_auth_signing_alg": "RS256"}},
+		"a secret with an assertion algorithm": {members: map[string]any{"token_endpoint_auth_method": "client_secret_basic", "token_endpoint_auth_signing_alg": "ES256"}},
 		"oidcc-backchannel-rp-initiated-logout": {members: map[string]any{
 			"token_endpoint_auth_method":          "client_secret_basic",
 			"post_logout_redirect_uris":           []string{suiteBase + "/post_logout_redirect"},
@@ -101,6 +103,8 @@ func TestRegistration_ConformanceSuiteMetadata(t *testing.T) {
 				provider.ServeHTTP(rec, req)
 				var answer struct {
 					Description string `json:"error_description"`
+					AuthMethod  string `json:"token_endpoint_auth_method"`
+					AuthAlg     any    `json:"token_endpoint_auth_signing_alg"`
 				}
 				if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 					t.Fatal(err)
@@ -111,6 +115,14 @@ func TestRegistration_ConformanceSuiteMetadata(t *testing.T) {
 				}
 				if rec.Code != want || answer.Description != refused {
 					t.Errorf("status = %d, want %d: %s", rec.Code, want, rec.Body)
+				}
+				// Only a client that signs an assertion is told its algorithm.
+				var alg any
+				if answer.AuthMethod == "private_key_jwt" {
+					alg = body["token_endpoint_auth_signing_alg"]
+				}
+				if answer.AuthAlg != alg {
+					t.Errorf("token_endpoint_auth_signing_alg = %v, want %v", answer.AuthAlg, alg)
 				}
 			})
 		}
