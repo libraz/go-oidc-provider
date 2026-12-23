@@ -72,6 +72,11 @@ type StaticClientSyncResult struct {
 // SyncStaticClients never deletes. A client dropped from the seed list
 // stays in the store; retire it with [store.ClientRegistry.DeleteClient].
 //
+// Changing a client's subject type or pairwise sector gives its users new
+// "sub" values. Tokens already issued keep the old one, refresh tokens
+// issued before the change are refused, and logout tokens and security
+// events name the new one.
+//
 // A [ConfidentialClient] seeded with Secret is stored as an Argon2id
 // hash, and an existing hash that already verifies the plaintext is kept
 // so a re-run does not churn the stored value. Under
