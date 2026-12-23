@@ -8,6 +8,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -29,7 +30,7 @@ import (
 //
 // Implementations MUST:
 //
-//   - return a non-empty subject on success;
+//   - return a non-empty subject without white space at either end;
 //   - return [ErrUnknownUser] when the hint does not resolve to a
 //     known end-user (the handler maps this to unknown_user_id);
 //   - return any other error to surface as login_required (the
@@ -200,8 +201,8 @@ func resolveHint(
 			"end-user authentication is required to resolve the hint")
 		return "", false
 	}
-	if subject == "" {
-		emitRejected(ctx, deps, clientID, "resolver returned empty subject", "hint_resolution_failed")
+	if subject == "" || identifier.HasOuterSpace(subject) {
+		emitRejected(ctx, deps, clientID, "resolver returned an unusable subject", "hint_resolution_failed")
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errLoginRequired,
 			"end-user authentication is required to resolve the hint")
 		return "", false

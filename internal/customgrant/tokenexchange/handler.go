@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -281,6 +282,13 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 			customgrant.ClientIDOf(client), "",
 			map[string]any{"reason": reasonStoreError, "is_subject": true})
 		return nil, serverError()
+	}
+	if identifier.HasOuterSpace(grant.Subject) {
+		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
+			"token-exchange rejected: the subject_token's grant names an unusable subject",
+			customgrant.ClientIDOf(client), "",
+			map[string]any{"reason": reasonSubjectOuterSpace, "is_subject": true})
+		return nil, invalidGrant("token failed verification")
 	}
 	return grant, nil
 }

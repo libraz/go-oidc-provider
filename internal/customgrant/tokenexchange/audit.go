@@ -56,9 +56,10 @@ func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg,
 // consumes: the first two name a transient registry or store fault rather than
 // a defect in the presented token.
 const (
-	reasonRegistryError = "registry_error"
-	reasonStoreError    = "store_error"
-	reasonExpired       = "expired"
-	reasonMissingClaim  = "missing_claim"
-	reasonMalformed     = "malformed"
+	reasonRegistryError     = "registry_error"
+	reasonStoreError        = "store_error"
+	reasonExpired           = "expired"
+	reasonMissingClaim      = "missing_claim"
+	reasonMalformed         = "malformed"
+	reasonSubjectOuterSpace = "subject_outer_space"
 )

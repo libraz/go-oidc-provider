@@ -61,8 +61,10 @@ func TestDecisionHelpers_MalformedUserCodeIsUnknown(t *testing.T) {
 	}
 
 	deps := &devicecodekit.Deps{DeviceCodes: inmem.New().DeviceCodes()}
-	if err := devicecodekit.ApproveUserCode(t.Context(), deps, "ABCD", "", time.Time{}); !errors.Is(err, devicecodekit.ErrInvalidArgument) {
-		t.Errorf("empty subject: err=%v want ErrInvalidArgument", err)
+	for _, subject := range []string{"", "user-1 ", "\u00A0user-1"} {
+		if err := devicecodekit.ApproveUserCode(t.Context(), deps, "ABCD", subject, time.Time{}); !errors.Is(err, devicecodekit.ErrInvalidArgument) {
+			t.Errorf("subject %q: err=%v want ErrInvalidArgument", subject, err)
+		}
 	}
 }
 

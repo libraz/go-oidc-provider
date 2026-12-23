@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -269,7 +270,7 @@ func resolveJWTBearerSubject(
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errAccessDenied,
 			"assertion subject has no account")
 		return "", false
-	case err != nil, subject == "":
+	case err != nil, subject == "", identifier.HasOuterSpace(subject):
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonResolverFault)
 		endpointsupport.WriteServerError(w)
 		return "", false

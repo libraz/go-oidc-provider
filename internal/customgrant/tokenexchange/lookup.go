@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
@@ -51,6 +52,9 @@ func (h *Handler) lookupToken(ctx context.Context, raw, urn string) (lookupResul
 	result, err := h.lookupByType(ctx, raw, urn)
 	if err == nil && timex.Expired(result.view.ExpiresAt, h.now()) {
 		return lookupResult{reason: reasonExpired}, fmt.Errorf("%w: expired", errTokenInvalid)
+	}
+	if err == nil && identifier.HasOuterSpace(result.view.Subject) {
+		return lookupResult{reason: reasonSubjectOuterSpace}, fmt.Errorf("%w: subject has outer white space", errTokenInvalid)
 	}
 	return result, err
 }

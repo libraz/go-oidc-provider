@@ -141,6 +141,8 @@ func newJBFixture(t *testing.T) *jbFixture {
 				return "user-gone", nil
 			case "blank":
 				return "", nil
+			case "padded":
+				return "user-alice ", nil
 			case "broken":
 				return "", errors.New("directory unavailable")
 			default:
@@ -482,7 +484,7 @@ func TestJWTBearer_SubjectNotLive_AccessDenied(t *testing.T) {
 
 func TestJWTBearer_ResolverFaults_ServerError(t *testing.T) {
 	t.Parallel()
-	for _, sub := range []string{"blank", "broken"} {
+	for _, sub := range []string{"blank", "padded", "broken"} {
 		t.Run(sub, func(t *testing.T) {
 			t.Parallel()
 			f := newJBFixture(t)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -58,9 +59,10 @@ type Approval struct {
 
 // Authorize applies the gates in order: the client must list grantType;
 // statusErr (the grant's record-state sentinel, nil when approved) is
-// reported next; the record must name a subject; every confirmation
-// method the record committed to must be satisfied by the request; and the
-// record's scope must stay within the client's registered scopes.
+// reported next; the record must name a subject, without white space at
+// either end; every confirmation method the record committed to must be
+// satisfied by the request; and the record's scope must stay within the
+// client's registered scopes.
 func Authorize(
 	client *store.Client,
 	grantType string,
@@ -75,7 +77,7 @@ func Authorize(
 	if statusErr != nil {
 		return nil, statusErr
 	}
-	if rec.Subject == "" {
+	if rec.Subject == "" || identifier.HasOuterSpace(rec.Subject) {
 		return nil, errs.SubjectMissing
 	}
 	binding, err := matchCnfBinding(rec, presented, errs)

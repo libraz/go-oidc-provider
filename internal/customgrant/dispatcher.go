@@ -12,6 +12,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -84,6 +85,10 @@ var (
 	// handler so the wire layer rejects the response. Maps to
 	// server_error.
 	ErrEmptyBoundSubject = errors.New("custom_grant: BoundAccessToken has no subject and none can be derived from the response or request")
+
+	// ErrSubjectOuterSpace signals the handler returned a subject that
+	// begins or ends with white space. Maps to server_error.
+	ErrSubjectOuterSpace = errors.New("custom_grant: response subject begins or ends with white space")
 
 	// ErrUnusableTTL signals the handler returned a lifetime that is
 	// negative, or positive but under the one second expires_in can
@@ -413,6 +418,10 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	}
 	if err := d.validateBoundAccessToken(client, resp); err != nil {
 		return err
+	}
+	if identifier.HasOuterSpace(resp.Subject) || identifier.HasOuterSpace(resp.GrantSubject) ||
+		(resp.BoundAccessToken != nil && identifier.HasOuterSpace(resp.BoundAccessToken.Subject)) {
+		return ErrSubjectOuterSpace
 	}
 	if !resp.IssuesAccessToken() {
 		return nil
