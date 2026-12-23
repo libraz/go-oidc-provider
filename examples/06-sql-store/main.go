@@ -12,7 +12,7 @@
 //	(cd examples/06-sql-store && GOWORK=off go run -tags example .)
 //
 // The example creates a fresh database file under the OS temp
-// directory, applies the embedded v1 schema, seeds one password user
+// directory, applies the embedded schema, seeds one password user
 // into the adapter's users table, and serves the OP on :8080 with one
 // statically-provisioned client. A production embedder runs the schema
 // through their own migration tooling, persists the database where it
@@ -35,8 +35,8 @@
 //  3. Point a relying party at the OP and sign in as username "demo" /
 //     password "demo" — the credentials live in the SQLite file, so
 //     they survive for as long as it does.
-//  4. Inspect the logged SQLite path if you want to see the v1
-//     schema tables the adapter created for the demo database.
+//  4. Inspect the logged SQLite path if you want to see the
+//     tables the adapter created for the demo database.
 //
 // PRODUCTION CAVEATS:
 //   - Keys: key derivation uses a hardcoded ephemeral value for the demo; production must derive the signing key from a vault / KMS.

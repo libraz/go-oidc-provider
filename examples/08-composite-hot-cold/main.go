@@ -3,8 +3,8 @@
 // Example 08-composite-hot-cold demonstrates the canonical hot/cold
 // storage split: durable records (clients, authorization codes,
 // refresh tokens, grants, sessions, PAR, access tokens, users, IATs,
-// RATs) live in a SQL backend, while volatile records (interactions,
-// consumed JTIs) live in a fast non-durable store.
+// RATs, consumed JTIs) live in a SQL backend, while volatile records
+// (interactions) live in a fast non-durable store.
 //
 // The composite adapter enforces a critical invariant at construction
 // time: every substore that participates in atomic commits
@@ -31,9 +31,9 @@
 // op/storeadapter/inmem as a deliberate stand-in so the example boots
 // without external dependencies. The live counterpart is
 // example 09-redis-volatile, which swaps inmem for the real
-// op/storeadapter/redis adapter. Swapping the backend leaves both
+// op/storeadapter/redis adapter. Swapping the backend leaves the
 // composite.With(...) call below unchanged — but 09 also routes a
-// third Kind, Sessions, to the volatile backend, because it accepts
+// second Kind, Sessions, to the volatile backend, because it accepts
 // losing logins when the cache is flushed and this example does not.
 // Which Kinds go volatile is a durability decision, separate from
 // which backend serves them.
