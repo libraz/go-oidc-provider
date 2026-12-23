@@ -436,6 +436,8 @@ type ClientRegistry interface {
 // [ClientRegistry.UpdateClient] followed by
 // [RegistrationAccessTokenStore.Put], so concurrent updates each report
 // success and only the last token written remains valid.
+// A decorator that embeds the base interface must forward this one
+// explicitly.
 //
 // Stable since v1.6.
 type ClientRegistryCAS interface {

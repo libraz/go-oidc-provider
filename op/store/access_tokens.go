@@ -46,10 +46,12 @@ type AccessTokenRecord struct {
 	// be reconstructed after rotation (RFC 6749 §6).
 	IssuedAt time.Time
 
-	// ExpiresAt is the wall-clock expiry of the access token. The
-	// periodic [AccessTokenRegistry.GC] sweeper uses it to drop expired
-	// rows; verifiers consult it as a defence-in-depth check on top of
-	// the JWT's own exp claim.
+	// ExpiresAt is the instant after which the row may be dropped, by
+	// [AccessTokenRegistry.GC] or by the backend's own TTL. Callers set
+	// it no earlier than the last instant a verifier accepts the token:
+	// the OP sets it past the token's exp by its revocation clock-skew
+	// allowance. A revoked row dropped sooner would let the token read
+	// as not revoked.
 	ExpiresAt time.Time
 
 	// Revoked is true when the record has been retired via

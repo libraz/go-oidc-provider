@@ -144,6 +144,8 @@ type CIBARequest struct {
 	// authentication device (RFC 8176), stamped by
 	// [CIBARequestStoreAuthContext]. Empty means the approval asserted
 	// none.
+	//
+	// Stable since v1.6.
 	AMR []string
 
 	// BindingMessage is the human-readable string the client supplied
@@ -271,6 +273,9 @@ type CIBARequestStore interface {
 	// Returns [ErrNotFound] when the record does not exist or is
 	// already expired, and [ErrConflict] when the record's current
 	// status is not Pending.
+	//
+	// [CIBARequestStoreAuthContext] adds the variant that also records
+	// the authentication methods.
 	Approve(ctx context.Context, authReqID, subject, acr string, authTime time.Time) error
 
 	// Deny atomically transitions a Pending record to Denied and

@@ -187,6 +187,8 @@ type SSFStreamStore interface {
 // The library detects support via a runtime type assertion. Without it a
 // change is applied through [SSFStreamStore.Update] and the later of two
 // concurrent writers wins whole.
+// A decorator that embeds the base interface must forward this one
+// explicitly.
 //
 // Stable since v1.6.
 type SSFStreamStoreCAS interface {

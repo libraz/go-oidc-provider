@@ -171,11 +171,15 @@ type DeviceCode struct {
 	// user's authentication satisfied, stamped by
 	// [DeviceCodeStoreAuthContext]. Empty means the approval asserted
 	// none; token issuance MUST NOT infer one.
+	//
+	// Stable since v1.6.
 	ACR string
 
 	// AMR lists the authentication methods the approving user completed
 	// (RFC 8176), stamped with ACR. Empty means the approval asserted
 	// none.
+	//
+	// Stable since v1.6.
 	AMR []string
 
 	// DenyReason names the cause of denial when Status is
@@ -270,6 +274,9 @@ type DeviceCodeStore interface {
 	// approval, or a post-consume approval all collapse to
 	// ErrConflict so the verification page can surface a single
 	// "already decided" message).
+	//
+	// [DeviceCodeStoreAuthContext] adds the variant that also records
+	// how the user authenticated.
 	Approve(ctx context.Context, deviceCode, subject string, authTime time.Time) error
 
 	// ApproveByUserCode is the user_code-keyed variant of Approve.
@@ -277,6 +284,9 @@ type DeviceCodeStore interface {
 	// user_code and must never receive the polling bearer device_code.
 	// The userCode argument is the canonical normalised value. Returns
 	// [ErrNotFound] / [ErrConflict] with the same semantics as Approve.
+	//
+	// [DeviceCodeStoreAuthContext] adds the variant that also records
+	// how the user authenticated.
 	ApproveByUserCode(ctx context.Context, userCode, subject string, authTime time.Time) error
 
 	// Deny atomically transitions a Pending record to Denied and

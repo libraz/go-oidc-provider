@@ -12,6 +12,14 @@
 // This makes the obligations on a backend implementor explicit and keeps each
 // interface small enough to satisfy without a code generator.
 //
+// # Expiry
+//
+// A record is expired from the instant its ExpiresAt names onwards: a lookup
+// with the backend's clock exactly there reports [ErrNotFound], unless the
+// method allows returning an expired record. A zero ExpiresAt means the record
+// never expires. A GC cutoff is exclusive, so a record expiring exactly at the
+// cutoff is left for the next pass.
+//
 // # Capability placement
 //
 // Where a capability lives decides whether adding a feature to the OP breaks
@@ -52,6 +60,7 @@
 //	                                                  and cookie keys are configured
 //	ClientRegistry             Store                  op.WithDynamicRegistration
 //	SharedSignalsStore         Store                  op.WithSharedSignals
+//	StaticClientReconciler     Store                  op.WithStaticClients
 //
 // [SharedSignalsStore] is satisfied only when SSFStreams() and SSFEvents()
 // both return a non-nil substore; a nil accessor result fails op.New the same
@@ -71,8 +80,6 @@
 //
 //	Extension                Asserted on            Fallback when absent
 //	-----------------------  ---------------------  ------------------------------------
-//	StaticClientReconciler   Store                  seeded static clients are not
-//	                                                reconciled against the backend
 //	RevokeByClient           each client-keyed      deleting a dynamically registered
 //	                         substore               client leaves the credential
 //	                                                cascade to the embedder's
@@ -87,6 +94,12 @@
 //	                                                last token written is the valid one
 //	SSFStreamStoreCAS        SSFStreams()           the later of two concurrent stream
 //	                                                changes overwrites the earlier
+//	DeviceCodeStoreAuth-     DeviceCodes()          the devicecodekit package refuses
+//	Context                                         an approval that carries an ACR or
+//	                                                AMR with ErrAuthContextUnsupported
+//	CIBARequestStoreAuth-    CIBARequests()         a CIBA approval cannot record the
+//	Context                                         authentication methods, so its
+//	                                                tokens carry no amr
 //	IssuanceRevocation-      Store.GrantRevo-       an access-token-only tombstone also
 //	Checker                  cations()              refuses the grant's refresh and
 //	                                                code redemptions
