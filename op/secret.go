@@ -34,9 +34,17 @@ func HashClientSecret(secret string) (string, error) {
 // The returned plaintext is for delivery to the client and is the only
 // copy: the library stores the encoding and never the secret.
 //
+// Set [WithHighEntropyClientSecrets] on the OP as well. Without it the
+// client still authenticates, but the time of a rejected secret tells its
+// client_id apart from an unknown one.
+//
 //	secret, hash, err := op.NewClientSecret()
 //	// hand `secret` to the client, seed the OP with `hash`
-//	op.WithStaticClients(op.ConfidentialClient{ID: "svc", SecretHash: hash})
+//	provider, err := op.New(
+//		op.WithHighEntropyClientSecrets(),
+//		op.WithStaticClients(op.ConfidentialClient{ID: "svc", SecretHash: hash}),
+//		// issuer, store, keys, ...
+//	)
 func NewClientSecret() (secret, hash string, err error) {
 	return clientauth.NewHighEntropySecret()
 }
@@ -52,6 +60,10 @@ func NewClientSecret() (secret, hash string, err error) {
 // ones. It filters out the hand-written secret, and the caller carries
 // the rest of the assurance. Callers free to mint should use
 // [NewClientSecret], which needs no assurance at all.
+//
+// Set [WithHighEntropyClientSecrets] on the OP as well. Without it the
+// client still authenticates, but the time of a rejected secret tells its
+// client_id apart from an unknown one.
 func HashHighEntropyClientSecret(secret string) (string, error) {
 	hash, err := clientauth.HashHighEntropySecret(secret)
 	if err != nil {
