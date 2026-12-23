@@ -11,13 +11,19 @@ import (
 // getExactClient is the only client lookup in this package that reaches the
 // embedder's store. A database collation can ignore case or trailing spaces,
 // so the record for another client_id is reported as [store.ErrNotFound],
-// through an [otherClientError].
+// through an [otherClientError]. A nil record without an error is no client
+// either.
 func getExactClient(ctx context.Context, clients store.ClientStore, id string) (*store.Client, error) {
 	c, err := clients.GetClient(ctx, id)
-	if err != nil || c == nil || c.ID == id {
-		return c, err
+	switch {
+	case err != nil:
+		return nil, err
+	case c == nil:
+		return nil, store.ErrNotFound
+	case c.ID != id:
+		return nil, &otherClientError{stored: c.ID}
 	}
-	return nil, &otherClientError{stored: c.ID}
+	return c, nil
 }
 
 // otherClientError reports a lookup the store answered with the record of the

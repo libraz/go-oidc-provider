@@ -404,7 +404,8 @@ type ClientStore interface {
 	// [ErrNotFound] when no such client exists; any other non-nil error
 	// indicates a transport or backend fault. IDs match byte for byte: the
 	// OP treats a record whose ID differs from id, in case or trailing
-	// spaces included, as no client.
+	// spaces included, as no client, and so it reads a nil record returned
+	// without an error.
 	GetClient(ctx context.Context, id string) (*Client, error)
 }
 
