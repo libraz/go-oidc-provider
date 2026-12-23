@@ -1631,3 +1631,53 @@ func TestScenario_DCR_VAL_13_LoopbackPortZero(t *testing.T) {
 		t.Errorf("confidential web client: %d %v, want 400", status, resp)
 	}
 }
+
+// TestScenario_DCR_VAL_14_MetadataEveryStoreHolds registers and updates with
+// metadata the narrowest shipped store cannot hold.
+func TestScenario_DCR_VAL_14_MetadataEveryStoreHolds(t *testing.T) {
+	t.Parallel()
+
+	tk := newPairwiseDCRProvider(t)
+	metadata := func(member string, value any) map[string]any {
+		return map[string]any{"redirect_uris": []string{"https://rp.example.com/cb"}, "scope": "openid", member: value}
+	}
+	refusals := map[string]any{
+		"client_name": strings.Repeat("n", 256),
+		"contacts":    []string{"a\x00b"},
+	}
+	for member, value := range refusals {
+		status, resp := postPairwiseRegistration(t, tk, metadata(member, value))
+		desc, _ := resp["error_description"].(string)
+		if status != http.StatusBadRequest || resp["error"] != "invalid_client_metadata" || !strings.HasPrefix(desc, member+" ") {
+			t.Errorf("POST %s: %d %v, want 400 invalid_client_metadata naming it", member, status, resp)
+		}
+	}
+
+	name := strings.Repeat("\u9375", 255)
+	status, created := postPairwiseRegistration(t, tk, metadata("client_name", name))
+	if status != http.StatusCreated || created["client_name"] != name {
+		t.Fatalf("client_name of 255 characters: %d %v, want 201", status, created)
+	}
+	id, _ := created["client_id"].(string)
+	rat, _ := created["registration_access_token"].(string)
+	stored, err := tk.Store.GetClient(t.Context(), id)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	long := strings.Repeat("s", 300)
+	stored.ClientName = long
+	if err := tk.Store.UpdateClient(t.Context(), stored); err != nil {
+		t.Fatalf("UpdateClient: %v", err)
+	}
+	put := func(name string, want int) {
+		body := metadata("client_name", name)
+		body["client_id"] = id
+		resp := rmManage(t, tk, http.MethodPut, tk.Server.URL+"/oidc/register/"+id, rat, body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("PUT with a name of %d characters: %d, want %d", len(name), resp.StatusCode, want)
+		}
+	}
+	put(long+"s", http.StatusBadRequest)
+	put(long, http.StatusOK)
+}

@@ -93,10 +93,12 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	policy := deps.profilePolicy()
+	stored := staticClientToMetadata(*existing)
+	policy.stored = &stored
 	policy.sectorKept = keepsPairwiseSector(existing, metadata)
 	if keepsJWKS(existing, metadata) {
 		policy.jwksKept = true
-		policy.keyNeedsKept = jwksRequirements(staticClientToMetadata(*existing))
+		policy.keyNeedsKept = jwksRequirements(stored)
 	}
 	canonical, err := validatePolicy(
 		metadata,

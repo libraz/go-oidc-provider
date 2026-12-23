@@ -512,6 +512,17 @@ rows:
       names. Any other client is refused port 0.
     status: active
 
+  - id: DCR-VAL-14
+    severity: P1
+    spec: RFC 7591 §3.2.2
+    behaviour: |
+      Metadata that one of the shipped store adapters cannot hold is
+      refused with invalid_client_metadata naming the member, by POST and
+      by PUT: a client_name over 255 characters, a URI member or jwks over
+      65,535 bytes, a NUL character in a text member. A PUT that keeps a
+      longer stored value is accepted.
+    status: active
+
   - id: DCR-ERR-01
     severity: P0
     spec: RFC 7591 §3.2.2

@@ -90,7 +90,7 @@ func barredInDescription(r rune) bool { return r < 0x20 || r > 0x7E || r == '"' 
 var libraryText = []string{
 	"field", "algField", "encField", "surface.field", "surface.refusal", "requirement.field",
 	"problem", "opAlg", "tlsClientAuthMatcherFields", "err.Error", "msg", "msgs.withLocalhost", "msgs.ipOnly",
-	"profile.profileName", "staticSeedTypeHint",
+	"profile.profileName", "staticSeedTypeHint", "name", "t.name", "strconv.Itoa",
 }
 
 // TestRejectionMessages_EchoClientValues reads the package source: a value

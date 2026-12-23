@@ -56,6 +56,9 @@ type profilePolicy struct {
 	// judged again; keyNeedsKept lists what it already had to provide for.
 	jwksKept     bool
 	keyNeedsKept []jwksRequirement
+	// stored is the metadata an update replaces, nil otherwise. A member
+	// equal to its stored value is not held against the storage bounds.
+	stored *ClientMetadata
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -162,6 +165,7 @@ func validatePolicy(
 		func() error {
 			return validatePostLogoutRedirectURIs(canonical.PostLogoutRedirectURIs, canonical.ApplicationType, allowLocalhostLoopback, publicClient)
 		},
+		func() error { return validateStorageBounds(canonical, profile.stored) },
 	}
 	for _, check := range checks {
 		if err := check(); err != nil {
