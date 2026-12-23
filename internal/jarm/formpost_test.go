@@ -37,12 +37,6 @@ func TestWriteParamsFormPost_HappyPath(t *testing.T) {
 	if !strings.Contains(csp, "default-src 'none'") {
 		t.Errorf("CSP missing default-src 'none': %q", csp)
 	}
-	if !strings.Contains(csp, "form-action https://rp.example.com") {
-		t.Errorf("CSP missing form-action: %q", csp)
-	}
-	if strings.Contains(csp, "/cb") {
-		t.Errorf("CSP form-action must be origin-only, got: %q", csp)
-	}
 
 	body := w.Body.String()
 	if !strings.Contains(body, `action="https://rp.example.com/cb"`) {
@@ -63,6 +57,32 @@ func TestWriteParamsFormPost_HappyPath(t *testing.T) {
 	stateIdx := strings.Index(body, `name="state"`)
 	if codeIdx >= issIdx || issIdx >= stateIdx {
 		t.Errorf("hidden inputs not in sorted order: code=%d iss=%d state=%d", codeIdx, issIdx, stateIdx)
+	}
+}
+
+// Browsers apply form-action to the redirects that follow the POST and
+// ignore a source they cannot parse, so any value can strand the response.
+func TestWriteParamsFormPost_CSPDoesNotPinFormAction(t *testing.T) {
+	t.Parallel()
+
+	for _, redirect := range []string{
+		"https://rp.example.com/cb",
+		"http://[::1]:49152/cb",
+		"com.example.app:/cb",
+	} {
+		w := httptest.NewRecorder()
+		if err := jarm.WriteParamsFormPost(w, redirect, url.Values{"code": {"abc"}}); err != nil {
+			t.Fatalf("WriteParamsFormPost(%q): %v", redirect, err)
+		}
+		csp := w.Result().Header.Get("Content-Security-Policy")
+		if strings.Contains(csp, "form-action") {
+			t.Errorf("redirect %q: CSP=%q must not carry form-action", redirect, csp)
+		}
+		for _, want := range []string{"default-src 'none'", "script-src 'sha256-", "base-uri 'none'", "frame-ancestors 'none'"} {
+			if !strings.Contains(csp, want) {
+				t.Errorf("redirect %q: CSP=%q missing %q", redirect, csp, want)
+			}
+		}
 	}
 }
 

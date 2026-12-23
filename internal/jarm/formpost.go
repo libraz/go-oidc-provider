@@ -49,6 +49,11 @@ func computeFormPostScriptHash() string {
 // for a deterministic body — tests can assert on the exact bytes without
 // observing map-iteration jitter, and a future regression that flips
 // the order is loud rather than silent.
+//
+// form-action is deliberately absent, as on the interaction and logout
+// pages: browsers apply it to the redirects that follow the POST, so a
+// callback answering with a cross-origin redirect would strand the user
+// after the code was delivered. The action is the validated redirect_uri.
 func WriteParamsFormPost(w http.ResponseWriter, redirectURI string, params url.Values) error {
 	if redirectURI == "" {
 		return fmt.Errorf("%w: redirect_uri required", ErrInvalidRedirect)
@@ -61,8 +66,7 @@ func WriteParamsFormPost(w http.ResponseWriter, redirectURI string, params url.V
 	httpx.StampNoStore(w)
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Content-Security-Policy",
-		"default-src 'none'; form-action "+formPostFormActionSource(redirectURI)+
-			"; script-src "+formPostScriptHash+"; base-uri 'none'; frame-ancestors 'none'")
+		"default-src 'none'; script-src "+formPostScriptHash+"; base-uri 'none'; frame-ancestors 'none'")
 	header.Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusOK)
 	body := buildParamsFormPostBody(redirectURI, params)
@@ -107,22 +111,4 @@ func buildParamsFormPostBody(redirectURI string, params url.Values) string {
 		"</form>" +
 		"<script>" + formPostScript + "</script>" +
 		"</body></html>"
-}
-
-// formPostFormActionSource computes the CSP form-action source-list
-// value for redirectURI. The CSP spec accepts origins, so the helper
-// reduces the exact redirect_uri to scheme://host[:port]. Keeping
-// path / query out of the directive avoids brittle intermediary
-// handling while preserving the cross-origin allow-list shape. A
-// malformed URL falls back to "'self'", the minimum-blast-radius
-// default.
-func formPostFormActionSource(redirectURI string) string {
-	if redirectURI == "" {
-		return "'self'"
-	}
-	u, err := url.Parse(redirectURI)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "'self'"
-	}
-	return strings.ToLower(u.Scheme) + "://" + u.Host
 }

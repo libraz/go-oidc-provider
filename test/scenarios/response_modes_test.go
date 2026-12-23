@@ -59,11 +59,9 @@ var formPostBreakoutSequences = []string{`"><script>`, `</script><x="`}
 //  1. HTML escaping. The raw attribute-breakout sequences MUST NOT
 //     appear anywhere in the body, and both the action attribute and
 //     the hidden input values MUST carry the escaped rendering.
-//  2. The Content-Security-Policy form-action directive, which the OP
-//     reduces to the redirect_uri's scheme://host. The payload lives
-//     in the path, so the directive names the bare origin and a
-//     breakout that somehow survived layer 1 still could not post
-//     anywhere else.
+//  2. The Content-Security-Policy, which allows only the hash of the
+//     auto-submit script, so a script that somehow survived layer 1
+//     still could not run.
 //
 // Spec: OAuth 2.0 Form Post Response Mode §2; OWASP output encoding
 // (CWE-79).
@@ -139,11 +137,14 @@ func TestScenario_RMO_002_FormPostHTMLEscapesRedirectURI(t *testing.T) {
 		t.Errorf("successful form_post delivery is missing the code input: %s", form.Body)
 	}
 
-	// Layer 2: the CSP reduces form-action to the redirect_uri's origin,
-	// dropping the payload that lives in the path.
+	// Layer 2: the CSP runs the hashed script only and carries nothing of
+	// the redirect_uri.
 	csp := form.Header.Get("Content-Security-Policy")
-	if !strings.Contains(csp, "form-action https://rp.testkit.invalid;") {
-		t.Errorf("Content-Security-Policy=%q want form-action reduced to https://rp.testkit.invalid", csp)
+	if !strings.Contains(csp, "default-src 'none'; script-src 'sha256-") || strings.Contains(csp, "unsafe-inline") {
+		t.Errorf("Content-Security-Policy=%q want script-src limited to the auto-submit script's hash", csp)
+	}
+	if strings.Contains(csp, "rp.testkit.invalid") {
+		t.Errorf("Content-Security-Policy=%q names the redirect_uri's origin", csp)
 	}
 	for _, seq := range formPostBreakoutSequences {
 		if strings.Contains(csp, seq) {
