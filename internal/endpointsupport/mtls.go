@@ -27,27 +27,17 @@ func ExtractMTLSThumbprint(w http.ResponseWriter, r *http.Request, v *mtls.Verif
 	return thumb, true
 }
 
-// WriteMTLSError is [WriteClientCertError] for a caller without the
-// request; it never sends the Basic challenge.
-func WriteMTLSError(w http.ResponseWriter, err error) {
-	writeClientCertError(w, false, err)
-}
-
 // WriteClientCertError translates an mtls.Err* sentinel raised while
 // reading the client certificate onto the wire: invalid_request for a
 // certificate that could not be parsed, invalid_client (RFC 8705 §3) for
 // one that failed chain validation against the configured trust anchors,
 // and server_error otherwise.
 func WriteClientCertError(w http.ResponseWriter, r *http.Request, err error) {
-	writeClientCertError(w, usedBasicAuth(r), err)
-}
-
-func writeClientCertError(w http.ResponseWriter, basic bool, err error) {
 	switch {
 	case errors.Is(err, mtls.ErrCertMalformed):
 		WriteOAuthError(w, http.StatusBadRequest, ErrInvalidRequest, "client certificate malformed")
 	case errors.Is(err, mtls.ErrCertUntrusted):
-		WriteInvalidClient(w, basic, "client certificate is not trusted")
+		WriteInvalidClient(w, usedBasicAuth(r), "client certificate is not trusted")
 	default:
 		WriteServerError(w)
 	}

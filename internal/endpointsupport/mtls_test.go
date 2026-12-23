@@ -9,7 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 )
 
-func TestWriteMTLSError_MapsSentinels(t *testing.T) {
+func TestWriteClientCertError_MapsSentinels(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -26,7 +26,7 @@ func TestWriteMTLSError_MapsSentinels(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			endpointsupport.WriteMTLSError(rec, tc.err)
+			endpointsupport.WriteClientCertError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), tc.err)
 			if rec.Code != tc.wantStatus {
 				t.Errorf("status=%d want %d", rec.Code, tc.wantStatus)
 			}
