@@ -63,6 +63,9 @@ func TestWithJWTBearerGrant_InlineKeysMustVerify(t *testing.T) {
 		"RSA 2048":                   {keys: jwk(rsa2048, "RS256")},
 		"RSA 2048 under the profile": {keys: jwk(rsa2048, ""), opts: fapi},
 		"usable beside unusable":     {keys: jwk(ecKey(elliptic.P384()), "") + "," + jwk(p256, "")},
+		"P-521":                      {keys: jwk(ecKey(elliptic.P521()), ""), refused: true},
+		"keys twice":                 {keys: jwk(p256, "") + `],"keys":[` + jwk(p256, ""), refused: true, message: "duplicate member name"},
+		"member of a key twice":      {keys: strings.Replace(jwk(p256, ""), "{", `{"kid":"other",`, 1), refused: true, message: "duplicate member name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
