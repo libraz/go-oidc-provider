@@ -718,6 +718,7 @@ func (f *Fetcher) secureClient() *securefetch.Client {
 	f.clientOnce.Do(func() {
 		f.client = securefetch.NewClient(securefetch.Policy{
 			AllowPrivateNetwork: f.allowPrivate,
+			AllowedSchemes:      securefetch.Schemes(f.allowPrivate),
 			OptIn:               f.optIn,
 			MaxBodyBytes:        f.maxBody,
 			Timeout:             f.timeout,

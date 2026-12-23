@@ -338,7 +338,7 @@ func TestPrivateNetworkRefusals_NameTheirOption(t *testing.T) {
 
 	cfg := &config{clock: builderTestClock{now: time.Unix(1_700_000_000, 0)}}
 
-	_, err := cfg.relyingPartyJWKS().Fetch(context.Background(), "http://10.0.0.1/jwks")
+	_, err := cfg.relyingPartyJWKS().Fetch(context.Background(), "https://10.0.0.1/jwks")
 	if err == nil || !strings.Contains(err.Error(), "op.WithAllowPrivateNetwork(op.OutboundJWKS)") {
 		t.Errorf("jwks err=%v want a hint naming op.WithAllowPrivateNetwork(op.OutboundJWKS)", err)
 	}
@@ -360,7 +360,7 @@ func TestRelyingPartyJWKS_RefusalReachesConfiguredLogger(t *testing.T) {
 		logger: slog.New(slog.NewJSONHandler(&buf, nil)),
 	}
 
-	if _, err := cfg.relyingPartyJWKS().Fetch(context.Background(), "http://10.0.0.1/jwks"); err == nil {
+	if _, err := cfg.relyingPartyJWKS().Fetch(context.Background(), "https://10.0.0.1/jwks"); err == nil {
 		t.Fatal("fetch of a private target succeeded")
 	}
 	out := buf.String()

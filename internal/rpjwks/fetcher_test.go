@@ -20,6 +20,7 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
+	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 )
@@ -365,12 +366,12 @@ func TestFetch_RejectsPrivateNetworkByDefault(t *testing.T) {
 
 	f := New(Config{FetchError: errSentinel})
 	for _, url := range []string{
-		"http://127.0.0.1:1/jwks",
-		"http://localhost/jwks",
-		"http://10.0.0.1/jwks",
+		"https://127.0.0.1:1/jwks",
+		"https://localhost/jwks",
+		"https://10.0.0.1/jwks",
 	} {
-		if _, err := f.Fetch(context.Background(), url); !errors.Is(err, errSentinel) {
-			t.Errorf("%s: err=%v want the configured sentinel", url, err)
+		if _, err := f.Fetch(context.Background(), url); !errors.Is(err, errSentinel) || !errors.Is(err, netsec.ErrPrivateNetworkBlocked) {
+			t.Errorf("%s: err=%v want the sentinel wrapping ErrPrivateNetworkBlocked", url, err)
 		}
 	}
 }
@@ -1322,11 +1323,11 @@ func TestFetch_PrivateRefusalNamesOptIn(t *testing.T) {
 	t.Parallel()
 
 	const optIn = "op.WithAllowPrivateNetwork(op.OutboundJWKS)"
-	_, err := New(Config{FetchError: errSentinel, OptIn: optIn}).Fetch(context.Background(), "http://10.0.0.1/jwks")
+	_, err := New(Config{FetchError: errSentinel, OptIn: optIn}).Fetch(context.Background(), "https://10.0.0.1/jwks")
 	if !errors.Is(err, errSentinel) || !strings.Contains(err.Error(), optIn) {
 		t.Fatalf("err=%v want the sentinel and a hint naming %s", err, optIn)
 	}
-	_, err = New(Config{FetchError: errSentinel}).Fetch(context.Background(), "http://10.0.0.1/jwks")
+	_, err = New(Config{FetchError: errSentinel}).Fetch(context.Background(), "https://10.0.0.1/jwks")
 	if err == nil || strings.Contains(err.Error(), "pass ") {
 		t.Fatalf("err=%v want a refusal without a hint", err)
 	}
