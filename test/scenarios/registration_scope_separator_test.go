@@ -38,6 +38,7 @@ func TestScenario_DCR_VAL_19_ScopeSeparator(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := scenariokit.DecodeJSON(t, resp)
+		_ = resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Errorf("scope %q: status = %d %v, want %d", scope, resp.StatusCode, got, want)
 		}

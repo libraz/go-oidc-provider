@@ -68,17 +68,19 @@ func validateServedMembers(m ClientMetadata, profile profilePolicy) error {
 // no use for, so a client library that always sends them can register:
 // the assertion algorithm of a client that signs no assertion, algorithms of
 // request objects no endpoint takes, and refresh_token beside another grant at
-// an OP that issues no refresh token. The response shows the
-// client what it got (RFC 7591 §3.2.1). A stored value is kept, and an algorithm
-// the OP admits nowhere stays for the validator to refuse.
+// an OP that issues no refresh token. The response shows the client what it got
+// (RFC 7591 §3.2.1). A stored value is kept, and an algorithm the OP admits
+// nowhere stays for the validator to refuse.
 func leaveOutUnasked(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile profilePolicy) ClientMetadata {
 	var stored ClientMetadata
 	if profile.stored != nil {
 		stored = *profile.stored
 	}
+	unasked := func(alg, storedAlg string) bool {
+		return alg != storedAlg && validateSigningAlg("", alg, profile.signingAlgs) == nil
+	}
 	if m.TokenEndpointAuthMethod != string(clientauth.MethodPrivateKeyJWT) &&
-		m.TokenEndpointAuthSigningAlg != stored.TokenEndpointAuthSigningAlg &&
-		validateSigningAlg("", m.TokenEndpointAuthSigningAlg, profile.signingAlgs) == nil {
+		unasked(m.TokenEndpointAuthSigningAlg, stored.TokenEndpointAuthSigningAlg) {
 		m.TokenEndpointAuthSigningAlg = ""
 	}
 	doc := profile.discovery
@@ -86,8 +88,7 @@ func leaveOutUnasked(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile
 		return m
 	}
 	if len(doc.RequestObjectSigningAlgValuesSupported) == 0 {
-		if m.RequestObjectSigningAlg != stored.RequestObjectSigningAlg &&
-			validateSigningAlg("", m.RequestObjectSigningAlg, profile.signingAlgs) == nil {
+		if unasked(m.RequestObjectSigningAlg, stored.RequestObjectSigningAlg) {
 			m.RequestObjectSigningAlg = ""
 		}
 		if (m.RequestObjectEncryptionAlg != stored.RequestObjectEncryptionAlg || m.RequestObjectEncryptionEnc != stored.RequestObjectEncryptionEnc) &&
@@ -95,14 +96,22 @@ func leaveOutUnasked(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile
 			m.RequestObjectEncryptionAlg, m.RequestObjectEncryptionEnc = "", ""
 		}
 	}
-	const refresh = "refresh_token"
-	if !slices.Contains(doc.GrantTypesSupported, refresh) && !slices.Contains(stored.GrantTypes, refresh) {
-		others := slices.DeleteFunc(slices.Clone(m.GrantTypes), func(g string) bool { return g == refresh })
-		if len(others) > 0 {
-			m.GrantTypes = others
-		}
-	}
+	m.GrantTypes = withoutUnservedRefresh(m.GrantTypes, stored.GrantTypes, doc.GrantTypesSupported)
 	return m
+}
+
+// withoutUnservedRefresh drops refresh_token beside another grant when the OP
+// does not serve it and the client does not hold it.
+func withoutUnservedRefresh(requested, stored, served []string) []string {
+	const refresh = "refresh_token"
+	if slices.Contains(served, refresh) || slices.Contains(stored, refresh) {
+		return requested
+	}
+	others := slices.DeleteFunc(slices.Clone(requested), func(g string) bool { return g == refresh })
+	if len(others) == 0 {
+		return requested
+	}
+	return others
 }
 
 func errNotServed(member, list string) error {

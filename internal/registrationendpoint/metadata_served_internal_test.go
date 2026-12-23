@@ -155,6 +155,8 @@ func TestLeaveOutUnasked(t *testing.T) {
 	left := ClientMetadata{GrantTypes: []string{"authorization_code"}, UserInfoEncryptedResponseAlg: "RSA-OAEP-256"}
 	unsigned := ClientMetadata{RequestObjectSigningAlg: "none", RequestObjectEncryptionAlg: "RSA1_5", RequestObjectEncryptionEnc: "A256GCM"}
 	alone := ClientMetadata{GrantTypes: []string{"refresh_token"}}
+	signing := ClientMetadata{TokenEndpointAuthSigningAlg: "RS256"}
+	signing.TokenEndpointAuthMethod = "private_key_jwt"
 	for name, tc := range map[string]struct {
 		sent    ClientMetadata
 		profile profilePolicy
@@ -171,9 +173,7 @@ func TestLeaveOutUnasked(t *testing.T) {
 			ClientMetadata{TokenEndpointAuthSigningAlg: "HS256"}, profilePolicy{}, ClientMetadata{TokenEndpointAuthSigningAlg: "HS256"},
 		},
 		"assertion alg, private_key_jwt": {
-			ClientMetadata{TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlg: "RS256"},
-			profilePolicy{},
-			ClientMetadata{TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlg: "RS256"},
+			signing, profilePolicy{}, signing,
 		},
 		"refresh_token alone": {alone, profilePolicy{discovery: bare}, alone},
 	} {

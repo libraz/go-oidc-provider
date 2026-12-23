@@ -95,23 +95,31 @@ func WithProtectedResources(resources ...ProtectedResource) Option {
 			return newConfigurationError("WithProtectedResources requires at least one ProtectedResource", nil)
 		}
 		for i, r := range resources {
-			if err := resourceindicator.Validate(r.Resource); err != nil {
-				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: invalid resource "+strconv.Quote(r.Resource), err)
-			}
-			if _, err := protectedresource.MetadataPath(r.Resource); err != nil {
-				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: resource "+strconv.Quote(r.Resource)+
-					" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
-			}
-			for j, scope := range r.ScopesSupported {
-				if !oidcscope.IsToken(scope) {
-					return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"].ScopesSupported["+strconv.Itoa(j)+
-						"]: "+strconv.Quote(scope)+" must be "+oidcscope.TokenRule, nil)
-				}
+			if err := checkProtectedResource("WithProtectedResources["+strconv.Itoa(i)+"]", r); err != nil {
+				return err
 			}
 		}
 		c.protectedResources = append(c.protectedResources, resources...)
 		return nil
 	})
+}
+
+// checkProtectedResource refuses an entry that is invalid on its own; at names
+// it in the error.
+func checkProtectedResource(at string, r ProtectedResource) error {
+	if err := resourceindicator.Validate(r.Resource); err != nil {
+		return newConfigurationError(at+": invalid resource "+strconv.Quote(r.Resource), err)
+	}
+	if _, err := protectedresource.MetadataPath(r.Resource); err != nil {
+		return newConfigurationError(at+": resource "+strconv.Quote(r.Resource)+
+			" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
+	}
+	for i, scope := range r.ScopesSupported {
+		if !oidcscope.IsToken(scope) {
+			return newConfigurationError(at+".ScopesSupported["+strconv.Itoa(i)+"]: "+strconv.Quote(scope)+" must be "+oidcscope.TokenRule, nil)
+		}
+	}
+	return nil
 }
 
 // validateProtectedResources rejects two registered resources that
