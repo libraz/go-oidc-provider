@@ -43,9 +43,7 @@ const TTLDefault = 60 * time.Second
 
 // Sentinel errors. The HTTP layer maps these to OAuth wire codes:
 //
-//   - ErrCodeMissing / ErrInvalidVerifier / ErrChallengeMismatch (PKCE
-//     errors re-exported from [pkce]) → invalid_grant or invalid_request
-//     depending on the layer.
+//   - ErrCodeMissing, and the [pkce] errors Exchange returns → invalid_grant.
 //   - ErrClientMismatch / ErrRedirectURIMismatch → invalid_grant.
 //   - ErrCodeReplayed → invalid_grant, plus the caller MUST revoke any
 //     refresh tokens that descend from this grant (RFC 6819 §5.2.1.1).
