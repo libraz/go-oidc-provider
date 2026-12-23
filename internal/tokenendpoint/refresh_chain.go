@@ -58,7 +58,7 @@ func refreshExchangedForRotation(exchanged *refresh.Exchanged, issuedSubject str
 // its own-consent grant only narrowing authorization_details or standing
 // in for a row written without the state. A grant that cannot be read is
 // an error rather than a skipped narrowing.
-func refreshAuthContext(ctx context.Context, deps Deps, exchanged *refresh.Exchanged) (authContext, error) {
+func refreshAuthContext(ctx context.Context, deps Deps, client *store.Client, exchanged *refresh.Exchanged) (authContext, error) {
 	own := tokens.Authorization{
 		AuthTime:             exchanged.AuthTime,
 		ACR:                  exchanged.ACR,
@@ -70,7 +70,7 @@ func refreshAuthContext(ctx context.Context, deps Deps, exchanged *refresh.Excha
 	if err != nil {
 		return authContext{}, err
 	}
-	return authContextOf(deps, tokens.ResolveAuthorization(own, exchanged.AuthorizationRecorded, g, exchanged.ClientID)), nil
+	return authContextOf(deps, client, g, tokens.ResolveAuthorization(own, exchanged.AuthorizationRecorded, g, exchanged.ClientID)), nil
 }
 
 // chainAuthorizationDetails is the authorization_details a chain may still

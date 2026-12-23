@@ -62,6 +62,25 @@ func TestConsentAlreadyCovered(t *testing.T) {
 			want:  false,
 		},
 		{
+			name: "claim no approval covers",
+			req: &authorize.Request{
+				Scope:  []string{"openid"},
+				Claims: &authorize.ClaimsRequest{UserInfo: map[string]authorize.ClaimSpec{"tenant": {}}},
+			},
+			grant: coveringGrant(),
+			want:  false,
+		},
+		{
+			name: "claim a silent request leaves out",
+			req: &authorize.Request{
+				Scope:  []string{"openid"},
+				Prompt: []string{"none"},
+				Claims: &authorize.ClaimsRequest{UserInfo: map[string]authorize.ClaimSpec{"tenant": {}}},
+			},
+			grant: coveringGrant(),
+			want:  true,
+		},
+		{
 			name: "new authorization_details element",
 			req: &authorize.Request{
 				Scope:                []string{"openid"},
@@ -84,13 +103,13 @@ func TestConsentAlreadyCovered(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := consentAlreadyCovered(tc.req, tc.grant); got != tc.want {
+			if got := consentAlreadyCovered(resolved{}, tc.req, tc.grant); got != tc.want {
 				t.Errorf("consentAlreadyCovered=%v want %v", got, tc.want)
 			}
 			// The interaction state must agree with the decision matrix:
 			// a request that is not covered may never start its
 			// interaction with consent pre-marked as already run.
-			run := initialInteractionsRun(tc.req, tc.grant, false)
+			run := initialInteractionsRun(resolved{}, tc.req, tc.grant, false)
 			if run[consent.Name] != tc.want {
 				t.Errorf("initialInteractionsRun[%q]=%v want %v", consent.Name, run[consent.Name], tc.want)
 			}
@@ -106,7 +125,7 @@ func TestInitialInteractionsRun_ChooserSuppressesPreMark(t *testing.T) {
 	t.Parallel()
 
 	req := &authorize.Request{Scope: []string{"openid"}}
-	if run := initialInteractionsRun(req, coveringGrant(), true); run[consent.Name] {
+	if run := initialInteractionsRun(resolved{}, req, coveringGrant(), true); run[consent.Name] {
 		t.Error("consent pre-marked as run while the chooser is pending")
 	}
 }

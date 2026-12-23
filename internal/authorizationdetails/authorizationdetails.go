@@ -207,22 +207,23 @@ func validateElement(ctx context.Context, index int, el map[string]any, client *
 // the store's own encoding need the difference.
 const MaxGrantBytes = 256 * 1024
 
-// WithinGrantLimit reports whether elems is no larger than [MaxGrantBytes].
-func WithinGrantLimit(elems []map[string]any) bool {
-	return listSize(elems) <= MaxGrantBytes
+// WithinGrantLimit reports whether elems fits [MaxGrantBytes] beside the
+// reserved bytes other members of the grant take.
+func WithinGrantLimit(elems []map[string]any, reserved int) bool {
+	return listSize(elems) <= MaxGrantBytes-reserved
 }
 
 // TrimToGrantLimit drops elements from the front of elems until the list is
-// within [MaxGrantBytes], and returns the number dropped. An element that keep
-// reports true for stays.
-func TrimToGrantLimit(elems []map[string]any, keep func(map[string]any) bool) ([]map[string]any, int) {
-	size := listSize(elems)
-	if size <= MaxGrantBytes {
+// within [MaxGrantBytes] beside reserved, as in [WithinGrantLimit], and returns
+// the number dropped. An element that keep reports true for stays.
+func TrimToGrantLimit(elems []map[string]any, reserved int, keep func(map[string]any) bool) ([]map[string]any, int) {
+	size, limit := listSize(elems), MaxGrantBytes-reserved
+	if size <= limit {
 		return elems, 0
 	}
 	kept := make([]map[string]any, 0, len(elems))
 	for _, el := range elems {
-		if size > MaxGrantBytes && !keep(el) {
+		if size > limit && !keep(el) {
 			size -= encodedSize(el) + len(",")
 			continue
 		}

@@ -145,6 +145,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			SubjectProjector:  subjectProjector,
 			Clock:             cfg.clock,
 			CustomScopeClaims: customScopeClaims(cfg.scopes),
+			Scopes:            scopes,
 			// Gates the §5.5 projection on the response side; the
 			// authorize / par parsers read the same accessor.
 			ClaimsParameterEnabled: cfg.claimsParameterSupported(),

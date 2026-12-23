@@ -470,7 +470,23 @@ func (d HTMLDriver) writeConsentScopeList(b *strings.Builder, locale string, dat
 		b.WriteString(`</li>`)
 	}
 	b.WriteString(`</ul>`)
+	d.writeConsentClaims(b, locale, data.Claims)
 	d.writeConsentDetails(b, locale, data.AuthorizationDetails)
+}
+
+// writeConsentClaims emits the claims approved by name.
+func (d HTMLDriver) writeConsentClaims(b *strings.Builder, locale string, claims []string) {
+	if len(claims) == 0 {
+		return
+	}
+	writeParagraph(b, d.messageOr(locale, "consent.claims", nil, consentClaimsFallback))
+	b.WriteString(`<ul>`)
+	for _, name := range claims {
+		b.WriteString(`<li>`)
+		b.WriteString(html.EscapeString(displaytext.Plain(name)))
+		b.WriteString(`</li>`)
+	}
+	b.WriteString(`</ul>`)
 }
 
 // writeConsentDetails emits one block per RFC 9396 element: its type as the
@@ -556,6 +572,7 @@ func (d HTMLDriver) writeConsentClientOrigin(b *strings.Builder, locale string, 
 const (
 	consentClientFallback       = "Client: "
 	consentRequiredFallback     = "(required)"
+	consentClaimsFallback       = "Approving also shares this information about you:"
 	consentDetailsFallback      = "Approving grants all of the following:"
 	consentDocumentHostFallback = "Client information published by: "
 	consentRedirectHostFallback = "You will be returned to: "

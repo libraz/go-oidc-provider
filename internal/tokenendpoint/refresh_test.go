@@ -1331,6 +1331,7 @@ func TestRefresh_HonoursClaimsRequest_IDToken(t *testing.T) {
 					"email": map[string]any{"essential": true},
 				},
 			},
+			"approved": []any{"email"},
 		},
 	})
 	f.seedRefreshToken(t, &store.RefreshToken{

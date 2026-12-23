@@ -46,14 +46,14 @@ func seedGrantIsolationFixture(tb testing.TB) *userInfoFixture {
 }
 
 // saveGrantWithUserInfoClaim persists a grant whose §5.5 payload requests
-// exactly one claim at the userinfo location. The payload is built through
-// [authorize.EncodeClaimsToGrant] so the test depends on the encoder
+// exactly one claim at the userinfo location, and which approves both. The
+// payload is built through [authorize.EncodeGrantClaims] so the test depends on the encoder
 // contract rather than on the storage key it happens to use.
 func saveGrantWithUserInfoClaim(tb testing.TB, f *userInfoFixture, grantID, claimName string, updatedAt time.Time) {
 	tb.Helper()
-	encoded := authorize.EncodeClaimsToGrant(&authorize.ClaimsRequest{
+	encoded := authorize.EncodeGrantClaims(nil, &authorize.ClaimsRequest{
 		UserInfo: map[string]authorize.ClaimSpec{claimName: {}},
-	})
+	}, []string{grantIsolationOlderCl, grantIsolationNewerCl})
 	if err := f.prov.Store.Grants().Save(context.Background(), &store.Grant{
 		ID:        grantID,
 		Subject:   grantIsolationSubject,

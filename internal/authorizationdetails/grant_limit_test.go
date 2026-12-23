@@ -30,14 +30,15 @@ func TestTrimToGrantLimit_CountsTheEncodedList(t *testing.T) {
 	}
 	none := func(map[string]any) bool { return false }
 
-	if got, dropped := authorizationdetails.TrimToGrantLimit(list(0), none); dropped != 0 || len(got) != 3 {
+	if got, dropped := authorizationdetails.TrimToGrantLimit(list(0), 0, none); dropped != 0 || len(got) != 3 {
 		t.Errorf("at the limit: dropped = %d, want 0", dropped)
 	}
-	got, dropped := authorizationdetails.TrimToGrantLimit(list(1), none)
+	got, dropped := authorizationdetails.TrimToGrantLimit(list(1), 0, none)
 	if dropped != 1 || got[0]["id"] != 1.0 {
 		t.Errorf("one byte over: dropped = %d, left %v; want the first alone dropped", dropped, got[0]["id"])
 	}
-	if authorizationdetails.WithinGrantLimit(list(1)) || !authorizationdetails.WithinGrantLimit(list(0)) {
+	if authorizationdetails.WithinGrantLimit(list(1), 0) || !authorizationdetails.WithinGrantLimit(list(0), 0) ||
+		authorizationdetails.WithinGrantLimit(list(0), 1) {
 		t.Error("WithinGrantLimit disagrees with the limit")
 	}
 }

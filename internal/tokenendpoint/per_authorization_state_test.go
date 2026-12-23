@@ -34,6 +34,11 @@ func idTokenClaimsRequest(name string) map[string]any {
 	})
 }
 
+// approving returns the grant claims g with names approved.
+func approving(g map[string]any, names ...string) map[string]any {
+	return authorize.EncodeGrantClaims(nil, authorize.DecodeClaimsFromGrant(g), names)
+}
+
 // TestAuthCode_IDTokenReportsTheCodesOwnAuthentication redeems a code
 // issued under a password-only authentication after a later MFA
 // authorization re-stamped the grant.
@@ -123,7 +128,7 @@ func TestAuthCode_ClaimsRequestComesFromTheCodeThroughRefresh(t *testing.T) {
 	f.seedGrant(t, &store.Grant{
 		ID: "grant-own-claims", Subject: subject, ClientID: client.ID,
 		Scope:  []string{"openid", "offline_access"},
-		Claims: idTokenClaimsRequest("phone_number"),
+		Claims: approving(idTokenClaimsRequest("phone_number"), "email", "phone_number"),
 	})
 	f.seedAuthCode(t, &store.AuthorizationCode{
 		ID: "code-own-claims", ClientID: client.ID, Subject: subject,

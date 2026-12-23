@@ -226,10 +226,15 @@ func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Requ
 	for _, el := range data.AuthorizationDetails {
 		details = append(details, displaytext.Members(el))
 	}
+	claims := make([]string, 0, len(data.Claims))
+	for _, name := range data.Claims {
+		claims = append(claims, displaytext.Plain(name))
+	}
 	td := ConsentTemplateData{
 		Client:               client,
 		Scopes:               data.Scopes,
 		AuthorizationDetails: details,
+		Claims:               claims,
 		Locale:               p.Locale,
 		StateRef:             p.StateRef,
 		CSRFToken:            p.CSRFToken,

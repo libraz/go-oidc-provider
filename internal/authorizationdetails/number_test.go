@@ -68,7 +68,7 @@ func TestSet_Has(t *testing.T) {
 
 func BenchmarkNewSet_FullGrant(b *testing.B) {
 	var elems []map[string]any
-	for i := 0; authorizationdetails.WithinGrantLimit(elems); i++ {
+	for i := 0; authorizationdetails.WithinGrantLimit(elems, 0); i++ {
 		elems = append(elems, map[string]any{
 			"type": "payment_initiation", "actions": []any{"pay"}, "id": strconv.Itoa(i), "amount": json.Number("10.50"),
 		})

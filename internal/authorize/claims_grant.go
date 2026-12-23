@@ -1,11 +1,54 @@
 package authorize
 
+import "maps"
+
 // claimsGrantKey is the well-known sub-key the library uses inside
 // [op/store.Grant.Claims] to persist a parsed [ClaimsRequest]. Other
 // per-claim consent metadata may live alongside it; reserving a single
 // stable key keeps the round-trip stable across library versions
 // without claiming the entire map for the §5.5 payload.
 const claimsGrantKey = "request"
+
+// approvedClaimsKey is the sub-key of [op/store.Grant.Claims] that holds the
+// claims the user approved by name. The names a client chooses only ever
+// appear below [claimsGrantKey], so a request cannot write it.
+const approvedClaimsKey = "approved"
+
+// EncodeGrantClaims returns stored, the [op/store.Grant.Claims] of a grant,
+// with c as its claims request and approved as its approved claims. A c or an
+// approved that names no claim erases what stored holds.
+func EncodeGrantClaims(stored map[string]any, c *ClaimsRequest, approved []string) map[string]any {
+	out := make(map[string]any, len(stored)+2)
+	maps.Copy(out, stored)
+	delete(out, claimsGrantKey)
+	delete(out, approvedClaimsKey)
+	maps.Copy(out, EncodeClaimsToGrant(c))
+	if len(approved) > 0 {
+		names := make([]any, len(approved))
+		for i, name := range approved {
+			names[i] = name
+		}
+		out[approvedClaimsKey] = names
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// ApprovedClaims returns the claims the user approved by name, from a
+// [op/store.Grant.Claims]. A grant written before approvals were recorded
+// holds none.
+func ApprovedClaims(stored map[string]any) []string {
+	names, _ := stored[approvedClaimsKey].([]any)
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if s, ok := name.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
 
 // EncodeClaimsToGrant returns the [op/store.Grant.Claims] payload that
 // records c. A nil receiver returns nil so the caller can leave the

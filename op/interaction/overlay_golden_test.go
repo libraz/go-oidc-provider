@@ -26,8 +26,8 @@ var updateOverlayGoldens = flag.Bool("update-overlay", false, "update TemplateOv
 
 // consentOverlayTemplate is the inline minimal consent template the
 // golden harness pins. The body intentionally exercises every field of
-// [interaction.ConsentTemplateData] (Client, Scopes, AuthorizationDetails,
-// Locale, StateRef, CSRFToken, ApprovedScopesField, SubmitMethod, SubmitAction) so a
+// [interaction.ConsentTemplateData] (Client, Scopes, Claims,
+// AuthorizationDetails, Locale, StateRef, CSRFToken, ApprovedScopesField, SubmitMethod, SubmitAction) so a
 // future widening of the struct surfaces in the diff against the
 // fixture before it ships.
 const consentOverlayTemplate = `<!doctype html><html lang="{{.Locale}}"><body>
@@ -36,6 +36,7 @@ const consentOverlayTemplate = `<!doctype html><html lang="{{.Locale}}"><body>
 <input type="hidden" name="state_ref" value="{{.StateRef}}">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 {{range .Scopes}}{{if .Required}}<input type="hidden" name="{{$.ApprovedScopesField}}" value="{{.Name}}">{{end}}<label><input type="checkbox" name="{{$.ApprovedScopesField}}" value="{{.Name}}"{{if .Required}} checked disabled{{end}}> {{.Description}}</label>{{end}}
+{{range .Claims}}<li>{{.}}</li>{{end}}
 {{range .AuthorizationDetails}}<h2>{{.type}}</h2><p>{{.payee}}</p>{{end}}
 <button type="submit">Approve</button>
 </form>
@@ -85,6 +86,7 @@ func TestTemplateOverlay_GoldenConsent(t *testing.T) {
 				{Name: "profile", Description: "Your profile"},
 				{Name: "email", Description: "Your email"},
 			},
+			Claims:               []string{"name#ja", "<b>tenant</b>"},
 			AuthorizationDetails: []map[string]any{{"type": "payment_initiation", "payee": "<b>ACME</b>"}},
 		},
 		StateRef:  "state-ref-FIXED",

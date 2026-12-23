@@ -228,7 +228,7 @@ function bytesToB64url(buffer) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// The relying party supplies its name, hosts and authorization_details.
+// The relying party supplies its name, hosts, claims and authorization_details.
 // Unicode direction controls in them would reorder what the user reads, so
 // they are shown as U+FFFD, or as their \uXXXX escape inside JSON.
 const directionControls = /[\u202A-\u202E\u2066-\u2069]/g;
@@ -305,6 +305,19 @@ function renderConsent(prompt) {
     list.appendChild(li);
   }
   formEl.appendChild(list);
+  // No scope above carries these; approving shares them as well.
+  const claims = data.claims ?? [];
+  if (claims.length > 0) {
+    const lead = document.createElement("p");
+    lead.textContent = "Approving also shares this information about you:";
+    const names = document.createElement("ul");
+    for (const claim of claims) {
+      const li = document.createElement("li");
+      li.textContent = visible(claim);
+      names.appendChild(li);
+    }
+    formEl.append(lead, names);
+  }
   const details = data.authorization_details ?? [];
   if (details.length > 0) {
     const lead = document.createElement("p");

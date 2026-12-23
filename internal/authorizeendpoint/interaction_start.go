@@ -113,7 +113,7 @@ func initialAuthnState(
 	if registration {
 		subject = ""
 	}
-	interactionsRun := initialInteractionsRun(req, existing, hint.reauth || willRunChooser || addAccount || registration)
+	interactionsRun := initialInteractionsRun(deps, req, existing, hint.reauth || willRunChooser || addAccount || registration)
 	if picked {
 		interactionsRun[authn.BuiltinChooserName] = true
 	}
@@ -173,9 +173,9 @@ func initialAuthnState(
 // dispatcher used to decide it needed an interaction at all, so a
 // request routed here *because* consent is owed always reaches the
 // consent screen.
-func initialInteractionsRun(req *authorize.Request, existing *store.Grant, bindsOtherSubject bool) map[string]bool {
+func initialInteractionsRun(deps resolved, req *authorize.Request, existing *store.Grant, bindsOtherSubject bool) map[string]bool {
 	interactionsRun := map[string]bool{}
-	if !bindsOtherSubject && consentAlreadyCovered(req, existing) {
+	if !bindsOtherSubject && consentAlreadyCovered(deps, req, existing) {
 		interactionsRun[consent.Name] = true
 	}
 	return interactionsRun

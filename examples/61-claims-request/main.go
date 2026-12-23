@@ -25,7 +25,8 @@
 //  2. Click "Log in via the OP" — the browser is redirected to the
 //     OP's /auth, then to the password prompt.
 //  3. Sign in as username "demo" / password "demo".
-//  4. Approve the consent prompt.
+//  4. Approve the consent prompt. It lists "email" by name, because
+//     none of the requested scopes releases it.
 //  5. The browser ends up at http://127.0.0.1:9090/me with the
 //     verified ID Token claims rendered as JSON. The "email" claim
 //     is present because the RP requested it as essential through

@@ -47,7 +47,7 @@ func newE2EFlow(t *testing.T, clientID string, opts ...testkit.Option) *e2eFlow 
 		ID:                      clientID,
 		SecretHash:              hash,
 		RedirectURIs:            []string{"https://rp.testkit.invalid/callback"},
-		Scopes:                  []string{"openid", "profile", "email"},
+		Scopes:                  []string{"openid", "profile", "email", "phone"},
 		TokenEndpointAuthMethod: "client_secret_basic",
 	})
 	jar, err := cookiejar.New(nil)

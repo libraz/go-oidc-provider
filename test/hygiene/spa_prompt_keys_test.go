@@ -59,7 +59,7 @@ func TestSPABundleReadsDriverPromptKeys(t *testing.T) {
 		{
 			name:     "consent",
 			renderer: "renderConsent",
-			required: []string{"scopes", "name", "description", "required", "client", "authorization_details"},
+			required: []string{"scopes", "name", "description", "required", "client", "claims", "authorization_details"},
 			prompt: interaction.Prompt{
 				Type: "consent.scope",
 				Data: interaction.ConsentScopePromptData{
@@ -68,6 +68,7 @@ func TestSPABundleReadsDriverPromptKeys(t *testing.T) {
 						{Name: "email", Description: "Read your address"},
 					},
 					Client:               interaction.ClientView{ClientID: "rp-1", Name: "Example RP"},
+					Claims:               []string{"tenant"},
 					AuthorizationDetails: []map[string]any{{"type": "payment_initiation"}},
 				},
 			},

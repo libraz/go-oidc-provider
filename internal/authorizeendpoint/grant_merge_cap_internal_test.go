@@ -88,7 +88,7 @@ func TestGrantWrites_KeepTheDetailLimit(t *testing.T) {
 			if dropped != tc.dropped || got[0]["id"] != tc.first {
 				t.Errorf("dropped = %d, oldest left = %v; want %d and %s", dropped, got[0]["id"], tc.dropped, tc.first)
 			}
-			if !authorizationdetails.WithinGrantLimit(got) {
+			if !authorizationdetails.WithinGrantLimit(got, 0) {
 				t.Error("the stored list is over the limit")
 			}
 		})

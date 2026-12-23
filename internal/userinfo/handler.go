@@ -11,12 +11,14 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/claimsconsent"
 	"github.com/libraz/go-oidc-provider/internal/clientencjwks"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
+	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/internal/userclaims"
@@ -86,6 +88,11 @@ type HandlerDeps struct {
 	// it releases. Embedders register custom scopes via op.WithScope;
 	// the value is threaded through to [Build] verbatim.
 	CustomScopeClaims map[string][]string
+
+	// Scopes is the registry the authorization endpoint admits scopes by. A
+	// claim of the §5.5 "claims" request is released only to a client that
+	// may request a scope carrying it.
+	Scopes *scoperegistry.Registry
 
 	// ClaimsParameterEnabled mirrors
 	// [authorizeendpoint.Deps.ClaimsParameterEnabled] for the response
@@ -502,13 +509,18 @@ func assembleClaims(
 		fail(ctx, w, deps, auditevent.StageUserLookup, claims.ClientID, err)
 		return nil, false
 	}
+	request, err := consentedClaims(ctx, deps, claims.ClientID, grant, tokenClaimsRequest(deps, claims, claimsRecorded, grant))
+	if err != nil {
+		fail(ctx, w, deps, auditevent.StageClientLookup, claims.ClientID, err)
+		return nil, false
+	}
 	source := userclaims.Source(user)
 	out, err := Build(Input{
 		Subject:           claims.Subject,
 		Scopes:            claims.Scope,
 		Source:            source,
 		CustomScopeClaims: deps.CustomScopeClaims,
-		Claims:            tokenClaimsRequest(deps, claims, claimsRecorded, grant),
+		Claims:            request,
 	})
 	if err != nil {
 		fail(ctx, w, deps, auditevent.StageClaimsBuild, claims.ClientID, err)
@@ -614,6 +626,29 @@ func tokenClaimsRequest(deps HandlerDeps, claims *tokens.AccessTokenClaims, reco
 	}
 	own := tokens.Authorization{Claims: claims.UserInfoClaims}
 	return authorize.DecodeClaimsFromGrant(tokens.ResolveAuthorization(own, recorded, g, claims.ClientID).Claims)
+}
+
+// consentedClaims returns the claims of request that the consent on the
+// client's own grant and the client's registration still cover.
+func consentedClaims(
+	ctx context.Context,
+	deps HandlerDeps,
+	clientID string,
+	g *store.Grant,
+	request *authorize.ClaimsRequest,
+) (*authorize.ClaimsRequest, error) {
+	if request == nil {
+		return request, nil
+	}
+	client, _, err := resolveClient(ctx, deps, clientID)
+	if err != nil {
+		return nil, err
+	}
+	if g != nil && g.ClientID != clientID {
+		g = nil
+	}
+	rule := claimsconsent.Rule{Custom: deps.CustomScopeClaims, Scopes: deps.Scopes}
+	return rule.Held(rule.Permitted(request, client), g), nil
 }
 
 // writeJSON encodes body with json.Marshal, stamps the cache and

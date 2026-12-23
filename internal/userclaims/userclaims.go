@@ -11,6 +11,8 @@
 package userclaims
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -50,6 +52,15 @@ func ScopeClaimNames(scopes []string, custom map[string][]string) Names {
 		}
 	}
 	return out
+}
+
+// ClaimScopes returns every scope that releases claims: the standard ones and
+// those of custom.
+func ClaimScopes(custom map[string][]string) []string {
+	return slices.AppendSeq(
+		[]string{oidcscope.ScopeProfile, oidcscope.ScopeEmail, oidcscope.ScopeAddress, oidcscope.ScopePhone},
+		maps.Keys(custom),
+	)
 }
 
 // standardScopeClaims returns the claim names a recognised standard scope

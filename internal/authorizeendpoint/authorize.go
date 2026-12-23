@@ -79,6 +79,7 @@ func serveAuthorize(w http.ResponseWriter, r *http.Request, deps resolved) {
 	if !validateRequestExtensions(w, r, deps, req, client) {
 		return
 	}
+	req.Claims = deps.claimsRule().Permitted(req.Claims, client)
 	dispatchAuthorize(w, r, deps, req, client)
 }
 

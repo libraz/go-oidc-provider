@@ -46,7 +46,7 @@ func issueRefreshResponse(
 		return
 	}
 	now := deps.now().UTC()
-	authCtx, err := refreshAuthContext(ctx, deps, exchanged)
+	authCtx, err := refreshAuthContext(ctx, deps, client, exchanged)
 	if err != nil {
 		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return

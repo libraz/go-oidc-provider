@@ -314,6 +314,9 @@ type CompletionIntent struct {
 	// the coverage predicate would report the scope as already
 	// consented. Empty for chains that ran no consent screen.
 	DeclinedScope []string `json:"declined_scope,omitempty"`
+
+	// ApprovedClaims is the claims the completed ceremony approves by name.
+	ApprovedClaims []string `json:"approved_claims,omitempty"`
 }
 
 // CompletionSessionIntent describes the idempotent Session operation that

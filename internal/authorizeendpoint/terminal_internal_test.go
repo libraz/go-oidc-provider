@@ -173,7 +173,11 @@ func TestValidateTerminalAuthorization(t *testing.T) {
 				Backing: sessionAt(terminalNow),
 				Subject: "user-1",
 				Scope:   []string{"openid"},
-				Grant:   terminalGrant(),
+				Grant: func() *store.Grant {
+					g := terminalGrant()
+					g.Claims = authorize.EncodeGrantClaims(nil, nil, []string{"email"})
+					return g
+				}(),
 			},
 			want: errTerminalGrantMismatch,
 		},

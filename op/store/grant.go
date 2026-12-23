@@ -32,10 +32,11 @@ type Grant struct {
 	// satisfied silently when policy allows.
 	Scope []string
 
-	// Claims captures any per-claim consent the user has expressed beyond
-	// scope-level grants (for example, individual claims requested via
-	// the OpenID Connect Core 1.0 §5.5 "claims" parameter). The map is
-	// opaque to the library aside from null/non-null checks.
+	// Claims records the consent on claims requested through the OpenID
+	// Connect Core 1.0 §5.5 "claims" parameter: the latest request, and the
+	// claims the user approved by name. The library writes and reads its
+	// contents; a store returns them unchanged and MUST NOT keep an earlier
+	// value when it is nil or empty.
 	Claims map[string]any
 
 	// AuthTime is the wall-clock time at which the user most recently

@@ -5,6 +5,7 @@
   "consent.button.deny": "Cancel",
   "consent.scope": "Authorize access",
   "consent.scope_required": "(required)",
+  "consent.claims": "Approving also shares this information about you:",
   "consent.authorization_details": "Approving grants all of the following:",
   "consent.approved_scopes": "Approved access",
   "consent.metadata_document_host": "Client information published by: {host}",

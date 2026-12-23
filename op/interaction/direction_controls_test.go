@@ -25,6 +25,7 @@ func directionControlConsent() interaction.Prompt {
 				MetadataDocumentHost: "doc\u202D.example",
 				RedirectHost:         "rp\u2069.example",
 			},
+			Claims: []string{"ten\u202Eant"},
 			AuthorizationDetails: []map[string]any{{
 				"type":       "pay\u202B",
 				"payee":      spoofedPayee,
@@ -80,6 +81,7 @@ func TestTemplateOverlay_ConsentDataShowsDirectionControls(t *testing.T) {
 
 	tmpl := template.Must(template.New("consent").Parse(
 		`{{.Client.ClientID}} {{.Client.Name}} {{.Client.MetadataDocumentHost}} {{.Client.RedirectHost}}` +
+			`{{range .Claims}}<li>{{.}}</li>{{end}}` +
 			`{{range .AuthorizationDetails}}{{range $name, $value := .}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}{{end}}`,
 	))
 	prompt := directionControlConsent()
@@ -89,8 +91,10 @@ func TestTemplateOverlay_ConsentDataShowsDirectionControls(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	assertNoDirectionControls(t, rec.Body.String())
-	if !strings.Contains(rec.Body.String(), "ACME\uFFFDknab") {
-		t.Errorf("page does not show the payee:\n%+q", rec.Body.String())
+	for _, want := range []string{"ACME\uFFFDknab", "<li>ten\uFFFDant</li>"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("page does not show %+q:\n%+q", want, rec.Body.String())
+		}
 	}
 	if got := prompt.Data.(interaction.ConsentScopePromptData).AuthorizationDetails[0]["payee"]; got != spoofedPayee {
 		t.Errorf("prompt data payee = %+q after rendering, want it unchanged", got)

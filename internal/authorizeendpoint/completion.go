@@ -31,7 +31,7 @@ func prepareCompletionIntent(
 	recorded grantAuthContext,
 	reported grantAuthContext,
 	decision scopeDecision,
-	requestedScope []string,
+	req *authorize.Request,
 ) (*authorize.CompletionIntent, error) {
 	if len(deps.CompletionKey) < 32 {
 		return nil, errors.New("authorizeendpoint: completion key unavailable")
@@ -71,14 +71,17 @@ func prepareCompletionIntent(
 		AuthTime:   result.AuthTime,
 		ACR:        reported.ACR,
 		AMR:        slices.Clone(reported.AMR),
-		GrantScope: decision.grantScope(requestedScope),
+		GrantScope: decision.grantScope(req.Scope),
 		// DeclinedScope travels with the intent so a retried or resumed
 		// completion applies the same grant amendment the ceremony
 		// decided on. Recomputing it downstream is not possible: the
 		// orchestrator state is gone by the time the completion is
 		// replayed.
 		DeclinedScope: decision.declined(),
-		Session:       encodeCompletionSession(establishment),
+		// The page lists these names and is approved as a whole; without a
+		// page, what stood in for it covers them as it covers the scopes.
+		ApprovedClaims: deps.claimsRule().Named(req.Claims, req.Scope),
+		Session:        encodeCompletionSession(establishment),
 	}, nil
 }
 
@@ -192,7 +195,8 @@ func resumeInteractionCompletion(
 		return
 	}
 	req := state.Library.ToRequest()
-	dropRefusedClaims(req, intent, deps.CustomScopeClaims)
+	// The code, its tokens and the grant all copy the claims request from here.
+	req.Claims = deps.claimsRule().Consented(req.Claims, intent.GrantScope, intent.ApprovedClaims)
 	if err := refreshCompletionSession(w, r, deps, intent); err != nil {
 		if errors.Is(err, errSessionAuthnUnavailable) {
 			failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageSessionLookup, err)
@@ -382,6 +386,8 @@ func attemptDurableCompletion(
 		ACR:           intent.ACR,
 		AMR:           intent.AMR,
 		Claims:        req.Claims,
+		// Names the completion approves, whichever claims its scopes release.
+		ApprovedClaims: intent.ApprovedClaims,
 		// Scope comes from the ceremony's answer, authorization_details
 		// from the request: the consent step has no element-level row to
 		// answer with, so the elements are persisted as requested even

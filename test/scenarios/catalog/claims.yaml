@@ -226,7 +226,8 @@ rows:
     spec: OIDC Core §5.5
     behaviour: |
       A claim that the requested scope would not release is still
-      released individually when requested via the claims parameter.
+      released individually when requested via the claims parameter and
+      the user has approved it by name.
     status: active
 
   - id: CL-34
@@ -431,7 +432,7 @@ rows:
       granted and prompt=none is set, the OP returns consent_required
       ("requested claims not granted").
     status: out-of-scope
-    out_of_scope_reason: "Consent covers scopes, not single claims. A claim named in the claims parameter whose scope the request does not ask for is released without a prompt, so there is no ungranted claim to report under prompt=none."
+    out_of_scope_reason: "A claim the consent does not cover is left out of the answer to a prompt=none request, which succeeds: OIDC Core 1.0 section 5.5.1 does not count a claim that is not returned as an error, even an essential one. CL-72 and CL-75 cover that behaviour."
 
   - id: CL-71
     severity: P1
@@ -441,6 +442,76 @@ rows:
       asked for and the user refused is released neither in the ID Token
       nor at UserInfo. It stays when a scope the user approved releases
       it as well.
+    status: active
+
+  - id: CL-72
+    severity: P0
+    spec: OIDC Core §5.5
+    behaviour: |
+      A claim whose scope the user refused is not released when the
+      client asks again by name without the scope: prompt=none leaves it
+      out, any other request asks the user about it.
+    status: active
+
+  - id: CL-73
+    severity: P0
+    spec: OIDC Core §5.5
+    behaviour: |
+      The consent page lists by name every requested claim that no
+      requested scope releases. Approving the page approves them, and a
+      claim the grant does not hold yet asks again.
+    status: active
+
+  - id: CL-74
+    severity: P1
+    spec: OIDC Core §5.5
+    behaviour: |
+      A claim that scopes of the OP release is neither shown nor
+      released to a client that may request none of them. A client whose
+      registration is narrowed later stops receiving the claim, at
+      UserInfo and on refresh.
+    status: active
+
+  - id: CL-75
+    severity: P1
+    spec: OIDC Core §5.5
+    behaviour: |
+      A grant that holds a claims request but no record of approved
+      claims releases only what its scopes release. The user is asked
+      once; until then the claim is left out without an error.
+    status: active
+
+  - id: CL-76
+    severity: P1
+    spec: OIDC Core §5.5
+    behaviour: |
+      Claim names and members of a claims request that match the names
+      the grant record uses do not count as consent.
+    status: active
+
+  - id: CL-77
+    severity: P2
+    spec: OIDC Core §5.5
+    behaviour: |
+      Where the consent page is skipped for a first-party client, the
+      claims it requests are approved like its scopes.
+    status: active
+
+  - id: CL-78
+    severity: P0
+    spec: OIDC Core §5.5
+    behaviour: |
+      Refusing a scope the user had approved before takes back the
+      claims it releases: a later request by name under prompt=none does
+      not get them, and the grant no longer records them.
+    status: active
+
+  - id: CL-79
+    severity: P1
+    spec: OIDC Core §5.5
+    behaviour: |
+      A consent answer that is refused records no approval of the
+      requested claims.
     status: active
 
   - id: CL-80

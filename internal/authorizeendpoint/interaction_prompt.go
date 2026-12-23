@@ -163,15 +163,17 @@ func stampAccountHints(
 	prompt.Data = data
 }
 
-// stampConsentDetails puts the request's authorization_details on the consent
-// prompt: approving it records every element on the grant, so the user has to
-// see them (RFC 9396 §3.1).
-func stampConsentDetails(prompt *interaction.Prompt, reqState authorize.RequestState) {
+// stampConsentDetails puts the request's authorization_details and the claims
+// it names on the consent prompt: approving it records each of them on the
+// grant, so the user has to see them (RFC 9396 §3.1).
+func stampConsentDetails(deps resolved, prompt *interaction.Prompt, reqState authorize.RequestState) {
 	data, ok := prompt.Data.(interaction.ConsentScopePromptData)
 	if !ok {
 		return
 	}
-	data.AuthorizationDetails = reqState.Library.ToRequest().AuthorizationDetails
+	req := reqState.Library.ToRequest()
+	data.AuthorizationDetails = req.AuthorizationDetails
+	data.Claims = deps.claimsRule().Named(req.Claims, req.Scope)
 	prompt.Data = data
 }
 

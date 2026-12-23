@@ -191,6 +191,10 @@ func attemptSilentAuthorization(
 		ACR:      reported.ACR,
 		AMR:      slices.Clone(reported.AMR),
 	}
+	// The code carries only the claims the grant covers.
+	consented := *req
+	consented.Claims = deps.claimsRule().Held(req.Claims, durableGrant)
+	req = &consented
 	code := newAuthorizationCode(req, binding, durableGrant, now, deps.AuthCodeTTL)
 	if err := consumePARIfNeeded(ctx, txDeps, req); err != nil {
 		return nil, err
@@ -257,15 +261,16 @@ func resolveSilentGrant(
 	//     otherwise-covered request is served silently against the
 	//     payload of the authorization that first created the grant.
 	//
-	// A nil payload leaves the grant's claims untouched, matching
-	// reuseOrCreateGrant's rule that "absent" is not "erase". The
+	// A request without the parameter leaves the grant's claims untouched,
+	// matching reuseOrCreateGrant's rule that "absent" is not "erase". The
 	// interactive and auto-grant paths do the equivalent through
 	// upsertGrant.
 	changed := stampGrantAuthContext(grant, reported)
-	if encoded := authorize.EncodeClaimsToGrant(req.Claims); encoded != nil &&
-		!claimsPayloadEqual(grant.Claims, encoded) {
-		grant.Claims = encoded
-		changed = true
+	if req.Claims != nil {
+		if claims := silentGrantClaims(deps, req, grant); !claimsPayloadEqual(grant.Claims, claims) {
+			grant.Claims = claims
+			changed = true
+		}
 	}
 	dropped := 0
 	if changed {
@@ -276,4 +281,10 @@ func resolveSilentGrant(
 		}
 	}
 	return grant, dropped, nil
+}
+
+// silentGrantClaims is the [store.Grant.Claims] g holds once req is served
+// without asking: the claims of req its consent covers, and the same approvals.
+func silentGrantClaims(deps resolved, req *authorize.Request, g *store.Grant) map[string]any {
+	return authorize.EncodeGrantClaims(g.Claims, deps.claimsRule().Held(req.Claims, g), authorize.ApprovedClaims(g.Claims))
 }

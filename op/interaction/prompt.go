@@ -307,6 +307,20 @@ type ConsentScopePromptData struct {
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
+
+	// Claims lists, by name, the claims the request asks for through the
+	// OIDC Core 1.0 §5.5 "claims" parameter that none of Scopes releases. A
+	// front end MUST show them and say that approving grants them all: they
+	// are approved or refused as a whole with the request, and
+	// approved_scopes does not reach them. A claim that one of Scopes
+	// releases is not listed; it follows the answer to that scope. The JSON
+	// member is absent when there are none. The relying party chooses the
+	// names: render them as text, with the Unicode direction controls
+	// described at [ClientView] shown as visible escapes or replaced through
+	// [DisplayText].
+	//
+	// Stable since v1.6.
+	Claims []string `json:"claims,omitempty"`
 }
 
 func (ConsentScopePromptData) isPromptData() {}
@@ -333,6 +347,14 @@ type ConsentTemplateData struct {
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any
+
+	// Claims mirrors [ConsentScopePromptData.Claims]. A template MUST show
+	// every name, for example with
+	// {{range .Claims}}<li>{{.}}</li>{{end}}. Unicode direction controls are
+	// replaced with U+FFFD.
+	//
+	// Stable since v1.6.
+	Claims []string
 
 	// Locale is the BCP 47 tag the OP resolved for this prompt.
 	//

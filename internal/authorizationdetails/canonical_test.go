@@ -139,7 +139,7 @@ func TestWithinGrantLimit_CountsEverySpellingAlike(t *testing.T) {
 		// limit is how many of the number one grant takes.
 		limit := func(number string) int {
 			return sort.Search(authorizationdetails.MaxGrantBytes, func(n int) bool {
-				return !authorizationdetails.WithinGrantLimit(amountOf(slices.Repeat([]any{json.Number(number)}, n)))
+				return !authorizationdetails.WithinGrantLimit(amountOf(slices.Repeat([]any{json.Number(number)}, n)), 0)
 			})
 		}
 		want := limit(spellings[0])

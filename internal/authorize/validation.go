@@ -346,12 +346,21 @@ func (req *Request) validateScope(client *store.Client, scopes *scoperegistry.Re
 		return ErrScopeMissingOpenID
 	}
 	for _, s := range req.Scope {
-		if !slices.Contains(client.Scopes, s) {
-			return ErrScopeNotPermitted
+		if err := ScopePermitted(client, scopes, s); err != nil {
+			return err
 		}
-		if !scopes.Allows(s, client.ID) {
-			return ErrScopeClientNotAllowed
-		}
+	}
+	return nil
+}
+
+// ScopePermitted reports whether client may request scope: its registration
+// lists the scope and the scope's AllowedClients admits the client.
+func ScopePermitted(client *store.Client, scopes *scoperegistry.Registry, scope string) error {
+	if !slices.Contains(client.Scopes, scope) {
+		return ErrScopeNotPermitted
+	}
+	if !scopes.Allows(scope, client.ID) {
+		return ErrScopeClientNotAllowed
 	}
 	return nil
 }

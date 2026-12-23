@@ -5,6 +5,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/claimsconsent"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -29,7 +30,11 @@ import (
 //   - A grant exists whose scope set subsumes the requested scope.
 //   - Every requested RFC 9396 authorization_details element is already
 //     on that grant.
-func consentAlreadyCovered(req *authorize.Request, existing *store.Grant) bool {
+//   - The user consented to every requested claim, or the request forbids
+//     asking: under prompt=none a claim without consent is left out, which
+//     OIDC Core 1.0 §5.5.1 does not count as an error, while a missing scope
+//     leaves nothing to answer the request with.
+func consentAlreadyCovered(deps resolved, req *authorize.Request, existing *store.Grant) bool {
 	if req == nil || existing == nil {
 		return false
 	}
@@ -40,7 +45,13 @@ func consentAlreadyCovered(req *authorize.Request, existing *store.Grant) bool {
 		return false
 	}
 	return oidcscope.Subset(req.Scope, existing.Scope) &&
-		authorizationDetailsCovered(req.AuthorizationDetails, existing)
+		authorizationDetailsCovered(req.AuthorizationDetails, existing) &&
+		(slices.Contains(req.Prompt, interaction.PromptNone) || deps.claimsRule().Covered(req.Claims, existing))
+}
+
+// claimsRule is the consent rule for the OIDC Core 1.0 §5.5 claims request.
+func (r resolved) claimsRule() claimsconsent.Rule {
+	return claimsconsent.Rule{Custom: r.CustomScopeClaims, Scopes: r.Scopes}
 }
 
 // authorizationDetailsCovered reports whether every requested RFC 9396

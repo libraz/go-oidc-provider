@@ -180,7 +180,7 @@ func buildHintState(
 			out.existing = g
 		}
 	}
-	out.needConsent = !consentAlreadyCovered(req, out.existing)
+	out.needConsent = !consentAlreadyCovered(deps, req, out.existing)
 	return out, nil
 }
 

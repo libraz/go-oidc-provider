@@ -26,6 +26,15 @@ func TestEndToEnd_OverlappingCodesKeepTheirOwnClaimsRequest(t *testing.T) {
 	first.Set("claims", `{"id_token":{"email":{"essential":true}}}`)
 	code1 := f.completeLogin(t, f.authorize(t, first), subject)
 
+	grant, err := f.tk.Store.Grants().FindBySubjectClient(context.Background(), subject, "rp-overlapping-codes")
+	if err != nil {
+		t.Fatalf("FindBySubjectClient: %v", err)
+	}
+	grant.Claims["approved"] = []any{"email", "phone_number"}
+	if err := f.tk.Store.Grants().Save(context.Background(), grant); err != nil {
+		t.Fatalf("Grants.Save: %v", err)
+	}
+
 	second := f.values()
 	second.Set("prompt", "none")
 	second.Set("claims", `{"id_token":{"phone_number":{"essential":true}}}`)

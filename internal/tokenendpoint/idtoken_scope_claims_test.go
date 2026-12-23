@@ -180,6 +180,7 @@ func saveScopeClaimsGrant(t *testing.T, h *scopeClaimsHarness, scope []string) {
 	t.Helper()
 	if err := h.store.Grants().Save(context.Background(), &store.Grant{
 		ID: "grant-sc", Subject: scopeClaimsSubject, ClientID: scopeClaimsClientID, Scope: scope,
+		Claims:    approving(nil, "email", "name", "tenant_id"),
 		CreatedAt: h.clock.now, UpdatedAt: h.clock.now,
 	}); err != nil {
 		t.Fatalf("Grants.Save: %v", err)

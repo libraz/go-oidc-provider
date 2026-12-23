@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/claimsconsent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/authcode"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
@@ -56,7 +57,7 @@ func handleAuthorizationCode(w http.ResponseWriter, r *http.Request, deps Deps) 
 			requireRegisteredScopes(w, client, x.Scope) &&
 			enforcePKCEDowngradeGuard(w, client, x) &&
 			enforceDPoPJKTBinding(w, x, binding) &&
-			admitAuthorizationDetails(ctx, w, deps, x, authorizationDetails) {
+			admitAuthorizationDetails(ctx, w, deps, client, x, authorizationDetails) {
 			return nil
 		}
 		return errRedemptionRefused
@@ -89,13 +90,14 @@ func admitAuthorizationDetails(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
+	client *store.Client,
 	x *authcode.Exchanged,
 	requested []map[string]any,
 ) bool {
 	if len(requested) == 0 {
 		return true
 	}
-	authCtx, err := codeAuthContext(ctx, deps, x)
+	authCtx, err := codeAuthContext(ctx, deps, client, x)
 	if err != nil {
 		return true
 	}
@@ -343,7 +345,7 @@ func issueAuthCodeResponse(
 	requestedAuthorizationDetails []map[string]any,
 ) {
 	now := deps.now().UTC()
-	authCtx, err := codeAuthContext(ctx, deps, exchanged)
+	authCtx, err := codeAuthContext(ctx, deps, client, exchanged)
 	if err != nil {
 		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return
@@ -953,7 +955,10 @@ func (c authContext) withAuthorizationDetails(details []map[string]any) authCont
 // authContextOf adapts the state [tokens.ResolveAuthorization] resolved.
 // This is the only place the token endpoint decodes a claims request, so
 // [Deps.ClaimsParameterEnabled] gates every id_token it issues.
-func authContextOf(deps Deps, a tokens.Authorization) authContext {
+//
+// g is the client's own grant or nil: a claim is released only while the
+// consent on it and the registration of client cover the claim.
+func authContextOf(deps Deps, client *store.Client, g *store.Grant, a tokens.Authorization) authContext {
 	out := authContext{
 		ACR:                  a.ACR,
 		AMR:                  a.AMR,
@@ -962,7 +967,11 @@ func authContextOf(deps Deps, a tokens.Authorization) authContext {
 	}
 	out.AuthTime = tokens.UnixOrZero(a.AuthTime)
 	if deps.ClaimsParameterEnabled {
-		out.Claims = authorize.DecodeClaimsFromGrant(a.Claims)
+		if g != nil && g.ClientID != client.ID {
+			g = nil
+		}
+		rule := claimsconsent.Rule{Custom: deps.CustomScopeClaims, Scopes: deps.Scopes}
+		out.Claims = rule.Held(rule.Permitted(authorize.DecodeClaimsFromGrant(a.Claims), client), g)
 	}
 	return out
 }
@@ -971,7 +980,7 @@ func authContextOf(deps Deps, a tokens.Authorization) authContext {
 // code: what the code recorded at issuance, with the grant consulted only
 // for a code written without it. A grant that cannot be read is an error:
 // the code's own state is only ever narrowed by it, never trusted in its place.
-func codeAuthContext(ctx context.Context, deps Deps, exchanged *authcode.Exchanged) (authContext, error) {
+func codeAuthContext(ctx context.Context, deps Deps, client *store.Client, exchanged *authcode.Exchanged) (authContext, error) {
 	own := tokens.Authorization{
 		AuthTime:             exchanged.AuthTime,
 		ACR:                  exchanged.ACR,
@@ -983,7 +992,7 @@ func codeAuthContext(ctx context.Context, deps Deps, exchanged *authcode.Exchang
 	if err != nil {
 		return authContext{}, err
 	}
-	return authContextOf(deps, tokens.ResolveAuthorization(own, exchanged.AuthorizationRecorded, g, exchanged.ClientID)), nil
+	return authContextOf(deps, client, g, tokens.ResolveAuthorization(own, exchanged.AuthorizationRecorded, g, exchanged.ClientID)), nil
 }
 
 // findGrant reads the grant grantID names; see [tokens.FindGrant].

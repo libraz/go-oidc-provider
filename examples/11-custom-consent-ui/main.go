@@ -81,6 +81,8 @@ const consentTemplateSrc = `<!doctype html>
   <ul>
     {{range .Scopes}}<li><strong>{{.Name}}</strong>{{if .Description}} — {{.Description}}{{end}}{{if .Required}} <em>(required)</em>{{end}}</li>{{end}}
   </ul>
+  {{if .Claims}}<p>Approving also shares this information about you:</p>
+  <ul>{{range .Claims}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{if .AuthorizationDetails}}<p>Approving grants all of the following:</p>{{end}}
   {{range .AuthorizationDetails}}<h2>{{.type}}</h2>
   <dl>{{range $name, $value := .}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}</dl>{{end}}

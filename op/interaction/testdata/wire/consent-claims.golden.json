@@ -1,0 +1,1 @@
+{"scopes":[{"name":"openid","description":"","required":true}],"client":{"client_id":"rp-1","name":"Example RP","logo_url":"","client_uri":"","policy_uri":"","tos_uri":"","metadata_document_host":"","redirect_host":"","redirect_loopback":false},"claims":["name#ja","tenant"]}

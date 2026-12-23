@@ -194,18 +194,13 @@ func validateTerminalGrant(deps resolved, req *authorize.Request, in terminalAut
 // The code carries its own request's payload, which is what the token and
 // userinfo endpoints project; the grant's copy is what they fall back to
 // for a code or token written without one, so it is kept current with
-// the latest request. A nil payload is not a mismatch: "absent" leaves
-// the grant's payload in place, matching the upsert path's rule that a
-// nil payload does not erase the grant's claims.
+// the latest request. A request without the parameter is not a mismatch:
+// it leaves the grant's payload in place.
 func terminalClaimsCurrent(deps resolved, req *authorize.Request, g *store.Grant) bool {
 	if !deps.ClaimsParameterEnabled {
 		return true
 	}
-	encoded := authorize.EncodeClaimsToGrant(req.Claims)
-	if encoded == nil {
-		return true
-	}
-	return claimsPayloadEqual(g.Claims, encoded)
+	return req.Claims == nil || claimsPayloadEqual(g.Claims, silentGrantClaims(deps, req, g))
 }
 
 // claimsPayloadEqual compares two [store.Grant.Claims] payloads through
@@ -330,7 +325,7 @@ func validateTerminalConsent(
 		}
 		grant = found
 	}
-	if !consentAlreadyCovered(req, grant) {
+	if !consentAlreadyCovered(deps, req, grant) {
 		return errTerminalConsentUncovered
 	}
 	return nil

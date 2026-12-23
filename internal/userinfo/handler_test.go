@@ -60,7 +60,9 @@ func newUserInfoFixtureWithOptions(tb testing.TB, opts ...op.Option) *userInfoFi
 // token bearing a client_id the token endpoint could not have issued to.
 func seedTokenClient(tb testing.TB, prov *testkit.Provider) {
 	tb.Helper()
-	prov.RegisterClient(tb, testkit.ClientFixture{ID: fixtureClientID})
+	prov.RegisterClient(tb, testkit.ClientFixture{
+		ID: fixtureClientID, Scopes: []string{"openid", "profile", "email", "address", "phone"},
+	})
 }
 
 // fixtureClientID is the client_id every fixture-signed access token

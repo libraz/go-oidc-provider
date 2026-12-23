@@ -14,7 +14,8 @@ import (
 
 // firstPartyShouldSkipConsent reports whether the dispatcher's pending
 // consent outcome on an established session (an interactive consent
-// prompt or the prompt=none consent_required error) should instead be
+// prompt, or under prompt=none the consent_required error or a claim to
+// leave out) should instead be
 // auto-resolved into a silent mint for the session's subject. Login /
 // chooser / silent-mint outcomes pass through unchanged; the login
 // branch is [firstPartyAutoConsentOnLogin]'s.
@@ -34,6 +35,9 @@ func firstPartyShouldSkipConsent(
 		return hint.prompt == interaction.PromptConsent
 	case decisionConsentRequired:
 		return true
+	case decisionMint:
+		// Under prompt=none the grant may lack claims of the request.
+		return hint.grant != nil && !deps.claimsRule().Covered(req.Claims, hint.grant)
 	default:
 		return false
 	}
@@ -206,6 +210,7 @@ func applyFirstPartySkip(
 		ClientID:             client.ID,
 		Scope:                append([]string(nil), req.Scope...),
 		Claims:               req.Claims,
+		ApprovedClaims:       deps.claimsRule().Named(req.Claims, req.Scope),
 		AuthorizationDetails: req.AuthorizationDetails,
 		Now:                  deps.now(),
 	}

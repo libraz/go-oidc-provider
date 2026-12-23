@@ -5,6 +5,7 @@
   "consent.button.deny": "キャンセル",
   "consent.scope": "アクセスを承認",
   "consent.scope_required": "（必須）",
+  "consent.claims": "承認すると、あなたに関する次の情報も共有します:",
   "consent.authorization_details": "承認すると、次の内容をすべて許可します:",
   "consent.approved_scopes": "承認するアクセス",
   "consent.metadata_document_host": "クライアント情報の公開元: {host}",

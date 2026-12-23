@@ -83,7 +83,7 @@ func terminateInteraction(
 		authCtx,
 		reported,
 		decision,
-		req.Scope,
+		req,
 	)
 	if err != nil {
 		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationPrepare, req.ClientID), req, "could not prepare authorization completion", err)

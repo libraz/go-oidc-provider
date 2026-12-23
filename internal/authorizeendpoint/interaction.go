@@ -306,7 +306,7 @@ func dispatchTick(
 		return
 	}
 	stampAccountHints(r.Context(), deps, &prompt, state)
-	stampConsentDetails(&prompt, state)
+	stampConsentDetails(deps, &prompt, state)
 	stampPromptLocale(r, deps, &prompt, next, state)
 	renderPrompt(w, r, deps, rec.ClientID, prompt)
 }
@@ -339,7 +339,7 @@ func tickInteraction(
 	}
 	// An unreadable grant shows the screen, which grants nothing by itself.
 	grant, grantErr := findGrantForConsentDecision(ctx, deps.Grants, next.Subject, state.Library.ClientID)
-	covered := grantErr == nil && consentAlreadyCovered(state.Library.ToRequest(), grant)
+	covered := grantErr == nil && consentAlreadyCovered(deps, state.Library.ToRequest(), grant)
 	if !covered {
 		return next, step, nil
 	}
