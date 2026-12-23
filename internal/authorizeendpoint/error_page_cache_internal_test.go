@@ -1,4 +1,3 @@
-//nolint:testpackage // drives the shared error renderer directly.
 package authorizeendpoint
 
 import (
