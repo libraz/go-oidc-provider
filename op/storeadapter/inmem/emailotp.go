@@ -122,11 +122,11 @@ func (s *emailOTPStore) Consume(_ context.Context, r *store.EmailOTPRecord) erro
 	if !ok {
 		return store.ErrNotFound
 	}
-	if current.Version != r.Version {
-		return store.ErrAlreadyConsumed
-	}
 	if !current.ExpiresAt.IsZero() && current.ExpiresAt.Before(s.clock.Now()) {
 		return store.ErrNotFound
+	}
+	if current.Version != r.Version {
+		return store.ErrAlreadyConsumed
 	}
 	if !current.ConsumedAt.IsZero() {
 		return store.ErrAlreadyConsumed

@@ -64,6 +64,7 @@ var emailOTPCases = []factorCase[EmailOTPBackend]{
 	{"ConsumeTwiceRejected", emailOTPConsumeTwice},
 	{"ConsumeExpiredCodeRejected", emailOTPConsumeExpired},
 	{"ConsumeSupersededCodeRejected", emailOTPConsumeSuperseded},
+	{"ConsumeSupersededByExpiredCodeRejected", emailOTPConsumeSupersededExpired},
 	{"ConsumeRejectsInvalidVersion", emailOTPConsumeInvalidVersion},
 	{"DeleteRemovesChallenge", emailOTPDelete},
 	{"DeleteRecreateRejectsStaleSnapshot", emailOTPDeleteRecreateRejectsStaleSnapshot},
@@ -566,6 +567,31 @@ func emailOTPConsumeTwice(t *testing.T, b EmailOTPBackend) {
 	}
 	if got.Version != firstVersion {
 		t.Fatalf("Consume replay changed Version = %d, want %d", got.Version, firstVersion)
+	}
+}
+
+// emailOTPConsumeSupersededExpired pins which refusal wins when the stored
+// challenge is both newer than the presented one and expired: there is
+// nothing left to redeem, so the answer is ErrNotFound, not a replay.
+func emailOTPConsumeSupersededExpired(t *testing.T, b EmailOTPBackend) {
+	t.Helper()
+	ctx := context.Background()
+	rec := emailOTPContractRecord(b.Now())
+	if err := b.Store.Put(ctx, rec); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	presented, err := b.Store.Get(ctx, rec.Subject)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	newer := emailOTPContractRecord(b.Now())
+	newer.ExpiresAt = b.Now().Add(-time.Minute)
+	newer.RetainUntil = b.Now().Add(23 * time.Hour)
+	if err := b.Store.Put(ctx, newer); err != nil {
+		t.Fatalf("second Put: %v", err)
+	}
+	if err := b.Store.Consume(ctx, presented); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Consume = %v, want ErrNotFound", err)
 	}
 }
 
