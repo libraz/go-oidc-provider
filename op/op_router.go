@@ -666,6 +666,7 @@ func mountAuthorizeHandlers(
 		Scopes:                   scopes,
 		AuthorizePath:            authorizePath,
 		InteractionPath:          interactionPath,
+		InteractionLocation:      publishedEndpointPath(cfg, cfg.endpoints.Interaction),
 		CallbackPath:             callbackPath,
 		CallbackKinds:            redirectStepKinds(cfg.loginFlow),
 		SPALoginMount:            spaLoginMount,

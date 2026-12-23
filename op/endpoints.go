@@ -1,6 +1,9 @@
 package op
 
-import "net/url"
+import (
+	"net/url"
+	"strings"
+)
 
 // Endpoints overrides the default URL paths the [Provider] mounts inside its
 // router. Empty strings retain the library default; the [Provider] always
@@ -223,6 +226,12 @@ func protocolEndpointPath(c *config, endpoint string) string {
 	return joinPath(routingMountPrefix(c.issuer, c.mountPrefix), endpoint)
 }
 
+// publishedEndpointPath is [protocolEndpointPath] with the issuer path as
+// configured rather than decoded, for a URL the OP sends out.
+func publishedEndpointPath(c *config, endpoint string) string {
+	return joinPath(joinPath(configuredIssuerPath(c.issuer), c.mountPrefix), endpoint)
+}
+
 // discoveryEndpointPath returns the request path for the discovery document.
 // RFC 8414 §3 inserts the well-known suffix before an issuer path, so issuer
 // https://idp.example.com/tenant is discovered at
@@ -283,6 +292,15 @@ func issuerPath(issuer string) string {
 		return ""
 	}
 	return u.Path
+}
+
+// configuredIssuerPath is the path of issuer byte for byte.
+func configuredIssuerPath(issuer string) string {
+	_, rest, _ := strings.Cut(issuer, "://")
+	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+		return rest[slash:]
+	}
+	return ""
 }
 
 // joinPath concatenates two validated absolute request paths without

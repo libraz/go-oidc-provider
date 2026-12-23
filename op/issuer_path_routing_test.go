@@ -49,9 +49,9 @@ func TestNew_ServesAnIssuerWithAnEscapedPath(t *testing.T) {
 	for _, path := range []string{"/a%2Eb", "/a%22b", "/a%3Bb", "/%7Ea", "/%61b", "/%E6%97%A5", "/%e6%97%a5", "/a%5B%5D"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			tk := testkit.NewProvider(t, testkit.WithIssuer("https://idp.example.com"+path))
+			tk := testkit.NewProvider(t, testkit.WithIssuer("https://idp.example.com"+path), testkit.WithOptions(op.WithSharedSignals()))
 			const wellKnown = "/.well-known/openid-configuration"
-			for _, target := range []string{wellKnown + path, path + wellKnown, path + "/oidc/jwks", path + "/oidc/auth", path + "/oidc/token"} {
+			for _, target := range []string{"/.well-known/ssf-configuration" + path, wellKnown + path, path + wellKnown, path + "/oidc/jwks", path + "/oidc/auth", path + "/oidc/token"} {
 				resp := httpGet(t, tk.Server.URL+target)
 				resp.Body.Close()
 				if resp.StatusCode == http.StatusNotFound {

@@ -359,12 +359,7 @@ func (c *config) warnPlainHTTPIssuer() {
 // warnUnescapedIssuerPath reports an issuer whose path is no valid URL path as
 // written. It is served unchanged, because clients and issued tokens hold it.
 func (c *config) warnUnescapedIssuerPath() {
-	_, rest, _ := strings.Cut(c.issuer, "://")
-	slash := strings.IndexByte(rest, '/')
-	if slash < 0 {
-		return
-	}
-	issuerPath := rest[slash:]
+	issuerPath := configuredIssuerPath(c.issuer)
 	escaped := escapePath(issuerPath)
 	if escaped == issuerPath {
 		return

@@ -1,6 +1,7 @@
 package authorizeendpoint
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -242,6 +243,12 @@ type Deps struct {
 	// have not opted into the SPA wiring; the JSON state surface moves
 	// under [Deps.SPALoginMount].
 	InteractionPath string
+
+	// InteractionLocation is [Deps.InteractionPath] as the issuer spells
+	// it, for the redirects that lead there: the router matches decoded
+	// paths, and a decoded one is not what the OP publishes. Empty redirects
+	// to InteractionPath.
+	InteractionLocation string
 
 	// CallbackPath is the mount-prefix-aware path of the StepRedirect
 	// callback; the handler appends "/{kind}". Empty leaves the route
@@ -534,7 +541,7 @@ func (r resolved) authorizeRedirectBase() string {
 	if r.spaActive() {
 		return r.SPALoginMount
 	}
-	return r.InteractionPath
+	return cmp.Or(r.InteractionLocation, r.InteractionPath)
 }
 
 // now returns the wall-clock reading for this request, falling back to the
