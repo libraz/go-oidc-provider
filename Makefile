@@ -25,7 +25,7 @@ lint:
 	@scripts/lint.sh
 
 vet:
-	go vet ./...
+	@scripts/vet.sh
 
 test:
 	@scripts/test.sh

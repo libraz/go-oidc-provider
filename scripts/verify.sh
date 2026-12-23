@@ -30,20 +30,7 @@ if [ -n "$imports_diff" ]; then
   die "goimports would reformat the files above; run 'make format'"
 fi
 
-while IFS=$'\t' read -r mod pkgs tags; do
-  args="$(go_args_for "$tags")"
-  log "go vet $args $pkgs ($mod)"
-  if [ -n "$args" ]; then
-    (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go vet -p "$test_parallel" "$args" "$pkgs")
-  else
-    (cd "$mod" && GOMAXPROCS="$go_max_procs" go vet -p "$test_parallel" "$pkgs")
-  fi
-done < <(public_modules)
-
-while IFS=$'\t' read -r mod pkgs; do
-  log "go vet $pkgs ($mod)"
-  (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go vet -p "$test_parallel" "$pkgs")
-done < <(tool_modules)
+"$SCRIPT_DIR/vet.sh"
 
 "$SCRIPT_DIR/lint.sh"
 
