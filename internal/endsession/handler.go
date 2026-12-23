@@ -15,6 +15,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/csrf"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/i18n"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -576,13 +577,15 @@ func resolveByClientID(
 		return nil, false
 	}
 	if err != nil {
-		deps.audit().Emit(ctx, audit.Event{
-			Name:     string(auditevent.AuditLogoutClientLookupFailed),
-			Level:    audit.LevelError,
-			Message:  "client registry lookup failed; the request is refused but the client was not judged",
-			ClientID: id,
-			Extras:   map[string]any{"reason": "store_unavailable"},
-		})
+		if !endpointsupport.CallerLeft(ctx, err) {
+			deps.audit().Emit(ctx, audit.Event{
+				Name:     string(auditevent.AuditLogoutClientLookupFailed),
+				Level:    audit.LevelError,
+				Message:  "client registry lookup failed; the request is refused but the client was not judged",
+				ClientID: id,
+				Extras:   map[string]any{"reason": "store_unavailable"},
+			})
+		}
 		reportLogoutFault(ctx, deps, auditevent.StageClientLookup, "", err)
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return nil, false

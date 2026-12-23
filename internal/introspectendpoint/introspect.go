@@ -532,7 +532,7 @@ func refreshTokenCnf(rec *store.RefreshToken) map[string]string {
 // raise an event, and the signal that matters would be buried in it.
 func emitLookupFault(ctx context.Context, deps Deps, what string, stage auditevent.FailureStage, clientID string, err error) {
 	holdLookupFault(deps, stage, clientID, err)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || endpointsupport.CallerLeft(ctx, err) {
 		return
 	}
 	deps.auditEmitter().Emit(ctx, audit.Event{

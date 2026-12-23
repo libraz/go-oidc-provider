@@ -396,7 +396,9 @@ const (
 	// known.
 	//
 	// A request its client gave up on raises nothing, whatever the store
-	// was doing. A store that hangs longer than clients wait is therefore
+	// was doing, and neither does the endpoint's own event for a failed
+	// read. An event that says a session or credential outlived the
+	// request is raised all the same. A store that hangs longer than clients wait is therefore
 	// visible only when the request or the store's driver has a deadline of
 	// its own.
 	//

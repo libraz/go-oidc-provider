@@ -41,11 +41,18 @@ func FailPlain(ctx context.Context, w http.ResponseWriter, emitter audit.Emitter
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 
+// CallerLeft reports whether err is only the end of a request its caller gave
+// up on. An event that says a read failed is not raised for it. One that says
+// a session or credential outlived the request still is.
+func CallerLeft(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && ctx.Err() != nil
+}
+
 // ReportServerError raises [auditevent.AuditEndpointServerError] for fault.
 // A request its caller gave up on raises nothing: the store or signer was
 // told to stop and did not fail.
 func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerFault) {
-	if errors.Is(fault.Err, context.Canceled) && ctx.Err() != nil {
+	if CallerLeft(ctx, fault.Err) {
 		return
 	}
 	audit.OrDiscard(emitter).Emit(context.WithoutCancel(ctx), audit.Event{

@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -626,9 +627,11 @@ func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, 
 			map[string]any{"detected_issuer": result.reason})
 		return invalidGrant("token issuer not recognised")
 	case errors.Is(err, errTokenNotJudged):
-		h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
-			"token-exchange rejected: "+role+" could not be judged",
-			customgrant.ClientIDOf(client), "", extras)
+		if !endpointsupport.CallerLeft(ctx, err) {
+			h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
+				"token-exchange rejected: "+role+" could not be judged",
+				customgrant.ClientIDOf(client), "", extras)
+		}
 		return serverError(err)
 	case errors.Is(err, errTokenInvalid):
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
@@ -649,10 +652,12 @@ func (h *Handler) translatePolicyErr(ctx context.Context, client *store.Client, 
 			map[string]any{"reason": err.Error()})
 		return err
 	}
-	h.emit(ctx, auditPolicyError, audit.LevelError,
-		"token-exchange policy error",
-		customgrant.ClientIDOf(client), subject,
-		map[string]any{"cause": err.Error()})
+	if !endpointsupport.CallerLeft(ctx, err) {
+		h.emit(ctx, auditPolicyError, audit.LevelError,
+			"token-exchange policy error",
+			customgrant.ClientIDOf(client), subject,
+			map[string]any{"cause": err.Error()})
+	}
 	return invalidGrant("token-exchange policy denied the request")
 }
 

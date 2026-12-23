@@ -314,7 +314,8 @@ func isCertificateMismatch(err error) bool {
 //
 // The wire response stays at the RFC 6749 §5.2 canonical shape; the
 // audit event surfaces the attempted client_id and a short reason
-// code for SOC tooling.
+// code for SOC tooling. A lookup cut short because the caller left judged no
+// credential and raises nothing.
 func EmitAuthnFailure(
 	ctx context.Context,
 	emitter audit.Emitter,
@@ -322,6 +323,9 @@ func EmitAuthnFailure(
 	err error,
 	method ...string,
 ) {
+	if CallerLeft(ctx, err) {
+		return
+	}
 	emitter = audit.OrDiscard(emitter)
 	extras := map[string]any{"reason": ReasonForAuthnError(err)}
 	if len(method) > 0 && method[0] != "" {
