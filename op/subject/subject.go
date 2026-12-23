@@ -28,11 +28,13 @@ func (s Subject) IsZero() bool { return s == "" }
 // [Subject].
 //
 // Determinism is load-bearing rather than an optimisation. A grant
-// records the OP-internal subject, and Generate is called on each token
-// issuance, introspection of a refresh token, end-session and
-// back-channel logout, not once when the grant is created. /userinfo and
-// introspection of an access token answer with the "sub" the token was
-// issued with, so the two must agree. An implementation that
+// records the OP-internal subject, and Generate is called whenever the
+// OP has to derive a client's "sub" from it: at token issuance, when an
+// authorization or CIBA request names a subject, at end-session, for
+// back-channel logout and for shared signals events. It is not called
+// once when the grant is created. /userinfo and introspection answer with
+// the "sub" recorded for the token and call it only for a record that has
+// none. An implementation that
 // returns a fresh value per call, or that carries a side effect priced
 // as "once per (user, client)", will misbehave. Switching the active
 // Generator after grants have been issued is rejected at construction
