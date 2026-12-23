@@ -3,6 +3,7 @@ package op
 import (
 	"crypto"
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
@@ -111,7 +112,7 @@ func WithEncryptionKeyset(ks EncryptionKeyset) Option {
 		if len(ks) == 0 {
 			return newConfigurationError("WithEncryptionKeyset requires a non-empty keyset", nil)
 		}
-		c.encryptionKeyset = ks
+		c.encryptionKeyset = slices.Clone(ks)
 		return nil
 	})
 }

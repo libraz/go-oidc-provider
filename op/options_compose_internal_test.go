@@ -331,8 +331,10 @@ func TestCheckReloadContinuity(t *testing.T) {
 		if edit != nil {
 			edit(c)
 		}
+		c.sealedMFAKeys = mfaEncryptionKeys(c)
 		return c
 	}
+	cur.sealedMFAKeys = mfaEncryptionKeys(cur)
 
 	for _, tc := range []struct {
 		name string

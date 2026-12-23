@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/libraz/go-oidc-provider/internal/metrics"
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 )
 
 // ErrReloadIncompatible is returned by [Reloadable.Reload] when the new
@@ -240,9 +241,8 @@ func checkReloadContinuity(cur, next *config) error {
 	if len(cur.keyset) > 0 && !slices.ContainsFunc(next.keyset, sameSigningKey(cur.keyset[0])) {
 		return reloadIncompatible("the active signing key is missing from WithKeyset")
 	}
-	nextMFA := mfaEncryptionKeys(next)
-	for _, k := range mfaEncryptionKeys(cur) {
-		if !slices.ContainsFunc(nextMFA, bytesEqual(k)) {
+	for _, k := range cur.sealedMFAKeys {
+		if !slices.ContainsFunc(next.sealedMFAKeys, bytesEqual(k)) {
 			return reloadIncompatible("an MFA encryption key the running configuration holds is missing")
 		}
 	}
@@ -265,12 +265,13 @@ func bytesEqual(want []byte) func([]byte) bool {
 func sameSigningKey(want SigningKey) func(SigningKey) bool {
 	wantPub, ok := want.Signer.Public().(interface{ Equal(crypto.PublicKey) bool })
 	return func(k SigningKey) bool {
-		return k.KeyID == want.KeyID && ok && wantPub.Equal(k.Signer.Public())
+		return k.KeyID == want.KeyID && ok && !nilcheck.IsNil(k.Signer) && wantPub.Equal(k.Signer.Public())
 	}
 }
 
 // mfaEncryptionKeys lists every key a TOTP secret may be sealed with: the
 // Provider-level keys and the per-step keys of each [StepTOTP] in the flow.
+// The returned keys are copies.
 func mfaEncryptionKeys(c *config) [][]byte {
 	keys := slices.Clone(c.mfaEncryptionKeys)
 	var walk func(Step)
@@ -290,6 +291,9 @@ func mfaEncryptionKeys(c *config) [][]byte {
 	walk(c.loginFlow.Primary)
 	for _, r := range c.loginFlow.Rules {
 		walk(r.Then)
+	}
+	for i, k := range keys {
+		keys[i] = bytes.Clone(k)
 	}
 	return keys
 }

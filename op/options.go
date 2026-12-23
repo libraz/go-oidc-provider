@@ -103,6 +103,10 @@ type config struct {
 	// caller's slice cannot silently change the OP's keys at runtime.
 	mfaEncryptionKeys [][]byte
 
+	// sealedMFAKeys is a private copy of every key a TOTP secret may be
+	// sealed with, taken at construction for [checkReloadContinuity].
+	sealedMFAKeys [][]byte
+
 	// trustedProxies holds the CIDRs from [WithTrustedProxies]. Empty
 	// means "no proxy trusted"; X-Forwarded-* headers are ignored.
 	trustedProxies []string
@@ -804,6 +808,7 @@ func newConfig(opts []Option) (*config, error) {
 		}
 	}
 	c.applyingDefaults = false
+	c.sealedMFAKeys = mfaEncryptionKeys(c)
 	c.applyDefaults()
 	return c, nil
 }
@@ -1018,7 +1023,9 @@ func WithKeyset(ks Keyset) Option {
 		if len(ks) == 0 {
 			return ErrKeysetRequired
 		}
-		c.keyset = ks
+		// Copied so an in-place rotation of the caller's slice cannot
+		// change what [Reloadable.Reload] compares against.
+		c.keyset = slices.Clone(ks)
 		return nil
 	})
 }
