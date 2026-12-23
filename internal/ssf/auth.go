@@ -22,7 +22,8 @@ const (
 )
 
 // mgmtMaxBody caps every management and poll request body; it is the cap
-// [endpointsupport.LimitFormBody] enforces.
+// [endpointsupport.LimitFormBody] enforces. It is also what keeps a stored
+// verification state within DynamoDB's item limit.
 const mgmtMaxBody = endpointsupport.MaxFormBytes
 
 // authLevel is the scope an endpoint operation requires.
