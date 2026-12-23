@@ -361,13 +361,15 @@ func (r Revoker) runGrant(ctx context.Context, s Scope) Outcome {
 		return Outcome{UnresolvedGrant: true}
 	}
 	var out Outcome
-	if s.classes&classAccessTokens != 0 {
-		r.revokeGrantAccessTokens(ctx, s, &out)
-	}
+	// Close before sweeping: a credential persisted behind the sweep must
+	// already find the grant closed.
 	if r.owesIssuanceClosure(s) {
 		if err := r.GrantRevocations.RevokeGrant(ctx, r.issuanceTombstone(s.grantID)); err != nil {
 			out.add(SurfaceGrantIssuance, err)
 		}
+	}
+	if s.classes&classAccessTokens != 0 {
+		r.revokeGrantAccessTokens(ctx, s, &out)
 	}
 	if s.classes&classRefresh != 0 && r.RefreshTokens != nil {
 		if err := r.RefreshTokens.RevokeByGrant(ctx, s.grantID); err != nil {
