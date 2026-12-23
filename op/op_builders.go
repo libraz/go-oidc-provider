@@ -387,6 +387,7 @@ func (c *config) promptCreateEnabled() bool {
 func authorizeExtensionPolicy(cfg *config, keySet *keys.Set) authorize.ExtensionPolicy {
 	return authorize.ExtensionPolicy{
 		AuthorizationDetailTypes:      authorizationDetailRegistry(cfg),
+		RestrictDetailLocations:       cfg.restrictDetailLocations(),
 		GrantManagementEnabled:        cfg.grantManagementEnabled,
 		GrantManagementActions:        grantManagementActionSet(cfg),
 		GrantManagementActionRequired: cfg.grantManagementActionRequired,

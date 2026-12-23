@@ -44,6 +44,11 @@ type ExtensionPolicy struct {
 	// unknown extension: ignored, not rejected.
 	AuthorizationDetailTypes map[string]authorizationdetails.Validator
 
+	// RestrictDetailLocations refuses an element whose
+	// "locations" is not within the client's registered resources. A
+	// client with none registered may send only elements without one.
+	RestrictDetailLocations bool
+
 	// GrantManagementEnabled gates the Grant Management draft
 	// parameters. When false the parameters are cleared off the request
 	// as unknown extensions rather than rejected.
@@ -196,6 +201,9 @@ func (req *Request) validateAuthorizationDetails(
 		if errors.Is(err, authorizationdetails.ErrTooLarge) {
 			return ErrAuthorizationDetailsTooLarge
 		}
+		return ErrAuthorizationDetailsInvalid
+	}
+	if policy.RestrictDetailLocations && authorizationdetails.CheckLocations(details, client.Resources) != nil {
 		return ErrAuthorizationDetailsInvalid
 	}
 	req.AuthorizationDetails = details

@@ -41,6 +41,16 @@ type AuthorizationDetailType struct {
 // response and introspection, and discovery advertises
 // authorization_details_types_supported.
 //
+// An access token issued for a resource, and its introspection, carry only
+// the elements meant for that resource: an element whose "locations"
+// (RFC 9396 §2.2) does not name it is left out, and an element without
+// "locations" is kept. The token response lists every granted element.
+//
+// Under a FAPI profile each location MUST be one of the client's registered
+// Resources, or the request is refused with invalid_authorization_details; a
+// client with none registered may send only elements without "locations".
+// Without a profile, Validate alone judges "locations".
+//
 // Validation:
 //   - At least one [AuthorizationDetailType] is required.
 //   - Each Type MUST be non-empty; each Validate MUST be non-nil.

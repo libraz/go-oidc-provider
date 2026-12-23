@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/authcode"
@@ -553,6 +554,9 @@ func projectPublicSubject(ctx context.Context, deps Deps, raw string, client *st
 // RevokeByGrant treats the empty grant as a no-op. The opaque path
 // stores the same empty string on the row's GrantID column.
 //
+// authorizationDetails is the full set the request was granted; the token
+// receives only the elements meant for its audience.
+//
 // The optional [accessTokenOverrides] carries the per-request mint
 // parameters only some grants state; see the type's field docs.
 func mintAccessToken(
@@ -574,6 +578,9 @@ func mintAccessToken(
 	if over.TTL <= 0 {
 		over.TTL = deps.AccessTokenTTL
 	}
+	authorizationDetails = authorizationdetails.ForAudience(
+		authorizationDetails, accessTokenAudience(deps, resource, over), deps.Issuer,
+	)
 	format := store.AccessTokenFormatJWT
 	if !over.ForceJWT {
 		format = accessTokenFormat(deps, resource)
@@ -589,6 +596,19 @@ func mintAccessToken(
 		fallthrough
 	default:
 		return mintJWTAccessToken(ctx, deps, rawSubject, publicSubject, clientID, grantID, scope, resource, now, authTime, binding, authorizationDetails, over)
+	}
+}
+
+// accessTokenAudience returns the audience of a minted access token: the set a
+// custom grant states, else the requested resource, else the issuer.
+func accessTokenAudience(deps Deps, resource string, over accessTokenOverrides) []string {
+	switch {
+	case len(over.Audience) > 0:
+		return append([]string(nil), over.Audience...)
+	case resource != "":
+		return []string{resource}
+	default:
+		return []string{deps.Issuer}
 	}
 }
 
@@ -696,17 +716,10 @@ func mintJWTAccessToken(
 		return "", err
 	}
 	expiresAt := tokens.ExpiresIn(now, over.TTL)
-	audience := []string{deps.Issuer}
-	switch {
-	case len(over.Audience) > 0:
-		audience = append([]string(nil), over.Audience...)
-	case resource != "":
-		audience = []string{resource}
-	}
 	claims := tokens.AccessTokenClaims{
 		Issuer:               deps.Issuer,
 		Subject:              publicSubject,
-		Audience:             audience,
+		Audience:             accessTokenAudience(deps, resource, over),
 		ClientID:             clientID,
 		IssuedAt:             now.Unix(),
 		ExpiresAt:            expiresAt,

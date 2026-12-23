@@ -177,6 +177,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			Clock:                          cfg.clock,
 			Scopes:                         scopes,
 			AuthorizationDetailTypes:       authorizationDetailRegistry(cfg),
+			RestrictDetailLocations:        cfg.restrictDetailLocations(),
 			DPoP:                           dpopVerifier,
 			DPoPNonces:                     cfg.dpopNonces, // nil leaves the use_dpop_nonce challenge disabled.
 			DPoPHTU:                        endpointURLs(cfg, cfg.endpoints.Token, "token_endpoint"),

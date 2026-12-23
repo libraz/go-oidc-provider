@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -169,7 +170,7 @@ func resolveJWT(ctx context.Context, deps Deps, verifier *tokens.AccessTokenVeri
 	if revoked, ok := isJWTAccessTokenRevoked(ctx, deps, authenticatedClientID, claims); !ok || revoked {
 		return response{}, false
 	}
-	return projectAccessTokenClaims(claims), true
+	return projectAccessTokenClaims(claims, deps.Issuer), true
 }
 
 // isJWTAccessTokenRevoked dispatches the revoked-state check by
@@ -200,7 +201,7 @@ func isJWTAccessTokenRevoked(
 // from a verified [tokens.AccessTokenClaims]. Only fields the JWT
 // actually carries are populated; absent claims stay zero-valued and
 // are dropped by omitempty on the wire.
-func projectAccessTokenClaims(c *tokens.AccessTokenClaims) response {
+func projectAccessTokenClaims(c *tokens.AccessTokenClaims, issuer string) response {
 	out := response{
 		Active:    true,
 		ClientID:  c.ClientID,
@@ -225,9 +226,7 @@ func projectAccessTokenClaims(c *tokens.AccessTokenClaims) response {
 	if len(c.Confirmation) > 0 {
 		out.Cnf = maps.Clone(c.Confirmation)
 	}
-	if len(c.AuthorizationDetails) > 0 {
-		out.AuthorizationDetails = c.AuthorizationDetails
-	}
+	out.AuthorizationDetails = authorizationdetails.ForAudience(c.AuthorizationDetails, c.Audience, issuer)
 	return out
 }
 
@@ -345,10 +344,11 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 		return response{}, false
 	}
 	out := projectOpaqueAccessToken(view, deps.Issuer)
-	out.AuthorizationDetails = tokens.ResolveAuthorization(
+	granted := tokens.ResolveAuthorization(
 		tokens.Authorization{AuthorizationDetails: rec.AuthorizationDetails},
 		rec.AuthorizationRecorded, g, rec.ClientID,
 	).AuthorizationDetails
+	out.AuthorizationDetails = authorizationdetails.ForAudience(granted, audienceList(rec.Audience), deps.Issuer)
 	return out, true
 }
 

@@ -151,6 +151,15 @@ func (c *config) requireIssuerAssertionAudience() bool {
 	return c.anyProfile(profile.RequiresIssuerAssertionAudience)
 }
 
+// restrictDetailLocations reports whether the active [profile.Profile] set
+// limits the RFC 9396 §2.2 "locations" of an authorization_details element
+// to the client's registered resources. A client with none registered may
+// then send only elements without "locations". Other deployments leave the
+// member to the type's validator.
+func (c *config) restrictDetailLocations() bool {
+	return c.anyProfile(profile.IsFAPI)
+}
+
 // refreshTokenRotationDisabled reports whether the active
 // [profile.Profile] set forbids rotating refresh tokens at the refresh
 // grant. The disjunctive resolution mirrors [config.requirePKCE].

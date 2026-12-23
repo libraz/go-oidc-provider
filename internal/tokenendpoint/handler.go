@@ -333,6 +333,11 @@ type Deps struct {
 	// refresh reductions against the originating grant.
 	AuthorizationDetailTypes map[string]authorizationdetails.Validator
 
+	// RestrictDetailLocations refuses an element whose
+	// "locations" is not within the client's registered resources. A
+	// client with none registered may send only elements without one.
+	RestrictDetailLocations bool
+
 	// DPoP is the RFC 9449 proof verifier. A nil value disables DPoP
 	// processing entirely: the handler ignores the "DPoP" header,
 	// issues bearer tokens, and accepts unbound refresh requests.

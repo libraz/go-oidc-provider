@@ -34,6 +34,9 @@ func parseTokenAuthorizationDetails(w http.ResponseWriter, r *http.Request, deps
 		return nil, true
 	}
 	details, err := authorizationdetails.Check(r.Context(), r.PostForm.Get("authorization_details"), client, deps.AuthorizationDetailTypes)
+	if err == nil && deps.RestrictDetailLocations {
+		err = authorizationdetails.CheckLocations(details, client.Resources)
+	}
 	if err != nil {
 		code := errInvalidAuthzDetails
 		if errors.Is(err, authorizationdetails.ErrTooLarge) {

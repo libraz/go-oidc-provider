@@ -97,3 +97,27 @@ rows:
       either value would let two readers of one request see different
       authorizations.
     status: active
+
+  - id: RAR-032
+    severity: P0
+    spec: RFC 9396 §9.1 / §9.2
+    behaviour: |
+      An access token addressed to a resource, and its introspection,
+      carry only the authorization_details elements meant for that
+      resource: an element whose locations is present and does not name
+      the resource is left out, and an element without locations is kept.
+      The token response, and the refresh token introspected by its own
+      client, keep the full granted set. A token requested without a
+      resource names the issuer and keeps every element.
+    status: active
+
+  - id: RAR-033
+    severity: P1
+    spec: RFC 9396 §2.2 / §5
+    behaviour: |
+      Under a FAPI profile, an element whose locations is not an array of
+      strings, or names a location outside the client's registered
+      resources, is rejected with invalid_authorization_details at /par,
+      /authorize and /token. Without a profile the type's validator alone
+      judges locations.
+    status: active
