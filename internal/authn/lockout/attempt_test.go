@@ -104,8 +104,8 @@ func TestAttempt_LastSlot(t *testing.T) {
 			if rec.FailedCount != tc.count || rec.LockedUntil.IsZero() == tc.locked {
 				t.Errorf("record = %+v, want count %d, locked %t", rec, tc.count, tc.locked)
 			}
-			if (rec.FailedCount == 0) != rec.FirstFailureAt.IsZero() {
-				t.Errorf("record = %+v, want a window exactly while failures are counted", rec)
+			if rec.FirstFailureAt.IsZero() {
+				t.Errorf("record = %+v, want the window anchor kept", rec)
 			}
 			if got := len(em.snapshot()); got != tc.events {
 				t.Errorf("audit events = %d, want %d", got, tc.events)

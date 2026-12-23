@@ -267,20 +267,34 @@ func (c *Counter) failureBase(ctx context.Context, subject string) (uint64, *sto
 // reports the verdict. The stamp it leaves is zero or strictly after now,
 // so a lock that has run out never survives a transition.
 func applyFailure(next *store.AuthnLockoutRecord, now time.Time) Outcome {
-	if WindowExpired(next.FirstFailureAt, now) {
-		next.FailedCount = 1
-		next.FirstFailureAt = now
-	} else {
-		if next.FailedCount < math.MaxInt {
-			next.FailedCount++
-		}
-		if next.FirstFailureAt.IsZero() {
-			next.FirstFailureAt = now
-		}
+	if next.FailedCount == 0 || next.FirstFailureAt.IsZero() || WindowExpired(next.FirstFailureAt, now) {
+		next.FirstFailureAt = openWindow(next.FirstFailureAt, now)
+		next.FailedCount = 0
+	}
+	if next.FailedCount < math.MaxInt {
+		next.FailedCount++
 	}
 
 	out := Outcome{FailedCount: next.FailedCount}
 	out.LockedUntil, out.ResetRequired = Escalate(next.FailedCount, now)
 	next.LockedUntil = out.LockedUntil
 	return out
+}
+
+// openWindow returns the anchor of a window opened at now over a record that
+// counts nothing and holds anchor. Whole seconds survive a store that keeps no
+// finer time. It is ahead of now only while [afterReset] is.
+func openWindow(anchor, now time.Time) time.Time {
+	if anchor.After(now) {
+		now = anchor
+	}
+	return now.Truncate(time.Second)
+}
+
+// afterReset returns the earliest anchor of the window after a reset: one
+// second past the reset window, so an [Attempt] can tell the two apart. Only
+// an accepted credential moves it, so it runs ahead of the clock by at most
+// one second per success within the current second.
+func afterReset(anchor time.Time) time.Time {
+	return anchor.Truncate(time.Second).Add(time.Second)
 }

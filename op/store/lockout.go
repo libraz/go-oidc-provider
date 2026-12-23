@@ -38,6 +38,8 @@ type AuthnLockoutRecord struct {
 	// FirstFailureAt anchors the rolling 24-hour window. A zero value
 	// means "no failures recorded yet" or "window rolled over"; the
 	// library re-stamps it from the current clock on the next failure.
+	// It may stay set, or lie shortly ahead of the clock, while
+	// FailedCount is zero: no window is open then either.
 	FirstFailureAt time.Time
 
 	// LockedUntil is the wall-clock time until which Begin / Continue

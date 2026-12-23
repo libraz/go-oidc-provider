@@ -141,6 +141,8 @@ func authnLockoutReclaimable(rec *store.AuthnLockoutRecord, now time.Time) bool 
 	if rec.FirstFailureAt.IsZero() {
 		return true
 	}
+	// A reset keeps the anchor, so such rows are bounded by the subjects that
+	// signed in within the retention window.
 	return now.Sub(rec.FirstFailureAt) > authnLockoutRetention
 }
 
