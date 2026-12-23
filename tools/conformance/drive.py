@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as htmllib
 import os
 import re
 import sys
@@ -27,6 +28,14 @@ def _extract_field(html: bytes, name: str) -> str:
     pat = rf'name="{re.escape(name)}" value="([^"]*)"'
     m = re.search(pat.encode("ascii"), html)
     return m.group(1).decode("utf-8") if m else ""
+
+
+def _hidden_fields(page: bytes) -> dict[str, str]:
+    """Return every hidden input of a page, as a browser would submit it."""
+    return {
+        m.group(1).decode("utf-8"): htmllib.unescape(m.group(2).decode("utf-8"))
+        for m in _HIDDEN_INPUT_RE.finditer(page)
+    }
 
 
 def _has_approved_scopes_input(html: bytes) -> bool:
@@ -256,11 +265,7 @@ def drive(auth_url: str, opts: DriveOptions) -> None:
         )
         reuse_status, reuse_location, reuse_body = ofcs.post_form(
             interaction_url,
-            fields={
-                "state_ref": state_ref,
-                "csrf_token": csrf,
-                "approved_scopes": initial_approved,
-            },
+            fields=_hidden_fields(body),
             headers={"Origin": ISSUER},
             cookies=cookies,
         )
@@ -299,7 +304,6 @@ def drive(auth_url: str, opts: DriveOptions) -> None:
         _save_render_html(opts.runner_id, "consent", pwd_body)
 
     state_ref2 = _extract_field(pwd_body, "state_ref")
-    csrf2 = _extract_field(pwd_body, "csrf_token")
     approved = _extract_field(pwd_body, "approved_scopes")
     if not state_ref2:
         sys.stdout.write("[drive] login failed; consent prompt missing state_ref\n")
@@ -309,11 +313,7 @@ def drive(auth_url: str, opts: DriveOptions) -> None:
     sys.stdout.write(f"[drive 3/3] POST consent (approved_scopes={approved})\n")
     final_status, final_location, final_body = ofcs.post_form(
         interaction_url,
-        fields={
-            "state_ref": state_ref2,
-            "csrf_token": csrf2,
-            "approved_scopes": approved,
-        },
+        fields=_hidden_fields(pwd_body),
         headers={"Origin": ISSUER},
         cookies=cookies,
     )
