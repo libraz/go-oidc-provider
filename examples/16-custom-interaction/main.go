@@ -15,11 +15,11 @@
 // This example swaps to a thin custom driver that delegates to
 // JSONDriver while demonstrating how an embedder consumes the
 // orchestrator-stamped fields on [interaction.Prompt]. The wrapper
-// logs the OP-resolved locale and copies it into a Content-Language
-// response header so HTTP middleware (CDN cache keys, audit logs,
-// observability) can branch on the rendered language without
-// re-running the locale resolver. Embedders with custom requirements
-// (mobile app deep-links, headless CLI flow, …) implement
+// copies the OP-resolved locale into a Content-Language response header
+// so HTTP middleware (CDN cache keys, audit logs, observability) can
+// branch on the rendered language without re-running the locale
+// resolver. Embedders with custom requirements (mobile app deep-links,
+// headless CLI flow, …) implement
 // [interaction.Driver] themselves; the seam is intentionally narrow
 // (Render + ParseSubmission) so a fresh implementation stays
 // auditable.

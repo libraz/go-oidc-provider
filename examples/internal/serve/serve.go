@@ -33,8 +33,8 @@ import (
 //   - ReadHeaderTimeout: 10 s — bounds Slowloris-style stalls on the
 //     request line + headers without truncating legitimate large
 //     bodies (PAR / DCR / token).
-//   - IdleTimeout: 60 s — caps idle keep-alive sockets; matches the
-//     Go default for embedders who do not override it.
+//   - IdleTimeout: 60 s — caps idle keep-alive sockets, which Go leaves
+//     open without a limit by default.
 //   - ReadTimeout / WriteTimeout: unset on purpose. Per-request
 //     deadlines belong to the handler / client, not the listener;
 //     setting them at this layer would cap legitimate slow consumers

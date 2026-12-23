@@ -116,11 +116,12 @@ func main() {
 
 // seedAccounts materialises the two demo subjects the chooser
 // enumerates. In a real deployment the user records come from the
-// embedder's identity backend. The chooser screen reads Subject +
-// AuthTime off the live SessionStore at render time, so the User
-// records here only matter when the orchestrator projects claims into
-// the id_token / userinfo response — the password credential is what
-// lets a browser reach a session in the first place.
+// embedder's identity backend.
+//
+// The chooser reads SessionID / Subject / AuthTime off the live
+// SessionStore at render time and resolves each row's display name from
+// the "name" claim on the matching User record. A sign-in needs both
+// halves: the password credential, and the User record its subject names.
 func seedAccounts(st *inmem.Store) error {
 	for _, acct := range []struct {
 		subject  string

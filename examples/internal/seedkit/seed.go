@@ -76,9 +76,9 @@ type SeedOptions struct {
 
 	// TOTP, if non-nil, enrols a confirmed RFC 6238 factor for the
 	// user. "Confirmed" here means the helper pre-stamps ConfirmedAt
-	// and LastAcceptedStep on the record — the demo skips the
-	// round-trip "user types code back" step that production
-	// enrolment requires. Suitable only for a CLI demo.
+	// on the record — the demo skips the round-trip "user types code
+	// back" step that production enrolment requires. Suitable only for a
+	// CLI demo.
 	TOTP *SeedTOTP
 }
 
@@ -101,7 +101,7 @@ type SeedTOTP struct {
 	Account string
 
 	// Now is the wall-clock time stamped onto the TOTP record's
-	// ConfirmedAt and used to derive the LastAcceptedStep counter.
+	// ConfirmedAt.
 	// The argument is explicit so callers may pin a specific moment
 	// in tests; production callers pass time.Now() at startup.
 	Now time.Time
