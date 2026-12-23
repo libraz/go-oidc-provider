@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -126,7 +127,7 @@ func parseACRValues(reject rejectFunc, raw string, deps Deps) ([]string, bool) {
 	for _, v := range values {
 		if !slices.Contains(deps.ACRValuesSupported, v) {
 			reject(errInvalidRequest, "acr_values_unsupported",
-				"acr_values entry "+v+" is not advertised in acr_values_supported")
+				authorize.ACRValueUnsupportedDescription(v))
 			return nil, false
 		}
 	}
