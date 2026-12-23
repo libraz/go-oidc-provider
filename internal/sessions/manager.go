@@ -268,7 +268,13 @@ func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, e
 // is folded into the same expired signal rather than dereferenced: a backend
 // that cannot produce the record has not proven the cookie still names a live
 // session, and the caller's existing branch already handles that.
+//
+// The store is not asked for an id that is not [identifier.Storable]: no
+// record exists under it, and PostgreSQL answers such a lookup with an error.
 func (m *Manager) findSessionRow(ctx context.Context, id string) (*store.Session, error) {
+	if !identifier.Storable(id) {
+		return nil, ErrCurrentSessionExpired
+	}
 	sess, err := m.store.Find(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
