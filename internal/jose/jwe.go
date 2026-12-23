@@ -231,14 +231,16 @@ func parseJWEProtectedHeader(raw []byte) (jweProtectedHeader, error) {
 //  4. `alg` is on [AllowedJWEAlgs] and survives the resolver's
 //     [EncryptionPolicyResolver] narrowing, when it implements one.
 //  5. `enc` is on [AllowedJWEEncs] and survives the same narrowing.
-//  6. `kid` resolves through resolver — or, when `kid` is absent,
+//  6. The encrypted-key segment is empty when `alg` is ECDH-ES, direct key
+//     agreement (RFC 7516 §5.2).
+//  7. `kid` resolves through resolver — or, when `kid` is absent,
 //     trial decryption runs against the subset of [resolver.All] keys
 //     whose type matches the protected-header `alg`. That subset must
 //     be non-empty and no larger than [MaxKidlessTrialKeys]; an
 //     oversized subset is refused outright rather than truncated. The
 //     trial loop iterates to completion so wall-clock timing cannot
 //     leak which key matched.
-//  7. Decrypt; reject if plaintext exceeds [MaxJWEPlaintextSize].
+//  8. Decrypt; reject if plaintext exceeds [MaxJWEPlaintextSize].
 //
 // The hardening posture is "fail uniformly": every decryption failure
 // returns [ErrJWEDecryptFailed] with a generic description. The
@@ -284,6 +286,10 @@ func Decrypt(raw string, resolver EncryptionKeyResolver) (DecryptedJWE, error) {
 	enc, ok := ParseJWEEncPolicy(hdr.Enc, policy)
 	if !ok {
 		return DecryptedJWE{}, fmt.Errorf("%w: %q", ErrJWEEncNotAllowed, hdr.Enc)
+	}
+
+	if alg == JWEAlgECDHES && parts[1] != "" {
+		return DecryptedJWE{}, fmt.Errorf("%w: encrypted key present with direct key agreement", ErrJWEMalformed)
 	}
 
 	obj, err := josev4.ParseEncryptedCompact(raw, allowedV4KeyAlgorithms, allowedV4ContentEncryptions)
