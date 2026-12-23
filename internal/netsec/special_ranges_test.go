@@ -9,6 +9,9 @@ import (
 // TestClassifyAddr_SpecialPurposeRanges pins that every range able to route
 // into the deployment's own network is refused by default, including an IPv4
 // target reached through a translated or tunnelled IPv6 address.
+//
+// Tracks: CVE-2026-102689 — an address check with a gap let a client-supplied
+// URL reach an internal destination.
 func TestClassifyAddr_SpecialPurposeRanges(t *testing.T) {
 	t.Parallel()
 

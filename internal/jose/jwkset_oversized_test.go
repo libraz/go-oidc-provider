@@ -2,6 +2,8 @@ package jose_test
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -35,5 +37,30 @@ func TestDecodeJWKSet_DropsOversizedRSAKey(t *testing.T) {
 		if tc.want == nil && (set == nil || len(set.Keys) != 1) {
 			t.Errorf("%d bits: set = %v, want one key", tc.bits, set)
 		}
+	}
+}
+
+// TestDecodeJWKSet_DropsRSAPrivateKeyWithoutPrimes pins that an RSA member
+// with "d" but no prime factors is refused as it stands. The key is a valid
+// one, so only the absent members can be the reason.
+//
+// Tracks: GHSA-7wgf-r6fq-5h3c — recovering the primes from "n", "e" and "d"
+// let a crafted key spend CPU time at import.
+func TestDecodeJWKSet_DropsRSAPrivateKeyWithoutPrimes(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	member := fmt.Sprintf(`"kty":"RSA","kid":"k","e":"AQAB","n":%q,"d":%q`, b64(key.N.Bytes()), b64(key.D.Bytes()))
+	primes := fmt.Sprintf(`,"p":%q,"q":%q`, b64(key.Primes[0].Bytes()), b64(key.Primes[1].Bytes()))
+
+	if _, _, err := jose.DecodeJWKSet([]byte(`{"keys":[{` + member + primes + `}]}`)); err != nil {
+		t.Fatalf("with primes: %v", err)
+	}
+	if _, _, err := jose.DecodeJWKSet([]byte(`{"keys":[{` + member + `}]}`)); !errors.Is(err, jose.ErrNoUsableJWK) {
+		t.Errorf("without primes: err = %v, want ErrNoUsableJWK", err)
 	}
 }

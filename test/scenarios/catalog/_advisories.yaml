@@ -1168,6 +1168,35 @@ advisories:
       The client ID metadata document fetch (client_id URL) is a second
       client-supplied URL on the same securefetch dial-time deny-list;
       TestScenario_CIMD_RES_11_SSRFBlocksPrivateRanges pins it.
+  - id: CVE-2026-63467
+    severity: P1
+    source: https://github.com/advisories/GHSA-7c7p-4mff-c9vg
+    threat: T-08
+    status: covered
+    notes: |
+      Another OP fetched the sector_identifier_uri of a dynamic registration
+      without checking its scheme, host or address. Here the document is
+      fetched over https only, and an address inside the deployment is
+      refused whether it is written in the URL or resolved from a name.
+      Pinned by TestResolve_RejectsHTTPScheme and
+      TestResolve_RejectsDNSResolvedToPrivate.
+  - id: CVE-2026-102689
+    severity: P1
+    source: https://github.com/advisories/GHSA-xq25-2x9w-94w9
+    threat: T-08
+    status: covered
+    notes: |
+      The address check that fixed CVE-2026-63467 upstream was incomplete, and
+      a crafted URL still reached internal, loopback or link-local hosts. The
+      advisory withholds the URL's form, so this row does not claim a test of
+      that exact input. What is pinned is the address classes a check of the
+      plain IPv4 ranges misses: IPv4-mapped and IPv4-compatible forms, NAT64
+      with an internal target, 6to4, Teredo, shared address space and
+      deprecated site-local (TestClassifyAddr_SpecialPurposeRanges), and the
+      metadata addresses in the same spellings
+      (TestClassifyAddr_MetadataSurvivesOptIn). The check runs again on the
+      address being dialled, so a second DNS answer does not avoid it
+      (TestNewHTTPClient_DialControlBlocksRebinding).
   - id: CVE-2026-48522
     severity: P1
     source: https://github.com/advisories/GHSA-993g-76c3-p5m4
@@ -2062,6 +2091,19 @@ advisories:
       member. Pinned by TestFinishRegistration_BoundsCredentialKey and
       TestDecodeJWKSet_DropsOversizedRSAKey. Same class as CVE-2026-151776 and
       CVE-2026-156512. Aliases: GHSA-9q9p-8vpf-7266.
+  - id: GHSA-7wgf-r6fq-5h3c
+    severity: P2
+    source: https://github.com/authlib/authlib/security/advisories/GHSA-7wgf-r6fq-5h3c
+    threat: T-16
+    status: covered
+    notes: |
+      Authlib recovered the primes of an RSA JWK that carries "d" without
+      them, and a crafted key made that recovery run for tens of seconds. No
+      prime is recovered here: the key is refused for its missing members
+      (TestDecodeJWKSet_DropsRSAPrivateKeyWithoutPrimes). The modulus is
+      bounded as well (TestDecodeJWKSet_DropsOversizedRSAKey), and a DPoP
+      proof is capped at 8 KiB before its key is parsed
+      (TestVerify_RejectsOversizedProof).
   - id: GHSA-h69j-mjwp-pxw5
     severity: P1
     source: https://github.com/sebadob/rauthy/security/advisories/GHSA-h69j-mjwp-pxw5

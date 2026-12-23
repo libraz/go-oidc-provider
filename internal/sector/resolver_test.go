@@ -136,6 +136,11 @@ func TestResolve_RejectsIPv6ULA(t *testing.T) {
 	}
 }
 
+// TestResolve_RejectsDNSResolvedToPrivate pins that a sector_identifier_uri
+// whose name resolves inside the deployment is not fetched.
+//
+// Tracks: CVE-2026-63467 — dynamic registration fetched the URI without
+// checking its scheme, host or address.
 func TestResolve_RejectsDNSResolvedToPrivate(t *testing.T) {
 	t.Parallel()
 	hook := func(_ context.Context, _ string) ([]net.IPAddr, error) {
