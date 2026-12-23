@@ -158,11 +158,11 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 	if shared.Locked {
 		return interaction.Step{}, ErrLocked
 	}
-	batch, err := a.store.Get(ctx, in.Subject)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return interaction.Step{}, fmt.Errorf("recovery: load batch: %w", err)
+	batch, err := a.loadBatch(ctx, in.Subject)
+	if err != nil {
+		return interaction.Step{}, err
 	}
-	if err != nil || batch == nil {
+	if batch == nil {
 		return interaction.Step{}, authn.ErrFactorNotEnrolled
 	}
 	// Without the cross-factor counter nothing locks this factor, so no
@@ -177,17 +177,32 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 // Enrolled implements [authn.EnrollmentProber]: subject has a batch
 // with at least one unused code.
 func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, error) {
-	batch, err := a.store.Get(ctx, subject)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("recovery: load batch: %w", err)
-	}
-	if batch == nil {
-		return false, nil
+	batch, err := a.loadBatch(ctx, subject)
+	if err != nil || batch == nil {
+		return false, err
 	}
 	return slices.ContainsFunc(batch.Codes, func(c store.RecoveryCode) bool { return c.ConsumedAt.IsZero() }), nil
+}
+
+// errSubjectMismatch reports a store that answered Get with another
+// subject's batch. It is a store fault, not a judgement on the code.
+var errSubjectMismatch = errors.New("recovery: store returned batch for a different subject")
+
+// loadBatch reads subject's batch. It returns nil without an error when
+// there is none, and fails closed on a batch that belongs to another
+// subject: the slot hashes are not bound to one.
+func (a *Authenticator) loadBatch(ctx context.Context, subject string) (*store.RecoveryBatch, error) {
+	batch, err := a.store.Get(ctx, subject)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil //nolint:nilnil // an absent batch is a valid state.
+		}
+		return nil, fmt.Errorf("recovery: load batch: %w", err)
+	}
+	if batch != nil && batch.Subject != subject {
+		return nil, errSubjectMismatch
+	}
+	return batch, nil
 }
 
 // Continue implements [authn.Authenticator]. It loads the batch,
@@ -213,11 +228,11 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 	if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
 		return interaction.Step{}, err
 	}
-	batch, err := a.store.Get(ctx, in.Subject)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return interaction.Step{}, fmt.Errorf("recovery: load batch: %w", err)
+	batch, err := a.loadBatch(ctx, in.Subject)
+	if err != nil {
+		return interaction.Step{}, err
 	}
-	if err != nil || batch == nil {
+	if batch == nil {
 		return interaction.Step{}, authn.ErrFactorNotEnrolled
 	}
 

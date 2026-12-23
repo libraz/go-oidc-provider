@@ -129,11 +129,11 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 	if shared.Locked {
 		return interaction.Step{}, ErrLocked
 	}
-	rec, err := a.store.Get(ctx, in.Subject)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return interaction.Step{}, fmt.Errorf("totp: load record: %w", err)
+	rec, err := loadRecord(ctx, a.store, in.Subject)
+	if err != nil {
+		return interaction.Step{}, err
 	}
-	if err != nil || rec == nil || rec.ConfirmedAt.IsZero() {
+	if rec == nil || rec.ConfirmedAt.IsZero() {
 		return interaction.Step{}, authn.ErrFactorNotEnrolled
 	}
 	now := a.verifier.clock().Now()
@@ -146,12 +146,9 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 // Enrolled implements [authn.EnrollmentProber]: subject has a confirmed
 // TOTP record.
 func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, error) {
-	rec, err := a.store.Get(ctx, subject)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
+	rec, err := loadRecord(ctx, a.store, subject)
 	if err != nil {
-		return false, fmt.Errorf("totp: load record: %w", err)
+		return false, err
 	}
 	return rec != nil && !rec.ConfirmedAt.IsZero(), nil
 }

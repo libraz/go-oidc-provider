@@ -19,15 +19,16 @@ import (
 // The verifier's sentinel ([ErrWrongCode], [ErrReplayed], [ErrLocked],
 // [ErrResetRequired], [ErrNotConfirmed]) is returned unwrapped with the
 // [Result] it came with. A missing record is [authn.ErrFactorNotEnrolled]
-// and an exhausted retry budget is [ErrRetry]. Store faults are wrapped. The
+// and an exhausted retry budget is [ErrRetry]. Store faults are wrapped, and
+// a record of another subject is refused before the code is checked. The
 // cross-factor lockout is the caller's concern.
 func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string) (*Result, error) {
 	for range authn.MaxPersistRetries {
-		rec, err := st.Get(ctx, subject)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nil, fmt.Errorf("totp: load record: %w", err)
+		rec, err := loadRecord(ctx, st, subject)
+		if err != nil {
+			return nil, err
 		}
-		if err != nil || rec == nil {
+		if rec == nil {
 			return nil, authn.ErrFactorNotEnrolled
 		}
 
@@ -43,6 +44,27 @@ func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subje
 		return res, verr
 	}
 	return nil, ErrRetry
+}
+
+// errSubjectMismatch reports a store that answered Get with another
+// subject's record. It is a store fault, not a judgement on the code.
+var errSubjectMismatch = errors.New("totp: store returned record for a different subject")
+
+// loadRecord reads subject's record from st. It returns nil without an
+// error when there is none, and fails closed on a record that belongs to
+// another subject: its secret opens under its own Subject as AAD.
+func loadRecord(ctx context.Context, st store.TOTPStore, subject string) (*store.TOTPRecord, error) {
+	rec, err := st.Get(ctx, subject)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil //nolint:nilnil // an absent record is a valid state.
+		}
+		return nil, fmt.Errorf("totp: load record: %w", err)
+	}
+	if rec != nil && rec.Subject != subject {
+		return nil, errSubjectMismatch
+	}
+	return rec, nil
 }
 
 // persistOutcome writes the verifier's verdict back. Locked and replayed
