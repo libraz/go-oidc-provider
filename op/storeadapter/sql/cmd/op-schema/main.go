@@ -122,7 +122,7 @@ func writeMigrations(files fs.FS, format, out string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(out, dirPerm); err != nil { //nolint:gosec // G301: see dirPerm.
+	if err := os.MkdirAll(out, dirPerm); err != nil {
 		return nil, err
 	}
 	written := make([]string, 0, len(entries))
@@ -136,7 +136,7 @@ func writeMigrations(files fs.FS, format, out string) ([]string, error) {
 			return nil, err
 		}
 		path := filepath.Join(out, name)
-		if err := os.WriteFile(path, []byte(content), filePerm); err != nil { //nolint:gosec // G306: see filePerm.
+		if err := os.WriteFile(path, []byte(content), filePerm); err != nil {
 			return nil, err
 		}
 		written = append(written, path)
