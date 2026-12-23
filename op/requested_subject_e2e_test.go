@@ -16,6 +16,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
@@ -35,6 +36,23 @@ type requestedSubjectFixture struct {
 }
 
 func newRequestedSubjectFixture(t *testing.T) *requestedSubjectFixture {
+	t.Helper()
+	f := newSignedOutSubjectFixture(t, testkit.AutoConsentDriver{})
+	p := f.open(ucClient)
+	f.code(f.terminal(p, f.post(p, ucCredentials()))) //nolint:bodyclose // terminal closes the body.
+	for _, id := range []string{ucClient, rsPairwiseClient} {
+		code := f.code(f.authorize(id, url.Values{"prompt": {"none"}}))
+		f.sub[id], _ = f.idToken(id, code)["sub"].(string)
+	}
+	if f.sub[ucClient] != ucSubject || f.sub[rsPairwiseClient] == "" || f.sub[rsPairwiseClient] == ucSubject {
+		t.Fatalf("subjects = %v, want the raw one for %s only", f.sub, ucClient)
+	}
+	return f
+}
+
+// newSignedOutSubjectFixture is [newRequestedSubjectFixture] before the
+// browser signs in, with driver rendering the prompts.
+func newSignedOutSubjectFixture(t *testing.T, driver interaction.Driver) *requestedSubjectFixture {
 	t.Helper()
 	ctx := context.Background()
 	clock := ucClock{now: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)}
@@ -58,7 +76,7 @@ func newRequestedSubjectFixture(t *testing.T) *requestedSubjectFixture {
 		op.WithFeature(feature.PAR),
 		op.WithPairwiseSubject([]byte("requested-subject-pairwise-salt-0123456789")),
 		op.WithLoginFlow(op.LoginFlow{Primary: f.passwordStep()}),
-		op.WithUI(op.DriverUI{Driver: testkit.AutoConsentDriver{}}),
+		op.WithUI(op.DriverUI{Driver: driver}),
 	)
 	if err != nil {
 		t.Fatalf("op.New: %v", err)
@@ -87,16 +105,6 @@ func newRequestedSubjectFixture(t *testing.T) *requestedSubjectFixture {
 	f.srv = httptest.NewTLSServer(provider)
 	t.Cleanup(f.srv.Close)
 	f.newBrowser()
-
-	p := f.open(ucClient)
-	f.code(f.terminal(p, f.post(p, ucCredentials()))) //nolint:bodyclose // terminal closes the body.
-	for _, id := range []string{ucClient, rsPairwiseClient} {
-		code := f.code(f.authorize(id, url.Values{"prompt": {"none"}}))
-		f.sub[id], _ = f.idToken(id, code)["sub"].(string)
-	}
-	if f.sub[ucClient] != ucSubject || f.sub[rsPairwiseClient] == "" || f.sub[rsPairwiseClient] == ucSubject {
-		t.Fatalf("subjects = %v, want the raw one for %s only", f.sub, ucClient)
-	}
 	return f
 }
 
@@ -221,5 +229,67 @@ func TestIDTokenHint_VerifiedAgainstTheOPKeyset(t *testing.T) {
 	}
 	if status, body := f.push(ucClient, foreign); status != http.StatusBadRequest || body["error"] != "invalid_request" {
 		t.Errorf("foreign key at /par: status=%d body=%v, want 400 invalid_request", status, body)
+	}
+}
+
+// TestLockedSignIn_ReportsOnlyTheNamedAccountsUsername signs in from a fresh
+// browser with a request that names one account. The prompt repeats
+// login_hint only when it is that account's username and a verified
+// id_token_hint, not a bare claim, names the account.
+func TestLockedSignIn_ReportsOnlyTheNamedAccountsUsername(t *testing.T) {
+	t.Parallel()
+	f := newRequestedSubjectFixture(t)
+	f.st.PutUserWithPassword(context.Background(), &store.User{Subject: "user-other"}, "other-user", []byte("unused"))
+	f.newBrowser()
+
+	for _, clientID := range []string{ucClient, rsPairwiseClient} {
+		sub := f.sub[clientID]
+		byHint := url.Values{"id_token_hint": {f.hint(f.active, clientID, sub)}}
+		byClaim := url.Values{"claims": {fmt.Sprintf(`{"id_token":{"sub":{"value":%q}}}`, sub)}}
+		for name, tc := range map[string]struct {
+			named     url.Values
+			loginHint string
+			want      string
+		}{
+			"own username":           {byHint, ucUsername, ucUsername},
+			"another user's":         {byHint, "other-user", ""},
+			"unknown username":       {byHint, "nobody", ""},
+			"claim, own username":    {byClaim, ucUsername, ""},
+			"id_token_hint only":     {byHint, "", ""},
+			"claim, another account": {byClaim, "other-user", ""},
+		} {
+			extra := url.Values{}
+			for k, vs := range tc.named {
+				extra[k] = vs
+			}
+			if tc.loginHint != "" {
+				extra.Set("login_hint", tc.loginHint)
+			}
+			data := f.openAt(f.authorize(clientID, extra)).data()
+			if data["username_hint"] != tc.want || data["id_token_hint_locked"] != true || data["id_token_hint_sub"] != sub {
+				t.Errorf("%s, %s: prompt data %v, want username_hint %q locked to %q", clientID, name, data, tc.want, sub)
+			}
+		}
+	}
+}
+
+// TestLockedSignIn_HTMLPageFixesTheUsername is the same request on the
+// bundled page: the known username is stated and read-only.
+func TestLockedSignIn_HTMLPageFixesTheUsername(t *testing.T) {
+	t.Parallel()
+	f := newSignedOutSubjectFixture(t, interaction.HTMLDriver{})
+
+	for loginHint, fixed := range map[string]bool{ucUsername: true, "nobody": false} {
+		loc := f.authorize(ucClient, url.Values{
+			"id_token_hint": {f.hint(f.active, ucClient, ucSubject)}, "login_hint": {loginHint},
+		})
+		resp := f.do(http.MethodGet, f.srv.URL+loc.Path, "", nil)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		stated := strings.Contains(string(body), "You are signing in as "+ucUsername+".")
+		readOnly := strings.Contains(string(body), `value="`+ucUsername+`" readonly`)
+		if stated != fixed || readOnly != fixed || strings.Contains(string(body), "nobody") {
+			t.Errorf("login_hint=%s: stated=%t read-only=%t, want both %t\n%s", loginHint, stated, readOnly, fixed, body)
+		}
 	}
 }

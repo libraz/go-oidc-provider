@@ -1,6 +1,7 @@
 package op
 
 import (
+	"context"
 	"reflect"
 
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
@@ -58,6 +59,17 @@ func (c *config) inferredUserStore() store.UserStore { //nolint:ireturn,nolintli
 			continue
 		}
 		return pw.Store
+	}
+	return nil
+}
+
+// usernameLookup returns the username lookup of the first
+// [PrimaryPassword] the login flow can run, or nil when it runs none.
+func (c *config) usernameLookup() func(ctx context.Context, username string) (*store.User, error) {
+	for _, step := range c.loginFlowSteps() {
+		if pw, ok := step.(PrimaryPassword); ok && !nilcheck.IsNil(pw.Store) {
+			return pw.Store.FindByUsername
+		}
 	}
 	return nil
 }

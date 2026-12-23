@@ -33,10 +33,15 @@ type PasswordPromptData struct {
 	//
 	// While IDTokenHintLocked is set it is instead the username of the
 	// account IDTokenHintSub names, and "" when the OP does not know it.
+	// It is always "" when claims.id_token.sub alone names the account:
+	// anybody can write that claim, and echoing login_hint would confirm
+	// which username belongs to the sub.
 	UsernameHint string `json:"username_hint"`
 
-	// IDTokenHintSub is the sub of the verified id_token_hint, as the
-	// requesting client sees it. Omitted when the request carried none.
+	// IDTokenHintSub is the sub the request asks for, through a verified
+	// id_token_hint or claims.id_token.sub, as the requesting client sees
+	// it. Omitted when the request names nobody, or names several accounts
+	// in claims.id_token.sub.values; those do not lock the sign-in.
 	//
 	// Stable since v1.6.
 	IDTokenHintSub string `json:"id_token_hint_sub,omitempty"`

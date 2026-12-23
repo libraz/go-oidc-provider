@@ -656,6 +656,7 @@ func mountAuthorizeHandlers(
 		RequirePAR:               cfg.requirePAR(),
 		Issuer:                   cfg.issuer,
 		SubjectProjector:         subjectProjectorFor(cfg),
+		UserByUsername:           cfg.usernameLookup(),
 		AllowPrivateNetworkJAR:   cfg.allowPrivateNetworkJAR,
 		ClaimsParameterEnabled:   cfg.claimsParameterSupported(),
 		ACRValuesSupported:       cfg.acrValuesSupportedCopy(),
