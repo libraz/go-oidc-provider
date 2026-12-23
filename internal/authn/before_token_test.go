@@ -63,7 +63,9 @@ func TestTickBeforeTokenRunsAfterConsentBeforeResult(t *testing.T) {
 	}
 
 	wantPrompts := []string{"auth.password", "consent.scope", "myorg.device.pick", "myorg.device.confirm"}
-	st, step, err := o.Tick(context.Background(), initialState(), authn.Input{Now: fakeNow()})
+	initial := initialState()
+	initial.RequestedScopes = []string{"openid"}
+	st, step, err := o.Tick(context.Background(), initial, authn.Input{Now: fakeNow()})
 	for i, want := range wantPrompts {
 		if err != nil {
 			t.Fatalf("tick %d: %v", i, err)

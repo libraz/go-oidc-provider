@@ -2,9 +2,13 @@ package authn
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/interaction"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // This file is the "phases" responsibility within the authn package:
@@ -71,7 +75,7 @@ func (o *Orchestrator) advanceOnce(ctx context.Context, st State, in Input) (Sta
 	case PhaseBeforeToken:
 		return o.advancePhaseInteractions(ctx, st, in.Now, TriggerBeforeToken, PhaseDone)
 	case PhaseDone:
-		next, step, err := o.emitTerminal(st)
+		next, step, err := o.emitTerminal(ctx, st)
 		return next, step, false, err
 	}
 	return st, interaction.Step{}, false, ErrInvalidStep
@@ -146,7 +150,9 @@ func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now ti
 		if step.Result == nil {
 			return st, interaction.Step{}, false, ErrInvalidStep
 		}
-		st = recordInteractionResult(st, ix.Name(), *step.Result)
+		if st, err = recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
+			return st, interaction.Step{}, false, err
+		}
 		st.InteractionsRun[ix.Name()] = true
 	}
 	return st, interaction.Step{}, true, nil
@@ -177,10 +183,14 @@ func (o *Orchestrator) emitInteractionPrompt(st State, ix Interaction, prompt in
 // chooser), which is why the
 // [State.ReauthRequired] backstop lives here rather than in each
 // dispatch branch: a request that demanded a fresh authentication
-// never leaves with a factor-less Result.
-func (o *Orchestrator) emitTerminal(st State) (State, interaction.Step, error) {
+// never leaves with a factor-less Result. The [Config.Users] check is here
+// for the same reason: every factor, custom ones included, meets it.
+func (o *Orchestrator) emitTerminal(ctx context.Context, st State) (State, interaction.Step, error) {
 	if st.ReauthRequired && len(st.Factors) == 0 {
 		return st, interaction.Step{}, ErrReauthNotPerformed
+	}
+	if err := o.requireActiveSubject(ctx, st); err != nil {
+		return st, interaction.Step{}, err
 	}
 	res := interaction.Result{
 		Subject:  st.Subject,
@@ -188,6 +198,24 @@ func (o *Orchestrator) emitTerminal(st State) (State, interaction.Step, error) {
 		Scope:    append([]string(nil), st.ApprovedScopes...),
 	}
 	return st, interaction.Step{Result: &res}, nil
+}
+
+// requireActiveSubject refuses a subject [Config.Users] does not hold,
+// which is how a store reports a deleted or disabled user.
+func (o *Orchestrator) requireActiveSubject(ctx context.Context, st State) error {
+	if o.cfg.Users == nil {
+		return nil
+	}
+	user, err := o.cfg.Users.FindBySubject(ctx, st.Subject)
+	switch {
+	case errors.Is(err, store.ErrNotFound), err == nil && user == nil:
+		o.logger.Warn("authn: refused a sign-in for a subject the user store does not report",
+			slog.String("subject", st.Subject), slog.String("client_id", st.ClientID))
+		return errSubjectInactive
+	case err != nil:
+		return fmt.Errorf("authn: look up subject: %w", err)
+	}
+	return nil
 }
 
 // findInteractionIndex returns the index of the registered Interaction

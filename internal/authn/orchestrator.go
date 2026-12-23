@@ -3,7 +3,9 @@ package authn
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +13,16 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn/audit"
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 	"github.com/libraz/go-oidc-provider/op/interaction"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
+
+// errScopeNotRequested refuses an interaction result that approves a scope
+// the request did not carry.
+var errScopeNotRequested = fmt.Errorf("authn: interaction approved a scope that was not requested: %w", ErrFactorAbort)
+
+// errSubjectInactive refuses a completed chain whose subject the user store
+// does not report.
+var errSubjectInactive = fmt.Errorf("authn: subject is not an active user: %w", ErrFactorAbort)
 
 // captchaMaxFailures bounds how many rejected tokens a single attempt
 // may submit to a captcha step before the orchestrator abandons the
@@ -76,6 +87,11 @@ type Config struct {
 	// most once per chain (see [State.RiskScoreCached]); panic recovery
 	// wraps every embedder predicate / decider.
 	LoginFlow *CompiledLoginFlow
+
+	// Users is asked for the subject before the chain completes, so no
+	// factor signs in a user the store reports as absent or disabled.
+	// Nil means there is no user directory to ask.
+	Users store.UserStore
 }
 
 // Orchestrator runs the authenticator chain state machine. It is a
@@ -169,6 +185,7 @@ func requireReauth(st State) State {
 	st.ActiveInteractionName = ""
 	st.ActiveInputs = nil
 	st.FactorScratch = nil
+	st.SuspendedStepKind, st.SuspendedScratch = "", nil
 	return st
 }
 
@@ -273,6 +290,7 @@ func (o *Orchestrator) consumeSubmission(ctx context.Context, st State, in Input
 // layer persists it.
 func retireActiveFactorToken(st State) State {
 	st.FactorScratch = nil
+	st.SuspendedStepKind, st.SuspendedScratch = "", nil
 	st.StepCounter++
 	return st
 }
@@ -307,7 +325,9 @@ func (o *Orchestrator) handleInteractionSubmission(ctx context.Context, st State
 	if step.Result == nil {
 		return st, interaction.Step{}, ErrInvalidStep
 	}
-	st = recordInteractionResult(st, ix.Name(), *step.Result)
+	if st, err = recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
+		return st, interaction.Step{}, err
+	}
 	if ix.Name() == BuiltinChooserName {
 		// Capture the picked SessionID so the HTTP layer can call
 		// sessions.Manager.Switch at terminal-tick time instead of
@@ -332,7 +352,15 @@ func (o *Orchestrator) handleInteractionSubmission(ctx context.Context, st State
 // User-extension interactions MUST leave Subject empty; the
 // orchestrator gates Subject propagation on the reserved chooser
 // name to enforce this in code.
-func recordInteractionResult(st State, name string, res interaction.Result) State {
+//
+// A Scope naming anything the request did not carry is refused with
+// [errScopeNotRequested], whichever interaction returned it.
+func recordInteractionResult(st State, name string, res interaction.Result) (State, error) {
+	for _, scope := range res.Scope {
+		if !slices.Contains(st.RequestedScopes, scope) {
+			return st, fmt.Errorf("%w: %q", errScopeNotRequested, scope)
+		}
+	}
 	// A scope decision is recorded whenever a consent-shaped
 	// Interaction answers — including an answer of "nothing". Keying
 	// on len(res.Scope) > 0 instead would collapse "the user approved
@@ -347,7 +375,7 @@ func recordInteractionResult(st State, name string, res interaction.Result) Stat
 		st.Subject = res.Subject
 		st.ChooserBoundSubject = true
 	}
-	return st
+	return st, nil
 }
 
 // BuiltinChooserName is the [Interaction.Name] reserved for the
