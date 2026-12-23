@@ -166,12 +166,12 @@ func newFixtureWith(t *testing.T, key *ecdsa.PrivateKey, fetcher *rpjwks.Fetcher
 	clock := fixedClock{testNow}
 	jtis := inmem.New(inmem.WithClock(clock)).ConsumedJTIs()
 	v, err := assertiongrant.New(assertiongrant.Config{
-		Issuers:          issuers,
-		KeySource:        fetcher,
-		JTIs:             jtis,
-		Clock:            clock,
-		OPIssuer:         opIssuer,
-		TokenEndpointURL: tokenURL,
+		Issuers:           issuers,
+		KeySource:         fetcher,
+		JTIs:              jtis,
+		Clock:             clock,
+		OPIssuer:          opIssuer,
+		TokenEndpointURLs: []string{tokenURL},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

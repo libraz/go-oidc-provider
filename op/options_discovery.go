@@ -200,6 +200,10 @@ type DiscoveryMetadata struct {
 	// endpoint that is enabled and mounted; op.New rejects an alias
 	// targeting a disabled or absent endpoint.
 	//
+	// A published alias names its endpoint as the main URL does: a DPoP
+	// proof may carry it as "htu", and an assertion may carry it as "aud"
+	// wherever the main URL is accepted there.
+	//
 	// Deployments that front a single hostname (the canonical
 	// *_endpoint values are already mTLS-capable) leave this map nil
 	// or empty so the field stays absent from the discovery

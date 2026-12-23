@@ -122,24 +122,24 @@ func TestBuildAssertionVerifiers_FAPI2IssuerOnly(t *testing.T) {
 	}
 }
 
-// TestDPoPHTU_AdvertisedURLAndAlias pins the htu set an OP endpoint
-// compares DPoP proofs against: the URL discovery advertises (issuer,
+// TestEndpointURLs_AdvertisedURLAndAlias pins the URLs a DPoP proof
+// or an assertion may name an endpoint by: the URL discovery advertises (issuer,
 // mount prefix, endpoint path) and the endpoint's own
 // mtls_endpoint_aliases entry, never another endpoint's.
-func TestDPoPHTU_AdvertisedURLAndAlias(t *testing.T) {
+func TestEndpointURLs_AdvertisedURLAndAlias(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config{issuer: "https://op.example.com/tenant", mountPrefix: "/oidc"}
 	cfg.discoveryMetadata.MTLSEndpointAliases = map[string]string{ //nolint:gosec // endpoint URLs, not credentials.
 		"token_endpoint": "https://mtls.op.example.com/tenant/oidc/token",
 	}
-	got := dpopHTU(cfg, "/token", "token_endpoint")
+	got := endpointURLs(cfg, "/token", "token_endpoint")
 	want := []string{"https://op.example.com/tenant/oidc/token", "https://mtls.op.example.com/tenant/oidc/token"}
 	if !slices.Equal(got, want) {
-		t.Errorf("token htu=%v want %v", got, want)
+		t.Errorf("token URLs=%v want %v", got, want)
 	}
-	if got := dpopHTU(cfg, "/userinfo", "userinfo_endpoint"); !slices.Equal(got, []string{"https://op.example.com/tenant/oidc/userinfo"}) {
-		t.Errorf("userinfo htu=%v want the advertised URL alone", got)
+	if got := endpointURLs(cfg, "/userinfo", "userinfo_endpoint"); !slices.Equal(got, []string{"https://op.example.com/tenant/oidc/userinfo"}) {
+		t.Errorf("userinfo URLs=%v want the advertised URL alone", got)
 	}
 }
 

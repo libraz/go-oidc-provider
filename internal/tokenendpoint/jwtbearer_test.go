@@ -155,12 +155,12 @@ func newJBFixture(t *testing.T) *jbFixture {
 func jbVerifier(t *testing.T, s *inmem.Store, clock fixedClock, fetcher *rpjwks.Fetcher, issuers []assertiongrant.Issuer) *assertiongrant.Verifier {
 	t.Helper()
 	v, err := assertiongrant.New(assertiongrant.Config{
-		Issuers:          issuers,
-		KeySource:        fetcher,
-		JTIs:             s.ConsumedJTIs(),
-		Clock:            clock,
-		OPIssuer:         jbOPIssuer,
-		TokenEndpointURL: jbTokenURL,
+		Issuers:           issuers,
+		KeySource:         fetcher,
+		JTIs:              s.ConsumedJTIs(),
+		Clock:             clock,
+		OPIssuer:          jbOPIssuer,
+		TokenEndpointURLs: []string{jbTokenURL},
 	})
 	if err != nil {
 		t.Fatalf("assertiongrant.New: %v", err)

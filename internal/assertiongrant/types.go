@@ -159,8 +159,9 @@ type Config struct {
 	Clock timex.Clock
 	// OPIssuer is this OP's issuer, the aud both profiles accept. Required.
 	OPIssuer string
-	// TokenEndpointURL is the second aud [ProfileJWT] accepts. Empty disables it.
-	TokenEndpointURL string
+	// TokenEndpointURLs are the aud values [ProfileJWT] accepts beside
+	// OPIssuer. Empty leaves the issuer alone.
+	TokenEndpointURLs []string
 	// AllowedAlgs narrows the JWS "alg" values an assertion may carry below
 	// the project allow-list. The op layer populates it from the active
 	// profile. Empty leaves the project allow-list in force.

@@ -95,8 +95,8 @@ type AssertionProfile int
 
 const (
 	// AssertionProfileJWT is the plain RFC 7523 profile: typ absent or
-	// "JWT", aud naming the OP issuer or the token endpoint URL, and a
-	// mandatory single-use jti.
+	// "JWT", aud naming the OP issuer or the token endpoint URL (its
+	// published mTLS alias included), and a mandatory single-use jti.
 	//
 	// Stable since v1.5.
 	AssertionProfileJWT AssertionProfile = iota

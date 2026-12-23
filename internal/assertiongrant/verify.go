@@ -34,13 +34,13 @@ const replayKeyPrefix = "jwtbearer:"
 // Verifier verifies jwt-bearer assertions against a fixed issuer set. It is
 // safe for concurrent use.
 type Verifier struct {
-	issuers  map[string]Issuer
-	keys     *rpjwks.Fetcher
-	jtis     store.ConsumedJTIStore
-	clock    timex.Clock
-	opIssuer string
-	tokenURL string
-	algs     []jose.Algorithm
+	issuers   map[string]Issuer
+	keys      *rpjwks.Fetcher
+	jtis      store.ConsumedJTIStore
+	clock     timex.Clock
+	opIssuer  string
+	tokenURLs []string
+	algs      []jose.Algorithm
 }
 
 // New returns a [Verifier] for cfg.
@@ -62,13 +62,13 @@ func New(cfg Config) (*Verifier, error) {
 		issuers[iss.Issuer] = iss
 	}
 	return &Verifier{
-		issuers:  issuers,
-		keys:     cfg.KeySource,
-		jtis:     cfg.JTIs,
-		clock:    timex.OrSystem(cfg.Clock),
-		opIssuer: cfg.OPIssuer,
-		tokenURL: cfg.TokenEndpointURL,
-		algs:     slices.Clone(cfg.AllowedAlgs),
+		issuers:   issuers,
+		keys:      cfg.KeySource,
+		jtis:      cfg.JTIs,
+		clock:     timex.OrSystem(cfg.Clock),
+		opIssuer:  cfg.OPIssuer,
+		tokenURLs: slices.Clone(cfg.TokenEndpointURLs),
+		algs:      slices.Clone(cfg.AllowedAlgs),
 	}, nil
 }
 
@@ -339,7 +339,7 @@ func (v *Verifier) audienceAccepted(p Profile, aud []string) bool {
 		return len(aud) == 1 && aud[0] == v.opIssuer
 	}
 	for _, a := range aud {
-		if a == v.opIssuer || (v.tokenURL != "" && a == v.tokenURL) {
+		if a == v.opIssuer || slices.Contains(v.tokenURLs, a) {
 			return true
 		}
 	}

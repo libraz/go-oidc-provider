@@ -651,7 +651,8 @@ type assertionVerifiers struct {
 // grant management) and device authorization accept {token endpoint
 // URL, issuer}, the RFC 7523 §3 audience; only PAR and CIBA also accept
 // their own endpoint URL, and an assertion addressed to either URL is
-// refused everywhere else.
+// refused everywhere else. An endpoint URL includes the endpoint's
+// published mtls_endpoint_aliases entry; see [endpointURLs].
 //
 // The AS issuer remains accepted as an alias on every endpoint for FAPI
 // 2.0 / RFC 7523bis compatibility. PAR additionally accepts the token
@@ -669,16 +670,16 @@ type assertionVerifiers struct {
 // accepts only the issuer as a single string; see
 // [buildAssertionVerifier].
 func buildAssertionVerifiers(cfg *config, resolver clientauth.JWKSResolver) assertionVerifiers {
-	tokenAud := absoluteEndpointURL(cfg, cfg.endpoints.Token)
-	parAud := absoluteEndpointURL(cfg, cfg.endpoints.PAR)
-	backchannelAud := absoluteEndpointURL(cfg, cfg.endpoints.Backchannel)
+	token := append(endpointURLs(cfg, cfg.endpoints.Token, "token_endpoint"), cfg.issuer)
+	par := append(endpointURLs(cfg, cfg.endpoints.PAR, "pushed_authorization_request_endpoint"), token...)
+	backchannel := append(endpointURLs(cfg, cfg.endpoints.Backchannel, "backchannel_authentication_endpoint"), token...)
 	return assertionVerifiers{
-		Token:       buildAssertionVerifier(cfg, resolver, tokenAud, []string{cfg.issuer}),
-		PAR:         buildAssertionVerifier(cfg, resolver, parAud, []string{cfg.issuer, tokenAud}),
-		Introspect:  buildAssertionVerifier(cfg, resolver, tokenAud, []string{cfg.issuer}),
-		Revoke:      buildAssertionVerifier(cfg, resolver, tokenAud, []string{cfg.issuer}),
-		Device:      buildAssertionVerifier(cfg, resolver, tokenAud, []string{cfg.issuer}),
-		Backchannel: buildAssertionVerifier(cfg, resolver, backchannelAud, []string{cfg.issuer, tokenAud}),
+		Token:       buildAssertionVerifier(cfg, resolver, token),
+		PAR:         buildAssertionVerifier(cfg, resolver, par),
+		Introspect:  buildAssertionVerifier(cfg, resolver, token),
+		Revoke:      buildAssertionVerifier(cfg, resolver, token),
+		Device:      buildAssertionVerifier(cfg, resolver, token),
+		Backchannel: buildAssertionVerifier(cfg, resolver, backchannel),
 	}
 }
 
@@ -710,17 +711,19 @@ func buildCertificateVerifier(mtlsVerifier *mtls.Verifier, resolver clientauth.J
 	return &clientauth.MTLSVerifier{Certificates: mtlsVerifier, Resolver: resolver}
 }
 
+// buildAssertionVerifier builds the verifier of one endpoint. audiences is
+// what the endpoint accepts outside the issuer-only profiles, its own URL
+// first.
 func buildAssertionVerifier(
 	cfg *config,
 	resolver clientauth.JWKSResolver,
-	audience string,
-	auxAudiences []string,
+	audiences []string,
 ) *clientauth.PrivateKeyJWTVerifier {
 	v := &clientauth.PrivateKeyJWTVerifier{
 		Resolver:     resolver,
 		JTIStore:     cfg.substores().ConsumedJTIs(),
-		Audience:     audience,
-		AuxAudiences: auxAudiences,
+		Audience:     audiences[0],
+		AuxAudiences: audiences[1:],
 		Clock:        cfg.clock.Now,
 		AllowedAlgs:  cfg.clientSigningJOSEAlgs(),
 	}
@@ -760,13 +763,13 @@ func buildJWTBearerDeps(cfg *config) (jwtBearerDeps, error) {
 		allowed[iss.Issuer] = iss.AllowedClients
 	}
 	v, err := assertiongrant.New(assertiongrant.Config{
-		Issuers:          issuers,
-		KeySource:        cfg.relyingPartyJWKS(),
-		JTIs:             cfg.substores().ConsumedJTIs(),
-		Clock:            cfg.clock,
-		OPIssuer:         cfg.issuer,
-		TokenEndpointURL: absoluteEndpointURL(cfg, cfg.endpoints.Token),
-		AllowedAlgs:      cfg.clientSigningJOSEAlgs(),
+		Issuers:           issuers,
+		KeySource:         cfg.relyingPartyJWKS(),
+		JTIs:              cfg.substores().ConsumedJTIs(),
+		Clock:             cfg.clock,
+		OPIssuer:          cfg.issuer,
+		TokenEndpointURLs: endpointURLs(cfg, cfg.endpoints.Token, "token_endpoint"),
+		AllowedAlgs:       cfg.clientSigningJOSEAlgs(),
 	})
 	if err != nil {
 		return jwtBearerDeps{}, newConfigurationError("jwt-bearer assertion verifier construction failed", err)
@@ -803,12 +806,12 @@ func assertionProfileInternal(p AssertionProfile) assertiongrant.Profile {
 	return assertiongrant.ProfileJWT
 }
 
-// dpopHTU returns the "htu" values a DPoP proof sent to endpoint may
-// carry: the absolute URL discovery advertises for it and, when the
-// embedder published one, its RFC 8705 mtls_endpoint_aliases entry under
-// metadataName. Comparing against these rather than the reconstructed
-// request URL keeps proof verification independent of proxy headers.
-func dpopHTU(cfg *config, endpoint, metadataName string) []string {
+// endpointURLs returns the URLs that name endpoint: the absolute URL
+// discovery advertises for it and, when the embedder published one, its
+// RFC 8705 mtls_endpoint_aliases entry under metadataName. A DPoP proof's
+// "htu" and an assertion's "aud" are compared against these rather than the
+// reconstructed request URL, which keeps both independent of proxy headers.
+func endpointURLs(cfg *config, endpoint, metadataName string) []string {
 	out := []string{absoluteEndpointURL(cfg, endpoint)}
 	if alias := cfg.discoveryMetadata.MTLSEndpointAliases[metadataName]; alias != "" {
 		out = append(out, alias)
