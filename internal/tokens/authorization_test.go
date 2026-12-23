@@ -45,6 +45,11 @@ func TestResolveAuthorization(t *testing.T) {
 			},
 		},
 		{
+			name: "recorded loses every detail when the grant was replaced with none",
+			own:  own, recorded: true, grant: &store.Grant{ClientID: "rp"}, clientID: "rp",
+			want: tokens.Authorization{AuthTime: t1, ACR: "pwd", AMR: []string{"pwd"}, Claims: ownClaims},
+		},
+		{
 			name: "recorded with nothing stays empty",
 			own:  tokens.Authorization{}, recorded: true, grant: grant, clientID: "rp",
 			want: tokens.Authorization{},

@@ -88,11 +88,9 @@ func ContainsAuthorizationDetail(set []map[string]any, el map[string]any) bool {
 }
 
 // narrowAuthorizationDetails keeps the elements of own the grant still
-// holds. A grant without details leaves own as it is.
+// holds. A grant holding none withdraws all of them, as a Grant Management
+// replace without authorization_details does.
 func narrowAuthorizationDetails(own, granted []map[string]any) []map[string]any {
-	if len(own) == 0 || len(granted) == 0 {
-		return own
-	}
 	out := make([]map[string]any, 0, len(own))
 	for _, el := range own {
 		if ContainsAuthorizationDetail(granted, el) {
