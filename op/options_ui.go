@@ -244,9 +244,10 @@ type SPAUI struct {
 	//
 	//	default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 	//
-	// A bundle that needs inline scripts, external origins or a <base>
-	// element MUST supply its own value. A non-empty value replaces the
-	// default and is validated with [interaction.NormalizeCSP], the same
+	// A bundle that needs inline scripts or external origins MUST supply
+	// its own value. A <base> element cannot be enabled: any base-uri other
+	// than 'none' is refused. A non-empty value replaces the default and is
+	// validated with [interaction.NormalizeCSP], the same
 	// rules as [PageTemplate.ContentSecurityPolicy]; a rejected value fails
 	// [New].
 	ContentSecurityPolicy string
