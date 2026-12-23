@@ -121,7 +121,7 @@ func (s *totpStore) CompareAndSwap(ctx context.Context, previous, next *store.TO
 // stored step is strictly behind the one being redeemed, so replaying a
 // code inside the same 30-second window cannot redeem twice.
 //
-//nolint:gocognit,cyclop // Each predicate maps to a distinct single-use or stale-snapshot failure outcome.
+//nolint:cyclop // Each predicate maps to a distinct single-use or stale-snapshot failure outcome.
 func (s *totpStore) Accept(ctx context.Context, r *store.TOTPRecord) error {
 	if r == nil {
 		return errors.New("oidcdynamo: nil totp record")
@@ -164,7 +164,7 @@ func (s *totpStore) Accept(ctx context.Context, r *store.TOTPRecord) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
+	accepted, err := s.parent.writeIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName:           aws.String(s.parent.names.totpSecrets),
 		Item:                entry,
 		ConditionExpression: aws.String("attribute_exists(#pk) AND " + mfaVersionCondition(r.Version) + " AND #step < :step AND #doc = :expected_doc"),
@@ -179,15 +179,15 @@ func (s *totpStore) Accept(ctx context.Context, r *store.TOTPRecord) error {
 			":step":         avN(r.LastAcceptedStep),
 			":expected_doc": expectedDoc,
 		},
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			if _, err := s.Get(ctx, r.Subject); err != nil {
-				return err
-			}
-			return store.ErrAlreadyConsumed
-		}
 		return wrapErr("totp.Accept", err)
+	}
+	if !accepted {
+		if _, err := s.Get(ctx, r.Subject); err != nil {
+			return err
+		}
+		return store.ErrAlreadyConsumed
 	}
 	return nil
 }
@@ -528,7 +528,7 @@ func (s *Store) putMFAIfVersion(
 	if err != nil {
 		return err
 	}
-	_, err = s.api.PutItem(ctx, &dynamodb.PutItemInput{
+	swapped, err := s.writeIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName:           aws.String(table),
 		Item:                entry,
 		ConditionExpression: aws.String("attribute_exists(#pk) AND " + mfaVersionCondition(expected) + " AND #doc = :expected_doc"),
@@ -541,12 +541,12 @@ func (s *Store) putMFAIfVersion(
 			":version":      version,
 			":expected_doc": expectedDoc,
 		},
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return store.ErrConflict
-		}
 		return err
+	}
+	if !swapped {
+		return store.ErrConflict
 	}
 	return nil
 }
@@ -596,15 +596,8 @@ func (s *Store) putMFAVersioned(
 		if exists {
 			err = s.putMFAIfVersion(ctx, table, entry, currentVersion, found[attrDoc])
 		} else {
-			_, err = s.api.PutItem(ctx, &dynamodb.PutItemInput{
-				TableName:           aws.String(table),
-				Item:                entry,
-				ConditionExpression: aws.String("attribute_not_exists(#pk)"),
-				ExpressionAttributeNames: map[string]string{
-					"#pk": attrPK,
-				},
-			})
-			if err != nil && isConditionalCheckFailed(err) {
+			var placed bool
+			if placed, err = s.putIfAbsent(ctx, table, entry); err == nil && !placed {
 				err = store.ErrConflict
 			}
 		}
@@ -709,7 +702,7 @@ func (s *recoveryStore) Consume(ctx context.Context, b *store.RecoveryBatch, ind
 		return store.ErrNotFound
 	}
 	slot := b.Codes[index]
-	_, err := s.parent.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	consumed, err := s.parent.writeIf(ctx, types.TransactWriteItem{Update: &types.Update{
 		TableName: aws.String(s.parent.names.recoveryCodes),
 		Key:       recoverySlotKey(b.Subject, index),
 		// The stamp is resolved here rather than copied from the caller:
@@ -732,12 +725,12 @@ func (s *recoveryStore) Consume(ctx context.Context, b *store.RecoveryBatch, ind
 			":now":  avTime(stampConsumedAt(slot.ConsumedAt, s.parent.now())),
 			":zero": avN(0),
 		},
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return s.explainRejectedConsume(ctx, b.Subject, index)
-		}
 		return wrapErr("recovery.Consume", err)
+	}
+	if !consumed {
+		return s.explainRejectedConsume(ctx, b.Subject, index)
 	}
 	return nil
 }
@@ -1068,7 +1061,7 @@ func (s *authnLockoutStore) CompareAndSwap(
 	}
 	entry.setN(attrRecordVersion, int64(nextVersion)) //nolint:gosec // bounded by the MaxUint64 guard above.
 
-	in := &dynamodb.PutItemInput{
+	in := &types.Put{
 		TableName: aws.String(s.parent.names.authnLockouts),
 		Item:      entry,
 	}
@@ -1083,13 +1076,11 @@ func (s *authnLockoutStore) CompareAndSwap(
 		}
 	}
 
-	if _, err := s.parent.api.PutItem(ctx, in); err != nil {
-		if isConditionalCheckFailed(err) {
-			return false, nil
-		}
+	swapped, err := s.parent.swapIf(ctx, types.TransactWriteItem{Put: in})
+	if err != nil {
 		return false, wrapErr("authnLockouts.CompareAndSwap", err)
 	}
-	return true, nil
+	return swapped, nil
 }
 
 // Delete implements [store.AuthnLockoutDeleter]. Lockout records carry
@@ -1108,36 +1099,29 @@ func (s *authnLockoutStore) Delete(ctx context.Context, subject string) error {
 // putIfDocMatches writes entry only when the stored document still equals
 // expected. Passkey assertions retain whole-document CAS because their
 // record has not adopted the MFA generation token.
-//
-// The write is a one-action transaction for its idempotency token. When
-// the SDK retries a write whose response was lost, a plain conditional put
-// would be refused by its own first attempt, and the assertion would then
-// be compared with the counter it had just stored and read as a clone.
 func (s *Store) putIfDocMatches(
 	ctx context.Context,
 	table string,
 	entry item,
 	expected types.AttributeValue,
 ) error {
-	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: []types.TransactWriteItem{{Put: &types.Put{
-			TableName:           aws.String(table),
-			Item:                entry,
-			ConditionExpression: aws.String("attribute_exists(#pk) AND #doc = :expected"),
-			ExpressionAttributeNames: map[string]string{
-				"#pk":  attrPK,
-				"#doc": attrDoc,
-			},
-			ExpressionAttributeValues: map[string]types.AttributeValue{
-				":expected": expected,
-			},
-		}}},
-	})
+	swapped, err := s.swapIf(ctx, types.TransactWriteItem{Put: &types.Put{
+		TableName:           aws.String(table),
+		Item:                entry,
+		ConditionExpression: aws.String("attribute_exists(#pk) AND #doc = :expected"),
+		ExpressionAttributeNames: map[string]string{
+			"#pk":  attrPK,
+			"#doc": attrDoc,
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":expected": expected,
+		},
+	}})
 	if err != nil {
-		if isTransactionCanceledByCondition(err) || isTransactionConflict(err) {
-			return store.ErrConflict
-		}
 		return err
+	}
+	if !swapped {
+		return store.ErrConflict
 	}
 	return nil
 }

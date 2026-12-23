@@ -90,6 +90,99 @@ func TestEveryItemWriteIsGuarded(t *testing.T) {
 	}
 }
 
+// plainWriters names the methods permitted to issue a write outside a
+// transaction. The SDK sends a write again when its response was lost, so
+// each entry is a write whose second attempt either does the same thing
+// again or whose refusal reports nothing the caller acts on.
+var plainWriters = map[string]string{
+	"Store.overwrite":                      "replaces the item with the same bytes",
+	"Store.setRevoked":                     "sets a flag already set",
+	"Store.flipRevoked":                    "a count of flips may miss one; the flag is set",
+	"Store.gcWhere":                        "a count of deletions may miss one; the item is gone",
+	"Store.dropLinks":                      "unconditional delete",
+	"Store.putBumpingVersion":              "a skipped version still differs from every version read",
+	"Store.incrementCounter":               "may count one strike twice, which locks sooner",
+	"Store.recordPoll":                     "its own first attempt satisfies the condition",
+	"Store.deleteReturningOld":             "may report a deleted item as absent, which callers accept",
+	"clientStore.UpdateClient":             "replaces the item with the same bytes",
+	"passkeyStore.Put":                     "its own first attempt satisfies the condition",
+	"userStore.UpdatePasswordHash":         "its own first attempt satisfies the condition",
+	"sessionStore.DeleteBySubject":         "a refusal means the session is gone",
+	"grantRevocationStore.widenRevokedAt":  "a refusal means the stored window already covers it",
+	"grantRevocationStore.widenLifetime":   "a refusal means the stored window already covers it",
+	"opaqueAccessTokenStore.retireInChain": "a count of flips may miss one; the flag is set",
+	"refreshStore.revokeOne":               "a refused stamp falls through to the unconditional revoke",
+	"ssfEventStore.claim":                  "a missed claim is offered again when its lease ends",
+	"ssfEventStore.Reschedule":             "its own first attempt satisfies the condition",
+	"ssfEventStore.purge":                  "unconditional delete",
+	"ssfEventStore.deleteExpiredItem":      "a count of deletions may miss one; the item is gone",
+}
+
+// TestPlainWrites_AreSafeToSendTwice fails when a method outside
+// [plainWriters] writes without a transaction's idempotency token.
+func TestPlainWrites_AreSafeToSendTwice(t *testing.T) {
+	t.Parallel()
+
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("list sources: %v", err)
+	}
+	fset := token.NewFileSet()
+	seen := map[string]bool{}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			for _, pos := range plainWrites(fn) {
+				name := qualifiedName(fn)
+				seen[name] = true
+				if plainWriters[name] == "" {
+					t.Errorf("%s: %s writes outside a transaction; use Store.writeIf when a refusal is an answer",
+						fset.Position(pos), name)
+				}
+			}
+		}
+	}
+	for name := range plainWriters {
+		if !seen[name] {
+			t.Errorf("%s no longer writes outside a transaction; drop it from the list", name)
+		}
+	}
+}
+
+// plainWrites returns where fn calls a single-item write on its api field.
+func plainWrites(fn *ast.FuncDecl) []token.Pos {
+	var found []token.Pos
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if api, ok := method.X.(*ast.SelectorExpr); !ok || api.Sel.Name != "api" {
+			return true
+		}
+		switch method.Sel.Name {
+		case "PutItem", "UpdateItem", "DeleteItem":
+			found = append(found, call.Pos())
+		}
+		return true
+	})
+	return found
+}
+
 // unguardedWrites reports how many item writes fn constructs and where
 // the ones carrying no condition are.
 //

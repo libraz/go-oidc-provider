@@ -115,7 +115,7 @@ func (s *sessionStore) touchOnce(ctx context.Context, id string, expiresAt, upda
 		return wrapErr("sessions.Touch", err)
 	}
 
-	_, err = s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
+	swapped, err := s.parent.swapIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName: aws.String(s.parent.names.sessions),
 		Item:      entry,
 		ConditionExpression: aws.String(
@@ -125,20 +125,18 @@ func (s *sessionStore) touchOnce(ctx context.Context, id string, expiresAt, upda
 		ExpressionAttributeValues: s.parent.expiryValues(map[string]types.AttributeValue{
 			":expected": found[attrDoc],
 		}),
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			// Either the session went away or somebody else wrote it. The
-			// read decides which, so a caller cannot mistake a lost race
-			// for a session that ended.
-			if _, findErr := s.Find(ctx, id); errors.Is(findErr, store.ErrNotFound) {
-				return store.ErrNotFound
-			} else if findErr != nil {
-				return findErr
-			}
-			return store.ErrConflict
-		}
 		return wrapErr("sessions.Touch", err)
+	}
+	if !swapped {
+		// Either the session went away or somebody else wrote it. The
+		// read decides which, so a caller cannot mistake a lost race
+		// for a session that ended.
+		if _, err := s.Find(ctx, id); err != nil {
+			return err
+		}
+		return store.ErrConflict
 	}
 	return nil
 }

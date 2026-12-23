@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -72,7 +71,7 @@ func (s *interactionStore) CompareAndSwap(ctx context.Context, previous, next *s
 	if err != nil {
 		return err
 	}
-	_, err = s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
+	swapped, err := s.parent.writeIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName: aws.String(s.parent.names.interactions),
 		Item:      entry,
 		ConditionExpression: aws.String(
@@ -82,12 +81,12 @@ func (s *interactionStore) CompareAndSwap(ctx context.Context, previous, next *s
 		ExpressionAttributeValues: s.parent.expiryValues(map[string]types.AttributeValue{
 			":state": avB(previous.RawState),
 		}),
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return s.explainRejectedWrite(ctx, previous.ID)
-		}
 		return wrapErr("interactions.CompareAndSwap", err)
+	}
+	if !swapped {
+		return s.explainRejectedWrite(ctx, previous.ID)
 	}
 	return nil
 }
@@ -97,7 +96,7 @@ func (s *interactionStore) DeleteIfUnchanged(ctx context.Context, previous *stor
 	if previous == nil || previous.ID == "" {
 		return errors.New("oidcdynamo: invalid conditional interaction delete")
 	}
-	_, err := s.parent.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+	deleted, err := s.parent.writeIf(ctx, types.TransactWriteItem{Delete: &types.Delete{
 		TableName: aws.String(s.parent.names.interactions),
 		Key:       key(previous.ID),
 		ConditionExpression: aws.String(
@@ -107,12 +106,12 @@ func (s *interactionStore) DeleteIfUnchanged(ctx context.Context, previous *stor
 		ExpressionAttributeValues: s.parent.expiryValues(map[string]types.AttributeValue{
 			":state": avB(previous.RawState),
 		}),
-	})
+	}})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return s.explainRejectedWrite(ctx, previous.ID)
-		}
 		return wrapErr("interactions.DeleteIfUnchanged", err)
+	}
+	if !deleted {
+		return s.explainRejectedWrite(ctx, previous.ID)
 	}
 	return nil
 }

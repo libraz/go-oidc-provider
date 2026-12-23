@@ -223,11 +223,12 @@ func (s *cibaRequestStore) transition(
 		}
 	}
 
-	if _, err := s.parent.api.UpdateItem(ctx, in); err != nil {
-		if isConditionalCheckFailed(err) {
-			return store.ErrConflict
-		}
+	swapped, err := s.parent.writeIf(ctx, asTransactUpdate(in))
+	if err != nil {
 		return wrapErr("cibaRequests.transition", err)
+	}
+	if !swapped {
+		return store.ErrConflict
 	}
 	return nil
 }

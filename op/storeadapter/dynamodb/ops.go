@@ -188,42 +188,72 @@ func (s *Store) expiryValues(extra map[string]types.AttributeValue) map[string]t
 	return values
 }
 
+// writeIf commits one conditional write and reports whether its condition
+// held. It is the only way the adapter issues a write whose refusal is an
+// answer about the record: consumed, taken, moved.
+//
+// The write is a one-action transaction for its idempotency token. The SDK
+// sends a write again when the response was lost, and a plain conditional
+// write would then be refused by its own first attempt. The transaction
+// costs twice the write units of the plain write.
+//
+// A write that never got past another transaction on the item is an error:
+// it says nothing about the record. [Store.swapIf] is the variant for a
+// caller that re-reads anyway.
+func (s *Store) writeIf(ctx context.Context, write types.TransactWriteItem) (bool, error) {
+	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{write},
+	})
+	if isTransactionCanceledByCondition(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// swapIf is [Store.writeIf] for a compare-and-swap, which treats an item
+// another transaction kept busy like one that transaction changed.
+func (s *Store) swapIf(ctx context.Context, write types.TransactWriteItem) (bool, error) {
+	swapped, err := s.writeIf(ctx, write)
+	if isTransactionConflict(err) {
+		return false, nil
+	}
+	return swapped, err
+}
+
+// asTransactUpdate renders a conditional update as a transaction action.
+func asTransactUpdate(in *dynamodb.UpdateItemInput) types.TransactWriteItem {
+	return types.TransactWriteItem{Update: &types.Update{
+		TableName:                 in.TableName,
+		Key:                       in.Key,
+		UpdateExpression:          in.UpdateExpression,
+		ConditionExpression:       in.ConditionExpression,
+		ExpressionAttributeNames:  in.ExpressionAttributeNames,
+		ExpressionAttributeValues: in.ExpressionAttributeValues,
+	}}
+}
+
 // putIfKeyFree writes an item onto a key nothing live holds, reporting
 // whether the write landed. See [freeKeyCondition]. Judging the stored
 // record and replacing it are one conditional write, so no competing caller
 // comes between them.
 func (s *Store) putIfKeyFree(ctx context.Context, table string, i item) (bool, error) {
-	_, err := s.api.PutItem(ctx, &dynamodb.PutItemInput{
+	return s.writeIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName:                 aws.String(table),
 		Item:                      i,
 		ConditionExpression:       aws.String(freeKeyCondition),
 		ExpressionAttributeNames:  expiryNames(nil),
 		ExpressionAttributeValues: s.expiryValues(nil),
-	})
-	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
+	}})
 }
 
 // putIfAbsent writes an item only when its primary key is unused,
 // reporting whether the write landed.
 func (s *Store) putIfAbsent(ctx context.Context, table string, i item) (bool, error) {
-	_, err := s.api.PutItem(ctx, &dynamodb.PutItemInput{
+	return s.writeIf(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName:           aws.String(table),
 		Item:                i,
 		ConditionExpression: aws.String(absentKeyCondition),
-	})
-	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
+	}})
 }
 
 // updateFromItem renders entry as an UpdateItem that SETs every

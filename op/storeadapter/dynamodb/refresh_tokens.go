@@ -557,14 +557,14 @@ func (s *refreshStore) Consume(ctx context.Context, id string) (*store.RefreshTo
 		return rec, nil
 	}
 
-	_, err = s.parent.api.UpdateItem(ctx, stampConsumedInput(s.parent.names.refreshes, digest, now))
+	consumed, err := s.parent.writeIf(ctx, asTransactUpdate(stampConsumedInput(s.parent.names.refreshes, digest, now)))
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return rejectedConsume(ctx, func(ctx context.Context) (*store.RefreshToken, error) {
-				return s.findByCredential(ctx, id)
-			})
-		}
 		return nil, wrapErr("refreshes.Consume", err)
+	}
+	if !consumed {
+		return rejectedConsume(ctx, func(ctx context.Context) (*store.RefreshToken, error) {
+			return s.findByCredential(ctx, id)
+		})
 	}
 	rec.ConsumedAt = &now
 	return rec, nil

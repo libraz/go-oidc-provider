@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -21,16 +22,12 @@ type failingRereadAPI struct {
 	reads int
 }
 
-func (a *failingRereadAPI) UpdateItem(
-	context.Context, *dynamodb.UpdateItemInput, ...func(*dynamodb.Options),
-) (*dynamodb.UpdateItemOutput, error) {
-	return nil, &types.ConditionalCheckFailedException{}
-}
-
-func (a *failingRereadAPI) PutItem(
-	context.Context, *dynamodb.PutItemInput, ...func(*dynamodb.Options),
-) (*dynamodb.PutItemOutput, error) {
-	return nil, &types.ConditionalCheckFailedException{}
+func (a *failingRereadAPI) TransactWriteItems(
+	context.Context, *dynamodb.TransactWriteItemsInput, ...func(*dynamodb.Options),
+) (*dynamodb.TransactWriteItemsOutput, error) {
+	return nil, &types.TransactionCanceledException{CancellationReasons: []types.CancellationReason{
+		{Code: aws.String(conditionalCheckFailed)},
+	}}
 }
 
 func (a *failingRereadAPI) GetItem(
@@ -55,7 +52,7 @@ func wantThrottled(t *testing.T, op string, err error) {
 // reported as a token that has no uses left.
 func TestIncrementUses_ReportsAFailedReread(t *testing.T) {
 	t.Parallel()
-	s, err := New(&failingRereadAPI{})
+	s, err := New(&failingRereadAPI{item: newItem("iat").setN(attrUses, 0).setN(attrMaxUses, 1), reads: 1})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

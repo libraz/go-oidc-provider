@@ -396,11 +396,12 @@ func (s *deviceCodeStore) transition(
 	}
 	in.ConditionExpression = aws.String("attribute_exists(#pk) AND #status IN (" + strings.Join(names, ", ") + ")")
 
-	if _, err := s.parent.api.UpdateItem(ctx, in); err != nil {
-		if isConditionalCheckFailed(err) {
-			return store.ErrConflict
-		}
+	swapped, err := s.parent.writeIf(ctx, asTransactUpdate(in))
+	if err != nil {
 		return wrapErr("deviceCodes.transition", err)
+	}
+	if !swapped {
+		return store.ErrConflict
 	}
 	return nil
 }

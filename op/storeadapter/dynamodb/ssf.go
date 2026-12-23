@@ -315,11 +315,8 @@ func (s *ssfStreamStore) write(
 	if notice != nil {
 		err = s.parent.ssfEventsImpl.put(ctx, notice, types.TransactWriteItem{Put: put}, errSSFStreamMoved)
 	} else {
-		_, err = s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: put.TableName, Item: put.Item, ConditionExpression: put.ConditionExpression,
-			ExpressionAttributeNames: put.ExpressionAttributeNames, ExpressionAttributeValues: put.ExpressionAttributeValues,
-		})
-		if isConditionalCheckFailed(err) || isTransactionConflict(err) {
+		var swapped bool
+		if swapped, err = s.parent.swapIf(ctx, types.TransactWriteItem{Put: put}); err == nil && !swapped {
 			err = errSSFStreamMoved
 		}
 	}

@@ -96,16 +96,16 @@ func (s *parStore) Consume(ctx context.Context, uri string) (*store.PushedAuthRe
 		return rec, nil
 	}
 
-	_, err = s.parent.api.UpdateItem(ctx, stampConsumedInput(s.parent.names.pars, digest, now))
+	consumed, err := s.parent.writeIf(ctx, asTransactUpdate(stampConsumedInput(s.parent.names.pars, digest, now)))
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			// The record is withheld on replay, as on entry.
-			_, err := rejectedConsume(ctx, func(ctx context.Context) (*store.PushedAuthRequest, error) {
-				return s.find(ctx, uri)
-			})
-			return nil, err
-		}
 		return nil, wrapErr("pars.Consume", err)
+	}
+	if !consumed {
+		// The record is withheld on replay, as on entry.
+		_, err := rejectedConsume(ctx, func(ctx context.Context) (*store.PushedAuthRequest, error) {
+			return s.find(ctx, uri)
+		})
+		return nil, err
 	}
 	rec.ConsumedAt = &now
 	return rec, nil

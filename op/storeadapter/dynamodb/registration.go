@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -84,41 +83,42 @@ func (s *iatStore) GetByHash(ctx context.Context, hash string) (*store.InitialAc
 	return nil, store.ErrNotFound
 }
 
-// IncrementUses bumps the counter atomically and returns the new value.
-// The increment and the cap check are one conditional update: two
-// concurrent registrations against a single-use token must not both
-// observe the same pre-increment count, which a read-then-write would
-// allow. A cap already reached reports [store.ErrConflict], and a
-// MaxUses of zero means single-use.
+// IncrementUses counts one use and returns the count this call reached. A
+// cap already reached reports [store.ErrConflict], and a MaxUses of zero
+// means single-use.
+//
+// The write swaps the count it read for the next one, so a caller that
+// lost to a concurrent use reads again. Each loss is another caller's use,
+// which is what ends the loop at the cap.
 func (s *iatStore) IncrementUses(ctx context.Context, id string) (int, error) {
-	out, err := s.parent.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName:        aws.String(s.parent.names.iats),
-		Key:              key(id),
-		UpdateExpression: aws.String("ADD #uses :one"),
-		ConditionExpression: aws.String(
-			"attribute_exists(#pk) AND (#uses < #max OR (#max = :zero AND #uses = :zero))",
-		),
-		ExpressionAttributeNames: map[string]string{
-			"#pk":   attrPK,
-			"#uses": attrUses,
-			"#max":  attrMaxUses,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":one":  avN(1),
-			":zero": avN(0),
-		},
-		ReturnValues: types.ReturnValueUpdatedNew,
-	})
-	if err != nil {
-		if isConditionalCheckFailed(err) {
-			if _, err := s.parent.get(ctx, s.parent.names.iats, id); err != nil {
-				return 0, wrapErr("iats.IncrementUses.reread", err)
-			}
+	table := s.parent.names.iats
+	for {
+		found, err := s.parent.get(ctx, table, id)
+		if err != nil {
+			return 0, wrapErr("iats.IncrementUses", err)
+		}
+		uses := readN(found, attrUses)
+		if uses >= max(readN(found, attrMaxUses), 1) {
 			return 0, store.ErrConflict
 		}
-		return 0, wrapErr("iats.IncrementUses", err)
+		counted, err := s.parent.writeIf(ctx, types.TransactWriteItem{Update: &types.Update{
+			TableName:                aws.String(table),
+			Key:                      key(id),
+			UpdateExpression:         aws.String("SET #uses = :next"),
+			ConditionExpression:      aws.String("#uses = :read"),
+			ExpressionAttributeNames: map[string]string{"#uses": attrUses},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":read": avN(uses),
+				":next": avN(uses + 1),
+			},
+		}})
+		if err != nil {
+			return 0, wrapErr("iats.IncrementUses", err)
+		}
+		if counted {
+			return int(uses + 1), nil
+		}
 	}
-	return int(readN(out.Attributes, attrUses)), nil
 }
 
 func (s *iatStore) Delete(ctx context.Context, id string) error {

@@ -98,14 +98,14 @@ func (s *authCodeStore) Consume(ctx context.Context, id string) (*store.Authoriz
 		return rec, nil
 	}
 
-	_, err = s.parent.api.UpdateItem(ctx, stampConsumedInput(s.parent.names.authCodes, digest, now))
+	consumed, err := s.parent.writeIf(ctx, asTransactUpdate(stampConsumedInput(s.parent.names.authCodes, digest, now)))
 	if err != nil {
-		if isConditionalCheckFailed(err) {
-			return rejectedConsume(ctx, func(ctx context.Context) (*store.AuthorizationCode, error) {
-				return s.find(ctx, id)
-			})
-		}
 		return nil, wrapErr("authCodes.Consume", err)
+	}
+	if !consumed {
+		return rejectedConsume(ctx, func(ctx context.Context) (*store.AuthorizationCode, error) {
+			return s.find(ctx, id)
+		})
 	}
 	rec.ConsumedAt = &now
 	return rec, nil

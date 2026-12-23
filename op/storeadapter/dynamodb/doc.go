@@ -97,6 +97,12 @@
 // read followed by a conditional replacement is used where the predicate
 // needs the complete MFA document, and a stale reader still loses.
 //
+// A conditional write whose refusal means "already consumed", "taken" or
+// "changed" goes out as a one-action TransactWriteItems. The SDK sends a
+// write again when its response is lost, and the transaction's idempotency
+// token keeps that second attempt from being refused by the first. Such a
+// write costs twice the write units of a plain conditional write.
+//
 // The brute-force counters — device-code user_code strikes and the
 // poll-violation counters of the device and CIBA flows — are projected
 // beside the document and incremented with a single conditional ADD, so

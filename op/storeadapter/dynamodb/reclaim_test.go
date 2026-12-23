@@ -19,7 +19,7 @@ import (
 	oidcdynamo "github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb"
 )
 
-// hookAPI runs a one-shot hook before the next UpdateItem or DeleteItem,
+// hookAPI runs a one-shot hook before the next transaction or DeleteItem,
 // which is how a test places a competing writer — or DynamoDB's own TTL
 // reclaim — between the adapter's read and its conditional write. It
 // also records the call sequence and the items every Scan returned, and
@@ -27,13 +27,13 @@ import (
 type hookAPI struct {
 	oidcdynamo.API
 
-	mu           sync.Mutex
-	beforeUpdate func(context.Context)
-	beforeDelete func(context.Context)
-	scanLimit    int32
-	scans        []*awsdynamodb.ScanInput
-	scanned      []map[string]types.AttributeValue
-	calls        []string
+	mu             sync.Mutex
+	beforeTransact func(context.Context)
+	beforeDelete   func(context.Context)
+	scanLimit      int32
+	scans          []*awsdynamodb.ScanInput
+	scanned        []map[string]types.AttributeValue
+	calls          []string
 }
 
 func (a *hookAPI) take(hook *func(context.Context), call string) func(context.Context) {
@@ -45,15 +45,15 @@ func (a *hookAPI) take(hook *func(context.Context), call string) func(context.Co
 	return h
 }
 
-func (a *hookAPI) UpdateItem(
+func (a *hookAPI) TransactWriteItems(
 	ctx context.Context,
-	in *awsdynamodb.UpdateItemInput,
+	in *awsdynamodb.TransactWriteItemsInput,
 	opts ...func(*awsdynamodb.Options),
-) (*awsdynamodb.UpdateItemOutput, error) {
-	if h := a.take(&a.beforeUpdate, "UpdateItem"); h != nil {
+) (*awsdynamodb.TransactWriteItemsOutput, error) {
+	if h := a.take(&a.beforeTransact, "TransactWriteItems"); h != nil {
 		h(ctx)
 	}
-	return a.API.UpdateItem(ctx, in, opts...)
+	return a.API.TransactWriteItems(ctx, in, opts...)
 }
 
 func (a *hookAPI) DeleteItem(
@@ -217,7 +217,7 @@ func TestConsume_ReclaimedBeforeTheWriteReadsAsNotFound(t *testing.T) {
 				t.Fatalf("Save: %v", err)
 			}
 			table := tableNamed(t, s, prefix, tc.table)
-			api.beforeUpdate = func(ctx context.Context) { reclaimAll(ctx, t, client, table) }
+			api.beforeTransact = func(ctx context.Context) { reclaimAll(ctx, t, client, table) }
 
 			got, err := tc.consume(ctx, s)
 			if !errors.Is(err, store.ErrNotFound) || got {
@@ -243,7 +243,7 @@ func TestConsume_LostRaceReadsAsAlreadyConsumed(t *testing.T) {
 			if err := tc.save(ctx, s); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
-			api.beforeUpdate = func(ctx context.Context) {
+			api.beforeTransact = func(ctx context.Context) {
 				if _, err := tc.consume(ctx, s); err != nil {
 					t.Errorf("winning Consume: %v", err)
 				}
