@@ -585,9 +585,9 @@ func registerSPARoutes(mux *http.ServeMux, r resolved) {
 		serveInteraction(tw, req, r)
 		tw.flush()
 	})
-	mux.Handle("GET "+statePath, stateHandler)
-	mux.Handle("POST "+statePath, stateHandler)
-	mux.Handle("DELETE "+statePath, stateHandler)
+	// No method in the pattern: a mux "GET" also advertises HEAD, which
+	// serveInteraction refuses.
+	mux.Handle(statePath, stateHandler)
 	if r.SPAStaticDir == "" {
 		return
 	}

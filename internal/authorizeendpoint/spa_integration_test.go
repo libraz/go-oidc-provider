@@ -251,6 +251,28 @@ func TestSPA_StateGET_ReturnsPromptJSON(t *testing.T) {
 	}
 }
 
+// TestSPA_State_AdvertisesTheMethodsItServes pins that every refused method
+// on the state route names the same list, and that the list leaves out HEAD:
+// a GET issues a new prompt, so HEAD is not a safe stand-in for it.
+func TestSPA_State_AdvertisesTheMethodsItServes(t *testing.T) {
+	t.Parallel()
+
+	h := newSPAHarness(t)
+	uid, cookieVal := primeInteraction(t, h)
+	for _, method := range []string{http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodTrace} {
+		req := httptest.NewRequestWithContext(context.Background(), method, h.loginMount+"/state/"+uid, http.NoBody)
+		req.AddCookie(&http.Cookie{Name: cookie.InteractionProfile.Name, Value: cookieVal})
+		w := httptest.NewRecorder()
+		h.handler.ServeHTTP(w, req)
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s: status=%d want 405", method, w.Code)
+		}
+		if got := w.Header().Get("Allow"); got != "GET, POST, DELETE" {
+			t.Errorf("%s: Allow=%q want %q", method, got, "GET, POST, DELETE")
+		}
+	}
+}
+
 // TestSPA_AssetGET_ServesBundleFile pins the asset handler's
 // happy path: a regular file under StaticDir/assets resolves to a
 // 200 with the file contents. The handler always stamps
