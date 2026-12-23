@@ -290,7 +290,8 @@ type ConsentScopePromptData struct {
 	// all: they are approved or refused as a whole with the request, and
 	// approved_scopes does not reach them. The JSON member is absent when
 	// the request carries none. Every value comes from the relying party:
-	// render it as text.
+	// render it as text. JSON.parse in a browser rounds an integer above
+	// 2^53, so a type should carry such a value as a string.
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
