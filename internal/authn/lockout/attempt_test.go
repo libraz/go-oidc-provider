@@ -113,3 +113,46 @@ func TestAttempt_LastSlot(t *testing.T) {
 		})
 	}
 }
+
+// TestAttempt_ReturnedReservationOpensNoWindow confirms the count window
+// starts at the first failure, not at an attempt that was returned before it.
+func TestAttempt_ReturnedReservationOpensNoWindow(t *testing.T) {
+	t.Parallel()
+	for name, settle := range map[string]func(*lockout.Attempt) error{
+		"success that keeps the count": func(a *lockout.Attempt) error { return a.Release(context.Background()) },
+		"no verdict":                   func(a *lockout.Attempt) error { a.Cancel(context.Background()); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			start := time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)
+			clock := &fakeClock{t: start}
+			c, st := newSeededCounter(t, clock, &store.AuthnLockoutRecord{Subject: "alice"})
+
+			returned, err := c.Reserve(ctx, "alice")
+			if err != nil {
+				t.Fatalf("Reserve: %v", err)
+			}
+			if err := settle(returned); err != nil {
+				t.Fatalf("settle: %v", err)
+			}
+			// Two failures two hours apart, on either side of the point 24
+			// hours after the returned attempt.
+			for _, at := range []time.Duration{23 * time.Hour, 25 * time.Hour} {
+				clock.t = start.Add(at)
+				failed, err := c.Reserve(ctx, "alice")
+				if err != nil {
+					t.Fatalf("Reserve at %s: %v", at, err)
+				}
+				failed.Fail(ctx)
+			}
+			rec, err := st.Get(ctx, "alice")
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			if rec.FailedCount != 2 {
+				t.Errorf("FailedCount = %d, want both failures", rec.FailedCount)
+			}
+		})
+	}
+}

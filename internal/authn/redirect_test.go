@@ -884,6 +884,33 @@ func TestRedirectLockout(t *testing.T) {
 	})
 }
 
+// TestRedirectLockout_FaultIsNotCounted confirms a callback that fails
+// without a verdict on the credential, such as an unreachable upstream,
+// leaves the failure count as it was.
+func TestRedirectLockout_FaultIsNotCounted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	counter := newRedirectLockoutCounter(t)
+	before, err := counter.Status(ctx, lockoutSubject)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	r := newFakeRedirector()
+	fault := errors.New("upstream unreachable")
+	r.result = func(op.CallbackInput) (interaction.Result, error) { return interaction.Result{}, fault }
+	_, err = authn.WithRedirectLockoutCounter(r, counter).Callback(ctx, op.CallbackInput{Subject: lockoutSubject})
+	if !errors.Is(err, fault) {
+		t.Fatalf("Callback err = %v, want the upstream fault", err)
+	}
+	after, err := counter.Status(ctx, lockoutSubject)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if after.Remaining != before.Remaining {
+		t.Errorf("remaining after a fault = %d, want %d", after.Remaining, before.Remaining)
+	}
+}
+
 func TestRedirectEnrollmentChecker(t *testing.T) {
 	t.Parallel()
 
