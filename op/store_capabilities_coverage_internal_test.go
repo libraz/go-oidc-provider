@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -115,8 +116,15 @@ func TestMissingStoreCapabilities_NamesEveryOptionalExtension(t *testing.T) {
 			classified[name]++
 		}
 	}
+	labels := missing(newCoreOnlyStore())
+	// One interface, several substores: each row is a separate gap.
+	for _, substore := range []string{"RefreshTokens", "Grants", "AccessTokens", "OpaqueAccessTokens"} {
+		if label := substore + ": store.RevokeByClient"; !slices.Contains(labels, label) {
+			t.Errorf("missing %v, want it to name %q", labels, label)
+		}
+	}
 	reported := map[string]bool{}
-	for _, label := range missing(newCoreOnlyStore()) {
+	for _, label := range labels {
 		_, name, _ := strings.Cut(label, "store.")
 		reported[name] = true
 	}
