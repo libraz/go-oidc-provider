@@ -83,15 +83,8 @@ func WithAuthorizationDetailTypes(types ...AuthorizationDetailType) Option {
 			return newConfigurationError("WithAuthorizationDetailTypes requires at least one AuthorizationDetailType", nil)
 		}
 		for i, dt := range types {
-			if dt.Type == "" {
-				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Type must not be empty", nil)
-			}
-			if !identifier.Text(dt.Type) {
-				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Type "+strconv.Quote(dt.Type)+
-					" must be valid UTF-8 without a NUL byte", nil)
-			}
-			if dt.Validate == nil {
-				return newConfigurationError("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]: Validate must not be nil for type "+strconv.Quote(dt.Type), nil)
+			if err := checkAuthorizationDetailType("WithAuthorizationDetailTypes["+strconv.Itoa(i)+"]", dt); err != nil {
+				return err
 			}
 			if c.hasAuthorizationDetailType(dt.Type) {
 				return newConfigurationError("WithAuthorizationDetailTypes: duplicate type "+strconv.Quote(dt.Type), nil)
@@ -101,6 +94,20 @@ func WithAuthorizationDetailTypes(types ...AuthorizationDetailType) Option {
 		c.recordNeedsAuthorizationCode("WithAuthorizationDetailTypes")
 		return nil
 	})
+}
+
+// checkAuthorizationDetailType refuses an entry that is invalid on its own; at
+// names it in the error.
+func checkAuthorizationDetailType(at string, dt AuthorizationDetailType) error {
+	switch {
+	case dt.Type == "":
+		return newConfigurationError(at+": Type must not be empty", nil)
+	case !identifier.Text(dt.Type):
+		return newConfigurationError(at+": Type "+strconv.Quote(dt.Type)+" must be valid UTF-8 without a NUL byte", nil)
+	case dt.Validate == nil:
+		return newConfigurationError(at+": Validate must not be nil for type "+strconv.Quote(dt.Type), nil)
+	}
+	return nil
 }
 
 // hasAuthorizationDetailType reports whether a type with the given
