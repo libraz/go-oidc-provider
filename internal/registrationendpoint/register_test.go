@@ -324,7 +324,6 @@ func TestRegister_IgnoresStandardUnstoredMetadata(t *testing.T) {
 	body["backchannel_client_notification_endpoint"] = "https://rp.test.invalid/ciba/callback"
 	body["backchannel_authentication_request_signing_alg"] = "ES256"
 	body["backchannel_user_code_parameter"] = true
-	body["authorization_signed_response_alg"] = "ES256"
 	body["authorization_details_types"] = []string{"payment_initiation"}
 
 	resp := f.post(t, body, iat)
@@ -343,7 +342,6 @@ func TestRegister_IgnoresStandardUnstoredMetadata(t *testing.T) {
 		"backchannel_client_notification_endpoint",
 		"backchannel_authentication_request_signing_alg",
 		"backchannel_user_code_parameter",
-		"authorization_signed_response_alg",
 		"authorization_details_types",
 	} {
 		if _, ok := got[ignored]; ok {

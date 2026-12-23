@@ -516,6 +516,11 @@ func cloneClientForDeletion(client *store.Client) *store.Client {
 // carries is echoed so an RFC 7592 round-trip preserves the values
 // the client originally registered.
 func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) registrationResponse {
+	profile := deps.profilePolicy()
+	userInfoAlg := ""
+	if c.UserInfoEncryptedResponseAlg != "" {
+		userInfoAlg = profile.opAlg()
+	}
 	return registrationResponse{
 		ClientID:                          c.ID,
 		ClientIDIssuedAt:                  c.ClientIDIssuedAt,
@@ -566,5 +571,8 @@ func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) 
 		PostLogoutRedirectURIs:            slices.Clone(c.PostLogoutRedirectURIs),
 		BackchannelLogoutURI:              c.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  c.BackchannelLogoutSessionRequired,
+		UserInfoSignedResponseAlg:         userInfoAlg,
+		AuthorizationSignedResponseAlg:    profile.opAlg(),
+		RequireSignedRequestObject:        profile.requireSignedRequestObject,
 	}
 }

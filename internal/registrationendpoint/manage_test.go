@@ -431,7 +431,6 @@ func TestManage_Update_IgnoresStandardUnstoredMetadata(t *testing.T) {
 	updated["backchannel_client_notification_endpoint"] = "https://rp.test.invalid/ciba/ping"
 	updated["backchannel_authentication_request_signing_alg"] = "ES256"
 	updated["backchannel_user_code_parameter"] = false
-	updated["authorization_signed_response_alg"] = "ES256"
 	updated["authorization_details_types"] = []string{"payment_initiation"}
 
 	resp := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, updated)
@@ -453,7 +452,6 @@ func TestManage_Update_IgnoresStandardUnstoredMetadata(t *testing.T) {
 		"backchannel_client_notification_endpoint",
 		"backchannel_authentication_request_signing_alg",
 		"backchannel_user_code_parameter",
-		"authorization_signed_response_alg",
 		"authorization_details_types",
 	} {
 		if _, ok := got[ignored]; ok {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
@@ -73,6 +72,11 @@ type registrationResponse struct {
 	PostLogoutRedirectURIs            []string        `json:"post_logout_redirect_uris,omitempty"`
 	BackchannelLogoutURI              string          `json:"backchannel_logout_uri,omitempty"`
 	BackchannelLogoutSessionRequired  bool            `json:"backchannel_logout_session_required,omitempty"`
+
+	// Not stored per client: what the OP applies to every one.
+	UserInfoSignedResponseAlg      string `json:"userinfo_signed_response_alg,omitempty"`
+	AuthorizationSignedResponseAlg string `json:"authorization_signed_response_alg,omitempty"`
+	RequireSignedRequestObject     bool   `json:"require_signed_request_object,omitempty"`
 }
 
 // handleRegister implements POST /register (RFC 7591 §3). The function
@@ -237,57 +241,7 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		Message:  "client registered via RFC 7591",
 		ClientID: clientID,
 	})
-	writeRegistrationResponse(w, http.StatusCreated, registrationResponse{
-		ClientID:                          clientID,
-		ClientIDIssuedAt:                  client.ClientIDIssuedAt,
-		ClientSecret:                      rawSecret,
-		ClientSecretExpiresAt:             0,
-		RegistrationAccessToken:           rat,
-		RegistrationClientURI:             registrationClientURI(deps.Issuer, deps.MountPrefix, deps.RegisterPath, clientID),
-		RedirectURIs:                      m.RedirectURIs,
-		GrantTypes:                        m.GrantTypes,
-		ResponseTypes:                     m.ResponseTypes,
-		Scope:                             strings.Join(client.Scopes, " "),
-		TokenEndpointAuthMethod:           m.TokenEndpointAuthMethod,
-		TokenEndpointAuthSigningAlg:       m.TokenEndpointAuthSigningAlg,
-		TLSClientAuthSubjectDN:            m.TLSClientAuthSubjectDN,
-		TLSClientAuthSANDNS:               m.TLSClientAuthSANDNS,
-		TLSClientAuthSANURI:               m.TLSClientAuthSANURI,
-		TLSClientAuthSANIP:                m.TLSClientAuthSANIP,
-		TLSClientAuthSANEmail:             m.TLSClientAuthSANEmail,
-		ApplicationType:                   m.ApplicationType,
-		SubjectType:                       m.SubjectType,
-		IDTokenAlg:                        m.IDTokenSignedResponseAlg,
-		SectorIdentifierURI:               m.SectorIdentifierURI,
-		ClientName:                        m.ClientName,
-		ClientURI:                         m.ClientURI,
-		LogoURI:                           m.LogoURI,
-		PolicyURI:                         m.PolicyURI,
-		TosURI:                            m.TosURI,
-		JWKsURI:                           m.JWKsURI,
-		JWKs:                              append(json.RawMessage(nil), m.JWKs...),
-		Contacts:                          m.Contacts,
-		DefaultMaxAge:                     clone.Int64Ptr(m.DefaultMaxAge),
-		RequireAuthTime:                   m.RequireAuthTime,
-		DefaultACRValues:                  m.DefaultACRValues,
-		InitiateLoginURI:                  m.InitiateLoginURI,
-		RequestURIs:                       m.RequestURIs,
-		RequestObjectSigningAlg:           m.RequestObjectSigningAlg,
-		RequestObjectEncryptionAlg:        m.RequestObjectEncryptionAlg,
-		RequestObjectEncryptionEnc:        m.RequestObjectEncryptionEnc,
-		IDTokenEncryptedResponseAlg:       m.IDTokenEncryptedResponseAlg,
-		IDTokenEncryptedResponseEnc:       m.IDTokenEncryptedResponseEnc,
-		UserInfoEncryptedResponseAlg:      m.UserInfoEncryptedResponseAlg,
-		UserInfoEncryptedResponseEnc:      m.UserInfoEncryptedResponseEnc,
-		AuthorizationEncryptedResponseAlg: m.AuthorizationEncryptedResponseAlg,
-		AuthorizationEncryptedResponseEnc: m.AuthorizationEncryptedResponseEnc,
-		IntrospectionEncryptedResponseAlg: m.IntrospectionEncryptedResponseAlg,
-		IntrospectionEncryptedResponseEnc: m.IntrospectionEncryptedResponseEnc,
-		IntrospectionSignedResponseAlg:    m.IntrospectionSignedResponseAlg,
-		PostLogoutRedirectURIs:            m.PostLogoutRedirectURIs,
-		BackchannelLogoutURI:              m.BackchannelLogoutURI,
-		BackchannelLogoutSessionRequired:  m.BackchannelLogoutSessionRequired,
-	})
+	writeRegistrationResponse(w, http.StatusCreated, clientToResponse(client, deps, rat, rawSecret))
 }
 
 // clientFromMetadata projects validated metadata onto the [store.Client]
