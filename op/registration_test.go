@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
@@ -222,22 +223,39 @@ func TestWithDynamicRegistration_RejectsNegativeIATUses(t *testing.T) {
 	}
 }
 
-func TestWithDynamicRegistration_RejectsUnknownGrantType(t *testing.T) {
+func TestWithDynamicRegistration_RejectsOtherGrantTypes(t *testing.T) {
 	t.Parallel()
 
-	clock := dcrFixedClock()
-	s := inmem.New(inmem.WithClock(clock))
-	opts := append(dcrBaseOpts(t, s, clock),
-		op.WithDynamicRegistration(op.DynamicRegistration{
-			AllowedGrantTypes: []string{"client_credentials"},
-		}),
-	)
-	_, err := op.New(opts...)
-	if err == nil {
-		t.Fatal("expected configuration error for unsupported grant_type in DCR allowlist")
-	}
-	if !op.IsServerError(err) {
-		t.Errorf("unsupported grant_type must surface as server configuration error: %v", err)
+	// This limit keeps a self-registered client from collecting a pairwise sub without exercising a redirect.
+	for _, wire := range []string{
+		grant.ClientCredentials.String(),
+		grant.DeviceCode.String(),
+		grant.CIBA.String(),
+		grant.JWTBearer.String(),
+		"urn:ietf:params:oauth:grant-type:token-exchange",
+		"urn:example:custom",
+		"implicit",
+		"password",
+		"",
+	} {
+		t.Run(wire, func(t *testing.T) {
+			t.Parallel()
+
+			clock := dcrFixedClock()
+			s := inmem.New(inmem.WithClock(clock))
+			opts := append(dcrBaseOpts(t, s, clock),
+				op.WithDynamicRegistration(op.DynamicRegistration{
+					AllowedGrantTypes: []string{grant.AuthorizationCode.String(), wire},
+				}),
+			)
+			_, err := op.New(opts...)
+			if err == nil {
+				t.Fatal("op.New accepted the grant_type in the registration allowlist")
+			}
+			if !op.IsServerError(err) || !strings.Contains(err.Error(), "AllowedGrantTypes contains unsupported value "+wire) {
+				t.Errorf("err = %v, want a configuration error that names the grant_type", err)
+			}
+		})
 	}
 }
 
