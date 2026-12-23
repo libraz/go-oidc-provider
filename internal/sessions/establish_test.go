@@ -103,6 +103,7 @@ func TestManager_PlanEstablishmentRejectsCorruptSelectedSession(t *testing.T) {
 				ID:             "other-session",
 				Subject:        "user-1",
 				ChooserGroupID: "group-1",
+				ExpiresAt:      now.Add(time.Hour),
 			},
 		},
 		{
@@ -111,6 +112,7 @@ func TestManager_PlanEstablishmentRejectsCorruptSelectedSession(t *testing.T) {
 				ID:             "selected-session",
 				Subject:        "other-user",
 				ChooserGroupID: "group-1",
+				ExpiresAt:      now.Add(time.Hour),
 			},
 		},
 	} {

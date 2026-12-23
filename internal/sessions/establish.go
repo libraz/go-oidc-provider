@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -140,9 +141,8 @@ func (m *Manager) findGroupAccount(ctx context.Context, groupID, subject string)
 	if err != nil {
 		return nil, err
 	}
-	now := m.clock().UTC()
-	rows = slices.DeleteFunc(rows, func(s *store.Session) bool {
-		return s.Subject != subject || sessionExpired(s.ExpiresAt, now)
+	rows = slices.DeleteFunc(m.liveSessions(rows), func(s *store.Session) bool {
+		return s.Subject != subject
 	})
 	if subject == "" || len(rows) == 0 {
 		return nil, nil //nolint:nilnil // nil is "not in the group yet"
@@ -247,6 +247,9 @@ func (m *Manager) validateStableSession(ctx context.Context, expected *store.Ses
 	actual, err := m.store.Find(ctx, expected.ID)
 	if err != nil {
 		return err
+	}
+	if actual != nil && timex.Expired(actual.ExpiresAt, m.clock()) {
+		return store.ErrNotFound
 	}
 	if !sameStableSession(actual, expected) {
 		return errors.New("sessions: stable SessionID collision")

@@ -219,18 +219,33 @@ func (m *Manager) resolvePayload(ctx context.Context, payload Payload) (*Active,
 		// chooser group — treat as tampered.
 		return nil, ErrCookieInvalid
 	}
-	if sessionExpired(sess.ExpiresAt, m.clock().UTC()) {
-		return nil, ErrCurrentSessionExpired
-	}
 	return &Active{Payload: payload, Session: sess}, nil
 }
 
-func sessionExpired(expiresAt, now time.Time) bool {
-	return !expiresAt.IsZero() && !expiresAt.UTC().After(now.UTC())
+// liveSessions returns the rows whose lifetime is not over, dropping nil
+// ones. It leaves rows itself untouched.
+func (m *Manager) liveSessions(rows []*store.Session) []*store.Session {
+	now := m.clock()
+	return slices.DeleteFunc(slices.Clone(rows), func(s *store.Session) bool {
+		return s == nil || timex.Expired(s.ExpiresAt, now)
+	})
 }
 
-// findSession reads one session record and normalises the lookup outcome the
-// manager's read paths share: a missing row becomes
+// findSession reads one live session record. A row whose lifetime is over
+// is a missing one, whether or not the store still returns it.
+func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, error) {
+	sess, err := m.findSessionRow(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if timex.Expired(sess.ExpiresAt, m.clock()) {
+		return nil, ErrCurrentSessionExpired
+	}
+	return sess, nil
+}
+
+// findSessionRow reads one session record, live or not, and normalises the
+// lookup outcome the manager's read paths share: a missing row becomes
 // [ErrCurrentSessionExpired] so the caller clears the cookie, and any other
 // backend failure is wrapped.
 //
@@ -238,7 +253,7 @@ func sessionExpired(expiresAt, now time.Time) bool {
 // is folded into the same expired signal rather than dereferenced: a backend
 // that cannot produce the record has not proven the cookie still names a live
 // session, and the caller's existing branch already handles that.
-func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, error) {
+func (m *Manager) findSessionRow(ctx context.Context, id string) (*store.Session, error) {
 	sess, err := m.store.Find(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -263,7 +278,8 @@ func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, e
 // — a backend hiccup must not silently keep an over-aged session alive.
 func (m *Manager) Touch(ctx context.Context, sessionID string) error {
 	now := m.clock().UTC()
-	sess, err := m.findSession(ctx, sessionID)
+	// Live or not: a row at its absolute cap still has to be deleted below.
+	sess, err := m.findSessionRow(ctx, sessionID)
 	if err != nil {
 		return err
 	}
@@ -283,6 +299,9 @@ func (m *Manager) Touch(ctx context.Context, sessionID string) error {
 		if expiresAt.After(absoluteExpiry) {
 			expiresAt = absoluteExpiry
 		}
+	}
+	if timex.Expired(sess.ExpiresAt, now) {
+		return ErrCurrentSessionExpired
 	}
 	if err := m.store.Touch(ctx, sessionID, expiresAt, now); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -520,11 +539,9 @@ func (m *Manager) Accounts(ctx context.Context, chooserGroupID string) ([]Accoun
 	if err != nil {
 		return nil, fmt.Errorf("sessions: list: %w", err)
 	}
-	out := make([]Account, 0, len(sessions))
-	for _, s := range sessions {
-		if s == nil {
-			continue
-		}
+	live := m.liveSessions(sessions)
+	out := make([]Account, 0, len(live))
+	for _, s := range live {
 		out = append(out, Account{
 			SessionID: s.ID,
 			Subject:   s.Subject,
@@ -586,7 +603,7 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 	if err != nil {
 		return Removal{}, fmt.Errorf("sessions: list: %w", err)
 	}
-	remaining = slices.DeleteFunc(slices.Clone(remaining), func(s *store.Session) bool { return s == nil })
+	remaining = m.liveSessions(remaining)
 	out := Removal{Remaining: remainingIDs(remaining)}
 	if removeID != currentSessionID || len(remaining) == 0 {
 		// Either the removed account was not current (no cookie rebind
@@ -605,10 +622,12 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 	return out, nil
 }
 
-// SnapshotGroup returns a defensive copy of every live session in a chooser
-// group. Callers that need a stable logout fan-out must take this snapshot
-// before deleting any row; later backend failures cannot erase the identity
-// needed for token revocation or Back-Channel Logout delivery.
+// SnapshotGroup returns a defensive copy of every session row the store
+// returns for a chooser group. It does not judge expiry: a logout has to
+// reach a row the read paths already refuse. Callers that need a stable
+// logout fan-out must take this snapshot before deleting any row; later
+// backend failures cannot erase the identity needed for token revocation or
+// Back-Channel Logout delivery.
 func (m *Manager) SnapshotGroup(ctx context.Context, chooserGroupID string) ([]*store.Session, error) {
 	if chooserGroupID == "" {
 		return nil, errors.New("sessions: SnapshotGroup requires ChooserGroupID")
@@ -646,7 +665,7 @@ func (m *Manager) ResolveGroup(ctx context.Context, cookieValue string) ([]*stor
 	if err != nil {
 		return nil, err
 	}
-	current, err := m.findSession(ctx, payload.CurrentSessionID)
+	current, err := m.findSessionRow(ctx, payload.CurrentSessionID)
 	if err != nil && !errors.Is(err, ErrCurrentSessionExpired) {
 		return nil, err
 	}
@@ -657,8 +676,7 @@ func (m *Manager) ResolveGroup(ctx context.Context, cookieValue string) ([]*stor
 	if err != nil {
 		return nil, err
 	}
-	now := m.clock().UTC()
-	return slices.DeleteFunc(rows, func(s *store.Session) bool { return sessionExpired(s.ExpiresAt, now) }), nil
+	return m.liveSessions(rows), nil
 }
 
 // LogoutAllSnapshot deletes exactly the rows captured in snapshot. It is
