@@ -144,7 +144,7 @@ type Coordinator struct {
 
 	// running counts detached fan-outs that have been admitted and not
 	// yet finished. [Coordinator.Drain] waits on it.
-	running sync.WaitGroup
+	running inflight
 }
 
 // Config carries the construction-time dependencies for [NewCoordinator].
@@ -488,9 +488,9 @@ func (c *Coordinator) NotifyDetached(ctx context.Context, notice Notice) {
 	}
 	base := context.WithoutCancel(ctx)
 	detached, cancel := context.WithTimeout(base, c.fanOutBudget)
-	c.running.Add(1)
+	c.running.add()
 	go func() {
-		defer c.running.Done()
+		defer c.running.done()
 		defer cancel()
 		defer func() { <-c.slots }()
 		if _, err := c.Notify(detached, notice); err != nil {
@@ -514,13 +514,8 @@ func (c *Coordinator) NotifyDetached(ctx context.Context, notice Notice) {
 // from being admitted, so a caller that wants a quiescent coordinator
 // must first stop the traffic that starts them.
 func (c *Coordinator) Drain(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		c.running.Wait()
-		close(done)
-	}()
 	select {
-	case <-done:
+	case <-c.running.idle():
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
