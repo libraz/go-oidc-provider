@@ -101,7 +101,7 @@ func authnLockoutInstantsRoundTrip(t *testing.T, f AuthnLockoutFactory) {
 		{Subject: "alice", FailedCount: 0, FirstFailureAt: Reference.Add(time.Minute)},
 		{Subject: "alice", FailedCount: 0},
 	} {
-		version := uint64(i) //nolint:gosec // a small loop index.
+		version := uint64(i)
 		swapped, err := s.CompareAndSwap(ctx, version, &want)
 		if err != nil || !swapped {
 			t.Fatalf("CompareAndSwap from version %d = (%v, %v), want (true, nil)", version, swapped, err)
