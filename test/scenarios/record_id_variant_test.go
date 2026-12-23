@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -220,12 +222,14 @@ func registerVariants(t *testing.T, st foldingStore) (first, second string) {
 
 // TestSSF_StreamOfAnotherClientIsNotFound gives one client a stream. The client
 // whose ID differs in case neither sees it nor is kept from its own, and does
-// not take it along when it is deleted.
+// not take it along when it is deleted; the one event names the stream that may
+// be left behind.
 func TestSSF_StreamOfAnotherClientIsNotFound(t *testing.T) {
 	t.Parallel()
 
 	st := newFoldingStore()
-	tk := newSSFProvider(t, op.WithStore(st), op.WithDynamicRegistration(op.DynamicRegistration{}))
+	events := scenariokit.NewAuditCapture()
+	tk := newSSFProvider(t, op.WithStore(st), op.WithAuditLogger(events.Logger()), op.WithDynamicRegistration(op.DynamicRegistration{}))
 	owner, other := registerVariants(t, st)
 	id := ssfCreateStream(t, tk, ssfManageToken(t, tk, owner), map[string]any{})
 	*st.id = owner
@@ -242,6 +246,16 @@ func TestSSF_StreamOfAnotherClientIsNotFound(t *testing.T) {
 	}
 	if _, err := st.Store.SSFStreams().Get(t.Context(), id); err != nil {
 		t.Errorf("stream of the first client after the deletion of the other: %v", err)
+	}
+	if _, err := st.GetClient(t.Context(), other); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the deleted client: %v, want ErrNotFound", err)
+	}
+	failed := events.EventsByName(string(audit.DCRCascadeSSFStreamDeleteFailed))
+	if len(failed) != 1 || strings.Contains(fmt.Sprint(failed), id) || strings.Contains(fmt.Sprint(failed), owner) {
+		t.Errorf("events = %v, want one that names only the deleted client", failed)
+	}
+	if n := len(events.EventsByName(string(audit.SSFStreamDeleted))); n != 0 {
+		t.Errorf("%d %s events, want none", n, audit.SSFStreamDeleted)
 	}
 }
 

@@ -23,8 +23,8 @@ func TestExact(t *testing.T) {
 		unasked bool
 	}{
 		"same id":            {id: "grant-a", rec: stored},
-		"another case":       {id: "GRANT-A", rec: stored, want: store.ErrNotFound},
-		"trailing space":     {id: "grant-a ", rec: stored, want: store.ErrNotFound},
+		"another case":       {id: "GRANT-A", rec: stored, want: lookup.ErrOtherRecord},
+		"trailing space":     {id: "grant-a ", rec: stored, want: lookup.ErrOtherRecord},
 		"nil record":         {id: "grant-a", want: store.ErrNotFound},
 		"not found":          {id: "grant-b", err: store.ErrNotFound, want: store.ErrNotFound},
 		"backend fault":      {id: "grant-a", err: backend, want: backend},
@@ -41,6 +41,9 @@ func TestExact(t *testing.T) {
 			}, func(g *store.Grant) string { return g.ID })
 			if !errors.Is(err, tc.want) || (tc.want == nil) != (got == stored) {
 				t.Errorf("Exact = %v, %v; want error %v", got, err, tc.want)
+			}
+			if other := errors.Is(err, lookup.ErrOtherRecord); other != errors.Is(tc.want, lookup.ErrOtherRecord) || other && !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("Exact error = %v; want ErrOtherRecord, itself an ErrNotFound, for another identifier only", err)
 			}
 			if asked == tc.unasked {
 				t.Errorf("store asked = %v, want %v", asked, !tc.unasked)

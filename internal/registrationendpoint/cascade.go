@@ -92,7 +92,8 @@ func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substo
 // keep receiving, and a client registered again under the same id would
 // inherit it. It runs once more after the row is gone, for a stream the
 // receiver created in between; retryable is false then, because the client
-// can no longer ask again.
+// can no longer ask again. That run also reports a store that answered with the
+// stream of another client, behind which the client's own may still exist.
 func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable bool) error {
 	if deps.SSFStreams == nil {
 		return nil
@@ -102,7 +103,7 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable 
 	if err == nil {
 		err = deps.SSFStreams.Delete(ctx, stream.ID)
 	}
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) && (retryable || !errors.Is(err, lookup.ErrOtherRecord)) {
 		return nil
 	}
 	if err != nil {
