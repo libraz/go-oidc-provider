@@ -32,6 +32,21 @@ func readDir(t *testing.T, dir string) map[string]string {
 	return out
 }
 
+// migrationCount returns how many files Store.Migrations carries, the same
+// number for every dialect.
+func migrationCount(t *testing.T) int {
+	t.Helper()
+	store, err := oidcsql.New(databasesql.OpenDB(offlineConnector{}), oidcsql.SQLite())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := fs.Glob(store.Migrations(), "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("Migrations: %v, %v", files, err)
+	}
+	return len(files)
+}
+
 func TestExportFormats(t *testing.T) {
 	t.Parallel()
 	for _, dialect := range []string{"mysql", "postgres", "sqlite"} {
@@ -45,8 +60,8 @@ func TestExportFormats(t *testing.T) {
 					t.Fatalf("exit %d: %s", code, stderr.String())
 				}
 				got := readDir(t, out)
-				if len(got) != 6 {
-					t.Fatalf("%d files, want 6: %v", len(got), got)
+				if want := migrationCount(t); len(got) != want {
+					t.Fatalf("%d files, want one per migration, %d: %v", len(got), want, got)
 				}
 				for name, content := range got {
 					if strings.Contains(content, "oidc_") {
