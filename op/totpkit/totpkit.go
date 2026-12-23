@@ -62,8 +62,9 @@ var (
 
 	// ErrCodeRejected is returned by [Confirm] when the submitted
 	// code does not match the pending secret within the standard
-	// skew window, and by [Verify] when the code is wrong or was
-	// already accepted. The error is intentionally opaque so callers
+	// skew window, and by [Verify] when the code is wrong, was
+	// already accepted, or could not be recorded under sustained
+	// concurrent checks. The error is intentionally opaque so callers
 	// cannot distinguish "wrong digit" from "outside skew" or from a
 	// replay through the sentinel.
 	ErrCodeRejected = errors.New("totpkit: code was not accepted")

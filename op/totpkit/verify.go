@@ -31,7 +31,8 @@ import (
 //   - [ErrCodecRequired] / [ErrStoreRequired] when codec / st is nil.
 //   - [ErrNotEnrolled] when there is no record or it is unconfirmed.
 //   - [ErrLocked] while the record is locked.
-//   - [ErrCodeRejected] for a wrong code or one already accepted.
+//   - [ErrCodeRejected] for a wrong code, one already accepted, or one whose
+//     outcome could not be recorded because concurrent checks kept winning.
 //   - Any store or decryption fault, wrapped.
 //
 // Stable since v1.5.
@@ -51,7 +52,7 @@ func Verify(ctx context.Context, codec *Codec, st store.TOTPStore, subject, code
 		return ErrNotEnrolled
 	case errors.Is(err, totp.ErrLocked), errors.Is(err, totp.ErrResetRequired):
 		return ErrLocked
-	case errors.Is(err, totp.ErrWrongCode):
+	case errors.Is(err, totp.ErrWrongCode), errors.Is(err, totp.ErrRetry):
 		return ErrCodeRejected
 	default:
 		return fmt.Errorf("totpkit: verify: %w", err)
