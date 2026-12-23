@@ -13,7 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/testcontainers/testcontainers-go"
 	dynamodbmod "github.com/testcontainers/testcontainers-go/modules/dynamodb"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -43,9 +45,18 @@ func newEmulatorClient(t *testing.T) *awsdynamodb.Client {
 	t.Helper()
 	ctx := context.Background()
 
-	ctr, err := dynamodbmod.Run(ctx, dynamoImage)
+	// On disk every write is a synchronous SQLite commit in the container's
+	// file system, and no test reads the tables after a restart.
+	ctr, err := dynamodbmod.Run(ctx, dynamoImage,
+		testcontainers.WithCmdArgs("-inMemory"),
+		// The published port accepts connections before the emulator serves
+		// them, so wait for an answer, whatever its status.
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/").WithPort("8000/tcp").
+			WithStatusCodeMatcher(func(int) bool { return true })),
+	)
 	container.Require(t, "dynamodb-local", err)
-	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
+	// The emulator ignores SIGTERM and would take the whole grace period.
+	t.Cleanup(func() { _ = ctr.Terminate(context.Background(), testcontainers.StopTimeout(0)) })
 
 	endpoint, err := ctr.ConnectionString(ctx)
 	if err != nil {

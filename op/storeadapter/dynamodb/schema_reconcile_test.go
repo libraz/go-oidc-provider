@@ -24,8 +24,11 @@ import (
 // cascade to fail its query at the moment it was needed rather than at
 // provisioning time.
 //
-// The test builds exactly that table by hand — the current definition
-// minus the index — and asserts CreateTables converges it.
+// The test builds every table from its current definition, that one
+// without the index, and asserts CreateTables converges it.
+//
+// They are built without TTL: dynamodb-local 3.3.2 has ten job threads, three
+// always busy and one more per table with TTL, so seven can leave none for an index.
 func TestCreateTables_AddsIndexesMissingFromAnExistingTable(t *testing.T) {
 	t.Parallel()
 
@@ -36,35 +39,32 @@ func TestCreateTables_AddsIndexesMissingFromAnExistingTable(t *testing.T) {
 	const prefix = "reconcile_"
 	table := prefix + "access_tokens"
 
-	// The pre-upgrade shape: the by_grant index only.
-	_, err := client.CreateTable(ctx, &awsdynamodb.CreateTableInput{
-		TableName: aws.String(table),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("grant_id"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
-			IndexName: aws.String("by_grant"),
-			KeySchema: []types.KeySchemaElement{
-				{AttributeName: aws.String("grant_id"), KeyType: types.KeyTypeHash},
-			},
-			Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
-		}},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("create the pre-upgrade table: %v", err)
-	}
-
 	s, err := oidcdynamo.New(client,
 		oidcdynamo.WithTablePrefix(prefix),
 		oidcdynamo.WithClock(clock),
 	)
 	if err != nil {
 		t.Fatalf("oidcdynamo.New: %v", err)
+	}
+	for _, def := range s.TableDefinitions() {
+		if def.Name == table {
+			def.GlobalSecondaryIndexes = slices.DeleteFunc(def.GlobalSecondaryIndexes, func(i types.GlobalSecondaryIndex) bool {
+				return aws.ToString(i.IndexName) == "by_client"
+			})
+			def.AttributeDefinitions = slices.DeleteFunc(def.AttributeDefinitions, func(a types.AttributeDefinition) bool {
+				return aws.ToString(a.AttributeName) == "client_id"
+			})
+		}
+		if _, err := client.CreateTable(ctx, &awsdynamodb.CreateTableInput{
+			TableName:              aws.String(def.Name),
+			KeySchema:              def.KeySchema,
+			AttributeDefinitions:   def.AttributeDefinitions,
+			GlobalSecondaryIndexes: def.GlobalSecondaryIndexes,
+			LocalSecondaryIndexes:  def.LocalSecondaryIndexes,
+			BillingMode:            types.BillingModePayPerRequest,
+		}); err != nil {
+			t.Fatalf("create %s as before the upgrade: %v", def.Name, err)
+		}
 	}
 	// Bounded so that an index that never activates fails here, with the
 	// status it was left in, and not at the suite's own timeout.
@@ -73,9 +73,6 @@ func TestCreateTables_AddsIndexesMissingFromAnExistingTable(t *testing.T) {
 	if err := s.CreateTables(createCtx); err != nil {
 		t.Fatalf("CreateTables over an existing table: %v", err)
 	}
-	// The hand-built table never had TTL turned on, so the emulator's
-	// janitor cannot reach the record this case seeds and there is
-	// nothing to switch off.
 
 	described, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{
 		TableName: aws.String(table),

@@ -20,6 +20,11 @@
 // same definitions so they can be translated into CloudFormation, CDK,
 // or Terraform without guessing at key schemas.
 //
+// Against dynamodb-local, CreateTables can wait on an index it adds to an
+// existing table until its context ends: the emulator (seen in 3.3.2) has ten
+// job threads, each table with TTL keeps one, and with seven such tables none
+// is left to build the index. Create the tables afresh there, or without TTL.
+//
 // op.New checks the tables its configuration uses through each
 // substore's ValidateSchema and fails naming any table or index that is
 // missing, not yet active, or keyed differently from
