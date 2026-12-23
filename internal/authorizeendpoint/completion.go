@@ -436,23 +436,28 @@ func recoverCompletionAfterTxError(
 	// also handles the race where another terminal POST committed the same
 	// stable code while this transaction was waiting to begin.
 	if err := tx.Rollback(); err != nil {
-		return nil, errors.Join(cause, fmt.Errorf("rollback completion transaction: %w", err))
+		return nil, unrecovered(cause, fmt.Errorf("authorizeendpoint: rollback completion transaction: %w", err))
 	}
 	if existing, err := deps.Codes.Find(ctx, intent.CodeID); err == nil {
 		if authorizationCodeMatches(existing, req, completionCodeBinding(intent, req, ""), false) {
 			return existing, nil
 		}
-		return nil, errors.Join(
-			cause,
-			errors.New("authorizeendpoint: stable authorization code collision"),
-		)
+		return nil, unrecovered(cause, errors.New("authorizeendpoint: stable authorization code collision"))
 	} else if !errors.Is(err, store.ErrNotFound) {
-		return nil, errors.Join(
-			cause,
-			fmt.Errorf("authorizeendpoint: recover stable authorization code: %w", err),
-		)
+		return nil, unrecovered(cause, fmt.Errorf("authorizeendpoint: recover stable authorization code: %w", err))
 	}
 	return nil, cause
+}
+
+// unrecovered returns fault, met while recovering from cause. It keeps cause
+// as text only: a refusal of the request must not match in [commitRefusal]
+// while a fault of the OP leaves the outcome open. A lost optimistic-lock race
+// still matches, so [retryOnGrantConflict] runs the attempt again.
+func unrecovered(cause, fault error) error {
+	if errors.Is(cause, store.ErrConflict) {
+		return fmt.Errorf("%w: %w (after: %s)", store.ErrConflict, fault, cause.Error())
+	}
+	return fmt.Errorf("%w (after: %s)", fault, cause.Error())
 }
 
 func completionCodeBinding(intent *authorize.CompletionIntent, req *authorize.Request, grantID string) codeBinding {

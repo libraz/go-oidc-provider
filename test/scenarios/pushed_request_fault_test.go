@@ -26,6 +26,17 @@ func (s faultPARs) Consume(ctx context.Context, uri string) (*store.PushedAuthRe
 	return s.PushedAuthRequestStore.Consume(ctx, uri)
 }
 
+func (s faultCodes) Find(ctx context.Context, id string) (*store.AuthorizationCode, error) {
+	if err := s.faults.check("code.find"); err != nil {
+		return nil, err
+	}
+	return s.AuthorizationCodeStore.Find(ctx, id)
+}
+
+func (t faultTx) Rollback() error {
+	return errors.Join(t.faults.check("tx.rollback"), t.Tx.Rollback())
+}
+
 // push sends a request to /par and returns the /authorize path that uses it.
 func (f *serverErrorFixture) push(t *testing.T) string {
 	t.Helper()
@@ -169,6 +180,54 @@ func TestPushedRequest_CommitFailure(t *testing.T) {
 			}
 			requireServerErrorRedirect(t, resp, f.tk.Issuer, "could not commit authorization code")
 			requireServerErrorEvent(t, f.events, "authorize", "authorization_commit", f.client.ID, tc.retryable)
+		})
+	}
+}
+
+// TestPushedRequest_SpentBesideFault spends the request_uri before a login
+// completes, and then fails the store while the OP finds out whether another
+// request stored the code. The spent request_uri must not hide the outage.
+func TestPushedRequest_SpentBesideFault(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, call string
+		skip       int
+		fault      bool
+	}{
+		{"no fault", "", 0, false},
+		{"rollback", "tx.rollback", 0, true},
+		{"second code lookup", "code.find", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, op.WithFeature(feature.PAR))
+			path := f.push(t)
+			pushed, err := url.Parse(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp := f.signIn(t, f.browser(t), path, func() {
+				if _, err := f.tk.Store.PushedAuthRequests().Consume(t.Context(), pushed.Query().Get("request_uri")); err != nil {
+					t.Fatalf("spend request_uri: %v", err)
+				}
+				f.faults.armAfter(tc.skip, tc.call, errors.New(storeFaultText))
+			})
+			defer resp.Body.Close()
+			if !tc.fault {
+				requireRedirect(t, resp, "access_denied", false)
+				requireNoServerErrorEvents(t, f)
+				return
+			}
+			requireWire(t, resp, http.StatusInternalServerError,
+				`{"error":"server_error","error_description":"authorization completion unavailable"}`)
+			requireServerErrorEvent(t, f.events, "interaction", "authorization_commit", f.client.ID, true)
+			for _, c := range resp.Cookies() {
+				if c.MaxAge < 0 {
+					t.Errorf("cookie %s is cleared, want the interaction kept", c.Name)
+				}
+			}
 		})
 	}
 }

@@ -157,7 +157,9 @@ func consumePARIfNeeded(ctx context.Context, deps resolved, req *authorize.Reque
 var errRequestURISpent = errors.New("authorizeendpoint: request_uri is consumed or unknown")
 
 // commitRefusal returns the answer to a commit that failed because of the
-// request. ok is false for any other failure, which is the OP's.
+// request. ok is false for any other failure, which is the OP's. A caller
+// that meets a fault beside such a refusal must not wrap the refusal; see
+// [unrecovered].
 func commitRefusal(err error) (code, description string, ok bool) {
 	switch {
 	case errors.Is(err, errGrantNotOwned):
