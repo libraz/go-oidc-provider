@@ -1,21 +1,14 @@
 // Package authcode implements the authorization_code grant (RFC 6749 §4.1,
 // OpenID Connect Core 1.0 §3.1.3).
 //
-// The package owns two state transitions:
-//
-//   - Issue: at the authorization endpoint, after the user has consented and
-//     the OP has decided to mint a code. The package validates the PKCE
-//     challenge, generates the opaque code ID, and persists the record via
-//     [store.AuthorizationCodeStore.Save].
-//
-//   - Exchange: at the token endpoint, when the RP presents the code with a
-//     PKCE verifier. The package consumes the code atomically (replay
-//     protection) and verifies the client_id, redirect_uri, expiry, and PKCE
-//     pair. The returned [Exchanged] value carries the fields the token
-//     endpoint needs to mint access / id / refresh tokens.
+// When the RP presents a code at the token endpoint, the package consumes it
+// atomically (replay protection) and verifies the client_id, redirect_uri,
+// expiry and PKCE pair. The returned [Exchanged] value carries the fields the
+// token endpoint needs to mint access / id / refresh tokens. Codes themselves
+// are written by the authorization endpoint.
 //
 // The package never reads the wall clock directly: callers inject a clock via
-// [Issuer.Clock] / [Exchanger.Clock] so tests can advance time deterministically.
+// [ExchangerConfig.Clock] so tests can advance time deterministically.
 package authcode
 
 import (
@@ -24,22 +17,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/pkce"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
-
-// IDLength is the byte length of randomly-generated authorization_code
-// values. 32 bytes (256 bits) is well above the birthday bound for a single
-// OP deployment and matches the recommendation in RFC 6819 §5.1.4.2.
-const IDLength = 32
-
-// TTLDefault is the default lifetime of an authorization code, applied when
-// no override is configured. RFC 6749 §4.1.2 requires "short" TTLs and §10.5
-// recommends a maximum of 10 minutes; the OP picks 60 seconds to keep the
-// replay window narrow while spanning a typical browser redirect bounce.
-const TTLDefault = 60 * time.Second
 
 // Sentinel errors. The HTTP layer maps these to OAuth wire codes:
 //
@@ -92,120 +73,6 @@ func ReplayGrantID(err error) string {
 		return replay.GrantID
 	}
 	return ""
-}
-
-// Issuer mints authorization codes and persists them via a
-// [store.AuthorizationCodeStore]. It is immutable after construction and
-// safe for concurrent use.
-type Issuer struct {
-	store store.AuthorizationCodeStore
-	clock func() time.Time
-	ttl   time.Duration
-}
-
-// IssuerConfig is the parameter bundle for [NewIssuer].
-type IssuerConfig struct {
-	// Store is the substore the issuer will Save into; required.
-	Store store.AuthorizationCodeStore
-
-	// Clock supplies the current wall-clock time. Defaults to
-	// [timex.SystemClock] when nil.
-	Clock timex.Clock
-
-	// TTL overrides [TTLDefault]. Zero or negative values fall back to
-	// [TTLDefault].
-	TTL time.Duration
-}
-
-// NewIssuer constructs an [Issuer] from cfg.
-func NewIssuer(cfg IssuerConfig) (*Issuer, error) {
-	if cfg.Store == nil {
-		return nil, errors.New("authcode: NewIssuer requires Store")
-	}
-	clock := timex.OrSystem(cfg.Clock).Now
-	ttl := cfg.TTL
-	if ttl <= 0 {
-		ttl = TTLDefault
-	}
-	return &Issuer{store: cfg.Store, clock: clock, ttl: ttl}, nil
-}
-
-// IssueInput collects the parameters captured at the authorization endpoint.
-// Field semantics mirror [store.AuthorizationCode]; see that type's godoc for
-// the per-field invariants.
-type IssueInput struct {
-	ClientID            string
-	Subject             string
-	GrantID             string
-	RedirectURI         string
-	Scope               []string
-	Resource            string
-	CodeChallenge       string
-	CodeChallengeMethod string
-	Nonce               string
-	State               string
-	DPoPJKT             string
-}
-
-// Issue validates the PKCE pair, generates an opaque code, and persists the
-// record. Required fields (ClientID, Subject, RedirectURI, CodeChallenge,
-// CodeChallengeMethod) are checked; Scope, Nonce, and State are passed
-// through verbatim.
-//
-// On success the returned string is the code value the OP places in the
-// authorization response's "code" parameter.
-func (i *Issuer) Issue(ctx context.Context, in IssueInput) (string, error) {
-	if err := validateIssue(in); err != nil {
-		return "", err
-	}
-	// PKCE is opt-in at the request layer: an empty challenge here means
-	// the authorize layer accepted a non-PKCE request because the active
-	// profile does not require it. The exchange-side check
-	// ([Exchanger.Exchange]) mirrors this — when the stored challenge is
-	// empty, the verifier is also forbidden, so a client cannot fabricate
-	// a code_verifier for a code that was never bound to one.
-	if in.CodeChallenge != "" {
-		if err := pkce.ValidateChallenge(in.CodeChallenge, in.CodeChallengeMethod); err != nil {
-			return "", err
-		}
-	}
-	id, err := newID()
-	if err != nil {
-		return "", err
-	}
-	now := i.clock().UTC()
-	rec := &store.AuthorizationCode{
-		ID:                  id,
-		ClientID:            in.ClientID,
-		Subject:             in.Subject,
-		GrantID:             in.GrantID,
-		RedirectURI:         in.RedirectURI,
-		Scope:               append([]string(nil), in.Scope...),
-		Resource:            in.Resource,
-		CodeChallenge:       in.CodeChallenge,
-		CodeChallengeMethod: in.CodeChallengeMethod,
-		Nonce:               in.Nonce,
-		State:               in.State,
-		DPoPJKT:             in.DPoPJKT,
-		ExpiresAt:           now.Add(i.ttl),
-		CreatedAt:           now,
-	}
-	if err := i.store.Save(ctx, rec); err != nil {
-		return "", fmt.Errorf("authcode: save: %w", err)
-	}
-	return id, nil
-}
-
-func validateIssue(in IssueInput) error {
-	switch {
-	case in.ClientID == "":
-		return errors.New("authcode: Issue requires ClientID")
-	case in.Subject == "":
-		return errors.New("authcode: Issue requires Subject")
-	case in.RedirectURI == "":
-		return errors.New("authcode: Issue requires RedirectURI")
-	}
-	return nil
 }
 
 // Exchanger consumes authorization codes and validates the exchange. It is
@@ -472,15 +339,4 @@ func (e *Exchanger) consume(ctx context.Context, code string) (*store.Authorizat
 		return nil, store.ErrNotFound
 	}
 	return rec, err
-}
-
-// newID returns a 256-bit base64url-encoded value suitable for the "code"
-// parameter. The output uses the unpadded alphabet so it is URL-safe without
-// further encoding.
-func newID() (string, error) {
-	id, err := keys.RandomBase64URL(IDLength)
-	if err != nil {
-		return "", fmt.Errorf("authcode: %w", err)
-	}
-	return id, nil
 }

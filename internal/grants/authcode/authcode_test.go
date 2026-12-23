@@ -22,11 +22,11 @@ func challengeFor(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// fixture bundles a freshly-built Issuer + Exchanger sharing the same
-// clock and store. The shared clock is deliberately by-pointer so tests can
-// advance it after Issue and observe the new "now" at Exchange.
+// fixture bundles an Exchanger with the store it reads, sharing one clock.
+// The clock is deliberately by-pointer so tests can advance it after a code
+// is saved and observe the new "now" at Exchange.
 type fixture struct {
-	issuer    *authcode.Issuer
+	codes     store.AuthorizationCodeStore
 	exchanger *authcode.Exchanger
 	cur       *time.Time
 }
@@ -43,19 +43,19 @@ func newFixture(tb testing.TB, t0 time.Time) fixture {
 	cur := t0
 	clk := timex.ClockFunc(func() time.Time { return cur })
 	st := inmem.New(inmem.WithClock(movingClock{cur: &cur})).AuthorizationCodes()
-	iss, err := authcode.NewIssuer(authcode.IssuerConfig{Store: st, Clock: clk})
-	if err != nil {
-		tb.Fatalf("NewIssuer: %v", err)
-	}
 	exc, err := authcode.NewExchanger(authcode.ExchangerConfig{Store: st, Clock: clk})
 	if err != nil {
 		tb.Fatalf("NewExchanger: %v", err)
 	}
-	return fixture{issuer: iss, exchanger: exc, cur: &cur}
+	return fixture{codes: st, exchanger: exc, cur: &cur}
 }
 
-func goodInput(verifier string) authcode.IssueInput {
-	return authcode.IssueInput{
+// codeTTL is the lifetime saveCode gives a code.
+const codeTTL = 60 * time.Second
+
+func goodCode(verifier string) *store.AuthorizationCode {
+	return &store.AuthorizationCode{
+		ID:                  "code-1",
 		ClientID:            "client-1",
 		Subject:             "user-1",
 		GrantID:             "grant-1",
@@ -68,12 +68,15 @@ func goodInput(verifier string) authcode.IssueInput {
 	}
 }
 
-func TestNewIssuer_RejectsMissingStore(t *testing.T) {
-	t.Parallel()
-
-	if _, err := authcode.NewIssuer(authcode.IssuerConfig{}); err == nil {
-		t.Error("NewIssuer accepted empty config")
+// saveCode persists rec as minted at now and returns the code value.
+func saveCode(tb testing.TB, st store.AuthorizationCodeStore, now time.Time, rec *store.AuthorizationCode) string {
+	tb.Helper()
+	rec.CreatedAt = now
+	rec.ExpiresAt = now.Add(codeTTL)
+	if err := st.Save(tb.Context(), rec); err != nil {
+		tb.Fatalf("Save: %v", err)
 	}
+	return rec.ID
 }
 
 func TestNewExchanger_RejectsMissingStore(t *testing.T) {
@@ -84,20 +87,14 @@ func TestNewExchanger_RejectsMissingStore(t *testing.T) {
 	}
 }
 
-func TestIssue_AndExchange_RoundTrip(t *testing.T) {
+func TestExchange_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	verifier := strings.Repeat("a", 64)
 	f := newFixture(t, t0)
 
-	code, err := f.issuer.Issue(context.Background(), goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	if code == "" {
-		t.Fatal("Issue returned empty code")
-	}
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
 
 	out, err := f.exchanger.Exchange(context.Background(), authcode.ExchangeInput{
 		Code:         code,
@@ -125,26 +122,22 @@ func TestIssue_AndExchange_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestIssue_AndExchange_NoPKCE_RoundTrip covers the profile-conditional
+// TestExchange_NoPKCE_RoundTrip covers the profile-conditional
 // PKCE path: when the authorize layer accepted a request without
-// code_challenge (because no profile mandated PKCE), Issue MUST persist
-// an empty challenge and Exchange MUST accept the matching code without
-// a code_verifier. The exchange with a non-empty verifier is rejected
-// to block a downgrade where a client smuggles a verifier onto a code
-// that was never bound to PKCE.
-func TestIssue_AndExchange_NoPKCE_RoundTrip(t *testing.T) {
+// code_challenge (because no profile mandated PKCE), Exchange MUST accept
+// the matching code without a code_verifier. The exchange with a
+// non-empty verifier is rejected to block a downgrade where a client
+// smuggles a verifier onto a code that was never bound to PKCE.
+func TestExchange_NoPKCE_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	f := newFixture(t, t0)
-	in := goodInput("ignored")
+	in := goodCode("ignored")
 	in.CodeChallenge = ""
 	in.CodeChallengeMethod = ""
 
-	code, err := f.issuer.Issue(context.Background(), in)
-	if err != nil {
-		t.Fatalf("Issue without PKCE: %v", err)
-	}
+	code := saveCode(t, f.codes, t0, in)
 
 	out, err := f.exchanger.Exchange(context.Background(), authcode.ExchangeInput{
 		Code:        code,
@@ -178,8 +171,7 @@ func TestIssue_AndExchange_NoPKCE_RoundTrip(t *testing.T) {
 //     verifier] if no code_challenge was registered with the code".
 //   - RFC 7636 §4.6 PKCE definition.
 //
-// The defence lives at internal/grants/authcode/authcode.go:309-316:
-// when the issued record's CodeChallenge is empty, any non-empty
+// The defence lives in checkBindings: when the issued record's CodeChallenge is empty, any non-empty
 // CodeVerifier on the exchange MUST yield [pkce.ErrVerifierMismatch].
 // This test pins the contract; a regression that changed the empty-
 // challenge branch to "ignore verifier" (which would seem ergonomic
@@ -189,15 +181,12 @@ func TestExchange_NoPKCE_RejectsSmuggledVerifier(t *testing.T) {
 
 	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	f := newFixture(t, t0)
-	in := goodInput("ignored")
+	in := goodCode("ignored")
 	in.CodeChallenge = ""
 	in.CodeChallengeMethod = ""
 
-	code, err := f.issuer.Issue(context.Background(), in)
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	_, err = f.exchanger.Exchange(context.Background(), authcode.ExchangeInput{
+	code := saveCode(t, f.codes, t0, in)
+	_, err := f.exchanger.Exchange(context.Background(), authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
 		RedirectURI:  "https://rp.example.com/cb",
@@ -205,44 +194,6 @@ func TestExchange_NoPKCE_RejectsSmuggledVerifier(t *testing.T) {
 	})
 	if !errors.Is(err, pkce.ErrVerifierMismatch) {
 		t.Errorf("err=%v want ErrVerifierMismatch", err)
-	}
-}
-
-func TestIssue_RejectsMissingFields(t *testing.T) {
-	t.Parallel()
-
-	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
-	f := newFixture(t, t0)
-	verifier := strings.Repeat("a", 64)
-
-	cases := map[string]func(*authcode.IssueInput){
-		"missing_client":   func(in *authcode.IssueInput) { in.ClientID = "" },
-		"missing_subject":  func(in *authcode.IssueInput) { in.Subject = "" },
-		"missing_redirect": func(in *authcode.IssueInput) { in.RedirectURI = "" },
-	}
-	for name, mutate := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			in := goodInput(verifier)
-			mutate(&in)
-			if _, err := f.issuer.Issue(context.Background(), in); err == nil {
-				t.Error("Issue accepted incomplete input")
-			}
-		})
-	}
-}
-
-func TestIssue_RejectsBadPKCE(t *testing.T) {
-	t.Parallel()
-
-	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
-	f := newFixture(t, t0)
-
-	in := goodInput(strings.Repeat("a", 64))
-	in.CodeChallengeMethod = "plain"
-	_, err := f.issuer.Issue(context.Background(), in)
-	if !errors.Is(err, pkce.ErrChallengeMethodUnsupported) {
-		t.Errorf("err=%v want ErrChallengeMethodUnsupported", err)
 	}
 }
 
@@ -254,10 +205,7 @@ func TestExchange_ReplayReturnsSentinel(t *testing.T) {
 	f := newFixture(t, t0)
 	ctx := context.Background()
 
-	code, err := f.issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
 	in := authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
@@ -278,13 +226,6 @@ func TestExchange_ReplayCarriesGrantIDWhenStoreReturnsConsumedRecord(t *testing.
 	t0 := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	verifier := strings.Repeat("a", 64)
 	backing := newReplayMetadataCodeStore()
-	issuer, err := authcode.NewIssuer(authcode.IssuerConfig{
-		Store: backing,
-		Clock: timex.ClockFunc(func() time.Time { return t0 }),
-	})
-	if err != nil {
-		t.Fatalf("NewIssuer: %v", err)
-	}
 	exchanger, err := authcode.NewExchanger(authcode.ExchangerConfig{
 		Store: backing,
 		Clock: timex.ClockFunc(func() time.Time { return t0 }),
@@ -293,10 +234,7 @@ func TestExchange_ReplayCarriesGrantIDWhenStoreReturnsConsumedRecord(t *testing.
 		t.Fatalf("NewExchanger: %v", err)
 	}
 	ctx := context.Background()
-	code, err := issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, backing, t0, goodCode(verifier))
 	in := authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
@@ -365,11 +303,8 @@ func TestExchange_RejectsClientMismatch(t *testing.T) {
 	f := newFixture(t, t0)
 	ctx := context.Background()
 
-	code, err := f.issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	_, err = f.exchanger.Exchange(ctx, authcode.ExchangeInput{
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
+	_, err := f.exchanger.Exchange(ctx, authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "other-client",
 		RedirectURI:  "https://rp.example.com/cb",
@@ -388,11 +323,8 @@ func TestExchange_RejectsRedirectMismatch(t *testing.T) {
 	f := newFixture(t, t0)
 	ctx := context.Background()
 
-	code, err := f.issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	_, err = f.exchanger.Exchange(ctx, authcode.ExchangeInput{
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
+	_, err := f.exchanger.Exchange(ctx, authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
 		RedirectURI:  "https://rp.example.com/elsewhere",
@@ -411,11 +343,8 @@ func TestExchange_RejectsBadVerifier(t *testing.T) {
 	f := newFixture(t, t0)
 	ctx := context.Background()
 
-	code, err := f.issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
-	_, err = f.exchanger.Exchange(ctx, authcode.ExchangeInput{
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
+	_, err := f.exchanger.Exchange(ctx, authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
 		RedirectURI:  "https://rp.example.com/cb",
@@ -460,14 +389,6 @@ func TestExchange_DetectsExpiredCode(t *testing.T) {
 	verifier := strings.Repeat("a", 64)
 	st := newAlwaysAliveCodeStore()
 	cur := t0
-	iss, err := authcode.NewIssuer(authcode.IssuerConfig{
-		Store: st,
-		Clock: timex.ClockFunc(func() time.Time { return cur }),
-		TTL:   60 * time.Second,
-	})
-	if err != nil {
-		t.Fatalf("NewIssuer: %v", err)
-	}
 	exc, err := authcode.NewExchanger(authcode.ExchangerConfig{
 		Store: st,
 		Clock: timex.ClockFunc(func() time.Time { return cur }),
@@ -475,10 +396,7 @@ func TestExchange_DetectsExpiredCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewExchanger: %v", err)
 	}
-	code, err := iss.Issue(context.Background(), goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, st, t0, goodCode(verifier))
 	cur = t0.Add(2 * time.Minute) // 2 min > 60s default TTL
 	_, err = exc.Exchange(context.Background(), authcode.ExchangeInput{
 		Code:         code,
@@ -601,10 +519,7 @@ func TestExchange_FailedPresentationDoesNotSpendCode(t *testing.T) {
 	f := newFixture(t, t0)
 	ctx := context.Background()
 
-	code, err := f.issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, f.codes, t0, goodCode(verifier))
 	good := authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
@@ -648,19 +563,12 @@ func TestExchange_ReplayByForeignClientIsNotReplay(t *testing.T) {
 	verifier := strings.Repeat("a", 64)
 	backing := newReplayMetadataCodeStore()
 	clk := timex.ClockFunc(func() time.Time { return t0 })
-	issuer, err := authcode.NewIssuer(authcode.IssuerConfig{Store: backing, Clock: clk})
-	if err != nil {
-		t.Fatalf("NewIssuer: %v", err)
-	}
 	exchanger, err := authcode.NewExchanger(authcode.ExchangerConfig{Store: backing, Clock: clk})
 	if err != nil {
 		t.Fatalf("NewExchanger: %v", err)
 	}
 	ctx := context.Background()
-	code, err := issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, backing, t0, goodCode(verifier))
 	in := authcode.ExchangeInput{
 		Code:         code,
 		ClientID:     "client-1",
@@ -692,19 +600,12 @@ func TestExchange_AdmitRefusalDoesNotSpendCode(t *testing.T) {
 	verifier := strings.Repeat("a", 64)
 	backing := newReplayMetadataCodeStore()
 	clk := timex.ClockFunc(func() time.Time { return t0 })
-	issuer, err := authcode.NewIssuer(authcode.IssuerConfig{Store: backing, Clock: clk})
-	if err != nil {
-		t.Fatalf("NewIssuer: %v", err)
-	}
 	exchanger, err := authcode.NewExchanger(authcode.ExchangerConfig{Store: backing, Clock: clk})
 	if err != nil {
 		t.Fatalf("NewExchanger: %v", err)
 	}
 	ctx := context.Background()
-	code, err := issuer.Issue(ctx, goodInput(verifier))
-	if err != nil {
-		t.Fatalf("Issue: %v", err)
-	}
+	code := saveCode(t, backing, t0, goodCode(verifier))
 	errGate := errors.New("gate refused")
 	var seen *authcode.Exchanged
 	refused := authcode.ExchangeInput{
