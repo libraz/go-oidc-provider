@@ -405,7 +405,8 @@ type ClientStore interface {
 	// indicates a transport or backend fault. IDs match byte for byte: the
 	// OP treats a record whose ID differs from id, in case or trailing
 	// spaces included, as no client, and so it reads a nil record returned
-	// without an error.
+	// without an error. The OP does not ask for an id over 255 characters,
+	// or with a NUL byte or invalid UTF-8: no client can have one.
 	GetClient(ctx context.Context, id string) (*Client, error)
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -12,8 +13,11 @@ import (
 // embedder's store. A database collation can ignore case or trailing spaces,
 // so the record for another client_id is reported as [store.ErrNotFound],
 // through an [otherClientError]. A nil record without an error is no client
-// either.
+// either, and an id no store can hold is none without asking.
 func getExactClient(ctx context.Context, clients store.ClientStore, id string) (*store.Client, error) {
+	if !identifier.Storable(id) {
+		return nil, store.ErrNotFound
+	}
 	c, err := clients.GetClient(ctx, id)
 	switch {
 	case err != nil:
