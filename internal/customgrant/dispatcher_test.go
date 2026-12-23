@@ -646,3 +646,41 @@ func TestDispatch_BoundAccessTokenAudienceInflationRejected(t *testing.T) {
 		t.Fatalf("err = %v, want ErrAudienceNotAllowed", err)
 	}
 }
+
+// TestDispatch_CredentialAlphabet pins which characters a credential the
+// handler issued itself may hold.
+func TestDispatch_CredentialAlphabet(t *testing.T) {
+	t.Parallel()
+
+	const grant = "urn:example:grant-type:alphabet"
+	for _, tc := range []struct {
+		name, value string
+		want        error
+	}{
+		{"compact JWT", "eyJh.eyJi.c2ln-_", nil},
+		{"first and last allowed character", " ~", nil},
+		{"line feed", "token\n", ErrCredentialUnusable},
+		{"NUL", "a\x00b", ErrCredentialUnusable},
+		{"DEL", "a\x7fb", ErrCredentialUnusable},
+		{"byte that is not UTF-8", "a\xffb", ErrCredentialUnusable},
+		{"letter outside ASCII", "tökn", ErrCredentialUnusable},
+	} {
+		for field, resp := range map[string]Response{
+			"access token": {AccessToken: tc.value},
+			"ID Token":     {AccessToken: "opaque", IDToken: tc.value},
+		} {
+			t.Run(field+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				disp, _ := newDispatcher(t, stubHandler{
+					name:   grant,
+					handle: func(context.Context, Request) (Response, error) { return resp, nil },
+				})
+				_, err := disp.Dispatch(t.Context(), DispatchInput{GrantType: grant, Client: newClient(grant)})
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("err = %v, want %v", err, tc.want)
+				}
+			})
+		}
+	}
+}

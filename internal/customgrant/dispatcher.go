@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -116,6 +117,11 @@ var (
 	// ErrExtraClaimsUnusable signals the handler returned claims that
 	// [jsontext.CheckEncoded] refuses. Maps to server_error.
 	ErrExtraClaimsUnusable = errors.New("custom_grant: extra claims cannot be signed as given")
+
+	// ErrCredentialUnusable signals the handler returned an AccessToken or
+	// IDToken with a character outside %x20-7E (RFC 6749 appendix A.12).
+	// Maps to server_error: the client would receive another string.
+	ErrCredentialUnusable = errors.New("custom_grant: access token or id_token has a character outside printable ASCII")
 
 	// ErrAudienceNotAllowed signals the handler's response named
 	// an audience the client did not register as a resource. Maps
@@ -445,6 +451,12 @@ func checkExtraClaims(resp *Response) error {
 	return nil
 }
 
+// sendableCredential reports whether a client receives s as the handler
+// issued it.
+func sendableCredential(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r > 0x7E })
+}
+
 // validateResponse enforces the post-handler invariants the OP
 // guarantees regardless of handler bugs: exactly one of AccessToken /
 // BoundAccessToken is supplied, the lifetime is issuable
@@ -467,6 +479,9 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	if !identifier.Acceptable(resp.Subject) || !identifier.Acceptable(resp.GrantSubject) ||
 		(resp.BoundAccessToken != nil && !identifier.Acceptable(resp.BoundAccessToken.Subject)) {
 		return ErrSubjectUnusable
+	}
+	if !sendableCredential(resp.AccessToken) || !sendableCredential(resp.IDToken) {
+		return ErrCredentialUnusable
 	}
 	if err := checkExtraClaims(resp); err != nil {
 		return err

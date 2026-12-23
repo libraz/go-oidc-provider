@@ -232,7 +232,8 @@ type CustomGrantResponse struct {
 	// mutually exclusive with [BoundAccessToken] (setting both yields
 	// server_error). Use this field when the handler signs with an
 	// out-of-band key (HSM/KMS) or mints an opaque value backed by
-	// its own introspection backend.
+	// its own introspection backend. A character outside %x20-7E
+	// (RFC 6749 appendix A.12) yields server_error.
 	AccessToken string
 
 	// BoundAccessToken, when non-nil, instructs the OP to mint a JWT
@@ -298,7 +299,8 @@ type CustomGrantResponse struct {
 
 	// IDToken, when non-empty, is the embedder-signed JWT the OP
 	// returns verbatim. When empty and [Scope] contains "openid",
-	// the OP signs a fresh id_token from [ExtraClaims].
+	// the OP signs a fresh id_token from [ExtraClaims]. A character
+	// outside %x20-7E yields server_error.
 	IDToken string
 
 	// Subject is the OP-internal "sub" claim value, and is the field
