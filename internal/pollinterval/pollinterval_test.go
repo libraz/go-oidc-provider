@@ -26,6 +26,7 @@ func TestDecide(t *testing.T) {
 		want pollinterval.Outcome
 	}{
 		{"consumed wins over expired", with(func(i *pollinterval.Input) { i.Consumed = true; i.ExpiresAt = now }), pollinterval.OutcomeConsumed},
+		{"no expiry is expired", with(func(i *pollinterval.Input) { i.Approved = true; i.ExpiresAt = time.Time{} }), pollinterval.OutcomeExpired},
 		{"expired wins over denied", with(func(i *pollinterval.Input) { i.Denied = true; i.ExpiresAt = now }), pollinterval.OutcomeExpired},
 		{"denied", with(func(i *pollinterval.Input) { i.Denied = true }), pollinterval.OutcomeDenied},
 		{"strike cap", with(func(i *pollinterval.Input) { i.PollViolations = pollinterval.MaxPollViolations }), pollinterval.OutcomeDenied},
@@ -71,7 +72,7 @@ func TestDecideAs_RemapsOnlyConsumed(t *testing.T) {
 	if consumed.Decision != pollinterval.OutcomeExpired {
 		t.Errorf("consumed decision = %v, want %v", consumed.Decision, pollinterval.OutcomeExpired)
 	}
-	pending := pollinterval.DecideAs(pollinterval.Input{Now: now}, pollinterval.OutcomeExpired)
+	pending := pollinterval.DecideAs(pollinterval.Input{Now: now, ExpiresAt: now.Add(time.Minute)}, pollinterval.OutcomeExpired)
 	if pending.Decision != pollinterval.OutcomePending {
 		t.Errorf("pending decision = %v, want %v", pending.Decision, pollinterval.OutcomePending)
 	}

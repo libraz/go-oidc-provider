@@ -5,7 +5,11 @@
 // ladder; each flow maps the [Outcome] onto its own wire decision.
 package pollinterval
 
-import "time"
+import (
+	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/timex"
+)
 
 const (
 	// DefaultInterval is the seed value of the slow_down ladder and
@@ -94,7 +98,7 @@ type Input struct {
 	LastPolledAt time.Time
 	// EffectiveInterval is the interval the client is expected to observe.
 	EffectiveInterval time.Duration
-	// ExpiresAt is when the record becomes invalid; zero disables the check.
+	// ExpiresAt is when the record becomes invalid; zero is already invalid.
 	ExpiresAt time.Time
 	// Approved reports whether the user approved the request.
 	Approved bool
@@ -125,7 +129,7 @@ func Decide(in Input) Result {
 	if in.Consumed {
 		return Result{Outcome: OutcomeConsumed}
 	}
-	if !in.ExpiresAt.IsZero() && !in.Now.Before(in.ExpiresAt) {
+	if timex.Expired(in.ExpiresAt, in.Now) {
 		return Result{Outcome: OutcomeExpired}
 	}
 	if in.Denied {

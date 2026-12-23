@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -110,7 +111,7 @@ func ResolveOpaqueAccessToken(
 	if rec.Revoked {
 		return nil, ErrOpaqueAccessTokenRevoked
 	}
-	if !rec.ExpiresAt.After(now) {
+	if timex.Expired(rec.ExpiresAt, now) {
 		return nil, ErrOpaqueAccessTokenExpired
 	}
 	view := &OpaqueAccessTokenView{Record: rec, Subject: rec.Subject}

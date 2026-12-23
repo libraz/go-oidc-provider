@@ -139,3 +139,33 @@ func TestRefresh_UnboundChainRefusalNamesTheRemedy(t *testing.T) {
 		})
 	}
 }
+
+// TestRefreshPreflight_ZeroExpiryIsExpired pins that a refresh record without
+// an expiry is refused before it is spent, with the error the exchange gives.
+func TestRefreshPreflight_ZeroExpiryIsExpired(t *testing.T) {
+	t.Parallel()
+	st := inmem.New()
+	const tokenID = "rt-zero-expiry" //nolint:gosec // opaque test fixture id.
+	if err := st.RefreshTokens().Save(t.Context(), &store.RefreshToken{
+		ID: tokenID, ClientID: "client-1", Subject: "user-1", GrantID: "grant-1",
+		Scope: []string{"openid"}, CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("seed refresh token: %v", err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
+	rec := httptest.NewRecorder()
+	if _, ok := preflightRefreshBeforeConsume(t.Context(), rec, r, Deps{RefreshTokens: st.RefreshTokens()},
+		&store.Client{ID: "client-1", Scopes: []string{"openid"}}, refreshInputs{Token: tokenID}, &dpopOutcome{}); ok {
+		t.Fatal("a refresh token without an expiry was admitted")
+	}
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), errInvalidGrant) {
+		t.Errorf("status=%d body=%s, want 400 invalid_grant", rec.Code, rec.Body.String())
+	}
+	stored, err := st.RefreshTokens().Find(t.Context(), tokenID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if stored.ConsumedAt != nil {
+		t.Error("the refused refresh spent the token")
+	}
+}

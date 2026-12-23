@@ -15,6 +15,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -48,7 +49,7 @@ var errIDTokenExpired = errors.New("tokenexchange: id_token expired")
 // accept it for the leeway other endpoints grant.
 func (h *Handler) lookupToken(ctx context.Context, raw, urn string) (lookupResult, error) {
 	result, err := h.lookupByType(ctx, raw, urn)
-	if err == nil && !h.now().Before(result.view.ExpiresAt) {
+	if err == nil && timex.Expired(result.view.ExpiresAt, h.now()) {
 		return lookupResult{reason: reasonExpired}, fmt.Errorf("%w: expired", errTokenInvalid)
 	}
 	return result, err

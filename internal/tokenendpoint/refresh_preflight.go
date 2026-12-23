@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -73,7 +74,7 @@ func preflightRefreshBeforeConsume(
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
 		return nil, false
 	}
-	if !rec.ExpiresAt.IsZero() && !deps.now().Before(rec.ExpiresAt) {
+	if timex.Expired(rec.ExpiresAt, deps.now()) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
 		return nil, false
 	}
