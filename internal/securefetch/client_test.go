@@ -35,6 +35,21 @@ func TestNewClient_NegativeMaxBodyUsesDefaultCap(t *testing.T) {
 	}
 }
 
+// TestNewClient_LeavesTheCallersClientAlone pins that the redirect policy goes
+// on a copy: the caller's client may be serving requests at the same time.
+func TestNewClient_LeavesTheCallersClientAlone(t *testing.T) {
+	t.Parallel()
+
+	shared := &http.Client{}
+	c := securefetch.NewClient(securefetch.Policy{}.WithHTTPClientForTest(shared))
+	if shared.CheckRedirect != nil {
+		t.Error("NewClient changed the client it was given")
+	}
+	if c.HTTPClient().CheckRedirect == nil {
+		t.Error("the fetch client has no redirect policy")
+	}
+}
+
 // TestClient_Get_HappyPath exercises the GET path against a small
 // 2xx JSON response. The body cap and content-type allow-list both
 // admit the upstream so the helper returns the body bytes verbatim.

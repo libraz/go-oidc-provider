@@ -263,8 +263,10 @@ type Client struct {
 func NewClient(p Policy) *Client {
 	c := &Client{policy: p}
 	if p.httpClientOverride != nil {
-		c.http = p.httpClientOverride
-		c.http.CheckRedirect = netsec.CheckRedirect(p.netsecOptions())
+		// A copy: the override may already serve requests elsewhere.
+		override := *p.httpClientOverride
+		override.CheckRedirect = netsec.CheckRedirect(p.netsecOptions())
+		c.http = &override
 	} else {
 		c.http = netsec.NewHTTPClient(p.netsecOptions())
 	}
