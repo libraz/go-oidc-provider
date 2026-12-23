@@ -29,55 +29,51 @@ rows:
     severity: P0
     spec: RFC 7592 §3
     behaviour: |
-      The constructed URL MUST NOT carry a query string; everything
-      after "?" is empty.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 mints client_ids via base64.RawURLEncoding; no '?' character ever appears so the 'no query string' contract holds trivially. The 'no query string' framing assumes a vendor-specific configurable URL-form client_id. internal/registrationendpoint.registrationClientURI simply concatenates issuer+prefix+registerPath+'/'+clientID; no query is ever attached."
+      The registration_client_uri MUST NOT carry a query or a fragment.
+    status: active
 
   - id: CIDU-03
     severity: P0
-    spec: RFC 7592 §3
+    spec: RFC 7592 §2.1
     behaviour: |
-      GET /reg/<encoded> is accepted; the OP decodes the path segment
-      internally before looking up the client.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 mints URL-safe base64url client_ids, so the encoded vs decoded path-segment dichotomy never arises. The handler routes via http.ServeMux 'GET /reg/{client_id}' (internal/registrationendpoint/handler.go) — go's mux passes the raw segment through with no decoding step. There is no 'encoded path' for v1.0 to decode."
+      GET at the client configuration endpoint accepts a percent-encoded
+      client_id; the OP decodes the path segment before it looks the
+      client up.
+    status: active
 
   - id: CIDU-04
     severity: P0
     spec: RFC 7592 §2.2
     behaviour: |
-      PUT /reg/<encoded> is accepted on the same encoding contract;
-      the request body's client_id MUST equal the decoded path value.
-    status: out-of-scope
-    out_of_scope_reason: "Same as CIDU-03: v1.0 client_ids are base64url-safe, no encoded path segment ever exists. PUT /reg/{client_id} parity with the decoded path is exercised by the existing registration_management_test.go RM-* coverage — the URL-encoding axis the row tests is collapsed in v1.0."
+      PUT at the client configuration endpoint accepts a percent-encoded
+      client_id; the client_id in the body MUST equal the decoded one,
+      and another is rejected with 400.
+    status: active
 
   - id: CIDU-05
     severity: P0
     spec: RFC 7592 §2.3
     behaviour: |
-      DELETE /reg/<encoded> is accepted on the same encoding contract.
-    status: out-of-scope
-    out_of_scope_reason: "Same as CIDU-03/CIDU-04: v1.0 client_ids are URL-safe base64url; the 'encoded path' axis collapses. DELETE /reg/{client_id} round-trip is exercised by existing RM coverage."
+      DELETE at the client configuration endpoint accepts a percent-
+      encoded client_id. The client is gone afterwards.
+    status: active
 
   - id: CIDU-LC-01
     severity: P0
     spec: RFC 7591 §3 / RFC 7592 §2
     behaviour: |
-      The URL produced in the DCR response carries the client_id, and
-      the subsequent GET / PUT / DELETE round-trip against it
-      succeeds end-to-end.
-    status: out-of-scope
-    out_of_scope_reason: Full DCR lifecycle round-trip is covered by registration_management_test.go RM-LC rows; the URL-encoding axis the CIDU-LC contract layers on top collapses to a no-op in v1.0 because client_ids are URL-safe base64url. The lifecycle aspect is covered, the encoding aspect is non-applicable.
+      The registration_client_uri of the registration response carries
+      the client_id, and GET, PUT and DELETE against that very URI
+      succeed in turn.
+    status: active
 
   - id: CIDU-LC-02
     severity: P0
-    spec: RFC 7592 §2.2
+    spec: RFC 7592 §3
     behaviour: |
-      The registration_client_uri regenerated on PUT obeys the same
-      encoding rules.
-    status: out-of-scope
-    out_of_scope_reason: "PUT regenerates registration_client_uri through the same internal/registrationendpoint.registrationClientURI helper the register path uses; encoding parity holds trivially because the helper is identical and v1.0's client_ids never contain non-URL-safe characters."
+      The registration_client_uri answered to a PUT is the one the
+      registration answered.
+    status: active
 
   - id: CIDU-LC-03
     severity: P1
@@ -97,7 +93,7 @@ rows:
       client_id values are restricted to VSCHAR (%x20-%x7E); control
       characters and non-ASCII code points are forbidden.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not accept user-supplied client_ids. The OP itself mints every client_id via internal/keys.RandomBase64URL(16) (internal/registrationendpoint/register.go) producing base64url-no-pad strings drawn from [A-Za-z0-9_-]; every issued client_id satisfies VSCHAR by construction. The 'enforcement' contract collapses because the OP never reads an external client_id at registration time."
+    out_of_scope_reason: "Registration mints every client_id from the base64url alphabet, which lies within VSCHAR. The ids of op.WithStaticClients come from the embedder and are held to what a store can keep (length, valid UTF-8, no NUL byte), not to VSCHAR."
 
   - id: CIDU-CHR-02
     severity: P1
@@ -107,7 +103,7 @@ rows:
       "/" appear in client_id; the OP setting clientIdValidation
       otherwise constrains the character set.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not accept user-supplied client_ids and has no clientIdValidation knob. URL-form client_ids are unsupported (CIDU-01..05 OOS), so the conditional ':' / '/' carve-out the row contemplates does not apply."
+    out_of_scope_reason: "There is no clientIdValidation setting. Registration mints base64url ids, which hold neither ':' nor '/'. An id given to op.WithStaticClients, or the URL of a client ID metadata document, may hold both."
 
   - id: CIDU-CHR-03
     severity: P1

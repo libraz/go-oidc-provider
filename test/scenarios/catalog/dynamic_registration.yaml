@@ -196,20 +196,19 @@ rows:
     severity: P1
     spec: OWASP ASVS V8
     behaviour: |
-      A client_secret MUST NOT appear in plaintext in OP caches or
-      logs; the value is masked through its String() method.
-    status: out-of-scope
-    out_of_scope_reason: "non-spec residue: an upstream's Secret type masks the value through its String() method so accidental fmt prints render '[REDACTED]'. v1.0 returns client_secret as a plain Go string in the JSON response (registration_response.ClientSecret) and tracks the persisted form as store.Client.SecretHash (already an Argon2id PHC encoding, never the plaintext). The OP never logs the plaintext (audit emitter does not surface ClientSecret in dcr.client.registered events) but there is no String()-masked secret type to test against. The 'plaintext never appears in logs' invariant is exercised functionally — every code path that touches ClientSecret returns it through the JSON response only and the operator's slog handler controls its own output."
+      Neither the client_secret nor the registration access token of a
+      new client appears in the operational log at debug level or in the
+      audit log.
+    status: active
 
   - id: DCR-IAT-01
     severity: P0
-    spec: RFC 7591 §3
+    spec: RFC 7591 §3 / RFC 6750 §2.1
     behaviour: |
-      With OP setting initialAccessToken set to a fixed string, the
-      client MUST present it via Authorization: Bearer <token>; an
-      access_token field in the request body is not honoured.
-    status: out-of-scope
-    out_of_scope_reason: "non-spec residue: 'initialAccessToken set to a fixed string' is an upstream's adminRegistration shortcut (a single hard-coded string in OP config grants registration). v1.0 has no fixed-string IAT mode — every IAT is adapter-managed via op.Provider.IssueInitialAccessToken; op.DynamicRegistration has no string-shaped IAT field. The wire shape this row asserts is not exercisable at v1.0's surface."
+      The initial access token MUST be presented in the Authorization
+      header. A valid token sent as an access_token member of the body
+      is not honoured: 401.
+    status: active
 
   - id: DCR-IAT-02
     severity: P0
@@ -248,7 +247,7 @@ rows:
       ctx.oidc.entities.InitialAccessToken so downstream policies can
       reference it.
     status: out-of-scope
-    out_of_scope_reason: "non-spec residue: 'ctx.oidc.entities.InitialAccessToken' is an upstream koa-style request-context attachment so downstream policies can reference the IAT entity. v1.0 has no ctx.oidc.entities surface — request-scoped state lives in the handler's local variables and audit events carry the IAT identifier through audit.Event.Extras. There is no public hook that exposes the IAT entity to a policy callback during the registration request; downstream policy MUST be wired through op.DynamicRegistration.ValidateMetadata which receives op.ClientMetadata only, not the IAT row."
+    out_of_scope_reason: "There is no request context of entities. op.DynamicRegistration.ValidateMetadata receives the client metadata, not the initial access token."
 
   - id: DCR-IAT-06
     severity: P1
@@ -427,13 +426,12 @@ rows:
 
   - id: DCR-VAL-04
     severity: P0
-    spec: OIDC Core §3
+    spec: RFC 7591 §2.1
     behaviour: |
-      response_types MUST be consistent with grant_types
-      (authorization_code <-> code, implicit <-> id_token / token,
-      hybrid <-> code id_token, etc.).
-    status: out-of-scope
-    out_of_scope_reason: "v1.0's WithDynamicRegistration AllowedResponseTypes accepts only {'code'} (op/registration.go validateRegistrationOption); any other value is rejected at construction time. AllowedGrantTypes accepts only {authorization_code, refresh_token} via registrationGrantAllowed. The grant/response_type consistency rule (validateGrantResponseTypeConsistency) cannot be exercised through the public surface — every input combination that would trip the consistency rule (implicit / hybrid / token-only response_types) is rejected earlier by the AllowedResponseTypes whitelist with the same invalid_client_metadata code. No public seam to drive the consistency-rule branch."
+      response_types MUST be consistent with grant_types: `code` without
+      the authorization_code grant, and the implicit grant with its
+      response types, are rejected with 400 invalid_client_metadata.
+    status: active
 
   - id: DCR-VAL-05
     severity: P0
@@ -469,13 +467,13 @@ rows:
 
   - id: DCR-VAL-09
     severity: P0
-    spec: OIDC Core §16
+    spec: OIDC Dynamic Client Registration §2
     behaviour: |
-      Encryption-related alg fields (e.g.
-      id_token_encrypted_response_alg) MUST be members of the OP's
-      enabledJWA set.
-    status: out-of-scope
-    out_of_scope_reason: "The encryption alg / enc metadata fields (id_token_encrypted_response_alg, userinfo_encrypted_response_alg, request_object_encryption_alg and their enc counterparts) are accepted and validated against the closed JWE allow-list, not the enabledJWA signing set; the narrowing is exercised by the registrationendpoint policy tests. This row's enabledJWA wording does not apply to them."
+      An encryption algorithm in the client metadata
+      (id_token_encrypted_response_alg, userinfo_encrypted_response_alg)
+      MUST be one the OP encrypts with; another, such as RSA1_5, is
+      rejected with 400 invalid_client_metadata.
+    status: active
 
   - id: DCR-VAL-10
     severity: P1

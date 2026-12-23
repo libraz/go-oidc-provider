@@ -276,22 +276,6 @@ func TestScenario_MTLS_001_DiscoveryAdvertisesCertBoundFlag(t *testing.T) {
 	}
 }
 
-// TestScenario_MTLS_002_AccessTokenRejectsDualBinding is OOS: the
-// catalog claim that "setting both x5t#S256 and jkt thumbprints on a
-// single AT MUST fail with a construction error" describes a
-// upstream-style policy that v1.0 deliberately does not implement. The
-// token endpoint instead prefers DPoP over mTLS at issuance (DPoP
-// wins; the access token then carries cnf.jkt and skips the
-// cert-thumbprint lookup), so a single token never carries both
-// confirmation members in the first place. The userinfo path still
-// enforces both proofs when a token does carry both members
-// (defensive against forged tokens), which is the contract a v1.0
-// embedder relies on.
-func TestScenario_MTLS_002_AccessTokenRejectsDualBinding(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: MTLS-002 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_MTLS_003_UserinfoNoCertRejected pins the cnf.x5t#S256
 // enforcement at /userinfo: a cert-bound access token presented as
 // Bearer with no client cert MUST be rejected with 401. The OP

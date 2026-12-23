@@ -1606,18 +1606,6 @@ func TestScenario_CA_POST_06_PostFromBasicRegisteredClientStrictReject(t *testin
 	}
 }
 
-// TestScenario_CA_CSJWT_01_AssertionTypeRequired is OOS — see catalog out_of_scope_reason.
-func TestScenario_CA_CSJWT_01_AssertionTypeRequired(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CA-CSJWT-01 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CA_CSJWT_02_AssertionTypeWrongValueRejected is OOS — see catalog out_of_scope_reason.
-func TestScenario_CA_CSJWT_02_AssertionTypeWrongValueRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CA-CSJWT-02 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CA_CSJWT_03_MissingOrMalformedAssertionRejected is OOS — see catalog out_of_scope_reason.
 func TestScenario_CA_CSJWT_03_MissingOrMalformedAssertionRejected(t *testing.T) {
 	t.Parallel()
@@ -1660,12 +1648,6 @@ func TestScenario_CA_CSJWT_09_JtiSingleUseEnforced(t *testing.T) {
 	t.Skip("out-of-scope: CA-CSJWT-09 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_CA_CSJWT_10_ExpiredAssertionRejected is OOS — see catalog out_of_scope_reason.
-func TestScenario_CA_CSJWT_10_ExpiredAssertionRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CA-CSJWT-10 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CA_CSJWT_11_ClockToleranceDefaultZero is OOS — see catalog out_of_scope_reason.
 func TestScenario_CA_CSJWT_11_ClockToleranceDefaultZero(t *testing.T) {
 	t.Parallel()
@@ -1684,12 +1666,6 @@ func TestScenario_CA_CSJWT_13_AssertionWithBasicHeaderRejected(t *testing.T) {
 	t.Skip("out-of-scope: CA-CSJWT-13 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_CA_CSJWT_14_RegisteredAlgMismatchRejected is OOS — see catalog out_of_scope_reason.
-func TestScenario_CA_CSJWT_14_RegisteredAlgMismatchRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CA-CSJWT-14 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CA_CSJWT_15_DiscoveryAlgRestrictionEnforced is OOS — see catalog out_of_scope_reason.
 func TestScenario_CA_CSJWT_15_DiscoveryAlgRestrictionEnforced(t *testing.T) {
 	t.Parallel()
@@ -1700,12 +1676,6 @@ func TestScenario_CA_CSJWT_15_DiscoveryAlgRestrictionEnforced(t *testing.T) {
 func TestScenario_CA_CSJWT_16_ClientSecretExpiredForAssertion(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: CA-CSJWT-16 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CA_CSJWT_17_NoneRegisteredCannotUseAssertion is OOS — see catalog out_of_scope_reason.
-func TestScenario_CA_CSJWT_17_NoneRegisteredCannotUseAssertion(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CA-CSJWT-17 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_CA_CSJWT_18_HSResponseAlgRequiresSecret is OOS — see catalog out_of_scope_reason.
@@ -2031,21 +2001,10 @@ func TestScenario_CA_PKJWT_08_ClockToleranceDefaults60s(t *testing.T) {
 	requireInvalidClient(t, rejected, "iat", "future", "skew")
 }
 
-// TestScenario_CA_PKJWT_09_RegisteredAlgPinning is the per-client
-// signing-alg pinning row. [store.Client] does NOT carry a
-// per-client TokenEndpointAuthSigningAlg field (only
-// RequestObjectSigningAlg exists), so pinning happens implicitly
-// through the registered JWK Set: a client whose JWKS only carries an
-// EC P-256 / ES256 key cannot authenticate with an RS256 signature
-// because no registered key would verify. The test exercises that
-// implicit binding by registering an ES256 JWKS and submitting an
-// ES256 assertion (accepted) and a wrong-key (still ES256 but signed
-// with a separate, non-registered keypair) assertion (rejected with
-// 401 invalid_client).
-//
-// Explicit per-client TokenEndpointAuthSigningAlg pinning would
-// require extending the store record; until then the JWKS is the only
-// pin, and this test holds that implicit binding in place.
+// TestScenario_CA_PKJWT_09_RegisteredAlgPinning presents assertions the
+// registration of the client does not admit: one signed with a key it never
+// registered, and one signed with its own key in another algorithm than the
+// record names.
 //
 // Spec: OIDC Core §9.
 func TestScenario_CA_PKJWT_09_RegisteredAlgPinning(t *testing.T) {
@@ -2076,6 +2035,23 @@ func TestScenario_CA_PKJWT_09_RegisteredAlgPinning(t *testing.T) {
 		assertion := signedClientAssertion(t, other, claims)
 		resp := postPKJWTAssertion(t, tk, assertion, nil)
 		requireInvalidClient(t, resp, "alg", "signing alg")
+	})
+
+	t.Run("registered_key_with_another_pinned_alg_rejected", func(t *testing.T) {
+		t.Parallel()
+		tk := testkit.NewProvider(t)
+		registerPKJWTClient(t, tk, clientID, kp)
+		client, err := tk.Store.GetClient(t.Context(), clientID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.TokenEndpointAuthSigningAlg = "PS256"
+		if err := tk.Store.UpdateClient(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		tokenURL, _ := pkjwtAudiences(tk)
+		assertion := signedClientAssertion(t, kp, pkjwtClaims(clientID, tokenURL, time.Now().UTC()))
+		requireInvalidClient(t, postPKJWTAssertion(t, tk, assertion, nil), "alg", "signing alg")
 	})
 }
 

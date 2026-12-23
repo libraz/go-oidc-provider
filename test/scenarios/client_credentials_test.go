@@ -189,12 +189,6 @@ func TestScenario_CC_003_DisallowedScopeRejected(t *testing.T) {
 	}
 }
 
-// TestScenario_CC_004_EntitiesOmitAccountAndGrant is OOS — see catalog out_of_scope_reason.
-func TestScenario_CC_004_EntitiesOmitAccountAndGrant(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CC-004 (see catalog out_of_scope_reason)")
-}
-
 // ccProvider registers one confidential client_credentials client with scopes
 // on a provider that audits into the returned sink.
 func ccProvider(t *testing.T, clientID, secret string, scopes []string) (*testkit.Provider, *jbgAuditSink) {

@@ -101,11 +101,11 @@ rows:
     severity: P0
     spec: OIDC Core §10.2
     behaviour: |
-      When the encryption feature is enabled, /jwks publishes
-      encryption keys alongside signing keys. Keys with use=enc carry
-      alg matching their JWE algorithm (e.g. RSA-OAEP, ECDH-ES).
-    status: out-of-scope
-    out_of_scope_reason: The OP publishes use=enc keys when op.WithEncryptionKeyset is configured; there is no encryption feature flag to switch on, so the row's trigger does not exist. No test asserts the published alg of an enc key (ENC-140 covers kid disjointness between the signing and encryption keysets).
+      With op.WithEncryptionKeyset configured, /jwks publishes the
+      encryption keys with use=enc and an alg that matches their key
+      type.
+    status: active
+    covered_by: internal/keys.TestEncryptionSet_JWKS_PublishesUseEnc
 
   - id: JWKS-021
     severity: P1

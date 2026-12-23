@@ -377,12 +377,6 @@ func TestScenario_ERR_021_BasicAuthFailureEmitsWWWAuthenticate(t *testing.T) {
 	}
 }
 
-// TestScenario_ERR_022_CORSExposesWWWAuthenticate is OOS — see catalog out_of_scope_reason.
-func TestScenario_ERR_022_CORSExposesWWWAuthenticate(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ERR-022 (see catalog out_of_scope_reason)")
-}
-
 // recordingErrorDriver is a minimal [interaction.Driver] that also
 // satisfies [interaction.ErrorRenderer] by capturing the prompt the OP
 // hands to RenderError. It lets ERR-030 assert the public extension

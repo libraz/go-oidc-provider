@@ -100,14 +100,10 @@ rows:
     severity: P1
     spec: RFC 8628 §3.1
     behaviour: |
-      Successful device-authorization persists a DeviceCodeStore
-      record bound to the requesting client. The persisted record
-      carries client_id, scope, resource (RFC 8707 normalised), and
-      a Pending status. v1.0's handler accepts only the §3.1
-      parameter set, so there are no redirect_uri / response_type /
-      state values to strip.
-    status: out-of-scope
-    out_of_scope_reason: "The 'strip redirect_uri / response_type / state / response_mode' assertion is vendor-specific: v1.0's /device_authorization handler reads only the parameters RFC 8628 §3.1 names (client auth, scope, resource) and never accepts the authorization-endpoint parameters in the first place, so there is nothing to strip. Persistence shape is covered indirectly by DEV-091 (approve→consume mints AT against the persisted record); a row that asserts the absence of an assignment that never happens is not load-bearing."
+      A successful device authorization request stores a record bound to
+      the requesting client. The record carries the client_id, the
+      scope, the resource and the status pending.
+    status: active
 
   - id: DEV-009
     severity: P1
@@ -148,21 +144,20 @@ rows:
     severity: P1
     spec: OIDC Core §5.4
     behaviour: |
-      With a non-conforming id_token claims policy the device_code
-      redemption embeds profile claims (e.g. given_name) directly
-      in the id_token rather than gating them behind UserInfo.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not expose a 'conformIdTokenClaims' knob; the id_token issued on device_code redemption follows the canonical OIDC Core §3.1.3 / §5.4 shape (sub, aud, exp, iat, at_hash) without an embedder-toggleable profile-claim payload. Embedders that want extended claims attach them via the existing claim-source / claims_supported plumbing on the authorization-code path and reuse the same claim source here. Revisit if a profile mandates a per-grant id_token claim policy."
+      With op.WithIDTokenScopeClaims naming a scope, the ID token of a
+      device_code redemption carries the claims of that granted scope;
+      without the option they are released at UserInfo only.
+    status: active
+    covered_by: internal/tokenendpoint.TestIDTokenScopeClaims
 
   - id: DEV-021
     severity: P1
     spec: OIDC Core §5.4
     behaviour: |
-      With the conforming id_token claims policy (the default), the
-      id_token issued on device_code redemption MUST NOT include
-      profile claims; clients call UserInfo for those.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DEV-020: v1.0 has no conformIdTokenClaims knob. The id_token shape is fixed and matches the conforming posture by construction; pinning a row that asserts 'a knob this OP does not expose is set to its default value' adds no signal."
+      Without op.WithIDTokenScopeClaims, the id_token of a device_code
+      redemption MUST NOT carry the claims of the granted scopes;
+      /userinfo answers them.
+    status: active
 
   - id: DEV-022
     severity: P2
@@ -360,7 +355,7 @@ rows:
       and renders an end-user input form whose action posts to
       /device with a CSRF secret stored on session.state.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 ships an HTTP-only OP and explicitly does NOT mount a /device verification page (CLAUDE.md §ライブラリ性の核: 'UI は interaction.Driver で完全に委譲可能'). Embedders own the verification ceremony — the form template, the CSRF cookie shape, the session storage, the displayed branding — through the interaction.Driver hook the OP exposes. Pinning the page's wire shape would force every embedder to ship the library's HTML, which the project's library posture rejects."
+    out_of_scope_reason: "The OP serves no verification page and no /device route. The embedder writes the page and calls op/devicecodekit from it, so its form, cookies and output encoding are the embedder's."
 
   - id: DEV-061
     severity: P1
@@ -378,7 +373,7 @@ rows:
       GET /device?user_code values containing HTML-special characters
       MUST be HTML-escaped in the rendered output.
     status: out-of-scope
-    out_of_scope_reason: "Same as DEV-060: v1.0 does not render the /device page, so there is no XSS surface owned by the library. The embedder's interaction.Driver implementation is responsible for output-encoding (the OP recommends Go's html/template auto-escape posture in its docs)."
+    out_of_scope_reason: "The OP serves no verification page and no /device route. The embedder writes the page and calls op/devicecodekit from it, so its form, cookies and output encoding are the embedder's."
 
   - id: DEV-063
     severity: P1
@@ -402,29 +397,30 @@ rows:
     severity: P1
     spec: RFC 8628 §3.3
     behaviour: |
-      POST /device with a valid xsrf and an unknown user_code
-      re-renders the input form with NotFoundError.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DEV-060: the /device page is delegated."
+      devicecodekit.PendingRequest with a user_code no pending request
+      holds returns ErrUnknownDeviceCode, so that the verification page
+      can ask for the code again.
+    status: active
+    covered_by: op/devicecodekit.TestPendingRequest
 
   - id: DEV-066
     severity: P1
     spec: RFC 8628 §3.3 / §3.5
     behaviour: |
-      POST /device with a valid xsrf and a user_code whose
-      DeviceCode has expired re-renders the input form with
-      ExpiredError.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DEV-060: the /device page is delegated."
+      A user_code whose device code has expired is answered by the
+      devicecodekit functions like an unknown one, with
+      ErrUnknownDeviceCode.
+    status: active
+    covered_by: op/devicecodekit.TestHelpers_ExpiredRecordIsUnknown
 
   - id: DEV-067
     severity: P0
     spec: RFC 8628 §3.3
     behaviour: |
-      POST /device with a user_code whose DeviceCode is already
-      Approved re-renders the input form with AlreadyUsedError.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DEV-060: the /device page is delegated."
+      A second approval of a user_code returns
+      devicecodekit.ErrAlreadyDecided and records no second audit event.
+    status: active
+    covered_by: op/devicecodekit.TestApproveUserCode_SecondApprovalIsNotAudited
 
   - id: DEV-068
     severity: P0
@@ -458,20 +454,20 @@ rows:
     severity: P0
     spec: RFC 8628 §3.3 / RFC 6749 §4.1.2.1
     behaviour: |
-      POST /device with confirm='' and abort=yes records the
-      DeviceCode as Denied with reason "user_denied".
-    status: out-of-scope
-    out_of_scope_reason: "The DENY transition itself is part of the public substore contract (DeviceCodeStore.Deny with reason 'user_denied') and is consumed by DEV-033 (token endpoint returns access_denied on Denied). The HTML-form / abort-button surface that triggers Deny is delegated to the embedder per DEV-060."
+      devicecodekit.DenyUserCode with reason `user_denied` records the
+      refusal, and its audit event carries that reason.
+    status: active
+    covered_by: op/devicecodekit.TestDenyUserCode_EmitsVerificationDeniedWithReason
 
   - id: DEV-072
     severity: P0
     spec: RFC 8628 §3.3 / OIDC Core §2
     behaviour: |
-      POST /device with confirm=yes records Approved with
-      accountId, authTime, scope, and claims drawn from the
-      DeviceCode params.
-    status: out-of-scope
-    out_of_scope_reason: "The APPROVE transition is part of the public substore contract (DeviceCodeStore.Approve with subject) and is consumed by DEV-091 (token endpoint mints tokens against an Approved record). The HTML-form / confirm-button surface that triggers Approve is delegated to the embedder per DEV-060. v1.0 does not retain a separate auth_time column on the substore; the id_token's auth_time claim is omitted on the device_code path until the substore contract grows the column."
+      devicecodekit.ApproveUserCodeWithAuthContext records the request
+      as approved with the subject and exactly the acr, amr and
+      auth_time the verification page asserted.
+    status: active
+    covered_by: op/devicecodekit.TestApproveUserCodeWithAuthContext
 
   - id: DEV-073
     severity: P1
@@ -512,7 +508,7 @@ rows:
       returns 400 and re-renders userCodeInputSource with
       SessionNotFound.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not own /device/:uid — the resume URL shape is part of the embedder's verification flow (delegated per DEV-060). The library's interaction.Driver provides hooks the embedder calls when handling its own resume URL; the cookie / session/storage layer is entirely embedder-owned."
+    out_of_scope_reason: "The OP serves no verification page and no /device route. The embedder writes the page and calls op/devicecodekit from it, so its form, cookies and output encoding are the embedder's."
 
   - id: DEV-081
     severity: P1

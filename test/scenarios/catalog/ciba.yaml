@@ -57,8 +57,7 @@ rows:
       Embedders Approve a Pending CIBA request through the
       store.CIBARequestStore substore directly; an unknown auth_req_id
       surfaces as store.ErrNotFound to the embedder.
-    status: out-of-scope
-    out_of_scope_reason: "Provider-side approval-result API is a JS-runtime hook not modelled in v1.0; embedders Approve/Deny via store.CIBARequestStore directly (op/store/cibarequests.go)."
+    status: active
 
   - id: CIBA-004
     severity: P2
@@ -119,10 +118,10 @@ rows:
     severity: P0
     spec: CIBA Core §10
     behaviour: |
-      The provider-side approval API rejects when the request's
-      accountId differs from the Grant's accountId.
-    status: out-of-scope
-    out_of_scope_reason: "AccountId-mismatch guard via the provider-side approval API is a JS-runtime hook not modelled; v1.0 records subject on the persisted CIBARequest and requires no separate accountId comparison."
+      An embedder that approves a CIBA request for a user other than the
+      one the request was made for gets store.ErrConflict, and the
+      request stays pending.
+    status: active
 
   - id: CIBA-011
     severity: P2

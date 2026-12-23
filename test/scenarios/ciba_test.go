@@ -678,12 +678,6 @@ func TestScenario_CIBA_002_DiscoveryAdvertisesSignedRequestAlgs(t *testing.T) {
 // Permanent OOS — backchannelResult provider API (CIBA-003..011)
 // ---------------------------------------------------------------------
 
-// TestScenario_CIBA_003_BackchannelResultResolvesRequestJTI is OOS — see catalog out_of_scope_reason.
-func TestScenario_CIBA_003_BackchannelResultResolvesRequestJTI(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIBA-003 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CIBA_004_BackchannelResultAcceptsTypedRequest is OOS — see catalog out_of_scope_reason.
 func TestScenario_CIBA_004_BackchannelResultAcceptsTypedRequest(t *testing.T) {
 	t.Parallel()
@@ -718,12 +712,6 @@ func TestScenario_CIBA_008_BackchannelResultRejectsUnknownClient(t *testing.T) {
 func TestScenario_CIBA_009_BackchannelResultRejectsClientMismatch(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: CIBA-009 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIBA_010_BackchannelResultRejectsAccountMismatch is OOS — see catalog out_of_scope_reason.
-func TestScenario_CIBA_010_BackchannelResultRejectsAccountMismatch(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIBA-010 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_CIBA_011_BackchannelResultPersistsUnsavedRequest is OOS — see catalog out_of_scope_reason.

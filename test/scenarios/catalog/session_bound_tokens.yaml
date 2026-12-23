@@ -35,15 +35,12 @@ rows:
     severity: P0
     spec: RFC 6749 §1.5, §10.4 / OIDC Core §11
     behaviour: |
-      For `response_type=code` with scope `openid` against a client
-      that issues refresh tokens without `offline_access`, the code,
-      access token, and refresh token are all session-bound. A refresh
-      exchange before session destruction succeeds and the new tokens
-      remain session-bound; after the session is destroyed the access
-      token MUST be rejected (401) and the refresh exchange MUST fail
-      (400 with an OAuth error).
-    status: out-of-scope
-    out_of_scope_reason: "The row's precondition is reachable at v1.0's wire: internal/tokenendpoint/handler.go clientPermitsRefresh only requires 'offline_access' in scope when the deployment opts into op.WithStrictOfflineAccess, so under the default policy a refresh token is issued for openid-only scope. What is unreachable is the 'expiresWithSession' per-token binding the row layers on top of that reachable precondition — the same vendor-internal model SBT-001 addresses. v1.0 carries no such marker (see SBT-001 OOS reason): no store type has a SessionID column, and neither /userinfo nor the refresh grant consults session membership. Binding this row would require asserting a session-binding model the OP does not have."
+      For `response_type=code` with scope `openid` and no
+      `offline_access`, a refresh before the logout succeeds. After the
+      logout the access tokens of the flow and of the refresh MUST be
+      rejected at /userinfo with 401, and the refresh exchange MUST fail
+      with 400 invalid_grant.
+    status: active
 
   - id: SBT-003
     severity: P0

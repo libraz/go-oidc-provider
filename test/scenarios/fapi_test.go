@@ -297,18 +297,6 @@ func fapiExpectError(t *testing.T, resp *http.Response, wantCode string) map[str
 	return body
 }
 
-// TestScenario_FAPI_001_UserInfoRejectsQueryAccessToken is OOS — see catalog out_of_scope_reason.
-func TestScenario_FAPI_001_UserInfoRejectsQueryAccessToken(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: FAPI-001 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_FAPI_002_AuthorizationRejectsBadResponseMode is OOS — see catalog out_of_scope_reason.
-func TestScenario_FAPI_002_AuthorizationRejectsBadResponseMode(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: FAPI-002 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_FAPI_V1_010_HybridAcceptsNoPKCEWithIDToken is OOS — see catalog out_of_scope_reason.
 func TestScenario_FAPI_V1_010_HybridAcceptsNoPKCEWithIDToken(t *testing.T) {
 	t.Parallel()
@@ -319,18 +307,6 @@ func TestScenario_FAPI_V1_010_HybridAcceptsNoPKCEWithIDToken(t *testing.T) {
 func TestScenario_FAPI_V1_011_PARRequiresPKCE(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: FAPI-V1-011 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_FAPI_V1_012_CodeOnlyRequiresJARM is OOS — see catalog out_of_scope_reason.
-func TestScenario_FAPI_V1_012_CodeOnlyRequiresJARM(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: FAPI-V1-012 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_FAPI_V1_013_JARRequestRequiresJARM is OOS — see catalog out_of_scope_reason.
-func TestScenario_FAPI_V1_013_JARRequestRequiresJARM(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: FAPI-V1-013 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_FAPI_V1_014_RequestObjectRequiresExp is OOS — see catalog out_of_scope_reason.

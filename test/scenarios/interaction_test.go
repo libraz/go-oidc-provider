@@ -55,16 +55,6 @@ func TestScenario_ITX_002_MissingInteractionRecordReturnsSessionNotFound(t *test
 	t.Skip("out-of-scope: ITX-002 (see catalog out_of_scope_reason)")
 }
 
-func TestScenario_ITX_010_UnauthenticatedAuthRedirectsToLoginInteraction(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-010 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_ITX_011_InteractionPageEscapesEchoedParams(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-011 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_ITX_012_LoginPostResumesAndRedirectsToClient pins the
 // interaction-completion observable: after the SPA submits the
 // authentication factor (the v1.0 wire equivalent of the upstream OP's
@@ -115,21 +105,6 @@ func TestScenario_ITX_013_EmptyLoginAccountIDSurfacesServerError(t *testing.T) {
 	t.Skip("out-of-scope: ITX-013 (see catalog out_of_scope_reason)")
 }
 
-func TestScenario_ITX_020_ConsentPromptRendersConsentForm(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-020 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_ITX_021_ConsentSessionDestroyedBeforePost(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-021 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_ITX_022_ConsentPrincipalChangedBeforePost(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-022 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_ITX_023_ConsentPostResumesAndRedirectsToClient pins the
 // post-consent completion observable. RunCodeFlow drives the consent
 // prompt to approval (the v1.0 wire-equivalent of the upstream OP's "successful
@@ -170,16 +145,6 @@ func TestScenario_ITX_023_ConsentPostResumesAndRedirectsToClient(t *testing.T) {
 	if flow.State != clientState {
 		t.Errorf("state=%q want %q", flow.State, clientState)
 	}
-}
-
-func TestScenario_ITX_024_ConsentSessionDestroyedBeforeResume(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-024 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_ITX_025_ConsentNewLoginBeforeResume(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-025 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_ITX_030_UnknownPromptNameReturns501 is OOS — see catalog out_of_scope_reason.
@@ -297,11 +262,6 @@ func TestScenario_ITX_051_ResumeWithoutInteractionRecordRenders400(t *testing.T)
 	t.Skip("out-of-scope: ITX-051 (see catalog out_of_scope_reason)")
 }
 
-func TestScenario_ITX_052_LoginWithoutRememberYieldsPermanentCookie(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-052 (see catalog out_of_scope_reason)")
-}
-
 func TestScenario_ITX_053_LoginRememberTrueYieldsPermanentCookie(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: ITX-053 (see catalog out_of_scope_reason)")
@@ -321,12 +281,6 @@ func TestScenario_ITX_055_AccountSwitchRendersLogoutForm(t *testing.T) {
 func TestScenario_ITX_060_CustomFailWithPromptNoneRedirects(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: ITX-060 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_ITX_061_CustomInteractiveFailLoopsToNextPrompt is OOS — see catalog out_of_scope_reason.
-func TestScenario_ITX_061_CustomInteractiveFailLoopsToNextPrompt(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-061 (see catalog out_of_scope_reason)")
 }
 
 func TestScenario_ITX_062_ResumeAccessDeniedWithoutDescription(t *testing.T) {
@@ -431,15 +385,4 @@ func TestScenario_ITX_065_ErrorRedirectsRoundTripState(t *testing.T) {
 func TestScenario_ITX_070_RequestedCustomPromptRedirectsToInteraction(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: ITX-070 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_ITX_071_UnrequestablePromptInjectedByOP is OOS — see catalog out_of_scope_reason.
-func TestScenario_ITX_071_UnrequestablePromptInjectedByOP(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-071 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_ITX_072_UnsatisfiedUnrequestablePromptLoops(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ITX-072 (see catalog out_of_scope_reason)")
 }

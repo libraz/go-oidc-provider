@@ -100,14 +100,12 @@ rows:
     severity: P0
     spec: OIDC BCL §2.6, §2.7
     behaviour: |
-      When RP-initiated end_session is confirmed with full-logout
-      intent and the session has multiple authorized clients, the OP
-      fans out logout token POSTs to every visited client that
-      registered a `backchannel_logout_uri`. Each call carries the
-      per-client `sid` and the same `sub`, and per-client success and
-      failure outcomes are observable independently.
-    status: out-of-scope
-    out_of_scope_reason: "The grant model cannot recover a per-client SID, so BCL-008's per-client sid requirement is deliberately unsupported. Two-RP sub-only fan-out is covered by internal/backchannel."
+      When a session ends and the user has grants with several clients
+      that registered a `backchannel_logout_uri`, the OP POSTs a logout
+      token to each of them. Every token names its own client in `aud`
+      and carries the `sub` and no `sid`.
+    status: active
+    covered_by: internal/backchannel.TestCoordinator_TwoRPsReceiveSubOnlyTokens
 
   - id: BCL-009
     severity: P1

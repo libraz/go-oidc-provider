@@ -50,12 +50,6 @@ func TestScenario_RP_IAT_04_PolicyEnforcesValue(t *testing.T) {
 	t.Skip("out-of-scope: RP-IAT-04 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_RP_IAT_05_InvalidClientMetadataThrown is OOS — see catalog out_of_scope_reason.
-func TestScenario_RP_IAT_05_InvalidClientMetadataThrown(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RP-IAT-05 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_RP_IAT_06_PolicyMayRewriteRATPolicies is OOS — see catalog out_of_scope_reason.
 func TestScenario_RP_IAT_06_PolicyMayRewriteRATPolicies(t *testing.T) {
 	t.Parallel()
@@ -122,12 +116,6 @@ func TestScenario_RP_VAL_05_ValidationRunsOnSaveAndFind(t *testing.T) {
 	t.Skip("out-of-scope: RP-VAL-05 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_RP_ERR_01_InvalidClientMetadataMapped is OOS — see catalog out_of_scope_reason.
-func TestScenario_RP_ERR_01_InvalidClientMetadataMapped(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RP-ERR-01 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_RP_ERR_02_InvalidRedirectURIMapped is OOS — see catalog out_of_scope_reason.
 func TestScenario_RP_ERR_02_InvalidRedirectURIMapped(t *testing.T) {
 	t.Parallel()
@@ -138,12 +126,6 @@ func TestScenario_RP_ERR_02_InvalidRedirectURIMapped(t *testing.T) {
 func TestScenario_RP_ERR_03_UnexpectedExceptionToServerError(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: RP-ERR-03 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_RP_ERR_04_PropertiesMutationNotShared is OOS — see catalog out_of_scope_reason.
-func TestScenario_RP_ERR_04_PropertiesMutationNotShared(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RP-ERR-04 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_RP_LOG_01_AuditPayloadIncludesPolicyNames is OOS — see catalog out_of_scope_reason.

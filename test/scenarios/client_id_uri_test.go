@@ -23,48 +23,6 @@ func TestScenario_CIDU_01_PercentEncodeReservedChars(t *testing.T) {
 	t.Skip("out-of-scope: CIDU-01 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_CIDU_02_NoQueryStringAppended is OOS — see catalog
-// out_of_scope_reason.
-func TestScenario_CIDU_02_NoQueryStringAppended(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-02 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIDU_03_GetAcceptsEncodedPath is OOS — see catalog
-// out_of_scope_reason.
-func TestScenario_CIDU_03_GetAcceptsEncodedPath(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-03 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIDU_04_PutMatchesDecodedPathClientID is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_CIDU_04_PutMatchesDecodedPathClientID(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-04 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIDU_05_DeleteAcceptsEncodedPath is OOS — see catalog
-// out_of_scope_reason.
-func TestScenario_CIDU_05_DeleteAcceptsEncodedPath(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-05 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIDU_LC_01_FullLifecycleRoundTrip is OOS — see catalog
-// out_of_scope_reason.
-func TestScenario_CIDU_LC_01_FullLifecycleRoundTrip(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-LC-01 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CIDU_LC_02_RegeneratedURIObeysEncoding is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_CIDU_LC_02_RegeneratedURIObeysEncoding(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIDU-LC-02 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CIDU_LC_03_DistinguishCIDUFromCIMD is OOS — see catalog
 // out_of_scope_reason.
 func TestScenario_CIDU_LC_03_DistinguishCIDUFromCIMD(t *testing.T) {

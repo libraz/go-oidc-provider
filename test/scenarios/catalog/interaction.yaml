@@ -45,24 +45,21 @@ rows:
     severity: P0
     spec: OIDC Core §3.1.2.1
     behaviour: |
-      An unauthenticated user hitting
-      `/auth?response_type=code&scope=openid` MUST be 303 redirected
-      to the interaction URL. The rendered HTML form has
-      `action="{issuer}{interaction_url}"`, a hidden input
-      `prompt=login`, and a Sign-in label.
-    status: out-of-scope
-    out_of_scope_reason: "Vendor-specific HTML form rendering with hidden 'prompt=login' input and Sign-in label. v1.0's default Driver (interaction.JSONDriver) returns a JSON Prompt envelope ({type, data, inputs[], state_ref, csrf_token}); embedders ship their own SSR/HTML driver via op.WithUI(op.DriverUI{Driver: ...}). The 303-to-interaction-URL hop is observable and verified end-to-end by ITX-012 (RunCodeFlow); the upstream HTML form shape is not v1.0 wire."
+      The sign-in page of interaction.HTMLDriver is a form that POSTs to
+      its own URL with the hidden inputs `state_ref` and `csrf_token`,
+      the fields of the authenticator and a submit button.
+    status: active
+    covered_by: op/interaction.TestHTMLDriver_RenderGolden
 
   - id: ITX-011
     severity: P0
     spec: OWASP XSS guidance
     behaviour: |
-      Authorization request parameters echoed into the debug section
-      of the rendered interaction page MUST be HTML-escaped. For
-      example `state=<img src=x onerror=alert(1)>` MUST appear as
-      `&lt;img src=x ...&gt;` and never as raw markup.
-    status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP renders RP-supplied authorize parameters (state, login_hint, etc.) into a 'debug section' of the SSR interaction page; OWASP XSS guidance applies because the values are HTML-escaped. v1.0's default JSONDriver does not echo authorize parameters into the prompt envelope — the SPA reads its own URL/cookie state, and the orchestrator only stamps Prompt.Type / Inputs / StateRef / CSRFToken / Locale. Without an HTML echo surface there is nothing to XSS-escape; embedders that ship an SSR driver own escaping in their template layer."
+      A client name shown on a page of interaction.HTMLDriver MUST be
+      HTML-escaped: `<script>` in a registered client_name appears as
+      text and never as markup.
+    status: active
+    covered_by: op/interaction.TestHTMLDriver_ConsentClientNameEscaped
 
   - id: ITX-012
     severity: P0
@@ -88,31 +85,29 @@ rows:
     severity: P0
     spec: OIDC Core §3.1.2.1
     behaviour: |
-      An authenticated user with `prompt=consent` MUST be shown a
-      consent form whose hidden input is `prompt=consent` and whose
-      submit label reads Authorize.
-    status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP renders an HTML consent form with hidden 'prompt=consent' input and Authorize submit label. v1.0's default JSONDriver returns a JSON envelope {type: 'consent.scope', data: {Scopes: [...]}, inputs: [{name: approved_scopes, ...}], state_ref, csrf_token}; the wire-observable consent-completion path is bound by ITX-023 (RunCodeFlow drives consent approval and asserts the final RP redirect carries code+state). The upstream HTML form shape does not exist in v1.0."
+      The consent page of interaction.HTMLDriver names the client, lists
+      the requested scopes, and submits the approved ones in the hidden
+      input `approved_scopes`.
+    status: active
+    covered_by: op/interaction.TestHTMLDriver_RenderGolden
 
   - id: ITX-021
     severity: P0
-    spec: OIDC Core §15
+    spec: OIDC Core §3.1.2.6
     behaviour: |
-      If the underlying authentication session was destroyed between
-      consent render and POST, the OP MUST return 400 `text/html`
-      with a body matching `/session not found/`.
-    status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'session destroyed between consent render and POST' failure path that returns 400 text/html matching /session not found/. v1.0's interaction lifecycle does not expose a separate render-vs-POST authentication-session check — the session is established at terminateInteraction, not before consent POST. The /interaction record gone branch returns 404 (ITX-002 OOS); 'authentication session destroyed mid-flow' is an upstream render-then-revoke wire that v1.0 does not have."
+      If the session a consent page was shown for ends before the user
+      answers the page, the OP MUST NOT issue a code: the client
+      receives login_required.
+    status: active
 
   - id: ITX-022
     severity: P0
-    spec: OIDC Core §15 / RFC 9700
+    spec: OIDC Core §3.1.2.6 / RFC 9700
     behaviour: |
-      If the authentication session's `accountId` (principal) changed
-      between consent render and POST, the OP MUST return 400
-      `text/html` matching `/session principal changed/`.
-    status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP 'session principal changed between consent render and POST' surface returning /session principal changed/ HTML. v1.0 has no separate consent-render vs consent-POST principal-comparison step — the orchestrator does not load and re-validate the authentication session subject between those two interaction ticks. The principal-mismatch path that does exist (chooser-driven session switch) is wired through interaction.chooser PromptData and bound under chooser scenarios, not this upstream mid-flow check."
+      If another user signs in with the same browser between the consent
+      page and its answer, the OP MUST NOT issue a code: the client
+      receives login_required.
+    status: active
 
   - id: ITX-023
     severity: P0
@@ -126,23 +121,21 @@ rows:
     severity: P0
     spec: OIDC Core §15 / RFC 9700
     behaviour: |
-      After a valid consent POST, if the authentication session was
-      destroyed before resume executes, the OP MUST return 400
-      `text/html` matching
-      `/interaction session and authentication session mismatch/`.
-    status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP 'interaction session and authentication session mismatch' text/html error after consent POST when the auth session is destroyed before resume runs. v1.0 has no /auth/resume endpoint — terminateInteraction (internal/authorizeendpoint/interaction_terminal.go) runs in the same handler as the consent POST, applying the planned sessions.Establishment synchronously. There is no resume gap and no upstream 'mismatch' error string."
+      If the authentication session that served an interaction has ended
+      before the interaction completes, the completion MUST be refused
+      instead of issuing a code.
+    status: active
+    covered_by: internal/authorizeendpoint.TestRefreshCompletionSession_RequiresTheServingSession
 
   - id: ITX-025
     severity: P0
     spec: OIDC Core §15
     behaviour: |
-      After a valid consent POST, if a *new* login (different
-      session) happens before resume, the OP MUST return the same
-      `interaction session and authentication session mismatch`
-      error as ITX-024.
-    status: out-of-scope
-    out_of_scope_reason: "Same upstream resume-mismatch wire as ITX-024 but with a fresh login between consent POST and /auth/resume. v1.0 has no resume endpoint and runs terminateInteraction synchronously; a parallel new login cannot interleave between consent POST and code emission on the same handler. The 'mismatch' text is not part of v1.0's error catalog."
+      If the browser presents another session than the one that served
+      an interaction when it completes, for example after a new login,
+      the completion MUST be refused.
+    status: active
+    covered_by: internal/authorizeendpoint.TestRefreshCompletionSession_RequiresTheServingSession
 
   - id: ITX-030
     severity: P1
@@ -152,7 +145,7 @@ rows:
       is not registered (e.g. tampering), a GET against the
       interaction URL MUST return 501 Not Implemented.
     status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'persisted Interaction record with unknown prompt.name' failure mode mapped to 501 Not Implemented. v1.0's interaction record (internal/authorizeendpoint/interaction.go) carries the orchestrator's typed prompt envelope, not a string-named prompt taxonomy with embedder-registered names — there is no surface where an unknown prompt.name could be persisted because the orchestrator is the only writer and emits its closed set ({login, consent, mfa, chooser, captcha, ...}). Tampering with the persisted record would be a substore-level bug, not an unknown-name dispatch path; the safest closed default for cookie-bound records gone bad is 404 (covered by ITX-002 OOS rationale). The 501 wire shape this row asks for is upstream surface that v1.0 does not have."
+    out_of_scope_reason: "The OP alone writes the interaction record. The step in it is resolved against the configured login flow and op.WithInteractions, not against a prompt name a request could choose, so the public surface cannot store an unknown one. There is no 501 answer."
 
   - id: ITX-040
     severity: P0
@@ -187,13 +180,11 @@ rows:
 
   - id: ITX-052
     severity: P0
-    spec: OIDC Core §15
+    spec: OIDC Core §3.1.2.3
     behaviour: |
-      A newly established login result with no `remember` flag MUST
-      yield a permanent session cookie (the `expires` attribute is
-      set). `getSession()` MUST be non-`transient`.
-    status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'remember' flag on the login result that toggles permanent vs transient session cookie semantics. v1.0 has no 'remember' input — sessions.Manager.Establish always emits a __Host-oidc_session cookie with the configured TTL, and the embedder's interaction.Driver does not negotiate remember-me at the orchestrator boundary. Add-remember-flag would require a public Authenticator.RememberMe() extension which is not in v1.0's API."
+      The session cookie a sign-in sets carries a Max-Age, so that it
+      outlives the browser process. There is no setting per sign-in.
+    status: active
 
   - id: ITX-053
     severity: P0
@@ -202,7 +193,7 @@ rows:
       A login result with `remember: true` MUST yield the same
       permanent cookie behaviour as ITX-052.
     status: out-of-scope
-    out_of_scope_reason: "Same upstream 'remember: true' flag as ITX-052. v1.0 has no remember-me concept on the orchestrator wire; cookie expiry is determined by the configured session TTL, not a per-login boolean."
+    out_of_scope_reason: "There is no remember flag on a sign-in. Every sign-in sets the persistent cookie ITX-052 describes."
 
   - id: ITX-054
     severity: P0
@@ -212,7 +203,7 @@ rows:
       `_session` cookie (no `expires` attribute) and the session
       MUST be reported as `transient`.
     status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP 'remember: false' branch yielding a transient session cookie (no Expires) plus a getSession().transient flag. v1.0 has no remember-me input and no 'transient' session marker — sessions.Manager treats every Issue as a single shape, with cookie lifetime governed by the embedder's own cookie configuration."
+    out_of_scope_reason: "There is no remember flag on a sign-in, and no transient session. Every session cookie carries a Max-Age, which the OP keeps within the lifetime of the session."
 
   - id: ITX-055
     severity: P0
@@ -225,7 +216,7 @@ rows:
       After the user confirms with the XSRF secret, the next
       `/auth/resume` MUST succeed and 303 to the client.
     status: out-of-scope
-    out_of_scope_reason: An upstream reference OP auto-submitting logout form rendered at /session/end/confirm with an XSRF secret as the bridge between an account-switch login result and the next /auth/resume. v1.0 has no /session/end/confirm route (end_session is a single-shot POST guarded by __Host-oidc_logout_csrf — see end_session.yaml ES-016 OOS) and the account-switch path runs through interaction.chooser PromptData, not an HTML auto-submit form. The wire-observable account chooser is bound under chooser scenarios; the upstream auto-logout-form sequencing is not v1.0 wire.
+    out_of_scope_reason: "There is no auto-submitting logout form in a sign-in. Another account signs in beside the first one in the browser's account group, and the account chooser switches between them; a logout is its own request to end_session."
 
   - id: ITX-060
     severity: P1
@@ -235,17 +226,16 @@ rows:
       redirect carrying `error=<custom>`,
       `error_description=<custom>`, and `state`.
     status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'custom interaction failure with prompt=none → 303 carrying error=<custom>' extension contract. v1.0 has no embedder-hands-error-back API on the interaction surface — error redirects originate inside the orchestrator (the public op.Authenticator returns a typed error, the orchestrator translates it into a registered OAuth code). The closed set of error codes the orchestrator can produce is part of v1.0's catalog; embedders cannot inject arbitrary <custom> codes onto the redirect. The prompt=none branch's wire-observable shape (403 / login_required / consent_required) is bound by the prompt scenarios end-to-end; the upstream 'arbitrary embedder-supplied error code via interaction failure' wire is not v1.0."
+    out_of_scope_reason: "An interaction has no way to hand an error code of its own to the client. A login step can only end the attempt, and the OP chooses the code. Under prompt=none no step runs: the OP answers login_required, consent_required or interaction_required."
 
   - id: ITX-061
     severity: P1
     spec: extension API
     behaviour: |
-      A custom interactive failure MUST resume into another
-      interaction round-trip (e.g.
-      `validateInteraction('login', 'reason_foo')`).
-    status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'validateInteraction(name, reason)' resume-into-another-prompt API. v1.0 has no /auth/resume endpoint and no embedder-callable validateInteraction primitive — the orchestrator's own dispatchTick chain decides whether to re-prompt based on the typed Authenticator chain (covered by mfa scenarios for the multi-step case), not by an embedder-supplied 'resume into reason_foo' callback. The looping observable v1.0 does have (multi-step authenticator chain) is bound by mfa rows; the upstream 'failure-with-reason resumes into another interaction round' API is not v1.0 wire."
+      A step of op.WithInteractions that is not content with an answer
+      shows its prompt again, under a new state_ref, and the interaction
+      stays open.
+    status: active
 
   - id: ITX-062
     severity: P0
@@ -254,7 +244,7 @@ rows:
       A resume carrying `error: 'access_denied'` (no description)
       MUST 303 with `error=access_denied` and `state` preserved.
     status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP resume API where the embedder hands back {error: access_denied} (no description) through finishInteraction. v1.0 has no resume callback API — the wire-observable user-cancel path is DELETE on /oidc/interaction/{uid} which redirects with error=access_denied and a stable description ('user aborted the interaction'). ITX-040 covers that observable; the upstream 'resume carrying error without description' API does not exist in v1.0."
+    out_of_scope_reason: "An interaction has no way to hand an error code of its own to the client. A login step can only end the attempt, and the OP chooses the code. A user's abort answers access_denied with a fixed description, which ITX-040 binds."
 
   - id: ITX-063
     severity: P0
@@ -263,7 +253,7 @@ rows:
       A resume carrying both `error: 'access_denied'` and
       `error_description: '...'` MUST 303 with both fields set.
     status: out-of-scope
-    out_of_scope_reason: "Same upstream resume callback API as ITX-062 but with both error and error_description. v1.0 has no embedder-hands-error-back API — error redirects originate inside the orchestrator (DELETE -> access_denied + 'user aborted the interaction'; risk denial -> access_denied + 'risk policy denied the request'; etc.). The state-and-error-description round-trip property is bound by ITX-065."
+    out_of_scope_reason: "An interaction has no way to hand an error code of its own to the client. A login step can only end the attempt, and the OP chooses the code. A user's abort answers access_denied with a fixed description, which ITX-040 binds."
 
   - id: ITX-064
     severity: P1
@@ -273,7 +263,7 @@ rows:
       and round-trip the custom `error` and `error_description`
       verbatim.
     status: out-of-scope
-    out_of_scope_reason: "Same vendor-specific resume-callback API as ITX-062 / ITX-063 (both OOS): v1.0 has no embedder-hands-error-back API on the interaction surface, so 'resume carrying a custom (non-standard) error code that round-trips verbatim' has no v1.0 wire seam. Error redirects originate inside the orchestrator with codes from the closed catalog; arbitrary <custom> codes never reach the wire. ITX-065 binds the state round-trip property for the codes the OP does emit."
+    out_of_scope_reason: "An interaction has no way to hand an error code of its own to the client. A login step can only end the attempt, and the OP chooses the code. ITX-065 binds the state on the codes the OP does send."
 
   - id: ITX-065
     severity: P0
@@ -291,28 +281,26 @@ rows:
       is unresolved MUST 303 to the interaction redirect (e.g.
       `validateInteraction('custom', 'custom_prompt')`).
     status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'registered prompt=custom whose interaction is unresolved' wire. v1.0 does not expose a public prompt-registration extension API — the prompt taxonomy is the orchestrator's closed set ({login, consent, mfa, chooser, captcha, ...}) and the OIDC core 'prompt' parameter is parsed for {none, login, consent, select_account}, plus 'create' only when the login flow configures a registration step (see PCR rows). RP-supplied prompt=custom would be rejected as unsupported, not routed to an embedder-registered handler. The upstream extension hook this row asserts is not v1.0 surface."
+    out_of_scope_reason: "The prompt parameter accepts the values of OIDC Core and, with registration configured, `create`; any other value is refused with invalid_request. A step of the embedder's is added with op.WithInteractions, which a client cannot ask for by name (ITX-071)."
 
   - id: ITX-071
     severity: P1
     spec: extension API
     behaviour: |
-      When OP-side conditions trigger an "unrequestable" prompt that
-      the RP cannot ask for but the OP injects, the initial `/auth`
-      MUST 303 to the interaction (e.g.
-      `validateInteraction('unrequestable', 'un_foo')`).
-    status: out-of-scope
-    out_of_scope_reason: "Vendor-specific 'unrequestable prompt' extension category — an OP-injected prompt that the RP cannot ask for but the OP triggers itself based on policy. v1.0 has no 'unrequestable prompt' registration surface in interaction.Driver / op.Authenticator; OP-side conditions that need extra interaction (mfa challenge, risk-driven step-up, account-chooser disambiguation) are wired through typed Steps in the login flow (op.WithLoginFlow), and their wire-observable redirects to the SPA are bound by the mfa / chooser scenarios. The 'validateInteraction(unrequestable, un_foo)' API and the 303-to-interaction wire that follows are upstream surface; v1.0 routes the same observable through its typed chain."
+      A step registered with op.WithInteractions is shown although the
+      client did not ask for it and cannot name it: a plain request
+      leads to the interaction, and the step follows the sign-in and the
+      consent.
+    status: active
 
   - id: ITX-072
     severity: P0
     spec: extension API
     behaviour: |
-      An unsatisfied unrequestable prompt at resume time MUST 303
-      back to interaction. The loop continues until the prompt is
-      satisfied or an external abort intervenes.
-    status: out-of-scope
-    out_of_scope_reason: "An upstream reference OP resume-loop semantic: an unsatisfied unrequestable prompt at /auth/resume time triggers another 303 back to /interaction. v1.0 has no /auth/resume endpoint and no 'unrequestable' prompt registration API at the public boundary — the orchestrator's loop is internal to a single dispatchTick and re-prompts the SPA with a fresh JSON envelope, not a 303 to a separate resume route. The looping observable (multi-step authenticator chain) is covered by mfa scenarios and the chain.go internal tests; the upstream resume-redirect shape is not v1.0 wire."
+      An unsatisfied step of op.WithInteractions repeats until the user
+      satisfies it. A reload of the interaction shows the same step, and
+      only the accepted answer leads on to a code.
+    status: active
 
   - id: ITX-073
     severity: P0
@@ -327,8 +315,8 @@ rows:
       24 hours stamps a 1-hour lock; reaching 90 stamps a 24-hour
       lock; lock state is visible at the next Begin / Continue
       regardless of which factor drives it.
-    status: out-of-scope
-    out_of_scope_reason: "Cross-factor lockout binds against the AuthnLockoutStore substore (op/store/lockout.go), which the orchestrator consults inside a Begin/Continue dispatch tick. Exercising the cross-factor pivot from the public surface requires a multi-authenticator fixture (TOTP factor + email-OTP factor + passkey, all wired into one op.WithLoginFlow, plus the SPA driver to enumerate ChallengeKinds and Continue against each in turn) that the scenariokit harness does not host. The window-rollover / 1h-then-24h thresholds are pinned by internal/authn/lockout package tests (lockout_test.go, cross_factor_test.go); op/storeadapter/sql implements the substore against a version-CAS record (op/storeadapter/sql/lockout.go) exercised by its own contract suite (mfa_contract_test.go, contract_mysql_test.go), and op/storeadapter/redis does not implement AuthnLockoutStore at all. Re-opening for v1.0 would require a new public 'multi-factor failure replay' helper in scenariokit; not on the v1.0 roadmap."
+    status: active
+    covered_by: internal/authn/lockout.TestCrossFactorPivotTriggersLockout
 
   - id: ITX-074
     severity: P1

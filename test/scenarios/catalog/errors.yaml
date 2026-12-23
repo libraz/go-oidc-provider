@@ -89,13 +89,12 @@ rows:
 
   - id: ERR-022
     severity: P1
-    spec: CORS cross-link
+    spec: RFC 6750 §3 / Fetch Standard, CORS protocol
     behaviour: |
-      When CORS is open, Access-Control-Expose-Headers:
-      WWW-Authenticate MUST be set so the browser exposes the
-      header to JavaScript.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not emit Access-Control-Expose-Headers: WWW-Authenticate. Bearer challenge endpoints (/userinfo, /token/introspection, /token/revocation) are CORS-gated by the static op.WithCORSOrigins allowlist (covered by COR-050/051/052), but the OP's response writer never adds Access-Control-Expose-Headers — browser JS calling those endpoints from an allowlisted origin reads the response body but cannot read WWW-Authenticate. Adding the expose-headers stamp is a small enhancement that has not been requested by the FAPI 2.0 OFCS reference deployments, so it is deferred; embedders that need browser-visible challenges proxy through their own gateway (which can layer the header) or read 401 + invalid_token from the JSON envelope instead. ERR-020 covers the WWW-Authenticate emission itself."
+      A refusal with a WWW-Authenticate challenge, answered to an origin
+      the OP allows, MUST name WWW-Authenticate in Access-Control-
+      Expose-Headers, so that a script can read the challenge.
+    status: active
 
   - id: ERR-030
     severity: P1

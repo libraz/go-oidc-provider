@@ -365,17 +365,6 @@ func TestScenario_CG_008_ClientOptInExecutesHandler(t *testing.T) {
 	}
 }
 
-// TestScenario_CG_009_HandlerReceivesClientEntityOnly is OOS — the
-// "ctx.oidc.entities" model the row presupposes is a vendor-specific
-// shape (the upstream JS reference OP) the library does not adopt.
-// CustomGrantRequest already projects only the data the handler
-// needs (Client + Subject + Form + DPoP/MTLS) — no ambient entity
-// graph exists to leak.
-func TestScenario_CG_009_HandlerReceivesClientEntityOnly(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CG-009 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CG_010_HandlerRefreshTokenWiredToLineage confirms that a
 // custom grant whose handler sets CustomGrantResponse.IssueRefreshToken
 // causes the OP to mint and persist an OP-owned refresh token (the

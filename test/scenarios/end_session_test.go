@@ -151,12 +151,6 @@ func readESBody(t *testing.T, resp *http.Response) string {
 	return string(b)
 }
 
-// TestScenario_ES_001_ConfirmationFormRenderedOnGetWithoutSession is OOS — see catalog out_of_scope_reason.
-func TestScenario_ES_001_ConfirmationFormRenderedOnGetWithoutSession(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ES-001 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_ES_002_ConfirmationFormRenderedOnPostWithoutSession is OOS — see catalog out_of_scope_reason.
 func TestScenario_ES_002_ConfirmationFormRenderedOnPostWithoutSession(t *testing.T) {
 	t.Parallel()
@@ -424,12 +418,6 @@ func TestScenario_ES_011_StatePassthroughOnRequest(t *testing.T) {
 	}
 }
 
-// TestScenario_ES_012_DefaultPostLogoutRedirect is OOS — see catalog out_of_scope_reason.
-func TestScenario_ES_012_DefaultPostLogoutRedirect(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ES-012 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_ES_013_UnverifiedPostLogoutRedirectURIDropped is OOS —
 // see catalog out_of_scope_reason.
 func TestScenario_ES_013_UnverifiedPostLogoutRedirectURIDropped(t *testing.T) {
@@ -547,31 +535,10 @@ func TestScenario_ES_017_IDTokenHintSignatureInvalidRejected(t *testing.T) {
 	}
 }
 
-// TestScenario_ES_018_ConfirmWithoutStateRejected is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_ES_018_ConfirmWithoutStateRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ES-018 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_ES_019_ConfirmXSRFMismatchRejected is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_ES_019_ConfirmXSRFMismatchRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ES-019 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_ES_020_ConfirmEntitiesPopulated is OOS — see catalog out_of_scope_reason.
 func TestScenario_ES_020_ConfirmEntitiesPopulated(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: ES-020 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_ES_021_FullSessionDestroyAndGrantRevocation is OOS —
-// see catalog out_of_scope_reason.
-func TestScenario_ES_021_FullSessionDestroyAndGrantRevocation(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: ES-021 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_ES_022_PerClientLogoutWithRedirect is OOS — see

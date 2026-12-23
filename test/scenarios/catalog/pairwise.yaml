@@ -202,10 +202,10 @@ rows:
     severity: P1
     spec: OIDC Core §8.1
     behaviour: |
-      The sector identifier is derived from the URL host
-      (lowercased); port and path are discarded.
-    status: out-of-scope
-    out_of_scope_reason: The sector_identifier_uri fetch wire path is exhaustively covered at the resolver-internal level by internal/sector/resolver_test.go (status / JSON shape / subset / cache / SSRF / redirect / hash) and at the registration validator wrapper level by internal/registrationendpoint/sector_identifier_test.go. The wire-flow scenario binding additionally requires the OP-level http.Client used by the resolver to trust an httptest TLS certificate; the op surface does not expose a WithSectorHTTPClient option (the symmetric WithBackchannelLogout Transport field exists for BCL because BCL pushes outbound to the RP, while sector_identifier_uri is pulled from the RP, and adding the option for tests alone would constitute a test-only public-API leak). PW-20 (the URL-parse https-only check) binds at the wire level because it short-circuits before any HTTP I/O. When the OP grows a public sector-resolver injection point — most likely as a side effect of an embedder asking for it — these rows should flip back to pending and bind alongside the new option.
+      The sector identifier is the host of the sector_identifier_uri.
+      Its case, and the port and path of the URI, do not change the sub;
+      another host does.
+    status: active
 
   - id: PW-30
     severity: P0

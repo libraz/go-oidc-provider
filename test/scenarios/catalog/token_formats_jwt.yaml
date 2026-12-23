@@ -28,12 +28,11 @@ rows:
 
   - id: TFJ-002
     severity: P1
-    spec: RFC 9068 §4 / OIDC Core §10
+    spec: RFC 9068 §2.1
     behaviour: |
-      When accessTokenFormat=jwt is selected without a jwt block, the
-      OP defaults to alg=RS256 and selects a kid from its own keystore.
-    status: out-of-scope
-    out_of_scope_reason: The OP issues access tokens in one algorithm for the whole instance (ES256 by default, RS256 via op.WithSigningAlgorithm); per-resource signing alg pinning (PS256/RS256/ES512) is not on the surface
+      Without a signing option, a JWT access token is signed with ES256
+      and its kid names an ES256 key published at /jwks.
+    status: active
 
   - id: TFJ-003
     severity: P2
@@ -110,7 +109,7 @@ rows:
       encrypt:dir/A128GCM) emits a JWE with alg=dir, enc=A128GCM,
       typ=at+jwt, an iss claim, aud=foo, and no kid header.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-011
     severity: P1
@@ -120,7 +119,7 @@ rows:
       KeyObject handle and emits the same envelope as the raw-secret
       case.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-012
     severity: P2
@@ -129,7 +128,7 @@ rows:
       The dir/A128GCM encryption configuration accepts a WebCrypto AES
       key and emits the same envelope as the raw-secret case.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-013
     severity: P2
@@ -138,7 +137,7 @@ rows:
       A pure-encrypted JWT pinned to kid="feb-2020" emits a JWE whose
       header kid matches the configured value.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-014
     severity: P0
@@ -148,7 +147,7 @@ rows:
       JWE wrapping a JWS; the outer header carries alg=ECDH-ES,
       enc=A128GCM, cty=at+jwt, an iss claim, aud=foo, and no kid.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-015
     severity: P2
@@ -167,7 +166,7 @@ rows:
       block emits a nested envelope whose cty=at+jwt and whose inner
       JWS uses an alg drawn from the issuer keystore default.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-017
     severity: P0
@@ -211,12 +210,10 @@ rows:
     severity: P0
     spec: OIDC Core §10
     behaviour: |
-      Selecting an asymmetric sign alg (e.g. ES512) for which the
-      provider keystore has no matching key is rejected at save time
-      with "resolved Resource Server jwt configuration has no
-      corresponding key in the provider's keystore".
-    status: out-of-scope
-    out_of_scope_reason: The OP issues access tokens in one algorithm for the whole instance (ES256 by default, RS256 via op.WithSigningAlgorithm); per-resource signing alg pinning (PS256/RS256/ES512) is not on the surface
+      A signing algorithm without a matching key in the keyset is
+      rejected when the provider is built.
+    status: active
+    covered_by: op.TestWithSigningAlgorithm
 
   - id: TFJ-022
     severity: P0
@@ -226,7 +223,7 @@ rows:
       rejected at save time with "jwt.encrypt.key Resource Server
       configuration must be a secret (symmetric) or a public key".
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-023
     severity: P0
@@ -236,7 +233,7 @@ rows:
       block is rejected at save time with "missing jwt.sign Resource
       Server configuration"; nested JWTs require an inner signature.
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-024
     severity: P1
@@ -245,7 +242,7 @@ rows:
       Removing alg from the encrypt block is rejected at save time
       with "missing jwt.encrypt.alg Resource Server configuration".
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-025
     severity: P1
@@ -254,7 +251,7 @@ rows:
       Removing enc from the encrypt block is rejected at save time
       with "missing jwt.encrypt.enc Resource Server configuration".
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-026
     severity: P1
@@ -263,7 +260,7 @@ rows:
       Removing key from the encrypt block is rejected at save time
       with "missing jwt.encrypt.key Resource Server configuration".
     status: out-of-scope
-    out_of_scope_reason: JWE / encrypted / nested JWT access tokens are out of scope for v1.0 (encryption feature OOS; see encryption.yaml)
+    out_of_scope_reason: "The OP does not encrypt access tokens. ID Tokens, UserInfo, introspection and authorization responses can be encrypted (encryption.yaml)."
 
   - id: TFJ-027
     severity: P1
@@ -291,11 +288,10 @@ rows:
     severity: P0
     spec: OIDC Core §8.1
     behaviour: |
-      For a pairwise client, the JWT access token sub claim is the
-      pairwise subject identifier (not the raw account id); all other
-      payload fields match the standard non-pairwise case.
-    status: out-of-scope
-    out_of_scope_reason: Pairwise subject identifiers are not implemented (PairwiseEnabled=false placeholder); JWT AT sub is always the raw account id
+      For a pairwise client, the sub claim of a JWT access token is the
+      pairwise subject identifier the ID token carries, not the raw
+      account id.
+    status: active
 
   - id: TFJ-030
     severity: P0
@@ -347,5 +343,5 @@ rows:
       consulted. This blocks the typ-confusion variant of RFC 8725
       where an ID token signed with the same key is presented as an
       access token.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0's typ pin runs in internal/tokens.Verify against the protected header and emits ErrAccessTokenTypeMismatch; the public surface does not expose a 'verify access token' helper at /op or /op/testkit, so the rejection is not observable from the black-box scenario boundary. Behaviour is pinned by TestVerify_RejectsIDTokenTypAtAccessTokenSlot and TestVerify_RejectsMissingTypHeader in internal/tokens/verify_test.go. Outbound issuance shape (typ=at+jwt header on minted access tokens) is covered by the active TFJ-028 / TFJ-030 rows."
+    status: active
+    covered_by: internal/tokens.TestVerify_RejectsIDTokenTypAtAccessTokenSlot

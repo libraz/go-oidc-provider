@@ -446,14 +446,6 @@ func TestScenario_DEV_007B_DeviceAuthRejectsDuplicateScope(t *testing.T) {
 	expectError(t, body, "invalid_request")
 }
 
-// TestScenario_DEV_008_DeviceCodePersistedWithStrippedParams is OOS —
-// the 'strip authorization-endpoint params' assertion is vendor-
-// specific. See catalog out_of_scope_reason.
-func TestScenario_DEV_008_DeviceCodePersistedWithStrippedParams(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-008 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DEV_009_DeviceAuthBypassesPARRequirement is OOS — no
 // per-client PAR gate on /device_authorization in v1.0. See catalog
 // out_of_scope_reason.
@@ -495,20 +487,6 @@ func TestScenario_DEV_011_DeviceAuthSuccessResolvesEntities(t *testing.T) {
 // ---------------------------------------------------------------------
 // device_code grant at /token
 // ---------------------------------------------------------------------
-
-// TestScenario_DEV_020_DeviceCodeGrantNonConformIDTokenClaims is OOS —
-// no conformIdTokenClaims knob in v1.0. See catalog out_of_scope_reason.
-func TestScenario_DEV_020_DeviceCodeGrantNonConformIDTokenClaims(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-020 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DEV_021_DeviceCodeGrantConformIDTokenClaims is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_DEV_021_DeviceCodeGrantConformIDTokenClaims(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-021 (see catalog out_of_scope_reason)")
-}
 
 // TestScenario_DEV_022_DeviceCodeGrantWithoutOfflineAccess is OOS — no
 // gty stamp in v1.0. See catalog out_of_scope_reason.
@@ -849,24 +827,6 @@ func TestScenario_DEV_064_PostDeviceMissingUserCodeReRenders(t *testing.T) {
 	t.Skip("out-of-scope: DEV-064 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_DEV_065_PostDeviceUnknownCodeReRenders is OOS — see catalog out_of_scope_reason.
-func TestScenario_DEV_065_PostDeviceUnknownCodeReRenders(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-065 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DEV_066_PostDeviceExpiredCodeReRenders is OOS — see catalog out_of_scope_reason.
-func TestScenario_DEV_066_PostDeviceExpiredCodeReRenders(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-066 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DEV_067_PostDeviceAlreadyUsedCodeReRenders is OOS — see catalog out_of_scope_reason.
-func TestScenario_DEV_067_PostDeviceAlreadyUsedCodeReRenders(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-067 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DEV_068_PostDeviceInvalidClientEmitsAudit is OOS — see catalog out_of_scope_reason.
 func TestScenario_DEV_068_PostDeviceInvalidClientEmitsAudit(t *testing.T) {
 	t.Parallel()
@@ -883,18 +843,6 @@ func TestScenario_DEV_069_PostDeviceMissingCSRFStateEmitsAudit(t *testing.T) {
 func TestScenario_DEV_070_PostDeviceCSRFTokenMismatchEmitsAudit(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: DEV-070 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DEV_071_PostDeviceAbortPersistsAccessDenied is OOS — see catalog out_of_scope_reason.
-func TestScenario_DEV_071_PostDeviceAbortPersistsAccessDenied(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-071 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DEV_072_PostDeviceConfirmAssignsAccountAndAuthTime is OOS — see catalog out_of_scope_reason.
-func TestScenario_DEV_072_PostDeviceConfirmAssignsAccountAndAuthTime(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DEV-072 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DEV_073_PostDeviceConfirmPersistsSidViaClient is OOS — see catalog out_of_scope_reason.

@@ -379,12 +379,6 @@ func TestScenario_JWKS_016_AlgFieldIsRegisteredJWA(t *testing.T) {
 	}
 }
 
-// TestScenario_JWKS_020_EncryptionKeysPublishedWhenFeatureOn is OOS — see catalog out_of_scope_reason.
-func TestScenario_JWKS_020_EncryptionKeysPublishedWhenFeatureOn(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: JWKS-020 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_JWKS_021_SigningKeyMayOmitUseAndAlg pins the OP's
 // per-purpose signing-key wire shape. RFC 7517 §4.2 / §4.4 make `use`
 // and `alg` OPTIONAL — a key MAY be published without either — but

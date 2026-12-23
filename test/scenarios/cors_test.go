@@ -146,12 +146,6 @@ func TestScenario_COR_011_TokenCORSGatedByClientPolicy(t *testing.T) {
 	t.Skip("out-of-scope: COR-011 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_COR_012_TokenEarlyErrorCarriesCORSHeaders is OOS — see catalog out_of_scope_reason.
-func TestScenario_COR_012_TokenEarlyErrorCarriesCORSHeaders(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: COR-012 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_COR_013_RevocationCORSGatedByClientPolicy verifies that
 // the /revoke endpoint exposes the same Strict-CORS shape as /token: an
 // allowlisted Origin gets a 204 preflight and an Access-Control-Allow-Origin

@@ -18,15 +18,13 @@ description: |
 rows:
   - id: SES-001
     severity: P0
-    spec: OIDC Core §3.1.2.3 / RFC 7519 §4.1.4
+    spec: OIDC Core §3.1.2.3
     behaviour: |
-      When an authorization request arrives while the persisted session
-      has `exp < now` and no clock tolerance is configured, the OP MUST
-      NOT reuse the session. The request is treated as unauthenticated,
-      an interaction redirect is returned with reason `login` /
-      `no_session`, and a fresh session id is issued (rotation).
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does implement session expiration semantically (internal/sessions/manager.go: Resolve returns ErrCurrentSessionExpired; internal/authorizeendpoint/authorize.go clears the cookie and falls through to the no-session interaction path), but the wire output does not carry a 'reason' query/JSON field at all — the row's vendor-specific `login` / `no_session` reason vocabulary has no v1.0 wire seam to assert against. The remaining wire-observable consequence (cookie cleared via Set-Cookie max-age=0; subsequent /authorize redirects to /oidc/interaction/{uid} for a fresh login) duplicates the no-cookie path that every active code-flow scenario already exercises end-to-end. Constructing a stale-but-decodable session cookie also requires capturing the encrypted blob from a prior interaction, which the scenariokit harness intentionally hides; binding this row would require a new helper to surface it."
+      An authorization request whose session has expired MUST NOT reuse
+      it: the user is sent to an interaction, signs in again, and the
+      new session has another id. Before the expiry the same request is
+      answered without one.
+    status: active
 
   - id: SES-002
     severity: P1

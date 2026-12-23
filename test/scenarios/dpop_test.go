@@ -508,21 +508,6 @@ func TestScenario_DPOP_001_DiscoveryAdvertisesDPoPSigningAlgs(t *testing.T) {
 	}
 }
 
-// TestScenario_DPOP_002_AccessTokenRejectsDualBinding is out-of-scope
-// for v1.0. The catalog row asserts that constructing an access token
-// with both jkt and x5t#S256 thumbprints fails at construction time;
-// v1.0's internal/tokens.AccessTokenClaims.Confirmation map admits
-// any keys the issuer code populates and never carries both
-// simultaneously because the token-endpoint dispatch reads exactly one
-// channel (DPoP proof OR client cert) per redemption. The hypothetical
-// "dual binding" is therefore unreachable on the public surface — there
-// is no caller-facing API that opts both bindings on at once. Out-of-
-// scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_002_AccessTokenRejectsDualBinding(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-002 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DPOP_006_BearerSchemeWithDPoPHeaderRejected is out-of-
 // scope. The catalog requires 400 invalid_request when a DPoP header
 // is paired with Authorization: Bearer. v1.0's userinfo handler
@@ -564,53 +549,6 @@ func TestScenario_DPOP_007_ProofTypMustBeDpopJwt(t *testing.T) {
 	resp := f.postToken(t, form, proof)
 	defer func() { _ = resp.Body.Close() }()
 	expectTokenErrorDetail(t, resp, "invalid_request", "DPoP proof malformed")
-}
-
-// TestScenario_DPOP_008_ProofAlgWhitelistEnforced is out-of-scope. The
-// catalog row tests the alg allow-list (none / HS* / unknown) at the
-// wire. v1.0's allow-list is closed at parse time before signature
-// verification (see internal/dpop/proof.go), but driving "alg=none"
-// or "alg=HS256" through go-jose's signer requires forging the header
-// bytes manually because the library refuses to issue those
-// signatures. The defensive coverage already exists in
-// internal/dpop/proof_test.go (white-box) and the upstream-style
-// "401 invalid_dpop_proof" wire code is upstream residue (v1.0 emits 400
-// invalid_request). Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_008_ProofAlgWhitelistEnforced(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-008 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_009_ProofJwkHeaderMustBeObject is out-of-scope.
-// Catalog text mandates an upstream-specific error_description ("jwk
-// header parameter must be a JSON object") and 401 invalid_dpop_proof.
-// v1.0 collapses every malformed-jwk failure onto 400 invalid_request
-// "DPoP proof malformed". The structural rule (jwk MUST be a JSON
-// object) is enforced; the wire shape just differs. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_009_ProofJwkHeaderMustBeObject(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-009 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_010_ProofJwkMustBePublic is out-of-scope. Same
-// rationale as DPOP-009: the rule (jwk MUST be public) is enforced
-// inside internal/dpop/proof.go (`!jwk.IsPublic()`), but the wire
-// shape diverges from the catalog's upstream-quoted code/description.
-// Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_010_ProofJwkMustBePublic(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-010 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_011_ProofJwkRejectsSymmetricKey is out-of-scope.
-// Same rationale as DPOP-009 / DPOP-010: oct-kty rejection is
-// enforced in internal/dpop/proof.go (`assertSupportedKeyType`),
-// but the catalog text wants the upstream OP's exact wire string. Out-of-scope
-// per scripts/scenario.sh flip.
-func TestScenario_DPOP_011_ProofJwkRejectsSymmetricKey(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-011 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DPOP_012_ProofRequiresJtiClaim verifies RFC 9449 §4.2:
@@ -924,62 +862,6 @@ func TestScenario_DPOP_022_MalformedHeaderAtTokenRejected(t *testing.T) {
 	resp := f.postToken(t, form, "not.a.jwt")
 	defer func() { _ = resp.Body.Close() }()
 	expectTokenErrorDetail(t, resp, "invalid_request", "DPoP proof malformed")
-}
-
-// TestScenario_DPOP_023_InvalidNonceAtUserinfoChallenge is out-of-
-// scope. The catalog row asserts a 401 use_dpop_nonce challenge at
-// /userinfo when the proof carries a nonce the server does not
-// recognise, plus a fresh DPoP-Nonce response header. v1.0 honours
-// this on the wire (see internal/userinfo/handler.go
-// `respondUseDPoPNonce`), but the catalog also pins an upstream-style
-// "invalid nonce in DPoP proof" error_description; v1.0 emits a
-// generic message keyed off the use_dpop_nonce code. The observable
-// use_dpop_nonce + DPoP-Nonce header behaviour stays covered by the
-// verifier white-box tests in internal/dpop/verify_nonce_test.go.
-// Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_023_InvalidNonceAtUserinfoChallenge(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-023 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_024_InvalidNonceAtTokenChallenge is out-of-scope.
-// Same rationale as DPOP-023: v1.0 emits the use_dpop_nonce challenge
-// at /token (see internal/tokenendpoint/dpop.go `writeUseDPoPNonce`),
-// but the catalog requires an upstream-specific description string.
-// Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_024_InvalidNonceAtTokenChallenge(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-024 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_025_RequiredNonceAtPAR is out-of-scope. The
-// catalog row asserts that a "nonce-required policy" rejects a
-// nonce-less /par submission with 400 use_dpop_nonce + an upstream
-// description. v1.0's nonce-required policy is gated on a configured
-// [op.DPoPNonceSource]: when one is wired the verifier rejects
-// nonce-less proofs (covered by internal/parendpoint white-box tests).
-// The catalog row's exact "nonce is required in the DPoP proof"
-// wording is upstream residue. Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_025_RequiredNonceAtPAR(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-025 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_026_RequiredNonceAtUserinfo is out-of-scope. Same
-// rationale as DPOP-025: nonce-required behaviour is implemented but
-// the catalog requires the upstream OP's specific description. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_026_RequiredNonceAtUserinfo(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-026 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_027_RequiredNonceAtToken is out-of-scope. Same
-// rationale as DPOP-025 / DPOP-026. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_027_RequiredNonceAtToken(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-027 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DPOP_028_FreshNonceNotRotated verifies RFC 9449 §8:

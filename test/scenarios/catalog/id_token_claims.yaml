@@ -111,11 +111,11 @@ rows:
     severity: P0
     spec: OIDC Core §5.4
     behaviour: |
-      In conform=false (legacy) mode, scope-derived claims are
-      embedded in the id_token even when an access_token is also
-      issued.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 has no conformIdTokenClaims toggle. There is no public option on the op package, no internal flag, and no per-client metadata field that switches the id_token composition into a 'legacy/conform=false' shape that embeds scope-derived claims when an access_token is also issued. The OP fixes the conform=true behaviour (scope-derived claims live on /userinfo when an AT is minted)."
+      With op.WithIDTokenScopeClaims naming a scope, the ID token
+      carries the claims of that granted scope although an access_token
+      is issued with it.
+    status: active
+    covered_by: internal/tokenendpoint.TestIDTokenScopeClaims
 
   - id: IDT-13
     severity: P0

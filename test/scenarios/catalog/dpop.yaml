@@ -41,11 +41,12 @@ rows:
     severity: P0
     spec: RFC 9449 §6 / RFC 8705 §3
     behaviour: |
-      An access token cannot carry two proof-of-possession bindings at
-      once; setting both jkt and x5t#S256 thumbprints on a single AT
-      MUST fail with a construction error.
-    status: out-of-scope
-    out_of_scope_reason: "Dual jkt+x5t#S256 binding unreachable on v1.0 public surface; token construction reads exactly one channel per redemption."
+      An access token may carry both proof-of-possession bindings,
+      `cnf.jkt` and `cnf.x5t#S256`. Such a token is served only with
+      both proofs: a request without the client certificate or without
+      the DPoP proof is answered 401.
+    status: active
+    covered_by: internal/userinfo.TestUserInfo_DualBinding
 
   - id: DPOP-003
     severity: P0
@@ -98,43 +99,37 @@ rows:
     severity: P0
     spec: RFC 9449 §4.2
     behaviour: |
-      The proof JWT alg header MUST be one of the configured
-      asymmetric algs. Values of none, symmetric algs (HS*),
-      unsupported algs, missing alg, or non-string alg are rejected
-      with 401 invalid_dpop_proof.
-    status: out-of-scope
-    out_of_scope_reason: Driving alg=none / alg=HS256 requires forging JOSE header bytes (go-jose refuses to issue them). Defensive coverage exists in internal/dpop/proof_test.go; catalog wire code is non-spec residue.
+      The alg header of the proof JWT MUST name one of the supported
+      asymmetric algorithms. The value none, a symmetric algorithm
+      (HS*), an unknown one, a missing one and a value that is not a
+      string are rejected at /token with 400 invalid_request.
+    status: active
 
   - id: DPOP-009
     severity: P0
     spec: RFC 9449 §4.2
     behaviour: |
-      The proof JWT jwk header MUST be a JSON object. Missing,
-      empty, or non-object jwk values (string, number, boolean, null,
-      array) are rejected with 401 invalid_dpop_proof "jwk header
-      parameter must be a JSON object".
-    status: out-of-scope
-    out_of_scope_reason: "Catalog error_description is non-spec residue. Rule (jwk MUST be JSON object) is enforced by internal/dpop/proof.go; v1.0 collapses to 400 invalid_request 'DPoP proof malformed'."
+      The jwk header of the proof JWT MUST be a JSON object that holds a
+      key. A missing, empty or non-object jwk (string, number, boolean,
+      null, array) is rejected at /token with 400 invalid_request.
+    status: active
 
   - id: DPOP-010
     severity: P0
     spec: RFC 9449 §4.2 / RFC 7517 §1
     behaviour: |
-      The proof JWT jwk header MUST publish only public key material.
-      Any private key parameters in the jwk are rejected with 401
-      invalid_dpop_proof "jwk header parameter must be a public key".
-    status: out-of-scope
-    out_of_scope_reason: Catalog error_description is non-spec residue. Rule (jwk MUST be public) is enforced by internal/dpop/proof.go !jwk.IsPublic(); wire shape diverges.
+      The jwk header of the proof JWT MUST hold only public key
+      material. A jwk with private key parameters is rejected at /token
+      with 400 invalid_request.
+    status: active
 
   - id: DPOP-011
     severity: P0
     spec: RFC 9449 §4.2
     behaviour: |
-      The proof JWT jwk header MUST NOT carry a symmetric key. An
-      oct kty is rejected with 401 invalid_dpop_proof "jwk header
-      parameter must be a public key".
-    status: out-of-scope
-    out_of_scope_reason: Catalog error_description is non-spec residue. Rule (oct kty rejected) is enforced by internal/dpop/proof.go assertSupportedKeyType; wire shape diverges.
+      The jwk header of the proof JWT MUST NOT hold a symmetric key. A
+      jwk with kty oct is rejected at /token with 400 invalid_request.
+    status: active
 
   - id: DPOP-012
     severity: P0
@@ -245,51 +240,48 @@ rows:
     severity: P0
     spec: RFC 9449 §8 / §9
     behaviour: |
-      A proof carrying a nonce the server does not recognise at
-      /userinfo is answered with 401 use_dpop_nonce "invalid nonce in
-      DPoP proof" and a fresh DPoP-Nonce response header.
-    status: out-of-scope
-    out_of_scope_reason: "Catalog error_description 'invalid nonce in DPoP proof' is non-spec residue. v1.0 emits the use_dpop_nonce challenge with a generic description (internal/userinfo/handler.go respondUseDPoPNonce). Behaviour covered by internal/dpop/verify_nonce_test.go."
+      With a nonce source configured, a proof carrying a nonce the
+      server does not recognise at /userinfo is answered with 401
+      use_dpop_nonce and a `DPoP-Nonce` response header that carries a
+      nonce the server accepts.
+    status: active
 
   - id: DPOP-024
     severity: P0
     spec: RFC 9449 §8 / §9
     behaviour: |
-      A proof carrying a nonce the server does not recognise at
-      /token is answered with 400 use_dpop_nonce "invalid nonce in
-      DPoP proof" and a fresh DPoP-Nonce response header.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DPOP-023: v1.0 emits use_dpop_nonce at /token (internal/tokenendpoint/dpop.go writeUseDPoPNonce) but description is generic. Wire code matches; description is non-spec residue."
+      With a nonce source configured, a proof carrying a nonce the
+      server does not recognise at /token is answered with 400
+      use_dpop_nonce and a `DPoP-Nonce` response header that carries a
+      nonce the server accepts.
+    status: active
 
   - id: DPOP-025
     severity: P0
     spec: RFC 9449 §8 / RFC 9126
     behaviour: |
-      When the nonce-required policy is active, a proof omitting the
-      nonce at PAR is answered with 400 use_dpop_nonce "nonce is
-      required in the DPoP proof" and a DPoP-Nonce response header.
-    status: out-of-scope
-    out_of_scope_reason: "Catalog error_description 'nonce is required in the DPoP proof' is non-spec residue. nonce-required policy is implemented (DPoPNonceSource gates verifier) but description differs. Behaviour covered by parendpoint white-box tests."
+      With a nonce source configured, a proof without a nonce at /par is
+      answered with 400 use_dpop_nonce and a `DPoP-Nonce` response
+      header that carries a nonce the server accepts.
+    status: active
 
   - id: DPOP-026
     severity: P0
     spec: RFC 9449 §8
     behaviour: |
-      When the nonce-required policy is active, a proof omitting the
-      nonce at /userinfo is answered with 401 use_dpop_nonce "nonce is
-      required in the DPoP proof" and a DPoP-Nonce response header.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DPOP-025: nonce-required at /userinfo is implemented; description is non-spec residue. Behaviour covered by userinfo white-box tests."
+      With a nonce source configured, a proof without a nonce at
+      /userinfo is answered with 401 use_dpop_nonce and a `DPoP-Nonce`
+      response header that carries a nonce the server accepts.
+    status: active
 
   - id: DPOP-027
     severity: P0
     spec: RFC 9449 §8
     behaviour: |
-      When the nonce-required policy is active, a proof omitting the
-      nonce at /token is answered with 400 use_dpop_nonce "nonce is
-      required in the DPoP proof" and a DPoP-Nonce response header.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DPOP-025/026: nonce-required at /token is implemented; description is non-spec residue. Behaviour covered by tokenendpoint white-box tests."
+      With a nonce source configured, a proof without a nonce at /token
+      is answered with 400 use_dpop_nonce and a `DPoP-Nonce` response
+      header that carries a nonce the server accepts.
+    status: active
 
   - id: DPOP-028
     severity: P1

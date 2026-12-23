@@ -104,18 +104,18 @@ rows:
     severity: P0
     spec: RFC 9701 §4
     behaviour: |
-      A client that mandates encrypted introspection responses but
-      requests without the JWT Accept header receives 400
-      invalid_request "introspection must be requested with Accept:
-      application/token-introspection+jwt for this client".
-    status: out-of-scope
-    out_of_scope_reason: "JWE / encrypted response types are out-of-scope in v1.0 (see test/scenarios/catalog/encryption.yaml). Without JWE the 'encrypted introspection mandated' client configuration cannot exist, so the JWT-Accept guard described here has no caller."
+      A client registered for encrypted introspection responses receives
+      the encrypted JWT, as `application/token-introspection+jwt`, also
+      when its request does not ask for it in the Accept header.
+    status: active
+    covered_by: internal/introspectendpoint.TestHandler_Encrypted_MetadataForcesJWTShape
 
   - id: JINT-011
     severity: P0
     spec: RFC 9701 §6 / RFC 7516
     behaviour: |
-      A client configured for encrypted introspection responses
-      receives a JWE with header alg=A128KW and enc=A128CBC-HS256.
-    status: out-of-scope
-    out_of_scope_reason: JWE / encrypted response types are out-of-scope in v1.0 (see test/scenarios/catalog/encryption.yaml). The OP cannot emit JWE introspection responses, so the A128KW / A128CBC-HS256 envelope shape has no caller.
+      A client registered for encrypted introspection responses receives
+      a JWE made with its registered alg and enc, whose plaintext is the
+      signed introspection JWT.
+    status: active
+    covered_by: internal/introspectendpoint.TestHandler_Encrypted_HappyPath_RoundTrip

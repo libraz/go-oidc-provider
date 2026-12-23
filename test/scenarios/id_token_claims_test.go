@@ -655,12 +655,6 @@ func TestScenario_IDT_11_ConformTrueIncludesScopeClaimsWhenIDTokenOnly(t *testin
 	t.Skip("out-of-scope: IDT-11 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_IDT_12_ConformFalseAlwaysIncludesScopeClaims is OOS — see catalog out_of_scope_reason.
-func TestScenario_IDT_12_ConformFalseAlwaysIncludesScopeClaims(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: IDT-12 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_IDT_13_HybridFlowExcludesScopeClaims is OOS — see catalog out_of_scope_reason.
 func TestScenario_IDT_13_HybridFlowExcludesScopeClaims(t *testing.T) {
 	t.Parallel()

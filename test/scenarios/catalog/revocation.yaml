@@ -215,40 +215,36 @@ rows:
 
   - id: REV-022
     severity: P2
-    spec: implementation observability
+    spec: audit event of RFC 7009 §2
     behaviour: |
-      A successful access-token revocation registers both Client and
-      AccessToken entities on the observability context.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 audit emitter has no public 'observability context' / 'entity registration' primitive: audit.Event surfaces ActorID/ClientID/SessionID/RequestID/Tag/Extras only — no Entities []EntityRef field — and op/audit.go ships AuditTokenIssued / AuditTokenRefreshed (success) and AuditIntrospectionError (failure) without any per-revocation success event. Binding these rows would require new public API surface (AuditRevocationSuccess event + EntityRef type + Entities slice). Out of scope for v1.0."
+      The revocation of an access token a user approved records one
+      `token.revoked` event with the client, the user as its actor, and
+      the kind of token in `surface`.
+    status: active
 
   - id: REV-023
     severity: P2
-    spec: implementation observability
+    spec: audit event of RFC 7009 §2
     behaviour: |
-      A successful refresh-token revocation registers Client and
-      RefreshToken entities on the observability context.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 audit emitter has no public 'observability context' / 'entity registration' primitive: audit.Event surfaces ActorID/ClientID/SessionID/RequestID/Tag/Extras only — no Entities []EntityRef field — and op/audit.go ships AuditTokenIssued / AuditTokenRefreshed (success) and AuditIntrospectionError (failure) without any per-revocation success event. Binding these rows would require new public API surface (AuditRevocationSuccess event + EntityRef type + Entities slice). Out of scope for v1.0."
+      The revocation of a refresh token records one `token.revoked`
+      event with the client, the user as its actor, and `surface` naming
+      the refresh chain.
+    status: active
 
   - id: REV-024
     severity: P2
-    spec: implementation observability
+    spec: audit event of RFC 7009 §2
     behaviour: |
-      A successful client_credentials revocation registers Client and
-      ClientCredentials entities on the observability context.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 audit emitter has no public 'observability context' / 'entity registration' primitive: audit.Event surfaces ActorID/ClientID/SessionID/RequestID/Tag/Extras only — no Entities []EntityRef field — and op/audit.go ships AuditTokenIssued / AuditTokenRefreshed (success) and AuditIntrospectionError (failure) without any per-revocation success event. Binding these rows would require new public API surface (AuditRevocationSuccess event + EntityRef type + Entities slice). Out of scope for v1.0."
+      The revocation of a client_credentials access token records one
+      `token.revoked` event whose client and actor are both the client.
+    status: active
 
   - id: REV-025
     severity: P0
     spec: M-STORE-1 / RFC 6819 §5.1.4.5
     behaviour: |
-      A revoked refresh token's at-rest representation in the storage
-      adapter MUST NOT contain the raw token id; the substore key MUST
-      be the SHA-256 digest so a DB dump cannot replay the token. The
-      same invariant binds opaque access tokens, authorization codes,
-      and PAR request_uri entropy: only the digest is persisted, raw
-      values are zeroed before Save returns.
-    status: out-of-scope
-    out_of_scope_reason: "Storage at-rest representation is internal to op/storeadapter implementations; the black-box scenario boundary observes only the wire (revoke 200 / introspect inactive / refresh denied), which is identical whether the adapter persists raw or hashed values. The hash-on-store invariant is pinned by package-internal tests: TestAuthCode_HashOnStore_RawValueAbsent, TestRefresh_HashOnStore_RawValueAbsent, TestPAR_HashOnStore_RawValueAbsent, and TestOpaqueAccessToken_HashOnStore in op/storeadapter/inmem/, plus TestSQLite_HashOnStore_AuthCode/_Refresh/_PAR in op/storeadapter/sql/. The defense closes the DB-dump replay vector against passive at-rest leakage; the wire-level revocation outcome (REV-001 through REV-022) remains unchanged."
+      A refresh token is stored under its digest. The stored record MUST
+      NOT contain the raw token, so that a copy of the database cannot
+      replay it.
+    status: active
+    covered_by: op/storeadapter/inmem.TestRefresh_HashOnStore_RawValueAbsent

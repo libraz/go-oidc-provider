@@ -226,17 +226,7 @@ rows:
       OP returns 400 invalid_client with description
       "secret is expired".
     status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_expires_at-driven secret rotation is out of
-      scope: the OP has no rotation policy, the
-      [op/store.Client] surface does not carry the expiry field,
-      and production deployments rotate via re-registration / DCR
-      rather than by aging an in-place secret. Adding an expiry
-      column on every Storage adapter (sql, redis, in-memory)
-      without a real use case expands the public Storage surface
-      for a feature no embedder has asked for; pair with CA-POST-05
-      (the same rule on client_secret_post). Will be revisited if
-      an embedder requests the rotation policy.
+    out_of_scope_reason: "The current client_secret of a client does not expire: registration answers client_secret_expires_at=0, and the store has no such member. For a rotation, store.Client.PreviousSecretExpiresAt ends the validity of the secret before it."
 
   - id: CA-POST-01
     severity: P0
@@ -283,12 +273,7 @@ rows:
       When client_secret_expires_at is in the past, the OP returns
       400 invalid_client with description "secret is expired".
     status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_expires_at-driven secret rotation is out of
-      scope (see CA-BASIC-10 for the full rationale). Same rule
-      stated for the client_secret_post path; the OP rotates
-      secrets via re-registration / DCR rather than by aging an
-      in-place secret.
+    out_of_scope_reason: "The current client_secret of a client does not expire, as CA-BASIC-10 explains. The rule does not depend on how the secret is sent."
 
   - id: CA-POST-06
     severity: P2
@@ -305,38 +290,20 @@ rows:
     severity: P0
     spec: RFC 7521 §4.2
     behaviour: |
-      client_assertion_type is required and MUST equal
-      urn:ietf:params:oauth:client-assertion-type:jwt-bearer; missing
-      values are rejected with 400 invalid_request.
-    status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_jwt is intentionally not supported. Shared-secret
-      JWT auth (HS256/384/512) makes the OP and the client hold the
-      same signing key, so a leak on either side forges assertions in
-      both directions — a strictly wider blast radius than
-      private_key_jwt, which offers the same capability with an
-      asymmetric key the OP never possesses. It is also incompatible
-      with the OP's single-signing-algorithm policy (one issuing algorithm, ES256 or RS256). Only
-      private_key_jwt and the secret-derived client_secret_basic /
-      client_secret_post are accepted.
+      A client_assertion without a client_assertion_type is rejected at
+      /token with 400 invalid_request. client_secret_jwt is not
+      supported; the rule serves private_key_jwt.
+    status: active
 
   - id: CA-CSJWT-02
     severity: P0
     spec: RFC 7521 §4.2
     behaviour: |
-      A client_assertion_type value other than the JWT bearer URN MUST
-      be rejected with 400 invalid_request.
-    status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_jwt is intentionally not supported. Shared-secret
-      JWT auth (HS256/384/512) makes the OP and the client hold the
-      same signing key, so a leak on either side forges assertions in
-      both directions — a strictly wider blast radius than
-      private_key_jwt, which offers the same capability with an
-      asymmetric key the OP never possesses. It is also incompatible
-      with the OP's single-signing-algorithm policy (one issuing algorithm, ES256 or RS256). Only
-      private_key_jwt and the secret-derived client_secret_basic /
-      client_secret_post are accepted.
+      A client_assertion_type other than urn:ietf:params:oauth:client-
+      assertion-type:jwt-bearer MUST be rejected at /token with 400
+      invalid_request. client_secret_jwt is not supported; the rule
+      serves private_key_jwt.
+    status: active
 
   - id: CA-CSJWT-03
     severity: P0
@@ -476,19 +443,10 @@ rows:
     severity: P0
     spec: RFC 7523 §3
     behaviour: |
-      An exp in the past (including a negative expiresIn) yields
-      401 invalid_client with description "jwt expired".
-    status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_jwt is intentionally not supported. Shared-secret
-      JWT auth (HS256/384/512) makes the OP and the client hold the
-      same signing key, so a leak on either side forges assertions in
-      both directions — a strictly wider blast radius than
-      private_key_jwt, which offers the same capability with an
-      asymmetric key the OP never possesses. It is also incompatible
-      with the OP's single-signing-algorithm policy (one issuing algorithm, ES256 or RS256). Only
-      private_key_jwt and the secret-derived client_secret_basic /
-      client_secret_post are accepted.
+      A client assertion (private_key_jwt) whose exp is in the past is
+      refused.
+    status: active
+    covered_by: internal/clientauth.TestPrivateKeyJWTVerifier_RejectsExpired
 
   - id: CA-CSJWT-11
     severity: P0
@@ -557,20 +515,11 @@ rows:
     severity: P0
     spec: OIDC Core §9 / RFC 7523 §3
     behaviour: |
-      When the client has registered token_endpoint_auth_signing_alg,
-      an assertion using a different alg MUST be rejected with
-      401 invalid_client and detail "alg mismatch".
-    status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_jwt is intentionally not supported. Shared-secret
-      JWT auth (HS256/384/512) makes the OP and the client hold the
-      same signing key, so a leak on either side forges assertions in
-      both directions — a strictly wider blast radius than
-      private_key_jwt, which offers the same capability with an
-      asymmetric key the OP never possesses. It is also incompatible
-      with the OP's single-signing-algorithm policy (one issuing algorithm, ES256 or RS256). Only
-      private_key_jwt and the secret-derived client_secret_basic /
-      client_secret_post are accepted.
+      When the client has registered token_endpoint_auth_signing_alg, a
+      client assertion (private_key_jwt) signed with another algorithm
+      MUST be refused.
+    status: active
+    covered_by: internal/clientauth.TestPrivateKeyJWTVerifier_RejectsAlgOutsideClientPin
 
   - id: CA-CSJWT-15
     severity: P0
@@ -616,20 +565,8 @@ rows:
     spec: RFC 6749 §2.3
     behaviour: |
       A client whose registered method is none MUST NOT authenticate
-      via client_assertion; the request yields 401 invalid_client with
-      description "method mismatch", even when the assertion is
-      otherwise valid (matching jti, etc.).
-    status: out-of-scope
-    out_of_scope_reason: |
-      client_secret_jwt is intentionally not supported. Shared-secret
-      JWT auth (HS256/384/512) makes the OP and the client hold the
-      same signing key, so a leak on either side forges assertions in
-      both directions — a strictly wider blast radius than
-      private_key_jwt, which offers the same capability with an
-      asymmetric key the OP never possesses. It is also incompatible
-      with the OP's single-signing-algorithm policy (one issuing algorithm, ES256 or RS256). Only
-      private_key_jwt and the secret-derived client_secret_basic /
-      client_secret_post are accepted.
+      with a client_assertion: a valid assertion yields 401.
+    status: active
 
   - id: CA-CSJWT-18
     severity: P1
@@ -770,19 +707,12 @@ rows:
     severity: P0
     spec: OIDC Core §9
     behaviour: |
-      [store.Client] does not carry a per-client
-      TokenEndpointAuthSigningAlg field. Per-client alg pinning is
-      therefore implicit: a client whose registered JWK Set only
-      contains EC P-256 keys cannot authenticate with an RS256 / PS256
-      / EdDSA signature because no registered key would verify, and
-      a foreign keypair of the same alg fails for the same reason
-      (signature does not verify against any registered key). Both
-      reject paths surface the canonical 401 invalid_client
-      "client authentication failed" wire shape.
-    notes: |
-      Explicit per-client TokenEndpointAuthSigningAlg pinning lands
-      when the store record is extended; this row's wording will
-      tighten then.
+      A private_key_jwt client can only authenticate with a key it
+      registered: an assertion signed with another key of the same
+      algorithm MUST yield 401 invalid_client. When
+      store.Client.TokenEndpointAuthSigningAlg names an algorithm, an
+      assertion signed with a registered key of another one MUST yield
+      401 too.
     status: active
 
   - id: CA-PKJWT-10

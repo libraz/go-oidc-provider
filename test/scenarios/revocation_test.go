@@ -803,24 +803,6 @@ func TestScenario_REV_021_UnrevokableKindSilent200(t *testing.T) {
 	t.Skip("out-of-scope: REV-021")
 }
 
-// TestScenario_REV_022_AccessTokenSuccessRegistersEntities is OOS — see catalog out_of_scope_reason.
-func TestScenario_REV_022_AccessTokenSuccessRegistersEntities(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: REV-022 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_REV_023_RefreshTokenSuccessRegistersEntities is OOS — see catalog out_of_scope_reason.
-func TestScenario_REV_023_RefreshTokenSuccessRegistersEntities(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: REV-023 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_REV_024_ClientCredentialsSuccessRegistersEntities is OOS — see catalog out_of_scope_reason.
-func TestScenario_REV_024_ClientCredentialsSuccessRegistersEntities(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: REV-024 (see catalog out_of_scope_reason)")
-}
-
 // mintRevocationAccessToken stands up a confidential RP, drives the
 // code flow with offline_access, and returns the resulting access
 // token alongside the provider/client/secret triple so a hint variant

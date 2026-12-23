@@ -12,6 +12,7 @@ package scenarios_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -908,10 +909,13 @@ func TestScenario_AC_012_AccountNotFoundRejected(t *testing.T) {
 	}
 }
 
-// TestScenario_AC_013_SingleURIWithoutAllowOmitRequiresParam is OOS — see catalog out_of_scope_reason.
-func TestScenario_AC_013_SingleURIWithoutAllowOmitRequiresParam(t *testing.T) {
+// TestScenario_AC_013_SingleURIRequiresParam registers one redirect_uri; the
+// parameter stays required because /authorize always receives it.
+//
+// Spec: RFC 6749 §4.1.3.
+func TestScenario_AC_013_SingleURIRequiresParam(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: AC-013 (see catalog out_of_scope_reason)")
+	requireRedirectURIAtToken(t)
 }
 
 // TestScenario_AC_014_SingleURIAllowOmitSuccess is OOS — see catalog out_of_scope_reason.
@@ -1094,11 +1098,17 @@ func TestScenario_AC_026_AuthCodeWithoutCodeParam(t *testing.T) {
 // fallback, so the wire form is required).
 func TestScenario_AC_027_MultiURIWithoutRedirectURIParam(t *testing.T) {
 	t.Parallel()
+	requireRedirectURIAtToken(t, "https://rp.testkit.invalid/alt")
+}
+
+// requireRedirectURIAtToken redeems a code without redirect_uri for a client
+// that registered otherURIs beside the one the code was sent to.
+func requireRedirectURIAtToken(t *testing.T, otherURIs ...string) {
+	t.Helper()
 
 	const (
-		clientID    = "rp-ac-027"
-		callback    = "https://rp.testkit.invalid/callback"
-		altCallback = "https://rp.testkit.invalid/alt"
+		clientID = "rp-ac-027"
+		callback = "https://rp.testkit.invalid/callback"
 	)
 	//nolint:gosec // test fixture: not a real credential.
 	const clientSecret = "rp-ac-027-secret"
@@ -1112,7 +1122,7 @@ func TestScenario_AC_027_MultiURIWithoutRedirectURIParam(t *testing.T) {
 	rp := tk.RegisterClient(t, testkit.ClientFixture{
 		ID:                      clientID,
 		SecretHash:              hash,
-		RedirectURIs:            []string{callback, altCallback},
+		RedirectURIs:            append([]string{callback}, otherURIs...),
 		Scopes:                  []string{"openid", "profile", "email"},
 		TokenEndpointAuthMethod: "client_secret_basic",
 	})
@@ -1217,10 +1227,22 @@ func TestScenario_AC_028_UnknownCodeRejected(t *testing.T) {
 	}
 }
 
-// TestScenario_AC_029_DownstreamExceptionReturnsServerError is OOS — see catalog out_of_scope_reason.
-func TestScenario_AC_029_DownstreamExceptionReturnsServerError(t *testing.T) {
+// TestScenario_AC_029_StoreFaultReturnsServerError fails the client lookup of
+// a redemption and then repeats the same request.
+//
+// Spec: RFC 6749 §5.2.
+func TestScenario_AC_029_StoreFaultReturnsServerError(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: AC-029 (see catalog out_of_scope_reason)")
+	f := newServerErrorFixture(t)
+	form := f.codeForm(f.codeFlow(t, "openid"))
+	f.faults.arm("client.get", errors.New(storeFaultText))
+	resp := f.post(t, "/token", form, nil)
+	defer resp.Body.Close()
+	requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
+	requireServerErrorEvent(t, f.events, "token", "client_authentication", "", true)
+
+	f.faults.arm("", nil)
+	f.token(t, form)
 }
 
 // TestScenario_AC_030_CodeExpiresAtItsExpiryInstant pins the exclusive bound:

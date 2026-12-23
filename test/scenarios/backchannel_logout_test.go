@@ -368,13 +368,6 @@ func TestScenario_BCL_007_RefreshGrantIDTokenCarriesSid(t *testing.T) {
 	t.Skip("out-of-scope: BCL-007 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_BCL_008_GlobalLogoutFansOutToVisitedClients is OOS —
-// see catalog out_of_scope_reason.
-func TestScenario_BCL_008_GlobalLogoutFansOutToVisitedClients(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: BCL-008 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_BCL_009_TargetedLogoutOnlyContactsInitiator is OOS —
 // see catalog out_of_scope_reason.
 func TestScenario_BCL_009_TargetedLogoutOnlyContactsInitiator(t *testing.T) {

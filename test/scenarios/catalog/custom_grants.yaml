@@ -99,12 +99,10 @@ rows:
     severity: P2
     spec: RFC 6749 §4.5
     behaviour: |
-      When the custom grant request reaches the handler,
-      ctx.oidc.entities MUST resolve the Client only; Account and
-      token entities MUST NOT be present unless the handler creates
-      them.
-    status: out-of-scope
-    out_of_scope_reason: "The 'ctx.oidc.entities' Account/Session/AccessToken graph is an upstream-specific middleware shape this library does not adopt; the projected handler surface (op.CustomGrantRequest with Client + Subject + Form + DPoP/MTLS) carries only the values the handler is expected to read, so there is no ambient entity bag for the row's negative assertion to gate against."
+      The handler of a custom grant receives the authenticated client.
+      The request carries no Subject: the OP knows no user for it, and
+      the handler resolves one itself.
+    status: active
 
   - id: CG-010
     severity: P1

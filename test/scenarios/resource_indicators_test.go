@@ -52,12 +52,6 @@ func TestScenario_RI_011_ResourceMustNotContainFragment(t *testing.T) {
 	}
 }
 
-// TestScenario_RI_012_EachResourceValueValidatedIndividually is OOS — see catalog out_of_scope_reason.
-func TestScenario_RI_012_EachResourceValueValidatedIndividually(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RI-012 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_RI_020_AuthorizeUnknownResourceFragmentRedirect is OOS — see catalog out_of_scope_reason.
 func TestScenario_RI_020_AuthorizeUnknownResourceFragmentRedirect(t *testing.T) {
 	t.Parallel()
@@ -720,22 +714,10 @@ func TestScenario_RI_063_ClientCredentialsRejectsMultipleResources(t *testing.T)
 	}
 }
 
-// TestScenario_RI_064_ClientCredentialsValidatesEachResource is OOS — see catalog out_of_scope_reason.
-func TestScenario_RI_064_ClientCredentialsValidatesEachResource(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RI-064 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_RI_065_ClientCredentialsAppliesDefaultResource is OOS — see catalog out_of_scope_reason.
 func TestScenario_RI_065_ClientCredentialsAppliesDefaultResource(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: RI-065 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_RI_066_ResourceTokenFormatPolicy is OOS — see catalog out_of_scope_reason.
-func TestScenario_RI_066_ResourceTokenFormatPolicy(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RI-066 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_RI_070_UserInfoAcceptsAudienceLessTokens is OOS — see catalog out_of_scope_reason.
@@ -817,12 +799,6 @@ func TestScenario_RI_071_UserInfoRejectsResourceBoundTokens(t *testing.T) {
 	if !strings.Contains(chall, `error="invalid_token"`) {
 		t.Errorf("WWW-Authenticate=%q missing error=invalid_token", chall)
 	}
-}
-
-// TestScenario_RI_072_UserInfoRejectsNonStringAudience is OOS — see catalog out_of_scope_reason.
-func TestScenario_RI_072_UserInfoRejectsNonStringAudience(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: RI-072 (see catalog out_of_scope_reason)")
 }
 
 func newResourceProvider(t *testing.T) (*testkit.Provider, *store.Client, string, string) {

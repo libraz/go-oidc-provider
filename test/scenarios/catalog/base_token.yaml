@@ -25,16 +25,17 @@ rows:
       jwt property is treated as unresolvable; find returns nothing
       rather than attempting to interpret the legacy envelope.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "The stores hold typed records, not token envelopes, so no record can carry a stray member."
 
   - id: BT-002
     severity: P0
     spec: RFC 6749 §10.5
     behaviour: |
-      A refresh token whose adapter record reports exp=0 is treated
-      as expired; RefreshToken.find returns nothing.
-    status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+      A refresh token whose record has no expiry is treated as expired:
+      the refresh is refused with 400 invalid_grant and does not consume
+      the token.
+    status: active
+    covered_by: internal/tokenendpoint.TestRefreshPreflight_ZeroExpiryIsExpired
 
   - id: BT-003
     severity: P0
@@ -44,7 +45,7 @@ rows:
       a Set) to find returns nothing for every variant without
       panicking or raising a type error.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "The store interfaces take Go strings, so a value of another type does not compile."
 
   - id: BT-004
     severity: P0
@@ -54,25 +55,23 @@ rows:
       survives the round-trip and find returns a token whose consumed
       property is true.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "What the flag is for is visible on the wire: REF-016 binds the reuse of a rotated refresh token. The contract suite in op/store/contract holds every store to the record itself."
 
   - id: BT-005
     severity: P1
-    spec: RFC 6749 §10.5
+    spec: RFC 6749 §10.4
     behaviour: |
-      Saving a refresh token without an explicit expiresIn causes
-      adapter.upsert to receive the global default TTL of 14 days.
-    status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+      Without op.WithRefreshTokenTTL, a refresh token is valid for 30
+      days. After that the refresh is refused with 400 invalid_grant.
+    status: active
 
   - id: BT-006
     severity: P1
-    spec: RFC 6749 §10.5
+    spec: RFC 6749 §10.4
     behaviour: |
-      Saving a refresh token with expiresIn=60 causes adapter.upsert
-      to receive a TTL of 60 seconds.
-    status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+      With op.WithRefreshTokenTTL, a refresh token is valid for that
+      time. After it the refresh is refused with 400 invalid_grant.
+    status: active
 
   - id: BT-007
     severity: P0
@@ -82,7 +81,7 @@ rows:
       the second adapter.upsert receives a TTL of approximately
       14 days minus 60 seconds (within one second of tolerance).
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "A refresh token record holds the instant of its expiry, not a TTL that a later write would have to shorten. BT-006 binds the lifetime."
 
   - id: BT-008
     severity: P1
@@ -92,7 +91,7 @@ rows:
       jti returned by save remains the same value for the same token
       instance.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "A refresh token is never saved again under its id. A rotation issues a new token and marks the old one used."
 
   - id: BT-009
     severity: P0
@@ -102,7 +101,7 @@ rows:
       throws, RefreshToken.find rejects with the same underlying
       error.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "A refresh does not read the session, so a session store that fails cannot affect it. A logout reaches the token through its grant (SBT-002)."
 
   - id: BT-010
     severity: P1
@@ -111,13 +110,14 @@ rows:
       Saving an authorization code with consumed=true and reading it
       back via find returns a code whose consumed property is true.
     status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+    out_of_scope_reason: "What the flag is for is visible on the wire: GTM-004 binds the reuse of a code. The contract suite in op/store/contract holds every store to the record itself."
 
   - id: BT-011
     severity: P0
-    spec: RFC 8628 §3.5
+    spec: RFC 8628 §3.3
     behaviour: |
-      When adapter.findByUserCode throws, DeviceCode.findByUserCode
-      rejects with the same underlying error.
-    status: out-of-scope
-    out_of_scope_reason: "Every BT-NNN row in this feature describes storage adapter contract semantics — refresh-token TTL accounting, consumed-flag round-trip through Save/Find, exception propagation through Session.findByUid / DeviceCode.findByUserCode, and JS-flavoured shapes (`stray jwt property`, `non-string inputs`, `save returns jti`) that don't map onto Go's typed Store interface at all. In go-oidc-provider these guarantees live on the substore interfaces in op/store/{refresh,authcode,session,device}.go and are validated by the reusable contract harness at op/store/contract/ (which every adapter — inmem, sql, redis — runs against). The test/scenarios/ suite is intentionally black-box and wire-level: it drives /authorize, /token, /introspect, /userinfo over httptest and asserts on responses and audit events, not on internal Store call graphs. The wire-level expressions of the BT behaviours (expired refresh → /token invalid_grant; consumed refresh → invalid_grant + chain revoke; consumed code → invalid_grant) are already exercised in refresh.yaml and authorization_code.yaml under their feature-specific IDs."
+      When the store fails to look a user_code up,
+      devicecodekit.PendingRequest returns the store's error, not
+      ErrUnknownDeviceCode, so that the verification page does not blame
+      the user's input.
+    status: active

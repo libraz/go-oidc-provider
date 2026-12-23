@@ -617,17 +617,6 @@ func TestScenario_DCR_SEC_06_SecretEntropyAtLeast256Bits(t *testing.T) {
 	}
 }
 
-// TestScenario_DCR_SEC_07_SecretMaskedInLogs is OOS — see catalog out_of_scope_reason.
-func TestScenario_DCR_SEC_07_SecretMaskedInLogs(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DCR-SEC-07 (see catalog out_of_scope_reason)")
-}
-
-func TestScenario_DCR_IAT_01_FixedStringIATRequiresBearer(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DCR-IAT-01 (see catalog out_of_scope_reason)")
-}
-
 func TestScenario_DCR_IAT_02_AdapterIATEntityRequired(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: DCR-IAT-02 (see catalog out_of_scope_reason)")
@@ -1162,11 +1151,6 @@ func TestScenario_DCR_VAL_03_GrantTypesMustBeSupported(t *testing.T) {
 	}
 }
 
-func TestScenario_DCR_VAL_04_ResponseTypesAlignedWithGrants(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DCR-VAL-04 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DCR_VAL_05_JWKSAndJWKSURIExclusive confirms that
 // supplying both jwks and jwks_uri is rejected with 400
 // invalid_client_metadata.
@@ -1328,11 +1312,6 @@ func TestScenario_DCR_VAL_08_TLSClientAuthFieldExclusivity(t *testing.T) {
 		"token_endpoint_auth_method": "tls_client_auth",
 		"tls_client_auth_san_ip":     "192.0.2.10",
 	})
-}
-
-func TestScenario_DCR_VAL_09_EncryptionAlgsBoundedByEnabledJWA(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DCR-VAL-09 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DCR_VAL_10_DefaultMaxAgeNonNegative confirms that a

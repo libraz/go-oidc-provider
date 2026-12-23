@@ -81,12 +81,12 @@ rows:
     severity: P0
     spec: RFC 6749 §3.2 (error path)
     behaviour: |
-      /token errors that fire before client identification MUST still
-      emit CORS headers so the browser can read the error body. Once
-      the client is identified and clientBasedCORS=false, late errors
-      do NOT emit Access-Control-Allow-Origin.
-    status: out-of-scope
-    out_of_scope_reason: "Same rationale as COR-010: depends on the per-client clientBasedCORS hook the OP does not implement. Pre-client-identification token errors are covered by the static-allowlist Strict-CORS path (the wrapper stamps headers before the handler decides)."
+      A /token error that fires before the client is identified MUST
+      carry the CORS headers for an allowed origin, so that a script can
+      read the error body and its challenge. Another origin gets no
+      Access-Control-Allow-Origin. The allowed origins are those of the
+      OP; there is no setting per client.
+    status: active
 
   - id: COR-013
     severity: P0

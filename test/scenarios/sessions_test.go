@@ -9,13 +9,6 @@ package scenarios_test
 
 import "testing"
 
-// TestScenario_SES_001_ExpiredSessionForcesFreshLogin is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_SES_001_ExpiredSessionForcesFreshLogin(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: SES-001 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_SES_002_ClockToleranceAcceptsWithinSkewSession is OOS — see catalog out_of_scope_reason.
 func TestScenario_SES_002_ClockToleranceAcceptsWithinSkewSession(t *testing.T) {
 	t.Parallel()

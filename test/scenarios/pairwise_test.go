@@ -922,12 +922,6 @@ func TestScenario_PW_26_PublicClientSectorURIHostRecorded(t *testing.T) {
 	t.Skip("out-of-scope: PW-26 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_PW_27_SectorIdentifierIsLowercaseHost is OOS — see catalog out_of_scope_reason.
-func TestScenario_PW_27_SectorIdentifierIsLowercaseHost(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: PW-27 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_PW_30_CIBARequiresJwksURIInSectorList is OOS — see catalog out_of_scope_reason.
 func TestScenario_PW_30_CIBARequiresJwksURIInSectorList(t *testing.T) {
 	t.Parallel()

@@ -15,12 +15,6 @@ func TestScenario_BT_001_LegacyStructuredTokenNotResolvable(t *testing.T) {
 	t.Skip("out-of-scope: BT-001 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_BT_002_ExpiredRefreshTokenReturnsNothing is OOS — see catalog out_of_scope_reason.
-func TestScenario_BT_002_ExpiredRefreshTokenReturnsNothing(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: BT-002 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_BT_003_FindRobustToBogusInputs is OOS — see catalog out_of_scope_reason.
 func TestScenario_BT_003_FindRobustToBogusInputs(t *testing.T) {
 	t.Parallel()
@@ -31,18 +25,6 @@ func TestScenario_BT_003_FindRobustToBogusInputs(t *testing.T) {
 func TestScenario_BT_004_ConsumedFlagSurvivesRoundTrip(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: BT-004 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_BT_005_DefaultRefreshTokenTTLIsFourteenDays is OOS — see catalog out_of_scope_reason.
-func TestScenario_BT_005_DefaultRefreshTokenTTLIsFourteenDays(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: BT-005 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_BT_006_ExplicitExpiresInPropagatesToAdapter is OOS — see catalog out_of_scope_reason.
-func TestScenario_BT_006_ExplicitExpiresInPropagatesToAdapter(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: BT-006 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_BT_007_ResaveRetainsRemainingTTL is OOS — see catalog out_of_scope_reason.
@@ -67,10 +49,4 @@ func TestScenario_BT_009_SessionLookupExceptionRethrown(t *testing.T) {
 func TestScenario_BT_010_ConsumedAuthorizationCodeRoundTrip(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: BT-010 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_BT_011_DeviceCodeFindByUserCodeRethrows is OOS — see catalog out_of_scope_reason.
-func TestScenario_BT_011_DeviceCodeFindByUserCodeRethrows(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: BT-011 (see catalog out_of_scope_reason)")
 }

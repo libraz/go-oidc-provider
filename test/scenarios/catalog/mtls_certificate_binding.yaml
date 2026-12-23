@@ -30,11 +30,12 @@ rows:
     severity: P0
     spec: RFC 8705 §3 / RFC 9449 §6
     behaviour: |
-      An access token cannot carry two proof-of-possession bindings
-      at once; setting both x5t#S256 and jkt thumbprints on a single
-      AT MUST fail with a construction error.
-    status: out-of-scope
-    out_of_scope_reason: "non-spec residue: catalog asserts a 'construction error' when an access token would carry both x5t#S256 and jkt; v1.0 instead resolves the conflict at issuance by preferring DPoP over mTLS (internal/tokenendpoint/mtls.go: when a DPoP proof is present the cert lookup is skipped and the AT carries cnf.jkt only). A single token therefore never carries both members in the first place, so there is nothing to reject at construction time. The userinfo path still enforces both proofs when a token does carry both members, defensive against forged tokens; that is the v1.0 contract embedders rely on."
+      An access token may carry both proof-of-possession bindings,
+      `cnf.jkt` and `cnf.x5t#S256`. Such a token is served only with
+      both proofs: a request without the client certificate or without
+      the DPoP proof is answered 401.
+    status: active
+    covered_by: internal/userinfo.TestUserInfo_DualBinding
 
   - id: MTLS-003
     severity: P0
@@ -247,4 +248,4 @@ rows:
       request is invalid"} and surfaces the detailed reason via the
       audit/error_detail channel.
     status: out-of-scope
-    out_of_scope_reason: "non-spec residue: catalog asserts a generic 400 envelope {error: invalid_grant, error_description: 'grant request is invalid'} with the precise mismatch reason routed through a separate audit/error_detail channel. v1.0 instead writes the mismatch reason directly into error_description (internal/tokenendpoint/* emits 'failed x5t#S256 verification' or 'mutual TLS client certificate not provided' verbatim); MTLS-022 (cert mismatch) and MTLS-021 (no cert) bind that wire shape. The audit/error_detail split surface the catalog assumes is not modelled in v1.0 — there is no separate detail-only channel — so the canonical 'generic body, detail in audit' shape has nothing to assert against."
+    out_of_scope_reason: "The error_description names the reason itself; MTLS-021 and MTLS-022 bind both cases. There is no second channel that alone carries it."

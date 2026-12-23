@@ -106,11 +106,6 @@ func TestScenario_TFJ_001_ResourceServerSignAlgPinned(t *testing.T) {
 	t.Skip("out-of-scope: TFJ-001")
 }
 
-func TestScenario_TFJ_002_DefaultsWhenJWTBlockOmitted(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: TFJ-002")
-}
-
 func TestScenario_TFJ_003_DefaultsWhenJWTBlockEmpty(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: TFJ-003")
@@ -199,11 +194,6 @@ func TestScenario_TFJ_019_HMACWithAsymmetricPublicKeyRejected(t *testing.T) {
 func TestScenario_TFJ_020_HMACWithAsymmetricPrivateKeyRejected(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: TFJ-020")
-}
-
-func TestScenario_TFJ_021_AsymmetricSignNoMatchingKeystoreKey(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: TFJ-021")
 }
 
 func TestScenario_TFJ_022_EncryptKeyMustNotBePrivate(t *testing.T) {
@@ -370,11 +360,6 @@ func TestScenario_TFJ_028_AccessTokenJWTPayloadShape(t *testing.T) {
 	if _, present := payload["cnf"]; present {
 		t.Errorf("payload cnf=%v unexpectedly present on bearer token; cnf is reserved for DPoP / mTLS sender-constrained tokens", payload["cnf"])
 	}
-}
-
-func TestScenario_TFJ_029_PairwiseAccessTokenJWTPayloadShape(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: TFJ-029")
 }
 
 // TestScenario_TFJ_030_ClientCredentialsJWTPayloadShape pins the RFC
