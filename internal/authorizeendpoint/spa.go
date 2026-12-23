@@ -162,13 +162,13 @@ func newSPAAssetHandler(deps resolved) http.Handler {
 //     request like "/assets/.env" is rejected even if no path
 //     traversal is involved. Defense against committed secrets and
 //     metadata files (e.g., .git, .DS_Store).
-//  2. Directory rejection. An [os.Lstat] target whose mode is a
-//     directory resolves to [fs.ErrNotExist]. The asset handler
-//     never serves directory listings or auto-index pages — those
-//     are the SPA shell's responsibility.
-//  3. Symlink containment. An [os.Lstat] target whose mode includes
-//     [os.ModeSymlink] is followed via [filepath.EvalSymlinks]; a
-//     resolved target outside the configured root resolves to
+//  2. Directory rejection. A target that is a directory, directly or
+//     through a symlink, resolves to [fs.ErrNotExist]. The asset
+//     handler never serves directory listings or auto-index pages —
+//     those are the SPA shell's responsibility.
+//  3. Symlink containment. Symlinks in any path segment are followed
+//     via [filepath.EvalSymlinks]; a resolved path that leaves the
+//     configured root or enters a dotfile resolves to
 //     [fs.ErrNotExist]. Defense against build-tool symlinks (npm /
 //     pnpm workspace links) that would expose dependency
 //     directories or the host filesystem.
@@ -191,19 +191,18 @@ func (f safeFS) Open(name string) (http.File, error) {
 		return nil, fs.ErrNotExist
 	}
 	abs := filepath.Join(f.root, filepath.FromSlash(cleaned))
-	info, err := os.Lstat(abs)
+	resolvedPath, err := resolveWithin(f.root, abs)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(resolvedPath)
 	if err != nil {
 		return nil, err
 	}
 	if info.IsDir() {
 		return nil, fs.ErrNotExist
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		if err := assertSymlinkWithin(f.root, abs); err != nil {
-			return nil, err
-		}
-	}
-	// abs is the join of the embedder-supplied SPAStaticDir (rooted
+	// resolvedPath is the join of the embedder-supplied SPAStaticDir (rooted
 	// at boot, validated for existence by op.WithUI(op.SPAUI)) and a name
 	// that has already passed validAssetPath plus the directory and
 	// symlink-containment checks above. The remaining surface for
@@ -211,7 +210,7 @@ func (f safeFS) Open(name string) (http.File, error) {
 	// which is a configuration concern outside the runtime guard's
 	// reach; the safeFS contract documents that StaticDir must
 	// hold public assets only.
-	file, err := os.Open(abs) //nolint:gosec // path validated by safeFS guards above.
+	file, err := os.Open(resolvedPath) //nolint:gosec // path validated by safeFS guards above.
 	if err != nil {
 		return nil, err
 	}
@@ -239,39 +238,26 @@ func validAssetPath(cleaned string) bool {
 	return true
 }
 
-// assertSymlinkWithin returns nil when the symlink at abs resolves
-// to a path beneath root, and [fs.ErrNotExist] otherwise. The
-// helper resolves the entire chain via [filepath.EvalSymlinks] for
-// both target and root so a link-to-link-to-outside is rejected
-// and an OS that prefixes the temp directory with a platform
-// symlink (e.g., /var → /private/var on macOS) does not produce a
-// false-negative containment check. Absolute targets and "../"
-// escapes are normalised by the same call.
-func assertSymlinkWithin(root, abs string) error {
+// resolveWithin follows every symlink in abs and returns the resolved
+// path, or [fs.ErrNotExist] when it leaves root or enters a dotfile below
+// it. Resolving the whole path rather than testing the last segment is
+// what catches a file reached through a symlinked directory. root is
+// resolved too, so a platform symlink above it (/var → /private/var on
+// macOS) is not read as an escape.
+func resolveWithin(root, abs string) (string, error) {
 	target, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return err
+		return "", err
 	}
-	rootAbs, err := filepath.Abs(root)
+	rootResolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return err
-	}
-	rootResolved, err := filepath.EvalSymlinks(rootAbs)
-	if err != nil {
-		// Root is the embedder-supplied StaticDir; a missing or
-		// inaccessible root surfaces here as fs.ErrNotExist so the
-		// asset handler returns 404 rather than leaking the
-		// underlying error.
-		return fs.ErrNotExist
+		return "", fs.ErrNotExist
 	}
 	rel, err := filepath.Rel(rootResolved, target)
-	if err != nil {
-		return fs.ErrNotExist
+	if err != nil || !filepath.IsLocal(rel) || !validAssetPath(filepath.ToSlash(rel)) {
+		return "", fs.ErrNotExist
 	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fs.ErrNotExist
-	}
-	return nil
+	return target, nil
 }
 
 // SPA terminal envelope discriminators. The SPA reads "type" to decide
