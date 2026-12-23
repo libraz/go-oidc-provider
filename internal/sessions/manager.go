@@ -604,21 +604,44 @@ func (m *Manager) SnapshotGroup(ctx context.Context, chooserGroupID string) ([]*
 
 // LogoutAllSnapshot deletes exactly the rows captured in snapshot. It is
 // idempotent and aggregates independent backend failures so one broken row
-// cannot prevent the remaining group members from being retired. When the
-// snapshot covers a whole chooser group the caller MUST clear the session
-// cookie after a successful return.
+// cannot prevent the remaining group members from being retired. A partial
+// failure is a [*SnapshotLogoutError] naming the rows still live; every
+// other row was retired. When the snapshot covers a whole chooser group the
+// caller MUST clear the session cookie after a successful return.
 func (m *Manager) LogoutAllSnapshot(ctx context.Context, snapshot []*store.Session) error {
-	var errs []error
+	var (
+		failed []string
+		errs   []error
+	)
 	for _, sess := range snapshot {
 		if sess == nil || sess.ID == "" {
 			continue
 		}
 		if err := m.store.Delete(ctx, sess.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			failed = append(failed, sess.ID)
 			errs = append(errs, fmt.Errorf("sessions: delete %s: %w", sess.ID, err))
 		}
 	}
-	return errors.Join(errs...)
+	if len(failed) == 0 {
+		return nil
+	}
+	return &SnapshotLogoutError{FailedSessionIDs: failed, err: errors.Join(errs...)}
 }
+
+// SnapshotLogoutError reports the rows [Manager.LogoutAllSnapshot] could not
+// delete. It unwraps to the backend errors.
+type SnapshotLogoutError struct {
+	// FailedSessionIDs lists the undeleted rows in snapshot order.
+	FailedSessionIDs []string
+
+	err error
+}
+
+// Error implements error.
+func (e *SnapshotLogoutError) Error() string { return e.err.Error() }
+
+// Unwrap returns the joined backend errors.
+func (e *SnapshotLogoutError) Unwrap() error { return e.err }
 
 func remainingIDs(sessions []*store.Session) []string {
 	out := make([]string, 0, len(sessions))
