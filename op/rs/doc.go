@@ -15,7 +15,8 @@
 //
 //   - JWT access tokens (RFC 9068 §4): the typ header ("at+jwt" or
 //     "application/at+jwt"), the signature against the issuer's JWK Set,
-//     the required claims, iss, aud, exp and iat. The JWS alg must be one
+//     the required claims, iss, aud, exp and iat, and nbf when the token
+//     carries one. The JWS alg must be one
 //     of RS256, PS256, ES256 and EdDSA and, when the JWK declares an alg,
 //     equal to it; "none" and the HMAC family are never accepted.
 //   - Opaque access tokens, through RFC 7662 introspection when

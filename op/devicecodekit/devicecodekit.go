@@ -1,16 +1,15 @@
-// Package devicecodekit ships the small embedder helpers that close
-// the two foot-guns left around the RFC 8628 device-authorization
-// surface: the user_code brute-force gate that the
-// embedder's verification page must run on every form POST, and the
-// audit-emitting revoke wrapper that an embedder calls when the user
-// denies a pending request or revokes a previously approved device.
+// Package devicecodekit ships the helpers an embedder's RFC 8628
+// verification page and account page need: checking the user_code a user
+// typed under a brute-force gate ([VerifyUserCodeByUserCode] and its
+// siblings), reading the pending request to show ([PendingRequest]),
+// recording the user's decision ([ApproveUserCode],
+// [ApproveUserCodeWithAuthContext], [DenyUserCode]), and revoking a
+// device ([Revoke]). The decisions and refusals are audited.
 //
 // # Why a separate sub-package
 //
-// The two helpers compose the public [store.DeviceCodeStore]
-// primitives that the OP itself never calls directly — the
-// verification page and the revoke ceremony live in the embedder's
-// HTTP layer, not in the OP's HTTP handler. Putting the helpers here
+// The verification page and the revoke ceremony live in the embedder's
+// HTTP layer, not in the OP's HTTP handler. Keeping the helpers here
 // rather than on the top-level op package keeps the public surface
 // scoped: an embedder who builds their own verification page imports
 // devicecodekit explicitly, and an embedder who has no device-flow

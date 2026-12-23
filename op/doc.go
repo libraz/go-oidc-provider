@@ -143,7 +143,8 @@
 // Grant types are enabled three ways. [WithGrants] selects the core set
 // (authorization_code, refresh_token, client_credentials). Grants that carry
 // configuration have a dedicated option instead: [WithCIBAGrant],
-// [WithDeviceCodeGrant], [WithJWTBearerGrant] and [WithCustomGrant]. Protocol
+// [WithDeviceCodeGrant], [WithJWTBearerGrant], [WithTokenExchangeGrant] and
+// [WithCustomGrant]. Protocol
 // features that extend the core grants, such as PAR, DPoP and JAR, are switched
 // on with [WithFeature].
 //
