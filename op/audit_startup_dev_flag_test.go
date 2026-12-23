@@ -24,3 +24,18 @@ func TestStartupProfile_RecordsInsecureBackchannelLogoutForDev(t *testing.T) {
 		t.Fatalf("%s = %v (present=%v) without the option, want false", key, got, ok)
 	}
 }
+
+// TestStartupProfile_RecordsExtensionGrants pins that the startup record
+// lists the same grants discovery advertises, extension grants included.
+func TestStartupProfile_RecordsExtensionGrants(t *testing.T) {
+	t.Parallel()
+
+	rec := captureStartupProfile(t, op.WithTokenExchangeGrant(op.TokenExchangeGrant{Policy: cimdAllowAllExchange{}}))
+	grants, _ := rec.Extras["grants"].([]any)
+	for _, g := range grants {
+		if g == op.TokenExchangeGrantType {
+			return
+		}
+	}
+	t.Errorf("grants = %v, want it to include %q", grants, op.TokenExchangeGrantType)
+}

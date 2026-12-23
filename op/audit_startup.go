@@ -105,15 +105,12 @@ func (c *config) declaredFeatureNames() []string {
 	return out
 }
 
-// declaredGrantNames projects [config.grants] onto the RFC wire form
-// of each grant_type, including the defaults [config.applyDefaults]
-// supplied when the embedder called no grant option at all.
+// declaredGrantNames lists the grant_type wires the OP serves: the
+// defaults [config.applyDefaults] supplied when the embedder called no
+// grant option, and the extension grants. It is the projection discovery
+// advertises, so the record and the document cannot disagree.
 func (c *config) declaredGrantNames() []string {
-	out := make([]string, 0, len(c.grants))
-	for _, g := range c.grants {
-		out = append(out, g.String())
-	}
-	return out
+	return enabledGrantWireNames(c)
 }
 
 // startupClientAuthMethods returns the profile-narrowed client
