@@ -61,10 +61,10 @@
 //
 // # Server requirements
 //
-// Redis 7.0 or newer. The session chooser-group index maintains its TTL
-// with EXPIRE ... NX and EXPIRE ... GT, and both flags were introduced
+// Redis 7.0 or newer. The session indexes maintain their TTL with
+// PEXPIRE ... NX and PEXPIRE ... GT, and both flags were introduced
 // in 7.0; on an older server the command is rejected and every session
-// write carrying a chooser group fails.
+// write fails.
 //
 // The credential the adapter authenticates with needs more than the
 // read/write keyspace. An ACL that omits any of these leaves the

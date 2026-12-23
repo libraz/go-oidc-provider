@@ -158,7 +158,7 @@ func (s *sessionStore) staleIndexKeys(ctx context.Context, sess *store.Session) 
 // the record rather than from the index.
 //
 // The parent record SET, the index SREM / SADD, and the index's TTL
-// maintenance (see the ExpireNX / ExpireGT comment below) are issued
+// maintenance (see [extendIndexTTL]) are issued
 // through a single Redis pipeline so Save stays proportional to the
 // latency of one round trip regardless of whether the session belongs
 // to a chooser group.
@@ -201,8 +201,7 @@ func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
 	// SET below, for the same eviction-priority reason.
 	subjectKey := s.subjectKey(sess.Subject)
 	pipe.SAdd(ctx, subjectKey, sess.ID)
-	pipe.ExpireNX(ctx, subjectKey, ttl)
-	pipe.ExpireGT(ctx, subjectKey, ttl)
+	extendIndexTTL(ctx, pipe, subjectKey, ttl)
 	if sess.ChooserGroupID != "" {
 		groupKey := s.chooserGroupKey(sess.ChooserGroupID)
 		pipe.SAdd(ctx, groupKey, sess.ID)
@@ -213,26 +212,24 @@ func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
 		// pressure at the expense of the live, TTL-bearing session
 		// keys the index points at — the opposite of the intended
 		// priority. Give the index the same bounded lifetime as the
-		// sessions it tracks:
-		//   - ExpireNX bootstraps a TTL onto a freshly created group
-		//     key (or a legacy key persisted forever by a pre-fix
-		//     adapter version); it is a no-op once any TTL exists.
-		//   - ExpireGT then extends the TTL whenever the incoming
-		//     session's expiry is later than the group's current
-		//     expiry, so a short-lived cohort member's Save never
-		//     truncates visibility for a longer-lived sibling still
-		//     resident in the same chooser group.
-		// Exactly one of the two ever applies for a given pipeline
-		// execution: NX only fires when no TTL exists yet, which is
-		// also the one state GT can never satisfy (Redis treats "no
-		// TTL" as infinite for GT/LT comparison purposes).
-		pipe.ExpireNX(ctx, groupKey, ttl)
-		pipe.ExpireGT(ctx, groupKey, ttl)
+		// sessions it tracks.
+		extendIndexTTL(ctx, pipe, groupKey, ttl)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		return fmt.Errorf("oidcredis: SET session: %w", err)
 	}
 	return nil
+}
+
+// extendIndexTTL keeps an index SET alive at least as long as a session it
+// lists. NX sets the first TTL and GT only ever lengthens it, so exactly one
+// of the two applies. Both are PEXPIRE, rounded up: the client's ExpireNX and
+// ExpireGT drop the fraction of a second, and an index that expires first
+// hides a live session from every lookup through it.
+func extendIndexTTL(ctx context.Context, pipe redis.Pipeliner, key string, ttl time.Duration) {
+	millis := ceilMillis(ttl)
+	pipe.Do(ctx, "PEXPIRE", key, millis, "NX")
+	pipe.Do(ctx, "PEXPIRE", key, millis, "GT")
 }
 
 // expired re-evaluates the record's own ExpiresAt against the adapter's
