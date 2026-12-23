@@ -41,13 +41,19 @@ func (e *wireError) OAuthCode() string {
 // tokenendpoint wire writer's opErrorWriter assertion fires.
 func (e *wireError) WriteOAuthError(w http.ResponseWriter) {
 	status := http.StatusBadRequest
-	switch e.code {
-	case endpointsupport.ErrInvalidClient:
+	switch {
+	case e.code == endpointsupport.ErrInvalidClient:
 		status = http.StatusUnauthorized
-	case endpointsupport.ErrServerError, "temporarily_unavailable", "configuration_error":
+	case isFaultCode(e.code):
 		status = http.StatusInternalServerError
 	}
 	endpointsupport.WriteOAuthError(w, status, e.code, e.description)
+}
+
+// isFaultCode reports whether code names a failure of the operator's side,
+// which the public op.Error answers with a 500, and not a refusal.
+func isFaultCode(code string) bool {
+	return code == endpointsupport.ErrServerError || code == "temporarily_unavailable" || code == "configuration_error"
 }
 
 // invalidRequest builds an invalid_request wireError.

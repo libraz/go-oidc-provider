@@ -598,6 +598,23 @@ func TestIDJAG_PolicyOutcomeMapping(t *testing.T) {
 	}
 }
 
+// TestIDJAG_PolicyFailureEventNamesNoErrorText: the audit stream learns that
+// the policy failed, not what its error said.
+func TestIDJAG_PolicyFailureEventNamesNoErrorText(t *testing.T) {
+	t.Parallel()
+	f := newIDJAGFixture(t, nil)
+	f.policy.decide = func(IDJAGRequest) (*IDJAGDecision, error) {
+		return nil, errors.New("dial db.internal:5432")
+	}
+	if _, err := f.h.Handle(context.Background(), f.request(t)); wireCode(t, err) != "server_error" {
+		t.Fatalf("Handle = %v, want server_error", err)
+	}
+	last := f.emitter.events[len(f.emitter.events)-1]
+	if last.Name != auditPolicyError || last.Extras["cause"] != causePolicyFailed {
+		t.Errorf("last event = %+v, want %s with cause %q", last, auditPolicyError, causePolicyFailed)
+	}
+}
+
 // TestIDJAG_ScopeOutsideASCII pins that a policy which grants what was asked
 // for is not at fault for a scope name the audience defined itself. Do not
 // narrow the check to scope-tokens: a client may request such a name, and its

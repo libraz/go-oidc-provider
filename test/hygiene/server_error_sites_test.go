@@ -68,8 +68,6 @@ func TestServerErrorSitesReachTheAuditStream(t *testing.T) {
 var auditErrorTextSites = map[string]string{
 	"internal/authorizeendpoint/interaction.go serveInteractionDelete":       "a fixed text, for the answer",
 	"internal/registrationendpoint/manage.go handleUpdate":                   "the answer to the client, not the event",
-	"internal/customgrant/tokenexchange/handler.go translatePolicyErr":       "known: the policy's own error reaches the event",
-	"internal/customgrant/tokenexchange/idjag.go checkIDJAGDecision":         "known: the policy's own error reaches the event",
 	"internal/registrationendpoint/register.go writeMetadataValidationError": "the answer to the client, not the event",
 }
 

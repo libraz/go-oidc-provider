@@ -169,7 +169,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	case err != nil:
 		if !endpointsupport.CallerLeft(ctx, err) {
 			h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy error",
-				clientID, subject, map[string]any{"cause": err.Error()})
+				clientID, subject, map[string]any{"cause": causePolicyFailed})
 		}
 		return serverError(err)
 	}

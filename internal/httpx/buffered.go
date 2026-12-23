@@ -35,6 +35,9 @@ func (w *BufferedWriter) WriteHeader(status int) {
 // Status returns the status the handler wrote, or 0 when it wrote none.
 func (w *BufferedWriter) Status() int { return w.status }
 
+// Body returns the buffered body. It is valid until the next Write.
+func (w *BufferedWriter) Body() []byte { return w.body.Bytes() }
+
 // Write appends to the buffered body, implying 200 when no status was set.
 func (w *BufferedWriter) Write(p []byte) (int, error) {
 	if w.status == 0 {

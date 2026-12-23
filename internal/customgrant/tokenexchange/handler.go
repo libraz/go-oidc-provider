@@ -2,8 +2,10 @@ package tokenexchange
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"slices"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -649,20 +652,26 @@ func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, 
 
 // translatePolicyErr handles the two policy-error paths: a typed op
 // error rides through verbatim (caller decides the wire shape), a
-// generic Go error collapses to invalid_grant.
+// generic Go error collapses to invalid_grant. The first is a denial unless
+// its code says that the policy itself failed. The events carry no error text
+// but the description of a denial, which the client is given too.
 func (h *Handler) translatePolicyErr(ctx context.Context, client *store.Client, subject string, err error) error {
-	if isOpError(err) {
+	code := opErrorCode(err)
+	if code != "" && !isFaultCode(code) {
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo,
 			"token-exchange policy denied",
 			customgrant.ClientIDOf(client), subject,
-			map[string]any{"reason": err.Error()})
+			map[string]any{"error_code": httpx.EchoValue(code), "reason": wireDescription(err)})
 		return err
 	}
 	if !endpointsupport.CallerLeft(ctx, err) {
 		h.emit(ctx, auditPolicyError, audit.LevelError,
 			"token-exchange policy error",
 			customgrant.ClientIDOf(client), subject,
-			map[string]any{"cause": err.Error()})
+			map[string]any{"cause": causePolicyFailed})
+	}
+	if code != "" {
+		return err
 	}
 	return invalidGrant("token-exchange policy denied the request")
 }
@@ -875,16 +884,33 @@ type oauthCoded interface {
 	OAuthCode() string
 }
 
-// isOpError reports whether err satisfies [oauthCoded] with a
-// non-empty code. The check rides on errors.As so a wrapper around
-// the public op.Error keeps the verbatim path active.
-func isOpError(err error) bool {
-	if err == nil {
-		return false
+// causePolicyFailed is the policy_error cause of a policy that returned an
+// error in place of a decision.
+const causePolicyFailed = "policy_failed"
+
+// wireDescription returns the error_description the client is answered with
+// when err carries its own wire shape, or "".
+func wireDescription(err error) string {
+	var shaped interface{ WriteOAuthError(w http.ResponseWriter) }
+	if !errors.As(err, &shaped) {
+		return ""
 	}
+	staged := httpx.NewBufferedWriter(http.StatusOK)
+	shaped.WriteOAuthError(staged)
+	var body httpx.ErrorBody
+	if json.Unmarshal(staged.Body(), &body) != nil {
+		return ""
+	}
+	return body.ErrorDescription
+}
+
+// opErrorCode returns the code of an err that satisfies [oauthCoded], or "".
+// The check rides on errors.As so a wrapper around the public op.Error keeps
+// the verbatim path active.
+func opErrorCode(err error) string {
 	var coded oauthCoded
 	if errors.As(err, &coded) {
-		return coded.OAuthCode() != ""
+		return coded.OAuthCode()
 	}
-	return false
+	return ""
 }
