@@ -158,7 +158,7 @@ func fapiCIBAClientSeeds(cfg runConfig) ([]op.ClientSeed, error) {
 		return op.PrivateKeyJWTClient{
 			ID:         id,
 			JWKS:       jwks,
-			Scopes:     fapiScopeCatalog,
+			Scopes:     scopeCatalog,
 			GrantTypes: []string{opgrant.CIBA.String(), "refresh_token"},
 		}
 	})

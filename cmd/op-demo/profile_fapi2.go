@@ -95,7 +95,7 @@ func fapi2ClientSeeds(cfg runConfig, postLogoutURIs []string) ([]op.ClientSeed, 
 			ID:                     id,
 			JWKS:                   jwks,
 			RedirectURIs:           fapiURIs,
-			Scopes:                 fapiScopeCatalog,
+			Scopes:                 scopeCatalog,
 			PostLogoutRedirectURIs: postLogoutURIs,
 		}
 	})
@@ -124,13 +124,6 @@ func privateKeyJWTSeeds(
 	}
 	return seeds, nil
 }
-
-// fapiScopeCatalog drops the address/phone scopes from [scopeCatalog]:
-// the FAPI 2.0 conformance plans never request them, and trimming
-// keeps the registered scope set consistent with the plan templates.
-//
-//nolint:gochecknoglobals // immutable demo seed; no per-instance tuning.
-var fapiScopeCatalog = []string{"openid", "profile", "email", "offline_access"}
 
 // withFAPIDummyRedirectURIs returns base extended with the dummy-query
 // variants the OFCS happy-flow appends via AddDummyValuesToRedirectUri.
