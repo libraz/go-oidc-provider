@@ -111,12 +111,16 @@ func TestManager_ResolveGroup_ReturnsWhatIsLive(t *testing.T) {
 			t.Parallel()
 			f := newGroupFixture(t)
 			f.mustDelete(t, tc.gone(f)...)
-			rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
+			current, rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
 			if err != nil {
 				t.Fatalf("ResolveGroup: %v", err)
 			}
 			want := tc.want(f)
 			slices.Sort(want)
+			if live := slices.Contains(want, f.second.SessionID); (current != nil) != live ||
+				(live && current.ID != f.second.SessionID) {
+				t.Errorf("current=%v want the cookie's session: %v", current, live)
+			}
 			if got := sortedIDs(rows); !slices.Equal(got, want) {
 				t.Errorf("rows=%v want %v", got, want)
 			}
@@ -132,7 +136,7 @@ func TestManager_ResolveGroup_DropsExpiredRows(t *testing.T) {
 
 	f := newGroupFixture(t)
 	f.backing.stale = &store.Session{ID: "stale", ChooserGroupID: f.first.ChooserGroupID, ExpiresAt: f.now}
-	rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
+	_, rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
 	if err != nil {
 		t.Fatalf("ResolveGroup: %v", err)
 	}
@@ -152,7 +156,7 @@ func TestManager_ResolveGroup_RefusesUnusableCookie(t *testing.T) {
 		"truncated":   f.second.Cookie[1:],
 		"foreign key": foreign.second.Cookie,
 	} {
-		if rows, err := f.mgr.ResolveGroup(context.Background(), value); !errors.Is(err, sessions.ErrCookieInvalid) || rows != nil {
+		if _, rows, err := f.mgr.ResolveGroup(context.Background(), value); !errors.Is(err, sessions.ErrCookieInvalid) || rows != nil {
 			t.Errorf("%s: rows=%v err=%v want ErrCookieInvalid", name, rows, err)
 		}
 	}
@@ -165,7 +169,7 @@ func TestManager_ResolveGroup_RefusesUnusableCookie(t *testing.T) {
 	if err := f.backing.Save(context.Background(), moved); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie); !errors.Is(err, sessions.ErrCookieInvalid) || rows != nil {
+	if _, rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie); !errors.Is(err, sessions.ErrCookieInvalid) || rows != nil {
 		t.Errorf("moved session: rows=%v err=%v want ErrCookieInvalid", rows, err)
 	}
 }
@@ -181,7 +185,7 @@ func TestManager_ResolveGroup_ReportsBackendFailure(t *testing.T) {
 	} {
 		f := newGroupFixture(t)
 		arm(f.backing)
-		rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
+		_, rows, err := f.mgr.ResolveGroup(context.Background(), f.second.Cookie)
 		if !errors.Is(err, errRowUnavailable) || errors.Is(err, sessions.ErrCookieInvalid) || rows != nil {
 			t.Errorf("%s: rows=%v err=%v want the backend error", name, rows, err)
 		}

@@ -13,11 +13,13 @@ import (
 )
 
 // unfilteredSessionStore stands in for a backend whose lookups do not filter
-// on expiry: it reports expiresAt for the row named id.
+// on expiry: it reports expiresAt, and suffix after the subject, for the row
+// named id.
 type unfilteredSessionStore struct {
 	store.SessionStore
 	id        string
 	expiresAt time.Time
+	suffix    string
 }
 
 func (s *unfilteredSessionStore) rewrite(row *store.Session) *store.Session {
@@ -26,6 +28,7 @@ func (s *unfilteredSessionStore) rewrite(row *store.Session) *store.Session {
 	}
 	out := *row
 	out.ExpiresAt = s.expiresAt
+	out.Subject += s.suffix
 	return &out
 }
 
@@ -43,9 +46,10 @@ func (s *unfilteredSessionStore) ListByChooserGroup(ctx context.Context, id stri
 	return out, err
 }
 
-// TestManager_JudgesStoredExpiryItself pins that every read path refuses a
-// session past its lifetime, or without one, even when the store returns it.
-func TestManager_JudgesStoredExpiryItself(t *testing.T) {
+// TestManager_JudgesStoredSessionItself pins that every read path refuses a
+// session past its lifetime, without one, or of a subject no sign-in accepts,
+// even when the store returns it. A logout still reaches the last kind.
+func TestManager_JudgesStoredSessionItself(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
@@ -56,9 +60,11 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 	type fixture struct {
 		mgr          *sessions.Manager
 		alive, stale sessions.Outcome
+		suffix       string
 	}
 	expired := func(err error) bool { return errors.Is(err, sessions.ErrCurrentSessionExpired) }
 
+	const forLogout = "ResolveGroup"
 	paths := []struct {
 		name    string
 		refused func(t *testing.T, f fixture) bool
@@ -92,7 +98,7 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 		}},
 		{"chooser selection", func(_ *testing.T, f fixture) bool {
 			_, err := f.mgr.PlanEstablishment(ctx, sessions.EstablishPlan{
-				Login:                    sessions.Login{Subject: "stale"},
+				Login:                    sessions.Login{Subject: "stale" + f.suffix},
 				ChooserGroupID:           f.stale.ChooserGroupID,
 				ChooserSelectedSessionID: f.stale.SessionID,
 				Now:                      now,
@@ -103,7 +109,7 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 			_, err := f.mgr.Establish(ctx, sessions.Establishment{
 				Mode: sessions.EstablishSwitch,
 				Record: store.Session{
-					ID: f.stale.SessionID, Subject: "stale", AuthTime: now,
+					ID: f.stale.SessionID, Subject: "stale" + f.suffix, AuthTime: now,
 					ChooserGroupID: f.stale.ChooserGroupID, CreatedAt: now, UpdatedAt: now,
 				},
 			})
@@ -125,8 +131,8 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 			}
 			return out.Cookie == "" && len(out.Remaining) == 0
 		}},
-		{"ResolveGroup", func(t *testing.T, f fixture) bool {
-			rows, err := f.mgr.ResolveGroup(ctx, f.alive.Cookie)
+		{forLogout, func(t *testing.T, f fixture) bool {
+			_, rows, err := f.mgr.ResolveGroup(ctx, f.alive.Cookie)
 			if err != nil {
 				t.Fatalf("ResolveGroup: %v", err)
 			}
@@ -137,12 +143,14 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 	for _, stored := range []struct {
 		name      string
 		expiresAt time.Time
+		suffix    string
 		refused   bool
 	}{
-		{"zero", time.Time{}, true},
-		{"past", now.Add(-time.Second), true},
-		{"at the instant", now, true},
-		{"future", now.Add(time.Second), false},
+		{"zero", time.Time{}, "", true},
+		{"past", now.Add(-time.Second), "", true},
+		{"at the instant", now, "", true},
+		{"future", now.Add(time.Second), "", false},
+		{"subject with outer space", now.Add(time.Second), " ", true},
 	} {
 		for _, path := range paths {
 			t.Run(stored.name+"/"+path.name, func(t *testing.T) {
@@ -157,13 +165,18 @@ func TestManager_JudgesStoredExpiryItself(t *testing.T) {
 				if err != nil {
 					t.Fatalf("NewManager: %v", err)
 				}
-				f := fixture{mgr: mgr}
+				f := fixture{mgr: mgr, suffix: stored.suffix}
 				f.alive = establishFresh(t, mgr, sessions.Login{Subject: "alive", AuthTime: now}, now)
 				f.stale = establishAddAccount(t, mgr, f.alive.Cookie, sessions.Login{Subject: "stale", AuthTime: now}, now)
 				backing.id, backing.expiresAt = f.stale.SessionID, stored.expiresAt
+				backing.suffix = stored.suffix
 
-				if got := path.refused(t, f); got != stored.refused {
-					t.Fatalf("refused=%v want %v", got, stored.refused)
+				want := stored.refused
+				if path.name == forLogout && stored.suffix != "" {
+					want = false
+				}
+				if got := path.refused(t, f); got != want {
+					t.Fatalf("refused=%v want %v", got, want)
 				}
 			})
 		}

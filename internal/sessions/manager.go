@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -222,23 +223,37 @@ func (m *Manager) resolvePayload(ctx context.Context, payload Payload) (*Active,
 	return &Active{Payload: payload, Session: sess}, nil
 }
 
-// liveSessions returns the rows whose lifetime is not over, dropping nil
-// ones. It leaves rows itself untouched.
+// honoured reports whether sess still signs its subject in at now. One stored
+// for a subject no sign-in accepts any more counts as expired.
+func honoured(sess *store.Session, now time.Time) bool {
+	return !timex.Expired(sess.ExpiresAt, now) && !identifier.HasOuterSpace(sess.Subject)
+}
+
+// liveSessions returns the rows that are [honoured], dropping nil ones. It
+// leaves rows itself untouched.
 func (m *Manager) liveSessions(rows []*store.Session) []*store.Session {
+	now := m.clock()
+	return slices.DeleteFunc(slices.Clone(rows), func(s *store.Session) bool {
+		return s == nil || !honoured(s, now)
+	})
+}
+
+// unexpired is [Manager.liveSessions] judging the lifetime alone.
+func (m *Manager) unexpired(rows []*store.Session) []*store.Session {
 	now := m.clock()
 	return slices.DeleteFunc(slices.Clone(rows), func(s *store.Session) bool {
 		return s == nil || timex.Expired(s.ExpiresAt, now)
 	})
 }
 
-// findSession reads one live session record. A row whose lifetime is over
-// is a missing one, whether or not the store still returns it.
+// findSession reads one live session record. A row that is not [honoured] is
+// a missing one, whether or not the store still returns it.
 func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, error) {
 	sess, err := m.findSessionRow(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if timex.Expired(sess.ExpiresAt, m.clock()) {
+	if !honoured(sess, m.clock()) {
 		return nil, ErrCurrentSessionExpired
 	}
 	return sess, nil
@@ -300,7 +315,7 @@ func (m *Manager) Touch(ctx context.Context, sessionID string) error {
 			expiresAt = absoluteExpiry
 		}
 	}
-	if timex.Expired(sess.ExpiresAt, now) {
+	if !honoured(sess, now) {
 		return ErrCurrentSessionExpired
 	}
 	if err := m.store.Touch(ctx, sessionID, expiresAt, now); err != nil {
@@ -651,32 +666,39 @@ func (m *Manager) SnapshotGroup(ctx context.Context, chooserGroupID string) ([]*
 //
 //   - [ErrCookieInvalid]: the cookie is empty, does not open, or names a
 //     session that now belongs to another group.
-//   - Rows and a nil error: these sessions are live. The current one is among
-//     them only if it is live too.
+//   - Rows and a nil error: these sessions are live. current is the one the
+//     cookie names, nil when it is not among them.
 //   - No rows and a nil error: nothing in the group is left.
 //
 // Any other error is a backend failure and proves nothing about the group.
 //
+// A session [Manager.Resolve] refuses for its subject alone is among the rows:
+// it is still stored, so a logout has to be able to remove it.
+//
 // It writes nothing: no session is extended and no cookie is issued. The rows
 // say what to log out. They do not say the browser is signed in as any of
 // them; that is [Manager.Resolve]'s answer.
-func (m *Manager) ResolveGroup(ctx context.Context, cookieValue string) ([]*store.Session, error) {
+func (m *Manager) ResolveGroup(ctx context.Context, cookieValue string) (current *store.Session, rows []*store.Session, err error) {
 	payload, err := m.codec.Decode(cookieValue)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	current, err := m.findSessionRow(ctx, payload.CurrentSessionID)
+	named, err := m.findSessionRow(ctx, payload.CurrentSessionID)
 	if err != nil && !errors.Is(err, ErrCurrentSessionExpired) {
-		return nil, err
+		return nil, nil, err
 	}
-	if current != nil && current.ChooserGroupID != payload.ChooserGroupID {
-		return nil, ErrCookieInvalid
+	if named != nil && named.ChooserGroupID != payload.ChooserGroupID {
+		return nil, nil, ErrCookieInvalid
 	}
-	rows, err := m.SnapshotGroup(ctx, payload.ChooserGroupID)
+	group, err := m.SnapshotGroup(ctx, payload.ChooserGroupID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return m.liveSessions(rows), nil
+	rows = m.unexpired(group)
+	if i := slices.IndexFunc(rows, func(s *store.Session) bool { return s.ID == payload.CurrentSessionID }); i >= 0 {
+		current = rows[i]
+	}
+	return current, rows, nil
 }
 
 // LogoutAllSnapshot deletes exactly the rows captured in snapshot. It is

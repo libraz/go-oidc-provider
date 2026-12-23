@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -248,7 +247,7 @@ func (m *Manager) validateStableSession(ctx context.Context, expected *store.Ses
 	if err != nil {
 		return err
 	}
-	if actual != nil && timex.Expired(actual.ExpiresAt, m.clock()) {
+	if actual != nil && !honoured(actual, m.clock()) {
 		return store.ErrNotFound
 	}
 	if !sameStableSession(actual, expected) {

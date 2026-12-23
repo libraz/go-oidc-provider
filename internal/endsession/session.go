@@ -57,8 +57,8 @@ const (
 	// session the store has confirmed is gone or expired.
 	sessionAbsent
 
-	// sessionActive means the cookie resolved to a live session whose
-	// fingerprint is carried alongside.
+	// sessionActive means the cookie names a session that is there to end;
+	// its fingerprint is carried alongside.
 	sessionActive
 
 	// sessionGroupOnly means the session the cookie calls current is gone
@@ -188,21 +188,26 @@ func readSessionLookup(r *http.Request, deps Deps) sessionLookup {
 		// silence as a fault: nothing here proves the session is gone.
 		return sessionLookup{state: sessionStoreUnavailable, err: errSessionUnanswered}
 	}
+	return activeLookup(active.Session)
+}
+
+func activeLookup(sess *store.Session) sessionLookup {
 	return sessionLookup{
 		state: sessionActive,
 		fingerprint: sessionFingerprint{
-			sessionID:      active.Session.ID,
-			subject:        active.Session.Subject,
-			chooserGroupID: active.Session.ChooserGroupID,
+			sessionID:      sess.ID,
+			subject:        sess.Subject,
+			chooserGroupID: sess.ChooserGroupID,
 		},
 	}
 }
 
-// readGroupLookup classifies a cookie whose current session is gone. A
+// readGroupLookup classifies a cookie whose current session is not live. A
 // logout that failed partway leaves exactly this behind, and so does a
-// current session that idled out before its siblings.
+// current session that idled out before its siblings. A current session that
+// is only refused for its subject is still stored, so it is what to end.
 func readGroupLookup(ctx context.Context, deps Deps, cookieValue string) sessionLookup {
-	rows, err := deps.Sessions.ResolveGroup(ctx, cookieValue)
+	current, rows, err := deps.Sessions.ResolveGroup(ctx, cookieValue)
 	switch {
 	case errors.Is(err, sessions.ErrCookieInvalid):
 		return sessionLookup{state: sessionAbsent}
@@ -210,6 +215,8 @@ func readGroupLookup(ctx context.Context, deps Deps, cookieValue string) session
 		return sessionLookup{state: sessionStoreUnavailable, err: err}
 	case len(rows) == 0:
 		return sessionLookup{state: sessionAbsent}
+	case current != nil:
+		return activeLookup(current)
 	}
 	return sessionLookup{
 		state:       sessionGroupOnly,
