@@ -71,7 +71,13 @@ func (e *Error) Error() string {
 }
 
 // Unwrap exposes the underlying cause to [errors.Is] and [errors.As].
-func (e *Error) Unwrap() error { return e.Cause }
+// A nil receiver has none.
+func (e *Error) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
 
 // OAuthCode returns the receiver's RFC 6749 §5.2 wire code. The
 // method exists so internal code paths can recognise a typed [*Error]
@@ -134,7 +140,7 @@ func httpStatusFor(code string) int {
 // Stable since v1.0.
 func IsClientError(err error) bool {
 	var e *Error
-	if !errors.As(err, &e) {
+	if !errors.As(err, &e) || e == nil {
 		return false
 	}
 	switch e.Code {
@@ -158,7 +164,7 @@ func IsClientError(err error) bool {
 // Stable since v1.0.
 func IsServerError(err error) bool {
 	var e *Error
-	if !errors.As(err, &e) {
+	if !errors.As(err, &e) || e == nil {
 		return false
 	}
 	switch e.Code {

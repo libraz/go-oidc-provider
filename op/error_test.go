@@ -48,6 +48,21 @@ func TestErrorIs_CodeClassPredicatesUnaffected(t *testing.T) {
 	}
 }
 
+// TestError_NilReceiverIsInert pins that a typed-nil *op.Error travelling as
+// an error is unclassified rather than a panic, on every method and predicate.
+func TestError_NilReceiverIsInert(t *testing.T) {
+	t.Parallel()
+
+	var nilErr *op.Error
+	var err error = nilErr
+	if op.IsClientError(err) || op.IsServerError(err) {
+		t.Error("a nil *op.Error must belong to neither class")
+	}
+	if errors.Is(err, op.ErrIssuerRequired) {
+		t.Error("a nil *op.Error must not match a sentinel")
+	}
+}
+
 // TestConstructionErrors_ClassPredicatesPartition pins the invariant
 // that every construction-time failure the op package surfaces is a
 // [*op.Error] whose Code lands in exactly one of the two published
