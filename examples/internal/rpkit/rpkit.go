@@ -201,6 +201,7 @@ func (cf *CodeFlow) startLogin(w http.ResponseWriter, r *http.Request, acrValues
 	cf.mu.Lock()
 	cf.pending[state] = pendingAuth{verifier: verifier, nonce: nonce}
 	cf.mu.Unlock()
+	setStateCookie(w, cf.cfg.RedirectURL, state)
 
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -263,6 +264,13 @@ func (cf *CodeFlow) callback(w http.ResponseWriter, r *http.Request) {
 	code := q.Get("code")
 	if state == "" || code == "" {
 		http.Error(w, "rpkit: missing state or code", http.StatusBadRequest)
+		return
+	}
+
+	// Checked before the pending entry is consumed, so a foreign browser
+	// cannot spend it.
+	if !takeStateCookie(w, r, cf.cfg.RedirectURL, state) {
+		http.Error(w, "rpkit: sign-in was not started in this browser", http.StatusBadRequest)
 		return
 	}
 

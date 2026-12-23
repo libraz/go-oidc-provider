@@ -42,6 +42,10 @@ type fapi2FakeOP struct {
 
 	mu    sync.Mutex
 	state string // the "state" form field the RP pushed via PAR
+	nonce string // the "nonce" form field the RP pushed via PAR
+
+	// idNonce, when set, replaces the pushed nonce in the ID token.
+	idNonce string
 }
 
 func newFAPI2FakeOP(t *testing.T, cnfJKT string) *fapi2FakeOP {
@@ -94,6 +98,7 @@ func newFAPI2FakeOP(t *testing.T, cnfJKT string) *fapi2FakeOP {
 		}
 		fake.mu.Lock()
 		fake.state = r.PostForm.Get("state")
+		fake.nonce = r.PostForm.Get("nonce")
 		fake.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -105,12 +110,21 @@ func newFAPI2FakeOP(t *testing.T, cnfJKT string) *fapi2FakeOP {
 
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
 		now := time.Now()
-		idToken, err := signTestJWT(signKey, kid, jwt.Claims{
-			Issuer:   srv.URL,
-			Subject:  "demo-user",
-			Audience: jwt.Audience{"demo-fapi"},
-			IssuedAt: jwt.NewNumericDate(now),
-			Expiry:   jwt.NewNumericDate(now.Add(5 * time.Minute)),
+		fake.mu.Lock()
+		nonce := fake.nonce
+		if fake.idNonce != "" {
+			nonce = fake.idNonce
+		}
+		fake.mu.Unlock()
+		idToken, err := signTestJWT(signKey, kid, idTokenClaims{
+			Claims: jwt.Claims{
+				Issuer:   srv.URL,
+				Subject:  "demo-user",
+				Audience: jwt.Audience{"demo-fapi"},
+				IssuedAt: jwt.NewNumericDate(now),
+				Expiry:   jwt.NewNumericDate(now.Add(5 * time.Minute)),
+			},
+			Nonce: nonce,
 		})
 		if err != nil {
 			http.Error(w, "sign id_token: "+err.Error(), http.StatusInternalServerError)
@@ -160,6 +174,11 @@ type accessTokenClaims struct {
 	Cnf map[string]string `json:"cnf,omitempty"`
 }
 
+type idTokenClaims struct {
+	jwt.Claims
+	Nonce string `json:"nonce,omitempty"`
+}
+
 // signTestJWT signs claims with key using ES256, matching the alg the
 // fake discovery document advertises.
 func signTestJWT(key *ecdsa.PrivateKey, kid string, claims any) (string, error) {
@@ -177,7 +196,7 @@ func signTestJWT(key *ecdsa.PrivateKey, kid string, claims any) (string, error) 
 // returns the handler plus the query a real OP redirect to /callback
 // would carry: state resolved from what the RP actually pushed via PAR,
 // a code, and the matching iss.
-func driveFAPI2Login(t *testing.T, op *fapi2FakeOP) (http.Handler, url.Values) {
+func driveFAPI2Login(t *testing.T, op *fapi2FakeOP) (http.Handler, url.Values, []*http.Cookie) {
 	t.Helper()
 
 	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -208,7 +227,7 @@ func driveFAPI2Login(t *testing.T, op *fapi2FakeOP) (http.Handler, url.Values) {
 	if state == "" {
 		t.Fatal("the fake OP's /par never received a state form field")
 	}
-	return h, url.Values{"state": {state}, "code": {"fake-code"}, "iss": {op.issuer}}
+	return h, url.Values{"state": {state}, "code": {"fake-code"}, "iss": {op.issuer}}, loginRec.Result().Cookies()
 }
 
 // TestFAPI2Callback_AccessTokenCnfJKTComesFromTheIssuedToken pins the
@@ -224,11 +243,14 @@ func TestFAPI2Callback_AccessTokenCnfJKTComesFromTheIssuedToken(t *testing.T) {
 	t.Parallel()
 
 	op := newFAPI2FakeOP(t, craftedCnfJKT)
-	h, q := driveFAPI2Login(t, op)
+	h, q, cookies := driveFAPI2Login(t, op)
 
 	cbRec := httptest.NewRecorder()
 	cbReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"http://rp.example/callback?"+q.Encode(), nil)
+	for _, c := range cookies {
+		cbReq.AddCookie(c)
+	}
 	h.ServeHTTP(cbRec, cbReq)
 	if cbRec.Code != http.StatusFound {
 		t.Fatalf("/callback status = %d, want 302; body = %q", cbRec.Code, cbRec.Body.String())
@@ -263,11 +285,14 @@ func TestFAPI2Callback_RejectsAccessTokenWithoutCnfJKT(t *testing.T) {
 	t.Parallel()
 
 	op := newFAPI2FakeOP(t, "") // no cnf.jkt on the issued access token
-	h, q := driveFAPI2Login(t, op)
+	h, q, cookies := driveFAPI2Login(t, op)
 
 	cbRec := httptest.NewRecorder()
 	cbReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"http://rp.example/callback?"+q.Encode(), nil)
+	for _, c := range cookies {
+		cbReq.AddCookie(c)
+	}
 	h.ServeHTTP(cbRec, cbReq)
 
 	if cbRec.Code != http.StatusBadGateway {

@@ -73,6 +73,8 @@ func callback(t *testing.T, h http.Handler, q url.Values) *httptest.ResponseReco
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
 		"http://rp.example/callback?"+q.Encode(), nil)
+	// The cookie /login set for this state, as the same browser would send it.
+	req.AddCookie(&http.Cookie{Name: "rp_state_" + q.Get("state"), Value: q.Get("state")})
 	h.ServeHTTP(rec, req)
 	return rec
 }

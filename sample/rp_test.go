@@ -85,8 +85,11 @@ func startedState(t *testing.T, rp *relyingParty) string {
 func runCallback(t *testing.T, rp *relyingParty, q url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	rp.callback(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet,
-		"/callback?"+q.Encode(), nil))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/callback?"+q.Encode(), nil)
+	// The cookie /login set for this state, as the same browser would send it.
+	req.AddCookie(&http.Cookie{Name: stateCookiePrefix + q.Get("state"), Value: q.Get("state")})
+	rp.callback(rec, req)
 	return rec
 }
 

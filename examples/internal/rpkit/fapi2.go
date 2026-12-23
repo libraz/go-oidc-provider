@@ -85,7 +85,7 @@ type FAPI2Flow struct {
 	opKeys         *oidc.RemoteKeySet
 
 	mu      sync.Mutex
-	pending map[string]string // state -> code_verifier
+	pending map[string]pendingAuth // state -> PKCE verifier + nonce
 	last    map[string]any
 }
 
@@ -153,7 +153,7 @@ func NewFAPI2(ctx context.Context, opts FAPI2Options) (*FAPI2Flow, error) {
 		clock:       clock,
 		endpoints:   doc,
 		verifier:    provider.Verifier(&oidc.Config{ClientID: opts.ClientID}),
-		pending:     make(map[string]string),
+		pending:     make(map[string]pendingAuth),
 
 		messageSigning: opts.MessageSigning,
 		opKeys:         opKeys,
@@ -199,6 +199,11 @@ func (f *FAPI2Flow) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rpkit: generate code_verifier: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	nonce, err := randURL(16)
+	if err != nil {
+		http.Error(w, "rpkit: generate nonce: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
@@ -208,6 +213,7 @@ func (f *FAPI2Flow) login(w http.ResponseWriter, r *http.Request) {
 	form.Set("redirect_uri", f.redirectURL)
 	form.Set("scope", strings.Join(f.scopes, " "))
 	form.Set("state", state)
+	form.Set("nonce", nonce)
 	form.Set("code_challenge", challenge)
 	form.Set("code_challenge_method", "S256")
 
@@ -233,8 +239,9 @@ func (f *FAPI2Flow) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	f.mu.Lock()
-	f.pending[state] = verifier
+	f.pending[state] = pendingAuth{verifier: verifier, nonce: nonce}
 	f.mu.Unlock()
+	setStateCookie(w, f.redirectURL, state)
 
 	q := url.Values{}
 	q.Set("client_id", f.clientID)
@@ -273,8 +280,15 @@ func (f *FAPI2Flow) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Checked before the pending entry is consumed, so a foreign browser
+	// cannot spend it.
+	if !takeStateCookie(w, r, f.redirectURL, state) {
+		http.Error(w, "rpkit: sign-in was not started in this browser", http.StatusBadRequest)
+		return
+	}
+
 	f.mu.Lock()
-	verifier, ok := f.pending[state]
+	pa, ok := f.pending[state]
 	delete(f.pending, state)
 	f.mu.Unlock()
 	if !ok {
@@ -282,7 +296,7 @@ func (f *FAPI2Flow) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokens, err := f.exchange(r.Context(), code, verifier)
+	tokens, err := f.exchange(r.Context(), code, pa.verifier)
 	if err != nil {
 		http.Error(w, "rpkit: token exchange: "+err.Error(), http.StatusBadGateway)
 		return
@@ -291,6 +305,12 @@ func (f *FAPI2Flow) callback(w http.ResponseWriter, r *http.Request) {
 	idt, err := f.verifier.Verify(r.Context(), tokens.IDToken)
 	if err != nil {
 		http.Error(w, "rpkit: verify id_token: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+
+	// OIDC Core §3.1.3.7 step 11.
+	if idt.Nonce != pa.nonce {
+		http.Error(w, "rpkit: id_token nonce mismatch", http.StatusBadGateway)
 		return
 	}
 

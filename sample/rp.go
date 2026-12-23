@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -37,7 +39,14 @@ type relyingParty struct {
 	// provider says it stamps iss on every response, a response without
 	// one is a failure rather than an older provider.
 	issRequired bool
+
+	// redirect is the parsed redirect URI, which scopes the state cookie.
+	redirect *url.URL
 }
+
+// stateCookiePrefix names the per-attempt cookie, one per state so that
+// two tabs can sign in side by side.
+const stateCookiePrefix = "rp_state_"
 
 // pendingFlow holds the per-attempt values that must survive the redirect
 // to the OP and be checked when the browser comes back.
@@ -106,7 +115,12 @@ func newRelyingParty(ctx context.Context, cfg config) (*relyingParty, error) {
 	if err := provider.Claims(&meta); err != nil {
 		return nil, fmt.Errorf("discovery metadata: %w", err)
 	}
+	redirect, err := url.Parse(cfg.RedirectURI)
+	if err != nil {
+		return nil, fmt.Errorf("redirect URI: %w", err)
+	}
 	return &relyingParty{
+		redirect: redirect,
 		oauth: oauth2.Config{
 			ClientID:    cfg.ClientID,
 			Endpoint:    provider.Endpoint(),
@@ -155,11 +169,12 @@ func (rp *relyingParty) login(w http.ResponseWriter, r *http.Request) {
 		Verifier: verifier,
 		Expires:  time.Now().Add(10 * time.Minute),
 	})
-	url := rp.oauth.AuthCodeURL(state,
+	http.SetCookie(w, rp.stateCookie(state, state, 600))
+	target := rp.oauth.AuthCodeURL(state,
 		oidc.Nonce(nonce),
 		oauth2.S256ChallengeOption(verifier),
 	)
-	http.Redirect(w, r, url, http.StatusFound)
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // callback completes the flow. Every check below is one an embedder has to
@@ -181,7 +196,16 @@ func (rp *relyingParty) callback(w http.ResponseWriter, r *http.Request) {
 		rp.fail(w, http.StatusBadRequest, "The provider returned an error: "+errParam)
 		return
 	}
-	flow, ok := rp.pending.take(r.URL.Query().Get("state"))
+	// Checked before the flow is consumed, so a browser that did not start
+	// it cannot spend it.
+	state := r.URL.Query().Get("state")
+	cookie, err := r.Cookie(stateCookiePrefix + state)
+	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		rp.fail(w, http.StatusBadRequest, "That sign-in attempt was not started in this browser.")
+		return
+	}
+	http.SetCookie(w, rp.stateCookie(state, "", -1))
+	flow, ok := rp.pending.take(state)
 	if !ok {
 		rp.fail(w, http.StatusBadRequest, "That sign-in attempt is unknown or has expired.")
 		return
@@ -224,6 +248,25 @@ func (rp *relyingParty) callback(w http.ResponseWriter, r *http.Request) {
 <nav class="links"><a href="/">Start over</a></nav>`,
 		html.EscapeString(idToken.Subject), html.EscapeString(string(pretty)),
 	))
+}
+
+// stateCookie binds a state to the browser that started the flow, so a
+// callback URL minted by someone else is refused (RFC 6749 §10.12).
+func (rp *relyingParty) stateCookie(state, value string, maxAge int) *http.Cookie {
+	path := rp.redirect.Path
+	if path == "" {
+		path = "/"
+	}
+	//nolint:gosec // G124: Secure follows the redirect URI's scheme; the loopback demo is plain HTTP.
+	return &http.Cookie{
+		Name:     stateCookiePrefix + state,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   rp.redirect.Scheme == "https",
+		SameSite: http.SameSiteLaxMode,
+	}
 }
 
 // checkResponseIssuer compares the authorization response's iss parameter
