@@ -20,7 +20,7 @@ func TestHTMLDriver_LockedUsername(t *testing.T) {
 	const (
 		editable = `<input name="username" type="text" required>`
 		locked   = `<input name="username" type="text" value="a&lt;b@example.com" readonly required>`
-		password = `<input name="password" type="password" required>`
+		password = `<input name="password" type="password" required>` //nolint:gosec // G101: markup, not a credential.
 	)
 	for name, tc := range map[string]struct {
 		driver interaction.HTMLDriver

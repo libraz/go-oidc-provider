@@ -45,7 +45,7 @@ func TestWithProfile_FAPICIBAKeepsPKCEOnCodeFlow(t *testing.T) {
 		t.Fatalf("marshal JWKS: %v", err)
 	}
 	const redirect = "https://rp.test.invalid/callback"
-	rp := tk.RegisterClient(t, testkit.ClientFixture{
+	rp := tk.RegisterClient(t, testkit.ClientFixture{ //nolint:gosec // G101: names an auth method, holds no credential.
 		ID:                      "rp-confidential",
 		TokenEndpointAuthMethod: "private_key_jwt",
 		RedirectURIs:            []string{redirect},

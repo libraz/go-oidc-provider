@@ -47,13 +47,13 @@ func TestLogin_SubjectMustBeInUserStore(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, login := setup(t)
+			f, login := setup(t) //nolint:bodyclose // the body login returns is closed below.
 
 			p := f.open(ucClient)
 			resp := login(p)
 			// The consent prompt may come first; approving it ends the chain.
 			if resp.StatusCode == http.StatusOK {
-				next := f.page(resp, p.target, p.csrf) //nolint:bodyclose // page closes the body.
+				next := f.page(resp, p.target, p.csrf)
 				resp = f.post(next, map[string]string{"approved_scopes": "openid profile"})
 			}
 			body, _ := io.ReadAll(resp.Body)

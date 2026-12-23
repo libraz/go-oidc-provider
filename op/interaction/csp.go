@@ -63,11 +63,8 @@ func NormalizeCSP(policy string) (string, error) {
 	if strings.TrimSpace(policy) == "" {
 		return defaultCSP, nil
 	}
-	if strings.Contains(policy, ",") {
-		return "", fmt.Errorf("%w: a comma starts a separate policy", ErrCSPNotPermitted)
-	}
-	if strings.IndexFunc(policy, outsideCSPGrammar) >= 0 {
-		return "", fmt.Errorf("%w: policy contains a character outside the CSP grammar", ErrCSPNotPermitted)
+	if err := checkCSPCharacters(policy); err != nil {
+		return "", err
 	}
 	var (
 		directives         []string
@@ -84,15 +81,9 @@ func NormalizeCSP(policy string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if isFrameAncestors {
-			haveFrameAncestors = true
-		}
-		if isBaseURI {
-			haveBaseURI = true
-		}
-		if governsScripts(directive) {
-			haveScriptPolicy = true
-		}
+		haveFrameAncestors = haveFrameAncestors || isFrameAncestors
+		haveBaseURI = haveBaseURI || isBaseURI
+		haveScriptPolicy = haveScriptPolicy || governsScripts(directive)
 		directives = append(directives, directive)
 	}
 	if len(directives) == 0 {
@@ -113,6 +104,18 @@ func NormalizeCSP(policy string) (string, error) {
 		directives = append(directives, "base-uri 'none'")
 	}
 	return strings.Join(directives, "; "), nil
+}
+
+// checkCSPCharacters rejects a policy a browser would read differently from
+// [NormalizeCSP].
+func checkCSPCharacters(policy string) error {
+	if strings.Contains(policy, ",") {
+		return fmt.Errorf("%w: a comma starts a separate policy", ErrCSPNotPermitted)
+	}
+	if strings.IndexFunc(policy, outsideCSPGrammar) >= 0 {
+		return fmt.Errorf("%w: policy contains a character outside the CSP grammar", ErrCSPNotPermitted)
+	}
+	return nil
 }
 
 // governsScripts reports whether directive decides which scripts load.

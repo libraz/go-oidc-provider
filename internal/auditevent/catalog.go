@@ -197,9 +197,7 @@ const (
 	AuditTokenExchangeSubjectTokenRegistryError Name = "token_exchange.subject_token_registry_error"
 	AuditTokenExchangeIDJAGIssued               Name = "token_exchange.idjag_issued"
 
-	//nolint:gosec // Event name, not a credential.
-	AuditClientCredentialsGranted Name = "client_credentials.granted"
-	//nolint:gosec // Event name, not a credential.
+	AuditClientCredentialsGranted  Name = "client_credentials.granted"
 	AuditClientCredentialsRejected Name = "client_credentials.rejected"
 
 	//nolint:gosec // Event name, not a credential.

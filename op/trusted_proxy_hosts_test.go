@@ -18,7 +18,7 @@ func forwardedHostHonoured(t *testing.T, entry, xfh string) bool {
 	if err != nil {
 		t.Fatalf("NewTrustWithHosts(%q): %v", entry, err)
 	}
-	r := httptest.NewRequest(http.MethodGet, "http://backend.internal/", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://backend.internal/", http.NoBody)
 	r.RemoteAddr = "10.0.0.1:1234"
 	r.Header.Set("X-Forwarded-Host", xfh)
 	return proxy.Resolve(r, trust).Host == xfh

@@ -117,8 +117,9 @@ func TestStartupProfile_EveryFeatureOptionIsRecorded(t *testing.T) {
 		}
 	}
 
-	var recorded []string
-	for _, e := range extensionFeatures() {
+	features := extensionFeatures()
+	recorded := make([]string, 0, len(features))
+	for _, e := range features {
 		recorded = append(recorded, e.name)
 	}
 	slices.Sort(recorded)
