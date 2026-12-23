@@ -97,6 +97,52 @@ func TestClaimTypeGuard_DropsAndWarnsOnce(t *testing.T) {
 	}
 }
 
+// TestClaimTypeGuard_DropsNonUnicodeJSON pins that a claim writing its own
+// JSON is left out only when that JSON is not Unicode text.
+func TestClaimTypeGuard_DropsNonUnicodeJSON(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		v    any
+		kept bool
+	}{
+		"raw JSON":                       {json.RawMessage(`{"a":"\u65e5"}`), true},
+		"raw JSON, surrogate pair":       {json.RawMessage(`"\ud83d\ude00"`), true},
+		"raw JSON, not UTF-8":            {json.RawMessage("\"\xff\""), false},
+		"raw JSON, half a pair":          {json.RawMessage(`"\ud800"`), false},
+		"raw JSON, half a pair, nested":  {map[string]any{"a": []any{json.RawMessage(`"\udc00"`)}}, false},
+		"raw JSON, not UTF-8, as a name": {json.RawMessage("{\"\xff\":1}"), false},
+		"string, not UTF-8":              {"a\xff", true},
+		"list with a string, not UTF-8":  {[]string{"a\xff"}, true},
+		"value that does not encode":     {make(chan int), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			users := claimSource{"email": "a@example.com", "tenant": tc.v}
+			g := newClaimTypeGuard(users, slog.New(slog.NewTextHandler(&buf, nil)))
+			u, err := g.FindBySubject(context.Background(), "u1")
+			if err != nil {
+				t.Fatalf("FindBySubject: %v", err)
+			}
+			if _, kept := u.Claims["tenant"]; kept != tc.kept || u.Claims["email"] == nil {
+				t.Errorf("claims = %v, want tenant kept: %t", u.Claims, tc.kept)
+			}
+			if warned := strings.Contains(buf.String(), "claim=tenant"); warned == tc.kept {
+				t.Errorf("warned = %t, want %t: %s", warned, !tc.kept, buf.String())
+			}
+		})
+	}
+}
+
+// claimSource answers every subject with the same claims.
+type claimSource map[string]any
+
+func (c claimSource) FindBySubject(_ context.Context, sub string) (*store.User, error) {
+	return &store.User{Subject: sub, Claims: c}, nil
+}
+
 func TestClaimTypeGuard_PassesNotFound(t *testing.T) {
 	t.Parallel()
 

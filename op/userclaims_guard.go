@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -52,6 +53,10 @@ var standardClaimKinds = map[string]claimKind{
 // value through instead would put, say, email_verified "false" or 0 on
 // the wire, which a relying party testing truthiness reads as verified.
 //
+// It also drops any claim that writes its own JSON, such as a
+// [json.RawMessage], when that JSON is not Unicode text: [encoding/json]
+// copies it unchanged, and the OP would refuse the ID Token it signed.
+//
 // Only FindBySubject is consumed on this path, so wrapping cannot hide an
 // optional capability of the embedder's store.
 type claimTypeGuard struct {
@@ -70,10 +75,12 @@ func (g *claimTypeGuard) FindBySubject(ctx context.Context, sub string) (*store.
 	if err != nil || u == nil {
 		return u, err
 	}
-	var bad []string
+	bad := map[string]string{}
 	for name, v := range u.Claims {
 		if kind, ok := standardClaimKinds[name]; ok && !claimValueIs(kind, v) {
-			bad = append(bad, name)
+			bad[name] = claimTypeWarning
+		} else if !encodesAsUnicode(v) {
+			bad[name] = claimTextWarning
 		}
 	}
 	if len(bad) == 0 {
@@ -83,8 +90,8 @@ func (g *claimTypeGuard) FindBySubject(ctx context.Context, sub string) (*store.
 	for k, v := range u.Claims {
 		claims[k] = v
 	}
-	for _, name := range bad {
-		g.warnOnce(name, claims[name])
+	for name, message := range bad {
+		g.warnOnce(message, name, claims[name])
 		delete(claims, name)
 	}
 	out := *u
@@ -92,7 +99,26 @@ func (g *claimTypeGuard) FindBySubject(ctx context.Context, sub string) (*store.
 	return &out, nil
 }
 
-func (g *claimTypeGuard) warnOnce(name string, v any) {
+// The two reasons a claim is left out.
+const (
+	claimTypeWarning = "a standard claim from the user store has the wrong JSON type and is left out of the ID Token and /userinfo; " +
+		"convert it in FindBySubject (for example a TINYINT email_verified to bool)"
+	claimTextWarning = "a claim from the user store encodes as JSON that is not Unicode text and is left out of the ID Token and /userinfo; " +
+		"return valid UTF-8 without half a surrogate pair from FindBySubject"
+)
+
+// encodesAsUnicode reports whether the JSON v encodes as is Unicode text. A
+// value that does not encode at all is left to the response encoder.
+func encodesAsUnicode(v any) bool {
+	switch v.(type) {
+	case nil, string, bool, int, int64, float64, json.Number:
+		return true // a string encodes its invalid bytes as U+FFFD
+	}
+	raw, err := json.Marshal(v)
+	return err != nil || jsontext.IsUnicode(raw)
+}
+
+func (g *claimTypeGuard) warnOnce(message, name string, v any) {
 	if g.logger == nil {
 		return
 	}
@@ -100,8 +126,7 @@ func (g *claimTypeGuard) warnOnce(name string, v any) {
 		return
 	}
 	g.logger.Warn(
-		"a standard claim from the user store has the wrong JSON type and is left out of the ID Token and /userinfo; "+
-			"convert it in FindBySubject (for example a TINYINT email_verified to bool)",
+		message,
 		"claim", name,
 		"go_type", fmt.Sprintf("%T", v),
 	)
