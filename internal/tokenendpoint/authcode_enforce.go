@@ -82,3 +82,19 @@ func enforceSenderConstraint(w http.ResponseWriter, deps Deps, b tokenBinding) b
 		"sender-constrained access token required: present a DPoP proof or a client certificate")
 	return false
 }
+
+// enforceRefreshSenderConstraint is [enforceSenderConstraint] for a refresh.
+// A certificate cannot bind a chain that did not start with one, so the
+// refusal names what would help instead of offering both proofs.
+func enforceRefreshSenderConstraint(w http.ResponseWriter, deps Deps, b tokenBinding) bool {
+	if !deps.RequireSenderConstrainedTokens || b.constrained() {
+		return true
+	}
+	remedy := "present a DPoP proof"
+	if deps.DPoP == nil {
+		remedy = "obtain a new authorization"
+	}
+	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+		"sender-constrained access token required: the refresh token is not bound to a client certificate, "+remedy)
+	return false
+}

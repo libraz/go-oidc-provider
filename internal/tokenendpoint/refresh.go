@@ -200,7 +200,7 @@ func completeRefreshToken(
 		DPoPJKT:        dpopOut.JKT,
 		MTLSThumbprint: exchanged.MTLSCertThumbprint,
 	}
-	if !enforceSenderConstraint(w, deps, binding) {
+	if !enforceRefreshSenderConstraint(w, deps, binding) {
 		return rollback
 	}
 	user, ok := requireLiveRefreshSubject(ctx, w, deps, client.ID, exchanged, cascade)

@@ -2,12 +2,17 @@ package tokenendpoint
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/dpop"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
@@ -95,6 +100,41 @@ func TestRefreshPreflight_RefusesATokenAtItsExpiryInstant(t *testing.T) {
 				refreshInputs{Token: tokenID}, &dpopOutcome{})
 			if ok != tc.want {
 				t.Fatalf("admitted=%v want %v (body %s)", ok, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestRefresh_UnboundChainRefusalNamesTheRemedy pins the description a client
+// gets when sender-constrained tokens are required and the chain is bound to
+// neither a key nor a certificate. A certificate it presents does not help, so
+// the text must not suggest one.
+func TestRefresh_UnboundChainRefusalNamesTheRemedy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		dpop *dpop.Verifier
+		want string
+	}{
+		{"DPoP enabled", &dpop.Verifier{}, "sender-constrained access token required: the refresh token is not bound to a client certificate, present a DPoP proof"},
+		{"DPoP disabled", nil, "sender-constrained access token required: the refresh token is not bound to a client certificate, obtain a new authorization"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			deps := Deps{RequireSenderConstrainedTokens: true, DPoP: tc.dpop}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
+			r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Raw: []byte("leaf")}}}
+			rec := httptest.NewRecorder()
+			if preflightRefreshSenderConstraint(rec, r, deps, &store.Client{ID: "client-1"},
+				&store.RefreshToken{ID: "rt-unbound"}, &dpopOutcome{}) {
+				t.Fatal("an unbound chain was admitted")
+			}
+			var body httpx.ErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode %s: %v", rec.Body.String(), err)
+			}
+			if rec.Code != http.StatusBadRequest || body.Error != errInvalidRequest || body.ErrorDescription != tc.want {
+				t.Errorf("status=%d body=%+v, want 400 invalid_request %q", rec.Code, body, tc.want)
 			}
 		})
 	}

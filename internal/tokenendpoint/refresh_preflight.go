@@ -116,7 +116,7 @@ func preflightRefreshSenderConstraint(
 	}
 	// A request shape the deployment refuses (no proof or certificate where
 	// sender-constrained tokens are required) must not spend the token.
-	return enforceSenderConstraint(w, deps, tokenBinding{
+	return enforceRefreshSenderConstraint(w, deps, tokenBinding{
 		DPoPJKT:        dpopOut.JKT,
 		MTLSThumbprint: rec.MTLSCertThumbprint,
 	})
