@@ -35,6 +35,8 @@ func TestCanonicalEqual_Table(t *testing.T) {
 		{"htu_has_query", "https://op.example/oidc/token?x=1", "https://op.example/oidc/token", true},
 		{"req_has_query", "https://op.example/oidc/token", "https://op.example/oidc/token?x=1", true},
 		{"both_have_query", "https://op.example/oidc/token?a=1", "https://op.example/oidc/token?b=2", true},
+		{"htu_has_bare_question_mark", "https://op.example/oidc/token?", "https://op.example/oidc/token", true},
+		{"request_has_bare_question_mark", "https://op.example/oidc/token", "https://op.example/oidc/token?", true},
 		{"htu_has_fragment", "https://op.example/oidc/token#part", "https://op.example/oidc/token", true},
 		{"req_has_fragment", "https://op.example/oidc/token", "https://op.example/oidc/token#part", true},
 

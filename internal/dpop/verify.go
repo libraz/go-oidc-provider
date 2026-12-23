@@ -384,7 +384,7 @@ func (v *Verifier) Check(ctx context.Context, in VerifyInput) (*Checked, error) 
 	}
 
 	now := v.clock.Now()
-	if !withinIatWindow(parsed.claims.IssuedAt, now, v.iatWindow) {
+	if !withinIatWindow(int64(parsed.claims.IssuedAt), now, v.iatWindow) {
 		return nil, ErrProofIatWindow
 	}
 
@@ -419,7 +419,7 @@ func (v *Verifier) Check(ctx context.Context, in VerifyInput) (*Checked, error) 
 	return &Checked{
 		JKT:             jkt,
 		JTI:             parsed.claims.JTI,
-		replayExpiresAt: replayExpiry(parsed.claims.IssuedAt, now, v.iatWindow, v.replayLeew),
+		replayExpiresAt: replayExpiry(int64(parsed.claims.IssuedAt), now, v.iatWindow, v.replayLeew),
 	}, nil
 }
 

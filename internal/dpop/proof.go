@@ -11,6 +11,7 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
+	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
@@ -49,12 +50,33 @@ func SupportedProofAlgs() []string {
 // Without that config the field is parsed but unread, so a proof
 // minted with a nonce claim still round-trips.
 type proofClaims struct {
-	JTI      string `json:"jti"`
-	HTM      string `json:"htm"`
-	HTU      string `json:"htu"`
-	IssuedAt int64  `json:"iat"`
-	ATH      string `json:"ath,omitempty"`
-	Nonce    string `json:"nonce,omitempty"`
+	JTI      string    `json:"jti"`
+	HTM      string    `json:"htm"`
+	HTU      string    `json:"htu"`
+	IssuedAt proofTime `json:"iat"`
+	ATH      string    `json:"ath,omitempty"`
+	Nonce    string    `json:"nonce,omitempty"`
+}
+
+// proofTime is a NumericDate in whole seconds; the wire form may carry a
+// fraction (RFC 7519 §2), which the acceptance window does not need.
+type proofTime int64
+
+// UnmarshalJSON implements [json.Unmarshaler].
+func (t *proofTime) UnmarshalJSON(raw []byte) error {
+	// An integer keeps its value whatever its size: the acceptance window
+	// is what refuses one far from now.
+	if err := json.Unmarshal(raw, (*int64)(t)); err == nil {
+		return nil
+	}
+	at, present, err := clientauth.ParseNumericDate(raw)
+	if err != nil {
+		return err
+	}
+	if present {
+		*t = proofTime(at.Unix())
+	}
+	return nil
 }
 
 // parsedProof is the internal projection of a successfully-parsed proof
@@ -204,7 +226,7 @@ func canonicalRequestURL(r requestURLSource) string {
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = stripDefaultPort(strings.ToLower(u.Host), u.Scheme)
-	u.RawQuery = ""
+	u.RawQuery, u.ForceQuery = "", false
 	u.Fragment = ""
 	u.RawFragment = ""
 	return u.String()
@@ -238,8 +260,8 @@ func canonicalEqual(htu, request string) bool {
 	if errA != nil || errB != nil {
 		return false
 	}
-	a.RawQuery, a.Fragment = "", ""
-	b.RawQuery, b.Fragment = "", ""
+	a.RawQuery, a.ForceQuery, a.Fragment = "", false, ""
+	b.RawQuery, b.ForceQuery, b.Fragment = "", false, ""
 	a.Scheme = strings.ToLower(a.Scheme)
 	b.Scheme = strings.ToLower(b.Scheme)
 	a.Host = normalizeHost(strings.ToLower(a.Host), a.Scheme)

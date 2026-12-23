@@ -801,10 +801,6 @@ func assertClientID(obj *Object, expectedClientID string) error {
 	return nil
 }
 
-// maxNumericDate (9999-12-31T23:59:59Z) bounds a time claim, so converting
-// it to an integer cannot overflow.
-const maxNumericDate = 253402300799
-
 // assertTimeClaimShapes rejects a time claim that is present but not a
 // usable NumericDate. The window checks read such a value as absent, which
 // for the optional claims would skip the check it was meant to satisfy.
@@ -818,8 +814,7 @@ func assertTimeClaimShapes(obj *Object) error {
 		if !ok {
 			return fmt.Errorf("%w: %s is not a number", ErrParse, name)
 		}
-		f, err := n.Float64()
-		if err != nil || f < 0 || f > maxNumericDate {
+		if _, _, err := clientauth.ParseNumericDate(json.RawMessage(n)); err != nil {
 			return fmt.Errorf("%w: %s is out of range", ErrParse, name)
 		}
 	}
