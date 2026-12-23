@@ -4,23 +4,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // runTestScript runs a script under scripts/ against a stand-in go command
-// whose `go test` fails in the directories whose base name is in failIn. It
-// returns how many times the stand-in ran tests, the output and whether the
-// script exited zero.
-func runTestScript(tb testing.TB, script string, failIn ...string) (runs int, out string, ok bool) {
+// whose `go test` fails in the directories whose base name is in failIn and
+// otherwise names one fuzz target. It returns how many directories the
+// stand-in ran tests in, the output and whether the script exited zero.
+func runTestScript(tb testing.TB, script string, failIn ...string) (dirs int, out string, ok bool) {
 	tb.Helper()
 
 	root, bin := repoRoot(tb), tb.TempDir()
 	record := filepath.Join(bin, "runs")
 	goStub := `#!/bin/sh
+[ "$1" = list ] && echo example.test/pkg
 [ "$1" = test ] || exit 0
 pwd -P >> '` + record + `'
 case " ` + strings.Join(failIn, " ") + ` " in *" $(basename "$PWD") "*) exit 1 ;; esac
+echo FuzzTarget
 `
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(goStub), 0o700); err != nil { //nolint:gosec // the stand-in has to be executable.
 		tb.Fatalf("write the stand-in go command: %v", err)
@@ -33,7 +36,9 @@ case " ` + strings.Join(failIn, " ") + ` " in *" $(basename "$PWD") "*) exit 1 ;
 	if err != nil {
 		tb.Fatalf("%s never ran a test: %v\n%s", script, err, raw)
 	}
-	return strings.Count(string(recorded), "\n"), string(raw), runErr == nil
+	visited := strings.Fields(string(recorded))
+	slices.Sort(visited)
+	return len(slices.Compact(visited)), string(raw), runErr == nil
 }
 
 // TestTestScriptsReportEveryFailingModule pins that a failing test fails the
@@ -42,6 +47,7 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 	t.Parallel()
 
 	for script, failing := range map[string][]string{
+		"fuzz.sh":       {"op/storeadapter/sql", "cmd/op-demo"},
 		"test.sh":       {"op/storeadapter/sql", "cmd/op-demo"},
 		"test_tools.sh": {"tools/reachtool", "tools/gatetool"},
 	} {
@@ -56,14 +62,14 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 			for _, mod := range failing {
 				names = append(names, filepath.Base(mod))
 			}
-			runs, out, ok := runTestScript(t, script, names...)
+			dirs, out, ok := runTestScript(t, script, names...)
 			if ok {
 				t.Error("the script passed with failing tests in two modules")
 			}
-			if runs != clean {
-				t.Errorf("go test started %d times with failures, %d times without", runs, clean)
+			if dirs != clean {
+				t.Errorf("go test ran in %d directories with failures, in %d without", dirs, clean)
 			}
-			_, summary, _ := strings.Cut(out, "go test failed in")
+			_, summary, _ := strings.Cut(out, " failed ")
 			for _, mod := range failing {
 				if !strings.Contains(summary, mod) {
 					t.Errorf("the closing summary does not name %s:\n%s", mod, out)
