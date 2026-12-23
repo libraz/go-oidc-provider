@@ -153,6 +153,7 @@ func TestHandler_GroupOnlyHintMustNameEverySibling(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := h.doGET(t, h.hintedLogout(t), sessionCookie)
+	defer page.Body.Close()
 	if page.StatusCode != http.StatusOK || !sessionLive(t, h, firstID) || !sessionLive(t, h, otherID) {
 		t.Fatalf("status=%d, want the confirmation page with both sessions live", page.StatusCode)
 	}
@@ -175,6 +176,7 @@ func TestHandler_GroupOnlyConfirmationBindsTheGroup(t *testing.T) {
 	h := newHarness(t)
 	sessionCookie, siblingID := dropCurrent(t, h)
 	page := h.doGET(t, url.Values{}, sessionCookie)
+	defer page.Body.Close()
 	token := readConfirmCookie(page)
 	page.Body.Close()
 	resp := postConfirmation(h, url.Values{

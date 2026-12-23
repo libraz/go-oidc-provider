@@ -89,13 +89,19 @@ func saturate(t *testing.T, st *Store, base string, stalled func() int) {
 func requireRegisteredCapacity(t *testing.T) {
 	t.Helper()
 	gate := remotecache.SharedLoadGate(remotecache.DefaultMaxInflight)
+	var held []func()
+	defer func() {
+		for _, release := range held {
+			release()
+		}
+	}()
 	for i := range remotecache.DefaultMaxInflight - MaxInflight {
 		release, err := gate.Acquire(context.Background())
 		if err != nil {
 			t.Fatalf("load %d for a registered client: %v, want %d free slots",
 				i+1, err, remotecache.DefaultMaxInflight-MaxInflight)
 		}
-		defer release()
+		held = append(held, release)
 	}
 }
 
@@ -127,9 +133,9 @@ func TestGetClient_StalledDocumentsLeaveCapacity(t *testing.T) {
 //nolint:paralleltest // fills the process-wide load gate.
 func TestGetClient_StalledSectorDocumentsLeaveCapacity(t *testing.T) {
 	t.Cleanup(func() { awaitIdle(t) })
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"client_id":"`+strings.TrimPrefix(r.URL.Path, "/")+`"}`)
+		_, _ = io.WriteString(w, `{}`)
 	}))
 	t.Cleanup(srv.Close)
 	stall := &stalledTransport{release: make(chan struct{})}
