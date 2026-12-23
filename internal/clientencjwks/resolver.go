@@ -215,7 +215,7 @@ func (r *Resolver) resolveJWKS(
 	ctx context.Context,
 	client *store.Client,
 ) (*josev4.JSONWebKeySet, error) {
-	keys, err := r.fetcher.Resolve(ctx, client.JWKs, client.JWKsURI)
+	keys, err := r.fetcher.ForClient(client).Resolve(ctx, client.JWKs, client.JWKsURI)
 	if errors.Is(err, rpjwks.ErrKeySource) {
 		return nil, fmt.Errorf("%w: %w", ErrJWKSConfigured, err)
 	}

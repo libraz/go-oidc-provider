@@ -19,6 +19,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // The limits every relying-party JWKS fetch is subject to. They live here
@@ -213,6 +214,7 @@ type entry struct {
 type Fetcher struct {
 	*shared
 	fetchErr error
+	loads    remotecache.LoadGate
 }
 
 // shared is the state every [Fetcher.WithFetchError] view of one fetcher
@@ -231,7 +233,6 @@ type shared struct {
 	// than the OP configured.
 	ttl     time.Duration
 	maxBody int64
-	loads   remotecache.LoadGate
 
 	// clientOnce / client wire the lazy [*securefetch.Client] construction so a
 	// caller can flip the posture setters after [New] returned but before the
@@ -265,7 +266,7 @@ func New(cfg Config) *Fetcher {
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = DefaultMaxBodyBytes
 	}
-	return &Fetcher{fetchErr: cfg.FetchError, shared: &shared{
+	return &Fetcher{fetchErr: cfg.FetchError, loads: remotecache.SharedLoadGate(cfg.MaxInflight), shared: &shared{
 		cache: remotecache.New[*entry](remotecache.Config{
 			Clock:       cfg.Clock,
 			TTL:         cfg.TTL,
@@ -286,7 +287,6 @@ func New(cfg Config) *Fetcher {
 		timeout:       cfg.Timeout,
 		ttl:           cfg.TTL,
 		maxBody:       cfg.MaxBodyBytes,
-		loads:         remotecache.SharedLoadGate(cfg.MaxInflight),
 		allowPrivate:  cfg.AllowPrivateNetwork,
 		optIn:         cfg.OptIn,
 		logger:        cfg.Logger,
@@ -301,7 +301,20 @@ func (f *Fetcher) WithFetchError(sentinel error) *Fetcher {
 	if sentinel == nil {
 		sentinel = ErrFetch
 	}
-	return &Fetcher{shared: f.shared, fetchErr: sentinel}
+	view := *f
+	view.fetchErr = sentinel
+	return &view
+}
+
+// ForClient returns a view of f for loading a URL client names: the cache
+// and the throttle stay shared, and the load draws on the budget
+// [remotecache.ClientLoadGate] picks for client. Every path that takes the
+// jwks_uri from a client record goes through it, so clients known only from
+// their metadata document cannot use up the slots of registered ones.
+func (f *Fetcher) ForClient(client *store.Client) *Fetcher {
+	view := *f
+	view.loads = remotecache.ClientLoadGate(client, f.loads)
+	return &view
 }
 
 // SetAllowPrivate toggles the SSRF deny-list after construction. Pass true to
@@ -334,7 +347,7 @@ func (f *Fetcher) CacheLen() int {
 // outbound request, so a peer replaying the same request cannot multiply
 // outbound sockets, and a cached failure short-circuits for the negative TTL.
 func (f *Fetcher) Fetch(ctx context.Context, jwksURI string) (*josev4.JSONWebKeySet, error) {
-	return f.result(f.cache.LoadTTL(ctx, jwksURI, f.load(jwksURI)))
+	return f.result(f.cache.LoadGated(ctx, f.loads, jwksURI, f.load(jwksURI)))
 }
 
 // FetchFresh forces a cache-bypassing refetch of jwksURI, for a caller holding
@@ -354,7 +367,7 @@ func (f *Fetcher) FetchFresh(ctx context.Context, jwksURI string) (*josev4.JSONW
 	if cached, ok := f.cache.PeekFresh(jwksURI); ok && cached != nil && !f.tryForced(jwksURI) {
 		return cached.keys, nil
 	}
-	keys, err := f.cache.RefreshTTL(ctx, jwksURI, f.load(jwksURI))
+	keys, err := f.cache.RefreshGated(ctx, f.loads, jwksURI, f.load(jwksURI))
 	if errors.Is(err, ErrOverloaded) {
 		// A forced refresh marker is an admission throttle, not a record of
 		// successful work. Capacity pressure leaves the positive cache intact
@@ -628,12 +641,6 @@ func (f *Fetcher) doFetch(ctx context.Context, jwksURI string, cached *entry) (*
 
 // fetchOnce is the round-trip [Fetcher.doFetch] wraps with refusal logging.
 func (f *Fetcher) fetchOnce(ctx context.Context, jwksURI string, cached *entry) (*entry, time.Duration, error) {
-	release, err := f.acquireLoad(ctx)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer release()
-
 	req, err := f.secureClient().NewRequest(ctx, http.MethodGet, jwksURI, nil)
 	if err != nil {
 		return nil, 0, err
@@ -674,18 +681,6 @@ func (f *Fetcher) fetchOnce(ctx context.Context, jwksURI string, cached *entry) 
 	return &entry{keys: keys, etag: resp.Header.Get("ETag")}, ttlFromResponse(resp, f.ttl), nil
 }
 
-// acquireLoad takes a slot from the process-wide URL-load ceiling and this
-// fetcher's tighter policy group. The operation is deliberately nonblocking: a
-// saturated attacker-controlled URL population receives a typed transient
-// error rather than queuing goroutines behind a semaphore.
-func (f *Fetcher) acquireLoad(ctx context.Context) (func(), error) {
-	release, err := f.loads.Acquire(ctx)
-	if errors.Is(err, remotecache.ErrOverloaded) {
-		return nil, &TransientError{Cause: ErrOverloaded}
-	}
-	return release, err
-}
-
 // result maps a cache outcome onto the caller's keyset / sentinel contract.
 func (f *Fetcher) result(e *entry, err error) (*josev4.JSONWebKeySet, error) {
 	if err != nil {
@@ -700,7 +695,13 @@ func (f *Fetcher) result(e *entry, err error) (*josev4.JSONWebKeySet, error) {
 // wrap attaches the caller's sentinel to err. An error that already carries the
 // sentinel — a negative-cache hit replayed to a second caller — passes through
 // unchanged rather than accumulating a prefix per replay.
+//
+// Saturation surfaces as a [TransientError]: it is local pressure, not a
+// verdict on the peer.
 func (f *Fetcher) wrap(err error) error {
+	if errors.Is(err, ErrOverloaded) {
+		err = &TransientError{Cause: ErrOverloaded}
+	}
 	if errors.Is(err, f.fetchErr) {
 		return err
 	}

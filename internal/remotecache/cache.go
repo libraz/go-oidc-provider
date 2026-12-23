@@ -152,12 +152,24 @@ func (c *Cache[V]) Load(ctx context.Context, key string, loader Loader[V]) (V, e
 // lifetime; the loader's TTL replaces [Config.TTL] for the entry it produces,
 // up to [Config.TTL] itself (see [TTLLoader]).
 func (c *Cache[V]) LoadTTL(ctx context.Context, key string, loader TTLLoader[V]) (V, error) {
+	return c.loadTTL(ctx, key, key, loader)
+}
+
+// LoadGated is [Cache.LoadTTL] with every loader call holding a slot of
+// gate; a saturated gate surfaces [ErrOverloaded] without calling loader.
+// Only callers of one budget collapse onto one load, so a caller is never
+// refused or held up by a load of another budget.
+func (c *Cache[V]) LoadGated(ctx context.Context, gate LoadGate, key string, loader TTLLoader[V]) (V, error) {
+	return c.loadTTL(ctx, key, gatedFlight(gate, key), gated(gate, loader))
+}
+
+func (c *Cache[V]) loadTTL(ctx context.Context, key, flight string, loader TTLLoader[V]) (V, error) {
 	if cached := c.getFresh(key); cached.ok {
 		return cached.value, cached.err
 	}
 
 	loadCtx := detach(ctx)
-	return c.await(ctx, c.flight.DoChan(key, func() (any, error) {
+	return c.await(ctx, c.flight.DoChan(flight, func() (any, error) {
 		// Re-check inside the singleflight so a concurrent winner that
 		// completed between the probe above and the call here does not force a
 		// redundant load.
@@ -194,8 +206,35 @@ func (c *Cache[V]) LoadTTL(ctx context.Context, key string, loader TTLLoader[V])
 // concurrent [Cache.LoadTTL], whose inner re-check would hand back the very
 // entry the refresh exists to replace.
 func (c *Cache[V]) RefreshTTL(ctx context.Context, key string, loader TTLLoader[V]) (V, error) {
+	return c.refreshTTL(ctx, key, key, loader)
+}
+
+// RefreshGated is [Cache.RefreshTTL] under gate, as [Cache.LoadGated] is
+// [Cache.LoadTTL].
+func (c *Cache[V]) RefreshGated(ctx context.Context, gate LoadGate, key string, loader TTLLoader[V]) (V, error) {
+	return c.refreshTTL(ctx, key, gatedFlight(gate, key), gated(gate, loader))
+}
+
+// gatedFlight is the singleflight key of a load under gate. The NUL byte
+// cannot occur in a URL, so no other key collides with it.
+func gatedFlight(gate LoadGate, key string) string { return key + "\x00" + gate.lane() }
+
+// gated wraps loader so each call holds a slot of gate.
+func gated[V any](gate LoadGate, loader TTLLoader[V]) TTLLoader[V] {
+	return func(ctx context.Context, stale V, hasStale bool) (V, time.Duration, error) {
+		release, err := gate.Acquire(ctx)
+		if err != nil {
+			var zero V
+			return zero, 0, err
+		}
+		defer release()
+		return loader(ctx, stale, hasStale)
+	}
+}
+
+func (c *Cache[V]) refreshTTL(ctx context.Context, key, flight string, loader TTLLoader[V]) (V, error) {
 	loadCtx := detach(ctx)
-	return c.await(ctx, c.flight.DoChan(key+refreshFlightSuffix, func() (any, error) {
+	return c.await(ctx, c.flight.DoChan(flight+refreshFlightSuffix, func() (any, error) {
 		current := c.peek(key)
 		value, ttl, err := loader(loadCtx, current.value, current.ok)
 		if err != nil {

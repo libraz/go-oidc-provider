@@ -3,7 +3,10 @@ package remotecache
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
+
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // DefaultMaxInflight bounds the number of distinct remote URL loads that may be
@@ -11,6 +14,12 @@ import (
 // gate fails closed when saturated; callers can retry without turning a burst
 // of client-supplied URLs into an unbounded socket/goroutine fanout.
 const DefaultMaxInflight = 64
+
+// UnregisteredMaxInflight bounds the loads that clients known only from
+// their metadata document can hold at once: the documents, and every URL a
+// document names. Anyone can publish a document, so half of the ceiling
+// always stays open to registered clients.
+const UnregisteredMaxInflight = DefaultMaxInflight / 2
 
 // ErrOverloaded identifies a refusal caused by the in-flight URL-load bound.
 // It is local capacity pressure, not an upstream failure, so callers must not
@@ -51,6 +60,19 @@ func SharedLoadGate(limit int) LoadGate {
 	}
 	return LoadGate{group: group}
 }
+
+// ClientLoadGate returns the gate for loading a URL client names. Clients
+// known only from their metadata document share the
+// [UnregisteredMaxInflight] budget; every other client gets fallback.
+func ClientLoadGate(client *store.Client, fallback LoadGate) LoadGate {
+	if client != nil && client.Source == store.ClientSourceMetadataDocument {
+		return SharedLoadGate(UnregisteredMaxInflight)
+	}
+	return fallback
+}
+
+// lane names g's budget in a [Cache] flight key.
+func (g LoadGate) lane() string { return strconv.Itoa(cap(g.group)) }
 
 // Acquire takes one slot from both the process-wide ceiling and g's group. It
 // never blocks: when either is saturated it returns [ErrOverloaded] rather than
