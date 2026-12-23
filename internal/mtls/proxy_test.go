@@ -41,13 +41,6 @@ func parsePEMCert(tb testing.TB, body string) *x509.Certificate {
 	return cert
 }
 
-// mustParsePrefixes is the test-side wrapper around
-// [mtls.ParseTrustedProxies]. It funnels the legacy "any source"
-// posture (used by the existing proxy tests) onto the new explicit
-// allow-list shape — every existing test pins a wide-open
-// 0.0.0.0/0 + ::/0 prefix because those tests target the cert-
-// parsing logic, not the proxy gating; the dedicated proxy-gating
-// tests in proxy_trust_test.go cover the negative path.
 func mustParsePrefixes(t testing.TB, cidrs ...string) []netip.Prefix {
 	t.Helper()
 	out, err := mtls.ParseTrustedProxies(cidrs)
@@ -55,6 +48,13 @@ func mustParsePrefixes(t testing.TB, cidrs ...string) []netip.Prefix {
 		t.Fatalf("ParseTrustedProxies(%v): %v", cidrs, err)
 	}
 	return out
+}
+
+// everyPeer trusts any source: the tests that use it target the certificate
+// parsing, not the proxy gating of proxy_trust_test.go. [mtls.ParseTrustedProxies]
+// refuses such a list.
+func everyPeer() []netip.Prefix {
+	return []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
 }
 
 // TestCertificateFromRequest_TLSHandshake takes the leaf out of
@@ -105,7 +105,7 @@ func TestCertificateFromRequest_HeaderPath(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
 	req.Header.Set("X-Client-Cert", pemEncode(t, cert))
 
-	got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+	got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 	if err != nil {
 		t.Fatalf("CertificateFromRequest: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestCertificateFromRequest_HeaderURLEncoded(t *testing.T) {
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
 			req.Header.Set("X-Client-Cert", payload)
 
-			got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+			got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 			if err != nil {
 				t.Fatalf("CertificateFromRequest: %v", err)
 			}
@@ -156,7 +156,7 @@ func TestCertificateFromRequest_NoCert(t *testing.T) {
 	t.Parallel()
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
-	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 	if !errors.Is(err, mtls.ErrNoClientCert) {
 		t.Errorf("err=%v want ErrNoClientCert", err)
 	}
@@ -186,7 +186,7 @@ func TestCertificateFromRequest_MalformedHeader(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
 	req.Header.Set("X-Client-Cert", "not a pem block")
 
-	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 	if !errors.Is(err, mtls.ErrCertMalformed) {
 		t.Errorf("err=%v want ErrCertMalformed", err)
 	}
@@ -201,7 +201,7 @@ func TestCertificateFromRequest_WrongPEMType(t *testing.T) {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
 	req.Header.Set("X-Client-Cert", string(bogus))
 
-	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+	_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 	if !errors.Is(err, mtls.ErrCertMalformed) {
 		t.Errorf("err=%v want ErrCertMalformed", err)
 	}
@@ -221,7 +221,7 @@ func TestCertificateFromRequest_SeparatesProxyAndClientIdentities(t *testing.T) 
 	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{proxyCert}}
 	req.Header.Set("X-Client-Cert", pemEncode(t, clientCert))
 
-	got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+	got, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 	if err != nil {
 		t.Fatalf("CertificateFromRequest: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestCertificateFromRequest_OnlyConfiguredHeaderHonoured(t *testing.T) {
 			t.Parallel()
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/token", http.NoBody)
 			req.Header.Set(headerName, pemBody)
-			_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: mustParsePrefixes(t, "0.0.0.0/0", "::/0")})
+			_, err := mtls.CertificateFromRequest(req, mtls.ProxyConfig{HeaderName: "X-Client-Cert", TrustedProxies: everyPeer()})
 			if !errors.Is(err, mtls.ErrNoClientCert) {
 				t.Errorf("header %q: err=%v want ErrNoClientCert (only configured name MUST be honoured)",
 					headerName, err)

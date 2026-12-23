@@ -158,23 +158,7 @@ func (c *config) effectiveMTLSProxy() (string, []netip.Prefix, error) {
 	if err != nil {
 		return "", nil, newConfigurationError("WithMTLSProxy: TrustedProxies rejected", err)
 	}
-	if p, ok := everyAddressPrefix(prefixes); ok {
-		return "", nil, newConfigurationError("WithMTLSProxy: the trusted proxy list contains "+p.String()+
-			", so any peer could present a client certificate in the "+c.mtlsProxy.header+
-			" header without holding its key; list the addresses of the proxy instead", nil)
-	}
 	return c.mtlsProxy.header, prefixes, nil
-}
-
-// everyAddressPrefix returns the first prefix of length 0, which contains
-// every address of its family.
-func everyAddressPrefix(prefixes []netip.Prefix) (netip.Prefix, bool) {
-	for _, p := range prefixes {
-		if p.Bits() == 0 {
-			return p, true
-		}
-	}
-	return netip.Prefix{}, false
 }
 
 // mtlsProxyConfig projects the effective [WithMTLSProxy] state onto the

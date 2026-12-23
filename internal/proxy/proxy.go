@@ -103,6 +103,17 @@ func ParseCIDR(raw string) (netip.Prefix, error) {
 	return p.Masked(), nil
 }
 
+// EveryAddress returns the first prefix of length 0, which contains every
+// address of its family.
+func EveryAddress(prefixes []netip.Prefix) (netip.Prefix, bool) {
+	for _, p := range prefixes {
+		if p.Bits() == 0 {
+			return p, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
 // unmapPrefix rewrites an IPv4-mapped IPv6 prefix ("::ffff:10.0.0.0/104") to
 // the IPv4 range it names, because peers are compared in unmapped form. A
 // mapped prefix wider than the IPv4 space names no such range and is refused.

@@ -31,6 +31,9 @@ func TestParseTrustedProxies_RejectsMalformed(t *testing.T) {
 		"::%eth0/0",        // zoned prefix, not the host "::" in zone "eth0/0"
 		"fe80::%eth0/10",   // zoned prefix
 		"fe80::1%eth0",     // zoned address
+		"0.0.0.0/0",        // every IPv4 address
+		"203.0.113.7/0",    // the same, spelled with an address
+		"::/0",             // every IPv6 address
 	}
 	for _, raw := range cases {
 		t.Run(raw, func(t *testing.T) {

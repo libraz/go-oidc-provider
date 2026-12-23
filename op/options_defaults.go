@@ -362,7 +362,7 @@ func (c *config) warnEveryAddressTrusted() {
 	if err != nil {
 		return // validateNetwork reported it.
 	}
-	if p, ok := everyAddressPrefix(prefixes); ok {
+	if p, ok := proxy.EveryAddress(prefixes); ok {
 		c.startupLog().Warn(
 			"WithTrustedProxies contains "+p.String()+", so every peer of that address "+
 				"family counts as a trusted proxy: X-Forwarded-* is honoured from any of "+

@@ -79,7 +79,8 @@ type ProxyConfig struct {
 // accepted and treated as a /32 (IPv4) or /128 (IPv6) prefix so the
 // embedder may pin a single proxy without computing the CIDR mask. An
 // entry with an IPv6 zone is refused, because peers are compared without
-// their zone.
+// their zone. So is a list with a prefix of length 0: any peer could then
+// present the public certificate of a client without holding its key.
 func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 	out := make([]netip.Prefix, 0, len(cidrs))
 	for i, raw := range cidrs {
@@ -88,6 +89,10 @@ func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 			return nil, fmt.Errorf("mtls: TrustedProxies[%d] = %q: %w", i, raw, err)
 		}
 		out = append(out, p)
+	}
+	if p, ok := proxy.EveryAddress(out); ok {
+		return nil, fmt.Errorf("mtls: TrustedProxies contains %s, so any peer could present a client certificate "+
+			"in the forwarding header without holding its key; list the addresses of the proxy instead", p)
 	}
 	return out, nil
 }

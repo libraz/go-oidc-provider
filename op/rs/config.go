@@ -101,8 +101,11 @@ type Config struct {
 	// MTLSProxy names the header a trusted reverse proxy forwards the
 	// client certificate in, and the CIDR ranges it is trusted from — the
 	// same value the OP's [op.WithMTLSProxy] takes and
-	// [op.Provider.MTLSProxy] reads back. Nil considers only the
-	// certificate of the TLS handshake (r.TLS).
+	// [op.Provider.MTLSProxy] reads back. Nil and the zero value consider
+	// only the certificate of the TLS handshake (r.TLS). [New] refuses a
+	// header without trusted proxies, trusted proxies without a header, and
+	// a list with a prefix of length 0 (0.0.0.0/0 or ::/0), under which a
+	// stolen bound token would work with the public certificate alone.
 	MTLSProxy *op.MTLSProxy
 
 	// Logger receives the in-process replay-store warning and the causes
@@ -310,6 +313,9 @@ func (c Config) validate(rule schemeRule) error {
 	}
 	if p := c.MTLSProxy; p != nil && p.HeaderName != "" && len(p.TrustedProxies) == 0 {
 		return errors.New("rs: Config.MTLSProxy names a header but no trusted proxies; the header would be trusted from nowhere")
+	}
+	if p := c.MTLSProxy; p != nil && p.HeaderName == "" && len(p.TrustedProxies) > 0 {
+		return errors.New("rs: Config.MTLSProxy lists trusted proxies but no HeaderName; no forwarded certificate would be read")
 	}
 	if p := c.MTLSProxy; p != nil {
 		if _, err := mtls.ParseTrustedProxies(p.TrustedProxies); err != nil {
