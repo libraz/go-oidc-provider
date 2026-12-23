@@ -48,28 +48,28 @@ func TestHandler_RegisteredSigningAlgHoldsForEveryRequestShape(t *testing.T) {
 		token := f.signAccessToken(t, func(c *tokens.AccessTokenClaims) { c.ClientID = clientID })
 		for how, request := range requests {
 			for _, accept := range []string{"", "application/json", "application/jwt;q=0, application/json", "text/html"} {
-				send := func(token string) (*http.Response, string) {
+				send := func(token string) (status int, header http.Header, body string) {
 					req := request(token)
 					if accept != "" {
 						req.Header.Set("Accept", accept)
 					}
 					resp := f.doRequest(t, req)
 					defer resp.Body.Close()
-					body, err := io.ReadAll(resp.Body)
+					raw, err := io.ReadAll(resp.Body)
 					if err != nil {
 						t.Fatalf("read body: %v", err)
 					}
-					return resp, string(body)
+					return resp.StatusCode, resp.Header, string(raw)
 				}
 
-				resp, body := send(token)
-				got := resp.Header.Get("Content-Type")
-				if resp.StatusCode != http.StatusOK || got != "application/jwt" || strings.Count(body, ".")+1 != segments {
-					t.Errorf("%s, %s, Accept %q: %d %s, want a 200 application/jwt of %d segments", clientID, how, accept, resp.StatusCode, got, segments)
+				status, header, body := send(token)
+				got := header.Get("Content-Type")
+				if status != http.StatusOK || got != "application/jwt" || strings.Count(body, ".")+1 != segments {
+					t.Errorf("%s, %s, Accept %q: %d %s, want a 200 application/jwt of %d segments", clientID, how, accept, status, got, segments)
 				}
-				resp, _ = send(token[:strings.LastIndex(token, ".")+1] + "AAAA")
-				if challenge := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, `error="invalid_token"`) {
-					t.Errorf("%s, %s, Accept %q, bad signature: %d %q, want a 401 invalid_token challenge", clientID, how, accept, resp.StatusCode, challenge)
+				status, header, _ = send(token[:strings.LastIndex(token, ".")+1] + "AAAA")
+				if challenge := header.Get("WWW-Authenticate"); status != http.StatusUnauthorized || !strings.Contains(challenge, `error="invalid_token"`) {
+					t.Errorf("%s, %s, Accept %q, bad signature: %d %q, want a 401 invalid_token challenge", clientID, how, accept, status, challenge)
 				}
 			}
 		}
