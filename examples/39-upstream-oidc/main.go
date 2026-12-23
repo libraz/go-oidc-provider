@@ -102,7 +102,10 @@ func (r *googleRedirector) Callback(ctx context.Context, in op.CallbackInput) (i
 		}
 		return interaction.Result{}, fmt.Errorf("google returned %q: %w", e, op.ErrFactorAbort)
 	}
-	// RFC 9207: when the response names an issuer it must be Google's.
+	// RFC 9207: when the response names an issuer it must be Google's. A
+	// missing iss is tolerated only because there is one upstream. With
+	// several, a missing or foreign iss must end the attempt, or one
+	// upstream's code can be sent to another's token endpoint.
 	if iss := q.Get("iss"); iss != "" && iss != googleIssuer {
 		return interaction.Result{}, fmt.Errorf("unexpected iss: %w", op.ErrFactorAbort)
 	}
