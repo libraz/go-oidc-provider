@@ -70,7 +70,7 @@ const (
 	// exists to remove.
 	MaxKeys = 64
 
-	// ForcedRefreshInterval throttles [Fetcher.FetchFresh] per URL. The forced
+	// ForcedRefreshInterval throttles [Loader.FetchFresh] per URL. The forced
 	// path exists for a legitimate reason — a signature naming a key the cached
 	// set does not contain is evidence the RP rotated — but the trigger is
 	// attacker-supplied, so without a throttle a peer minting signatures with
@@ -306,15 +306,27 @@ func (f *Fetcher) WithFetchError(sentinel error) *Fetcher {
 	return &view
 }
 
-// ForClient returns a view of f for loading a URL client names: the cache
-// and the throttle stay shared, and the load draws on the budget
-// [remotecache.ClientLoadGate] picks for client. Every path that takes the
-// jwks_uri from a client record goes through it, so clients known only from
-// their metadata document cannot use up the slots of registered ones.
-func (f *Fetcher) ForClient(client *store.Client) *Fetcher {
-	view := *f
-	view.loads = remotecache.ClientLoadGate(client, f.loads)
-	return &view
+// Loader loads keysets through a [Fetcher]'s cache and throttle on one load
+// budget. A Fetcher loads nothing itself, so every load states through
+// [Fetcher.ForClient] or [Fetcher.ForConfigured] whose URL it follows.
+type Loader struct {
+	*Fetcher
+	loads remotecache.LoadGate
+}
+
+// ForClient returns the loader for the keys client registered. It draws on
+// the budget [remotecache.ClientLoadGate] picks for client, so clients known
+// only from their metadata document cannot use up the slots of registered
+// ones.
+func (f *Fetcher) ForClient(client *store.Client) *Loader {
+	return &Loader{Fetcher: f, loads: remotecache.ClientLoadGate(client, f.loads)}
+}
+
+// ForConfigured returns the loader for a jwks_uri the operator configured,
+// such as a trusted issuer's. A URL taken from a client record goes through
+// [Fetcher.ForClient].
+func (f *Fetcher) ForConfigured() *Loader {
+	return &Loader{Fetcher: f, loads: f.loads}
 }
 
 // SetAllowPrivate toggles the SSRF deny-list after construction. Pass true to
@@ -346,13 +358,13 @@ func (f *Fetcher) CacheLen() int {
 // upstream gave an ETag. Concurrent fetches for one URL collapse onto a single
 // outbound request, so a peer replaying the same request cannot multiply
 // outbound sockets, and a cached failure short-circuits for the negative TTL.
-func (f *Fetcher) Fetch(ctx context.Context, jwksURI string) (*josev4.JSONWebKeySet, error) {
-	return f.result(f.cache.LoadGated(ctx, f.loads, jwksURI, f.load(jwksURI)))
+func (l *Loader) Fetch(ctx context.Context, jwksURI string) (*josev4.JSONWebKeySet, error) {
+	return l.result(l.cache.LoadGated(ctx, l.loads, jwksURI, l.load(jwksURI)))
 }
 
 // FetchFresh forces a cache-bypassing refetch of jwksURI, for a caller holding
 // a cached keyset that does not contain the key a signature names — the signal
-// that the RP rotated. Unlike [Fetcher.Fetch] it does not short-circuit on a
+// that the RP rotated. Unlike [Loader.Fetch] it does not short-circuit on a
 // still-fresh entry; it goes to the network (conditionally, so an unchanged
 // upstream still costs only a 304) and stores the result.
 //
@@ -361,21 +373,21 @@ func (f *Fetcher) Fetch(ctx context.Context, jwksURI string) (*josev4.JSONWebKey
 // re-verification fails cleanly without a round-trip. Nothing cached means
 // there is no entry to protect, so the throttle does not apply and the fetch
 // proceeds.
-func (f *Fetcher) FetchFresh(ctx context.Context, jwksURI string) (*josev4.JSONWebKeySet, error) {
+func (l *Loader) FetchFresh(ctx context.Context, jwksURI string) (*josev4.JSONWebKeySet, error) {
 	// The probe is non-destructive so an expired entry keeps its ETag, letting
 	// the refresh below revalidate conditionally instead of re-downloading.
-	if cached, ok := f.cache.PeekFresh(jwksURI); ok && cached != nil && !f.tryForced(jwksURI) {
+	if cached, ok := l.cache.PeekFresh(jwksURI); ok && cached != nil && !l.tryForced(jwksURI) {
 		return cached.keys, nil
 	}
-	keys, err := f.cache.RefreshGated(ctx, f.loads, jwksURI, f.load(jwksURI))
+	keys, err := l.cache.RefreshGated(ctx, l.loads, jwksURI, l.load(jwksURI))
 	if errors.Is(err, ErrOverloaded) {
 		// A forced refresh marker is an admission throttle, not a record of
 		// successful work. Capacity pressure leaves the positive cache intact
 		// and must release the marker so the next caller can retry immediately
 		// once a URL-load slot is available.
-		f.clearForced(jwksURI)
+		l.clearForced(jwksURI)
 	}
-	return f.result(keys, err)
+	return l.result(keys, err)
 }
 
 // ErrKeySource reports a client that registered no key source, or both jwks
@@ -388,14 +400,14 @@ var ErrKeySource = errors.New("rpjwks: client must register exactly one of jwks 
 // document at jwksURI through the cache. Anything but exactly one source
 // surfaces [ErrKeySource], unwrapped by the fetch sentinel so a caller can map
 // it onto its own "not configured" error.
-func (f *Fetcher) Resolve(ctx context.Context, jwks []byte, jwksURI string) (*josev4.JSONWebKeySet, error) {
-	return f.resolve(ctx, jwks, jwksURI, f.Fetch)
+func (l *Loader) Resolve(ctx context.Context, jwks []byte, jwksURI string) (*josev4.JSONWebKeySet, error) {
+	return l.resolve(ctx, jwks, jwksURI, l.Fetch)
 }
 
-// ResolveFresh is [Fetcher.Resolve] with [Fetcher.FetchFresh] for a jwks_uri.
+// ResolveFresh is [Loader.Resolve] with [Loader.FetchFresh] for a jwks_uri.
 // An inline keyset cannot rotate out of band and is returned as parsed.
-func (f *Fetcher) ResolveFresh(ctx context.Context, jwks []byte, jwksURI string) (*josev4.JSONWebKeySet, error) {
-	return f.resolve(ctx, jwks, jwksURI, f.FetchFresh)
+func (l *Loader) ResolveFresh(ctx context.Context, jwks []byte, jwksURI string) (*josev4.JSONWebKeySet, error) {
+	return l.resolve(ctx, jwks, jwksURI, l.FetchFresh)
 }
 
 // CheckKeySource is the one jwks-vs-jwks_uri rule: it returns [ErrKeySource]
@@ -422,13 +434,13 @@ var ErrSignatureInvalid = errors.New("rpjwks: signature does not verify")
 // retries. It returns the verified payload. A resolution or refetch failure the
 // caller should answer as retryable satisfies [IsKeySourceUnavailable]; every
 // other failure wraps [ErrSignatureInvalid] or the fetch sentinel.
-func (f *Fetcher) ResolveForKID(
+func (l *Loader) ResolveForKID(
 	ctx context.Context,
 	jwks []byte,
 	jwksURI string,
 	jws *josev4.JSONWebSignature,
 ) ([]byte, error) {
-	keys, err := f.Resolve(ctx, jwks, jwksURI)
+	keys, err := l.Resolve(ctx, jwks, jwksURI)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +449,7 @@ func (f *Fetcher) ResolveForKID(
 		return payload, nil
 	}
 	fresh, ok, err := RefreshOnKIDMiss(ctx, jws, keys, func(ctx context.Context) (*josev4.JSONWebKeySet, error) {
-		return f.ResolveFresh(ctx, jwks, jwksURI)
+		return l.ResolveFresh(ctx, jwks, jwksURI)
 	})
 	if err != nil && IsKeySourceUnavailable(err) {
 		return nil, err
@@ -562,7 +574,7 @@ func VerifySignature(jws *josev4.JSONWebSignature, keys *josev4.JSONWebKeySet) (
 	return nil, ErrSignatureInvalid
 }
 
-func (f *Fetcher) resolve(
+func (l *Loader) resolve(
 	ctx context.Context,
 	jwks []byte,
 	jwksURI string,
@@ -572,7 +584,7 @@ func (f *Fetcher) resolve(
 		return nil, err
 	}
 	if len(jwks) > 0 {
-		return f.ParseKeySet(jwks)
+		return l.ParseKeySet(jwks)
 	}
 	return fetch(ctx, jwksURI)
 }

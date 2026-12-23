@@ -86,18 +86,18 @@ func TestFetch_AdvertisedFreshnessMayOnlyShorten(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock, TTL: 10 * time.Minute})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	clock.now = clock.now.Add(15 * time.Second)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
 	if got := hits.Load(); got != 1 {
 		t.Errorf("hits=%d want 1 inside the advertised freshness", got)
 	}
 	clock.now = clock.now.Add(16 * time.Second)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 3: %v", err)
 	}
 	if got := hits.Load(); got != 2 {
@@ -120,18 +120,18 @@ func TestFetch_AdvertisedFreshnessCannotOutliveTheConfiguredTTL(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock, TTL: time.Minute})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	clock.now = clock.now.Add(30 * time.Second)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
 	if got := hits.Load(); got != 1 {
 		t.Errorf("hits=%d want 1 inside the configured TTL", got)
 	}
 	clock.now = clock.now.Add(31 * time.Second)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 3: %v", err)
 	}
 	if got := hits.Load(); got != 2 {
@@ -163,7 +163,7 @@ func TestFetch_WithdrawnKeyStopsBeingServedWithinTheConfiguredTTL(t *testing.T) 
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock, TTL: time.Minute})
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("prime fetch: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestFetch_WithdrawnKeyStopsBeingServedWithinTheConfiguredTTL(t *testing.T) 
 
 	withdrawn.Store(true)
 	clock.now = clock.now.Add(time.Minute + time.Second)
-	keys, err = f.Fetch(context.Background(), srv.URL)
+	keys, err = f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("fetch after the TTL elapsed: %v", err)
 	}
@@ -199,11 +199,11 @@ func TestFetch_ConfiguredTTLAppliesWithoutCacheControl(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock, TTL: time.Minute})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	clock.now = clock.now.Add(2 * time.Minute)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
 	if got := hits.Load(); got != 2 {
@@ -220,12 +220,12 @@ func TestFetch_RevalidatesViaETag(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	// Move past the advertised freshness so the next fetch revalidates.
 	clock.now = clock.now.Add(time.Hour)
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestFetch_KeepsSupportedKeyBesideUnsupportedOne(t *testing.T) {
 	defer srv.Close()
 
 	f := newTestFetcher(t, Config{})
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestFetch_RejectsOversizeBody(t *testing.T) {
 	defer srv.Close()
 
 	f := newTestFetcher(t, Config{MaxBodyBytes: 128})
-	_, err := f.Fetch(context.Background(), srv.URL)
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if !errors.Is(err, errSentinel) {
 		t.Fatalf("err=%v want the configured sentinel", err)
 	}
@@ -294,7 +294,7 @@ func TestFetch_RejectsExcessiveKeyCountOverTheWire(t *testing.T) {
 	defer srv.Close()
 
 	f := newTestFetcher(t, Config{})
-	_, err := f.Fetch(context.Background(), srv.URL)
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if !errors.Is(err, errSentinel) {
 		t.Fatalf("err=%v want the configured sentinel", err)
 	}
@@ -317,11 +317,11 @@ func TestFetch_RejectsNonJSONAndNon2xx(t *testing.T) {
 	defer broken.Close()
 
 	f := newTestFetcher(t, Config{})
-	if _, err := f.Fetch(context.Background(), html.URL); !errors.Is(err, errSentinel) ||
+	if _, err := f.ForConfigured().Fetch(context.Background(), html.URL); !errors.Is(err, errSentinel) ||
 		!strings.Contains(err.Error(), "content-type") {
 		t.Fatalf("non-JSON err=%v want a content-type refusal", err)
 	}
-	if _, err := f.Fetch(context.Background(), broken.URL); !errors.Is(err, errSentinel) ||
+	if _, err := f.ForConfigured().Fetch(context.Background(), broken.URL); !errors.Is(err, errSentinel) ||
 		!errors.Is(err, securefetch.ErrUnexpectedStatus) {
 		t.Fatalf("non-2xx err=%v want a status refusal", err)
 	}
@@ -348,7 +348,7 @@ func TestFetch_Non2xxIsTypedAndDrained(t *testing.T) {
 
 	f := newTestFetcher(t, Config{})
 	for _, path := range []string{"/a", "/b"} {
-		_, err := f.Fetch(context.Background(), srv.URL+path)
+		_, err := f.ForConfigured().Fetch(context.Background(), srv.URL+path)
 		if !errors.Is(err, errSentinel) || !errors.Is(err, securefetch.ErrUnexpectedStatus) {
 			t.Fatalf("Fetch(%s) err=%v want the fetch sentinel wrapping securefetch.ErrUnexpectedStatus", path, err)
 		}
@@ -370,7 +370,7 @@ func TestFetch_RejectsPrivateNetworkByDefault(t *testing.T) {
 		"https://localhost/jwks",
 		"https://10.0.0.1/jwks",
 	} {
-		if _, err := f.Fetch(context.Background(), url); !errors.Is(err, errSentinel) || !errors.Is(err, netsec.ErrPrivateNetworkBlocked) {
+		if _, err := f.ForConfigured().Fetch(context.Background(), url); !errors.Is(err, errSentinel) || !errors.Is(err, netsec.ErrPrivateNetworkBlocked) {
 			t.Errorf("%s: err=%v want the sentinel wrapping ErrPrivateNetworkBlocked", url, err)
 		}
 	}
@@ -407,7 +407,7 @@ func TestFetch_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := f.Fetch(context.Background(), srv.URL)
+			_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 			errs <- err
 		}()
 	}
@@ -444,12 +444,12 @@ func TestFetch_InFlightLimitShedsDistinctURLsWithoutNegativeCaching(t *testing.T
 	f := newTestFetcher(t, Config{MaxInflight: 1, NegativeTTL: time.Hour})
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := f.Fetch(context.Background(), srv.URL+"?block=1")
+		_, err := f.ForConfigured().Fetch(context.Background(), srv.URL+"?block=1")
 		firstDone <- err
 	}()
 	<-entered
 
-	_, err := f.Fetch(context.Background(), srv.URL+"?block=2")
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL+"?block=2")
 	if !errors.Is(err, errSentinel) {
 		t.Fatalf("overloaded fetch err=%v want configured sentinel", err)
 	}
@@ -465,7 +465,7 @@ func TestFetch_InFlightLimitShedsDistinctURLsWithoutNegativeCaching(t *testing.T
 	if err := <-firstDone; err != nil {
 		t.Fatalf("first fetch: %v", err)
 	}
-	if _, err := f.Fetch(context.Background(), srv.URL+"?block=2"); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL+"?block=2"); err != nil {
 		t.Fatalf("retry after capacity release: %v", err)
 	}
 }
@@ -493,17 +493,17 @@ func TestFetch_InFlightLimitIsSharedAcrossFetcherInstances(t *testing.T) {
 	firstDone := make(chan error, 1)
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := first.Fetch(context.Background(), srv.URL+"?block=1")
+		_, err := first.ForConfigured().Fetch(context.Background(), srv.URL+"?block=1")
 		firstDone <- err
 	}()
 	<-entered
 	go func() {
-		_, err := second.Fetch(context.Background(), srv.URL+"?block=2")
+		_, err := second.ForConfigured().Fetch(context.Background(), srv.URL+"?block=2")
 		secondDone <- err
 	}()
 	<-entered
 	third := newTestFetcher(t, Config{MaxInflight: 2})
-	if _, err := third.Fetch(context.Background(), srv.URL+"?block=3"); !errors.Is(err, ErrOverloaded) {
+	if _, err := third.ForConfigured().Fetch(context.Background(), srv.URL+"?block=3"); !errors.Is(err, ErrOverloaded) {
 		t.Fatalf("third fetch err=%v want ErrOverloaded", err)
 	}
 	close(release)
@@ -541,10 +541,10 @@ func TestFetch_NegativeCacheShortCircuitsThenRecovers(t *testing.T) {
 	f := newTestFetcher(t, Config{Clock: clock, NegativeTTL: 5 * time.Second})
 	ctx := context.Background()
 
-	if _, err := f.Fetch(ctx, srv.URL); !errors.Is(err, errSentinel) {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); !errors.Is(err, errSentinel) {
 		t.Fatalf("first fetch err=%v want the configured sentinel", err)
 	}
-	if _, err := f.Fetch(ctx, srv.URL); !errors.Is(err, errSentinel) {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); !errors.Is(err, errSentinel) {
 		t.Fatalf("negative-cached fetch err=%v want the configured sentinel", err)
 	}
 	if got := hits.Load(); got != 1 {
@@ -553,7 +553,7 @@ func TestFetch_NegativeCacheShortCircuitsThenRecovers(t *testing.T) {
 
 	clock.now = clock.now.Add(6 * time.Second)
 	fail.Store(false)
-	if _, err := f.Fetch(ctx, srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); err != nil {
 		t.Fatalf("recovery fetch: %v", err)
 	}
 	if got := hits.Load(); got != 2 {
@@ -591,7 +591,7 @@ func TestFetch_DoesNotNegativeCacheCancellation(t *testing.T) {
 	rt.failing.Store(1)
 	f := newTestFetcher(t, Config{NegativeTTL: time.Hour, BaseTransport: rt})
 
-	if _, err := f.Fetch(context.Background(), srv.URL); !errors.Is(err, cause) {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); !errors.Is(err, cause) {
 		t.Fatalf("first fetch err=%v want %v", err, cause)
 	}
 	if _, ok, cached := f.cache.Get(srv.URL); ok {
@@ -599,7 +599,7 @@ func TestFetch_DoesNotNegativeCacheCancellation(t *testing.T) {
 	}
 	// The retry must reach the upstream rather than replay a cached
 	// failure, even though the negative TTL is an hour.
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("retry after %v: %v", cause, err)
 	}
 	if got := rt.hits.Load(); got != 2 {
@@ -617,7 +617,7 @@ func TestFetch_TimeoutIsNegativeCached(t *testing.T) {
 	rt.failing.Store(10)
 	f := newTestFetcher(t, Config{NegativeTTL: time.Hour, BaseTransport: rt})
 	for range 3 {
-		if _, err := f.Fetch(context.Background(), "http://127.0.0.1:1/jwks"); !errors.Is(err, context.DeadlineExceeded) {
+		if _, err := f.ForConfigured().Fetch(context.Background(), "http://127.0.0.1:1/jwks"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Fetch err=%v want context.DeadlineExceeded", err)
 		}
 	}
@@ -638,7 +638,7 @@ func TestFetch_UpstreamFailureIsStillNegativeCached(t *testing.T) {
 	defer srv.Close()
 
 	f := newTestFetcher(t, Config{NegativeTTL: time.Hour})
-	if _, err := f.Fetch(context.Background(), srv.URL); !errors.Is(err, errSentinel) {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); !errors.Is(err, errSentinel) {
 		t.Fatalf("err=%v want the configured sentinel", err)
 	}
 	if _, ok, cached := f.cache.Get(srv.URL); !ok || cached == nil {
@@ -675,7 +675,7 @@ func TestFetch_CallerCancellationDoesNotPoisonTheFlight(t *testing.T) {
 	defer cancel()
 	abandoned := make(chan error, 1)
 	go func() {
-		_, err := f.Fetch(ctx, srv.URL)
+		_, err := f.ForConfigured().Fetch(ctx, srv.URL)
 		abandoned <- err
 	}()
 
@@ -686,7 +686,7 @@ func TestFetch_CallerCancellationDoesNotPoisonTheFlight(t *testing.T) {
 	}
 	close(release)
 
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch after an abandoned one: %v", err)
 	}
@@ -720,7 +720,7 @@ func TestFetch_CancellationReleasesConfiguredInFlightSlot(t *testing.T) {
 	callerDone := make(chan error, 1)
 	loaderDone := make(chan error, 1)
 	go func() {
-		_, err := f.Fetch(ctx, srv.URL+"?block=1")
+		_, err := f.ForConfigured().Fetch(ctx, srv.URL+"?block=1")
 		callerDone <- err
 	}()
 	<-entered
@@ -730,14 +730,14 @@ func TestFetch_CancellationReleasesConfiguredInFlightSlot(t *testing.T) {
 	}
 	// The detached loader still owns the slot until the upstream returns.
 	go func() {
-		_, err := f.Fetch(context.Background(), srv.URL+"?block=1")
+		_, err := f.ForConfigured().Fetch(context.Background(), srv.URL+"?block=1")
 		loaderDone <- err
 	}()
 	close(release)
 	if err := <-loaderDone; err != nil {
 		t.Fatalf("detached loader: %v", err)
 	}
-	if _, err := f.Fetch(context.Background(), srv.URL+"?block=2"); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL+"?block=2"); err != nil {
 		t.Fatalf("fetch after detached loader released slot: %v", err)
 	}
 }
@@ -769,7 +769,7 @@ func TestFetch_EvictsLeastRecentlyUsedURL(t *testing.T) {
 	url := func(name string) string { return srv.URL + "?client=" + name }
 	fetch := func(name string) {
 		t.Helper()
-		if _, err := f.Fetch(context.Background(), url(name)); err != nil {
+		if _, err := f.ForConfigured().Fetch(context.Background(), url(name)); err != nil {
 			t.Fatalf("Fetch(%s): %v", name, err)
 		}
 	}
@@ -813,7 +813,7 @@ func TestFetch_CardinalityStaysBoundedUnderPressure(t *testing.T) {
 	f := newTestFetcher(t, Config{Clock: testClock(), TTL: time.Hour, NegativeTTL: time.Hour, MaxEntries: 4})
 	for i := range 40 {
 		fail.Store(i%2 == 1)
-		_, _ = f.Fetch(context.Background(), fmt.Sprintf("%s?client=%d", srv.URL, i))
+		_, _ = f.ForConfigured().Fetch(context.Background(), fmt.Sprintf("%s?client=%d", srv.URL, i))
 		if got := f.CacheLen(); got > 4 {
 			t.Fatalf("CacheLen=%d exceeds the bound of 4 after URL %d", got, i)
 		}
@@ -868,11 +868,11 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 	f := newTestFetcher(t, Config{Clock: clock})
 
 	// Prime the positive cache (kid k1), well inside its 300s freshness.
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("prime fetch: %v", err)
 	}
 
-	got, err := f.FetchFresh(context.Background(), srv.URL)
+	got, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("FetchFresh 1: %v", err)
 	}
@@ -885,7 +885,7 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 
 	// A second FetchFresh inside the throttle window must not hit the network;
 	// it returns the cached (now k2) keyset.
-	got, err = f.FetchFresh(context.Background(), srv.URL)
+	got, err = f.ForConfigured().FetchFresh(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("FetchFresh 2: %v", err)
 	}
@@ -898,7 +898,7 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 
 	// Past the throttle window a forced refetch is allowed again.
 	clock.now = clock.now.Add(ForcedRefreshInterval + time.Second)
-	if _, err := f.FetchFresh(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL); err != nil {
 		t.Fatalf("FetchFresh 3: %v", err)
 	}
 	if n := hits.Load(); n != 3 {
@@ -939,18 +939,18 @@ func TestFetchFresh_OverloadReleasesForcedMarker(t *testing.T) {
 	f := newTestFetcher(t, Config{MaxInflight: 1})
 	target := srv.URL + "?kind=target"
 	block := srv.URL + "?kind=block"
-	if _, err := f.Fetch(context.Background(), target); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), target); err != nil {
 		t.Fatalf("prime target fetch: %v", err)
 	}
 
 	blockDone := make(chan error, 1)
 	go func() {
-		_, err := f.Fetch(context.Background(), block)
+		_, err := f.ForConfigured().Fetch(context.Background(), block)
 		blockDone <- err
 	}()
 	<-entered
 
-	if _, err := f.FetchFresh(context.Background(), target); !errors.Is(err, ErrOverloaded) {
+	if _, err := f.ForConfigured().FetchFresh(context.Background(), target); !errors.Is(err, ErrOverloaded) {
 		t.Fatalf("overloaded FetchFresh err=%v want ErrOverloaded", err)
 	}
 	cached, ok, cacheErr := f.cache.Get(target)
@@ -963,7 +963,7 @@ func TestFetchFresh_OverloadReleasesForcedMarker(t *testing.T) {
 	if err := <-blockDone; err != nil {
 		t.Fatalf("blocking fetch: %v", err)
 	}
-	keys, err := f.FetchFresh(context.Background(), target)
+	keys, err := f.ForConfigured().FetchFresh(context.Background(), target)
 	if err != nil {
 		t.Fatalf("FetchFresh after capacity release: %v", err)
 	}
@@ -1001,12 +1001,12 @@ func TestFetchFresh_RevalidatesAnExpiredEntryConditionally(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("prime fetch: %v", err)
 	}
 	clock.now = clock.now.Add(time.Hour)
 
-	keys, err := f.FetchFresh(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("FetchFresh: %v", err)
 	}
@@ -1045,19 +1045,19 @@ func TestFetchFresh_FailureKeepsTheCachedKeyset(t *testing.T) {
 
 	clock := testClock()
 	f := newTestFetcher(t, Config{Clock: clock, NegativeTTL: time.Hour})
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("prime fetch: %v", err)
 	}
 
 	fail.Store(true)
-	if _, err := f.FetchFresh(context.Background(), srv.URL); !errors.Is(err, errSentinel) {
+	if _, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL); !errors.Is(err, errSentinel) {
 		t.Fatalf("FetchFresh err=%v want the configured sentinel", err)
 	}
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("hits=%d want 2", n)
 	}
 
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch after a failed refresh: %v", err)
 	}
@@ -1104,7 +1104,7 @@ func TestFetcher_TransportInjection(t *testing.T) {
 
 			ct := &countingTransport{inner: http.DefaultTransport}
 			f := wire(ct)
-			if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+			if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 				t.Fatalf("Fetch: %v", err)
 			}
 			if got := ct.hits.Load(); got == 0 {
@@ -1124,7 +1124,7 @@ func TestFetcher_SetAllowPrivateAppliesAfterConstruction(t *testing.T) {
 
 	f := New(Config{FetchError: errSentinel})
 	f.SetAllowPrivate(true)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("Fetch after SetAllowPrivate: %v", err)
 	}
 }
@@ -1166,7 +1166,7 @@ func TestWithFetchError_ViewsShareOneCacheAndThrottle(t *testing.T) {
 	other := f.WithFetchError(errOther)
 	ctx := context.Background()
 	for _, view := range []*Fetcher{f, other} {
-		if _, err := view.Fetch(ctx, srv.URL); err != nil {
+		if _, err := view.ForConfigured().Fetch(ctx, srv.URL); err != nil {
 			t.Fatalf("Fetch: %v", err)
 		}
 	}
@@ -1174,7 +1174,7 @@ func TestWithFetchError_ViewsShareOneCacheAndThrottle(t *testing.T) {
 		t.Fatalf("hits after one Fetch per view = %d, want 1", got)
 	}
 	for _, view := range []*Fetcher{f, other} {
-		if _, err := view.FetchFresh(ctx, srv.URL); err != nil {
+		if _, err := view.ForConfigured().FetchFresh(ctx, srv.URL); err != nil {
 			t.Fatalf("FetchFresh: %v", err)
 		}
 	}
@@ -1182,7 +1182,7 @@ func TestWithFetchError_ViewsShareOneCacheAndThrottle(t *testing.T) {
 		t.Fatalf("hits after one FetchFresh per view = %d, want 2 (one throttle)", got)
 	}
 
-	if _, err := other.Fetch(ctx, "http://127.0.0.1:1/unreachable"); !errors.Is(err, errOther) || errors.Is(err, errSentinel) {
+	if _, err := other.ForConfigured().Fetch(ctx, "http://127.0.0.1:1/unreachable"); !errors.Is(err, errOther) || errors.Is(err, errSentinel) {
 		t.Fatalf("err = %v, want only the view's own sentinel", err)
 	}
 }
@@ -1199,15 +1199,15 @@ func TestResolve_RequiresExactlyOneSource(t *testing.T) {
 
 	f := newTestFetcher(t, Config{Clock: testClock()})
 	ctx := context.Background()
-	if _, err := f.Resolve(ctx, []byte(jwksJSON), ""); err != nil {
+	if _, err := f.ForConfigured().Resolve(ctx, []byte(jwksJSON), ""); err != nil {
 		t.Errorf("inline only: %v", err)
 	}
-	if _, err := f.Resolve(ctx, nil, srv.URL); err != nil {
+	if _, err := f.ForConfigured().Resolve(ctx, nil, srv.URL); err != nil {
 		t.Errorf("jwks_uri only: %v", err)
 	}
 	for name, resolve := range map[string]func(context.Context, []byte, string) (*josev4.JSONWebKeySet, error){
-		"Resolve":      f.Resolve,
-		"ResolveFresh": f.ResolveFresh,
+		"Resolve":      f.ForConfigured().Resolve,
+		"ResolveFresh": f.ForConfigured().ResolveFresh,
 	} {
 		if _, err := resolve(ctx, []byte(jwksJSON), srv.URL); !errors.Is(err, ErrKeySource) {
 			t.Errorf("%s both: err = %v, want ErrKeySource", name, err)
@@ -1290,29 +1290,29 @@ func TestResolveForKID_RefetchesOnceOnKIDMiss(t *testing.T) {
 	f := newTestFetcher(t, Config{Clock: testClock()})
 	ctx := context.Background()
 
-	if _, err := f.ResolveForKID(ctx, nil, srv.URL, signedWith(t, oldKey, "old")); err != nil {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, nil, srv.URL, signedWith(t, oldKey, "old")); err != nil {
 		t.Fatalf("cached kid: %v", err)
 	}
-	if _, err := f.ResolveForKID(ctx, nil, srv.URL, signedWith(t, newKey, "new")); err != nil {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, nil, srv.URL, signedWith(t, newKey, "new")); err != nil {
 		t.Fatalf("rotated kid: %v", err)
 	}
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("hits = %d after the kid miss, want 2", n)
 	}
-	if _, err := f.ResolveForKID(ctx, nil, srv.URL, signedWith(t, newKey, "absent")); !errors.Is(err, ErrSignatureInvalid) {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, nil, srv.URL, signedWith(t, newKey, "absent")); !errors.Is(err, ErrSignatureInvalid) {
 		t.Fatalf("unknown kid: err = %v, want ErrSignatureInvalid", err)
 	}
 	if n := hits.Load(); n != 2 {
 		t.Errorf("hits = %d after a throttled kid miss, want still 2", n)
 	}
 
-	if _, err := f.ResolveForKID(ctx, oldSet, "", signedWith(t, oldKey, "old")); err != nil {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, oldSet, "", signedWith(t, oldKey, "old")); err != nil {
 		t.Errorf("inline keyset: %v", err)
 	}
-	if _, err := f.ResolveForKID(ctx, oldSet, "", signedWith(t, newKey, "new")); !errors.Is(err, ErrSignatureInvalid) {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, oldSet, "", signedWith(t, newKey, "new")); !errors.Is(err, ErrSignatureInvalid) {
 		t.Errorf("inline kid miss: err = %v, want ErrSignatureInvalid", err)
 	}
-	if _, err := f.ResolveForKID(ctx, oldSet, "", signedWith(t, newKey, "old")); !errors.Is(err, ErrSignatureInvalid) {
+	if _, err := f.ForConfigured().ResolveForKID(ctx, oldSet, "", signedWith(t, newKey, "old")); !errors.Is(err, ErrSignatureInvalid) {
 		t.Errorf("wrong key under a present kid: err = %v, want ErrSignatureInvalid", err)
 	}
 }
@@ -1323,11 +1323,11 @@ func TestFetch_PrivateRefusalNamesOptIn(t *testing.T) {
 	t.Parallel()
 
 	const optIn = "op.WithAllowPrivateNetwork(op.OutboundJWKS)"
-	_, err := New(Config{FetchError: errSentinel, OptIn: optIn}).Fetch(context.Background(), "https://10.0.0.1/jwks")
+	_, err := New(Config{FetchError: errSentinel, OptIn: optIn}).ForConfigured().Fetch(context.Background(), "https://10.0.0.1/jwks")
 	if !errors.Is(err, errSentinel) || !strings.Contains(err.Error(), optIn) {
 		t.Fatalf("err=%v want the sentinel and a hint naming %s", err, optIn)
 	}
-	_, err = New(Config{FetchError: errSentinel}).Fetch(context.Background(), "https://10.0.0.1/jwks")
+	_, err = New(Config{FetchError: errSentinel}).ForConfigured().Fetch(context.Background(), "https://10.0.0.1/jwks")
 	if err == nil || strings.Contains(err.Error(), "pass ") {
 		t.Fatalf("err=%v want a refusal without a hint", err)
 	}

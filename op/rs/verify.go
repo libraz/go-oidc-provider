@@ -219,7 +219,7 @@ func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind
 	if e != nil {
 		return nil, e
 	}
-	set, err := v.keys.Fetch(ctx, uri)
+	set, err := v.keys.ForConfigured().Fetch(ctx, uri)
 	if err != nil {
 		return nil, v.keysUnavailable(err)
 	}
@@ -227,7 +227,7 @@ func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind
 	if err == nil {
 		return payload, nil
 	}
-	fresh, ok, err := rpjwks.RefreshOnKIDMiss(ctx, jws, set, bindURI(v.keys.FetchFresh, uri))
+	fresh, ok, err := rpjwks.RefreshOnKIDMiss(ctx, jws, set, bindURI(v.keys.ForConfigured().FetchFresh, uri))
 	// Capacity pressure must not turn a held key set into a 503; the unknown
 	// kid is then rejected as an invalid signature.
 	if err != nil && !errors.Is(err, rpjwks.ErrOverloaded) {

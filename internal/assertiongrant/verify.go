@@ -124,7 +124,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext)
 	}
 
 	// signature: the issuer's keys, one fresh refetch on a kid miss.
-	payload, err := v.keys.ResolveForKID(ctx, iss.JWKS, iss.JWKSURI, jws)
+	payload, err := v.keys.ForConfigured().ResolveForKID(ctx, iss.JWKS, iss.JWKSURI, jws)
 	if err != nil {
 		if rpjwks.IsKeySourceUnavailable(err) {
 			return nil, fmt.Errorf("%w: %w", ErrKeySourceUnavailable, err)

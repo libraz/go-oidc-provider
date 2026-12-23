@@ -40,7 +40,7 @@ func TestVerify_JWKSCarryingUnsupportedMember(t *testing.T) {
 
 	f := jar.NewFetcher(timex.SystemClock)
 	f.SetAllowPrivate(true) // httptest binds to 127.0.0.1.
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}

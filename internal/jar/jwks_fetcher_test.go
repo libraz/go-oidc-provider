@@ -75,11 +75,11 @@ func TestJWKSCache_HitWithinTTL(t *testing.T) {
 	clock := &movableClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
 	f := NewFetcher(clock)
 	f.SetAllowPrivate(true) // httptest binds to 127.0.0.1.
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	clock.now = clock.now.Add(30 * time.Second)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
 	if got := hits.Load(); got != 1 {
@@ -119,7 +119,7 @@ func TestFetch_CallerCancellationDoesNotPoisonCache(t *testing.T) {
 	defer cancel()
 	abandoned := make(chan error, 1)
 	go func() {
-		_, err := f.Fetch(ctx, srv.URL)
+		_, err := f.ForConfigured().Fetch(ctx, srv.URL)
 		abandoned <- err
 	}()
 
@@ -130,7 +130,7 @@ func TestFetch_CallerCancellationDoesNotPoisonCache(t *testing.T) {
 	}
 	close(release)
 
-	keys, err := f.Fetch(context.Background(), srv.URL)
+	keys, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("Fetch after an abandoned one: %v", err)
 	}
@@ -212,13 +212,13 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 	f.SetAllowPrivate(true) // httptest binds to 127.0.0.1.
 
 	// Prime the positive cache (kid k1), well inside its 300s TTL.
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("prime fetch: %v", err)
 	}
 
 	// FetchFresh must bypass the still-fresh cache and observe the rotated
 	// keyset (kid k2), even though a plain Fetch would return k1.
-	got, err := f.FetchFresh(context.Background(), srv.URL)
+	got, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("FetchFresh 1: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 
 	// A second FetchFresh inside the throttle window must not hit the
 	// network; it returns the cached (now k2) keyset.
-	got, err = f.FetchFresh(context.Background(), srv.URL)
+	got, err = f.ForConfigured().FetchFresh(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("FetchFresh 2: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestFetchFresh_BypassesFreshCacheThenThrottles(t *testing.T) {
 
 	// Past the throttle window a forced refetch is allowed again.
 	clock.now = clock.now.Add(rpjwks.ForcedRefreshInterval + time.Second)
-	if _, err := f.FetchFresh(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().FetchFresh(context.Background(), srv.URL); err != nil {
 		t.Fatalf("FetchFresh 3: %v", err)
 	}
 	if n := hits.Load(); n != 3 {
@@ -270,12 +270,12 @@ func TestJWKSCache_RevalidatesViaETag(t *testing.T) {
 	clock := &movableClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
 	f := NewFetcher(clock)
 	f.SetAllowPrivate(true)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 1: %v", err)
 	}
 	// Move past the cache TTL so the next fetch issues a conditional GET.
 	clock.now = clock.now.Add(time.Hour)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch 2: %v", err)
 	}
 	if got := hits.Load(); got != 2 {
@@ -296,7 +296,7 @@ func TestJWKSCache_RejectsOversizeBody(t *testing.T) {
 	defer srv.Close()
 	f := NewFetcher(timex.SystemClock)
 	f.SetAllowPrivate(true)
-	_, err := f.Fetch(context.Background(), srv.URL)
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -312,7 +312,7 @@ func TestJWKSCache_RejectsNonJSON(t *testing.T) {
 	defer srv.Close()
 	f := NewFetcher(timex.SystemClock)
 	f.SetAllowPrivate(true)
-	_, err := f.Fetch(context.Background(), srv.URL)
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -327,7 +327,7 @@ func TestJWKSCache_RejectsNon2xx(t *testing.T) {
 	defer srv.Close()
 	f := NewFetcher(timex.SystemClock)
 	f.SetAllowPrivate(true)
-	_, err := f.Fetch(context.Background(), srv.URL)
+	_, err := f.ForConfigured().Fetch(context.Background(), srv.URL)
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -337,7 +337,7 @@ func TestJWKSCache_RejectsLoopbackByDefault(t *testing.T) {
 	t.Parallel()
 
 	f := NewFetcher(timex.SystemClock)
-	_, err := f.Fetch(context.Background(), "http://127.0.0.1:1/jwks")
+	_, err := f.ForConfigured().Fetch(context.Background(), "http://127.0.0.1:1/jwks")
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -347,7 +347,7 @@ func TestJWKSCache_RejectsLocalhostByDefault(t *testing.T) {
 	t.Parallel()
 
 	f := NewFetcher(timex.SystemClock)
-	_, err := f.Fetch(context.Background(), "http://localhost/jwks")
+	_, err := f.ForConfigured().Fetch(context.Background(), "http://localhost/jwks")
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -357,7 +357,7 @@ func TestJWKSCache_RejectsRFC1918ByDefault(t *testing.T) {
 	t.Parallel()
 
 	f := NewFetcher(timex.SystemClock)
-	_, err := f.Fetch(context.Background(), "http://10.0.0.1/jwks")
+	_, err := f.ForConfigured().Fetch(context.Background(), "http://10.0.0.1/jwks")
 	if !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("err=%v want ErrJWKSFetch", err)
 	}
@@ -419,7 +419,7 @@ func TestFetcher_SetBaseTransport(t *testing.T) {
 	f := NewFetcher(timex.SystemClock)
 	f.SetAllowPrivate(true)
 	f.SetBaseTransport(ct)
-	if _, err := f.Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
 	if got := ct.hits.Load(); got == 0 {

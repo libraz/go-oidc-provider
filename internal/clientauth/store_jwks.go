@@ -34,7 +34,7 @@ var errClientLookup = errors.New("clientauth: client lookup")
 // fetch of its own, so a load cannot be made without naming the client whose
 // budget it draws on. The production wiring backs it with internal/jar.Fetcher.
 type URLFetcher interface {
-	ForClient(client *store.Client) *rpjwks.Fetcher
+	ForClient(client *store.Client) *rpjwks.Loader
 }
 
 // StoreJWKSResolver is a [JWKSResolver] backed by an

@@ -55,7 +55,7 @@ func TestJWKSCache_SingleflightCollapsesConcurrentFetches(t *testing.T) {
 			// Wait for the launch signal so all goroutines pile in
 			// at the same time.
 			<-ready
-			_, err := f.Fetch(ctx, srv.URL)
+			_, err := f.ForConfigured().Fetch(ctx, srv.URL)
 			errs <- err
 		}()
 	}
@@ -96,7 +96,7 @@ func TestJWKSCache_NegativeCacheShortCircuits(t *testing.T) {
 	f.SetAllowPrivate(true)
 	ctx := context.Background()
 
-	if _, err := f.Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("first fetch err=%v want ErrJWKSFetch", err)
 	}
 	first := hits.Load()
@@ -105,7 +105,7 @@ func TestJWKSCache_NegativeCacheShortCircuits(t *testing.T) {
 	}
 	// Second fetch within the negative-cache window MUST NOT hit the
 	// upstream.
-	if _, err := f.Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("second fetch err=%v want ErrJWKSFetch", err)
 	}
 	if got := hits.Load(); got != first {
@@ -136,18 +136,18 @@ func TestJWKSCache_NegativeCacheClearsOnSuccess(t *testing.T) {
 	f.SetAllowPrivate(true)
 	ctx := context.Background()
 
-	if _, err := f.Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); !errors.Is(err, ErrJWKSFetch) {
 		t.Fatalf("first fetch err=%v want ErrJWKSFetch", err)
 	}
 	// Roll the clock past the negative TTL so a second fetch retries
 	// the upstream rather than short-circuiting.
 	clock.now = clock.now.Add(2 * rpjwks.DefaultNegativeTTL)
 	fail.Store(false)
-	if _, err := f.Fetch(ctx, srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); err != nil {
 		t.Fatalf("second fetch err=%v; want nil after upstream recovery", err)
 	}
 	// Third fetch should hit the positive cache.
-	if _, err := f.Fetch(ctx, srv.URL); err != nil {
+	if _, err := f.ForConfigured().Fetch(ctx, srv.URL); err != nil {
 		t.Fatalf("third fetch err=%v; want nil", err)
 	}
 }

@@ -920,7 +920,7 @@ type DefaultResolver struct {
 }
 
 // Resolve implements [JWKSResolver] under the exactly-one-source rule of
-// [rpjwks.Fetcher.Resolve]: inline JWKs or JWKsURI, never both.
+// [rpjwks.Loader.Resolve]: inline JWKs or JWKsURI, never both.
 func (r *DefaultResolver) Resolve(ctx context.Context, c *store.Client) (*josev4.JSONWebKeySet, error) {
 	return keySourceResult(r.fetcher.ForClient(c).Resolve(ctx, c.JWKs, c.JWKsURI))
 }

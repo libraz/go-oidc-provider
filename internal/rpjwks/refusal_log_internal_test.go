@@ -40,7 +40,7 @@ func TestFetch_DenyListRefusalLogsOneWarn(t *testing.T) {
 		Logger: slog.New(slog.NewJSONHandler(&buf, nil)),
 	})
 
-	if _, err := f.Fetch(context.Background(), "https://127.0.0.1/jwks"); err == nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), "https://127.0.0.1/jwks"); err == nil {
 		t.Fatal("fetch of a loopback target succeeded")
 	}
 	recs := logRecords(t, &buf)
@@ -77,7 +77,7 @@ func TestFetch_DenyListRefusalLogsOncePerNegativeTTL(t *testing.T) {
 	const uri = "https://127.0.0.1/jwks"
 
 	for range 3 {
-		if _, err := f.Fetch(context.Background(), uri); err == nil {
+		if _, err := f.ForConfigured().Fetch(context.Background(), uri); err == nil {
 			t.Fatal("fetch of a loopback target succeeded")
 		}
 	}
@@ -85,7 +85,7 @@ func TestFetch_DenyListRefusalLogsOncePerNegativeTTL(t *testing.T) {
 		t.Fatalf("records inside the negative window=%d want 1", n)
 	}
 	clock.now = clock.now.Add(6 * time.Second)
-	if _, err := f.Fetch(context.Background(), uri); err == nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), uri); err == nil {
 		t.Fatal("fetch of a loopback target succeeded")
 	}
 	if n := len(logRecords(t, &buf)); n != 2 {
@@ -96,7 +96,7 @@ func TestFetch_DenyListRefusalLogsOncePerNegativeTTL(t *testing.T) {
 func TestFetch_NilLoggerDoesNotPanicOnRefusal(t *testing.T) {
 	t.Parallel()
 	f := New(Config{Clock: testClock()})
-	if _, err := f.Fetch(context.Background(), "https://127.0.0.1/jwks"); err == nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), "https://127.0.0.1/jwks"); err == nil {
 		t.Fatal("fetch of a loopback target succeeded")
 	}
 }
@@ -113,7 +113,7 @@ func TestFetch_NonDenyListFailureDoesNotLog(t *testing.T) {
 		Logger: slog.New(slog.NewJSONHandler(&buf, nil)),
 	})
 
-	if _, err := f.Fetch(context.Background(), srv.URL); err == nil {
+	if _, err := f.ForConfigured().Fetch(context.Background(), srv.URL); err == nil {
 		t.Fatal("404 fetch succeeded")
 	}
 	if buf.Len() != 0 {

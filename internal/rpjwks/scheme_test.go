@@ -19,7 +19,7 @@ func TestFetch_RefusesPlainHTTPByDefault(t *testing.T) {
 	rt := &flakyTransport{inner: http.DefaultTransport, err: errors.New("unreachable")}
 	rt.failing.Store(10)
 	f := New(Config{FetchError: errSentinel, BaseTransport: rt})
-	_, err := f.Fetch(context.Background(), "http://93.184.216.34/jwks")
+	_, err := f.ForConfigured().Fetch(context.Background(), "http://93.184.216.34/jwks")
 	if !errors.Is(err, errSentinel) || !errors.Is(err, netsec.ErrSchemeNotAllowed) {
 		t.Errorf("err=%v want the sentinel wrapping ErrSchemeNotAllowed", err)
 	}
@@ -29,7 +29,7 @@ func TestFetch_RefusesPlainHTTPByDefault(t *testing.T) {
 
 	srv := httptest.NewServer(jwksHandler("", "", &atomic.Int32{}))
 	defer srv.Close()
-	if _, err := New(Config{FetchError: errSentinel, AllowPrivateNetwork: true}).Fetch(context.Background(), srv.URL); err != nil {
+	if _, err := New(Config{FetchError: errSentinel, AllowPrivateNetwork: true}).ForConfigured().Fetch(context.Background(), srv.URL); err != nil {
 		t.Errorf("opted-in fetch over http: %v", err)
 	}
 }

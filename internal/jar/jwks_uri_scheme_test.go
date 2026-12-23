@@ -54,7 +54,7 @@ func TestFetcher_JWKSURISchemeIsConstrainedToTheNetwork(t *testing.T) {
 			// loopback-shaped URI.
 			f.SetAllowPrivate(true)
 
-			if _, err := f.Fetch(context.Background(), tc.uri); err == nil {
+			if _, err := f.ForConfigured().Fetch(context.Background(), tc.uri); err == nil {
 				t.Fatalf("Fetch(%q) succeeded; the OP dereferenced a non-network URI a client supplied", tc.uri)
 			} else if !errors.Is(err, jar.ErrJWKSFetch) {
 				t.Errorf("Fetch(%q) err=%v, want ErrJWKSFetch", tc.uri, err)
@@ -64,7 +64,7 @@ func TestFetcher_JWKSURISchemeIsConstrainedToTheNetwork(t *testing.T) {
 			// transport through the same client, but it is a separate
 			// entry point — a gate installed on only one of them would
 			// leave the other open.
-			if _, err := f.FetchFresh(context.Background(), tc.uri); err == nil {
+			if _, err := f.ForConfigured().FetchFresh(context.Background(), tc.uri); err == nil {
 				t.Fatalf("FetchFresh(%q) succeeded; the forced-refresh path does not apply the scheme gate", tc.uri)
 			}
 		})
