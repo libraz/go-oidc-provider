@@ -58,6 +58,10 @@ type Config struct {
 	// registration order.
 	Interactions []Interaction
 
+	// RequiredScopes names the scopes no interaction may leave out of its
+	// answer. The zero value still holds "openid".
+	RequiredScopes RequiredScopes
+
 	// Observers receives one [LoginAttempt] per factor outcome.
 	// The slice is fanned out in registration order.
 	Observers []LoginAttemptObserver
@@ -331,7 +335,7 @@ func (o *Orchestrator) handleInteractionSubmission(ctx context.Context, st State
 	if step.Result == nil {
 		return st, interaction.Step{}, ErrInvalidStep
 	}
-	if st, err = recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
+	if st, err = o.recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
 		return st, interaction.Step{}, err
 	}
 	if ix.Name() == BuiltinChooserName {
@@ -359,9 +363,11 @@ func (o *Orchestrator) handleInteractionSubmission(ctx context.Context, st State
 // orchestrator gates Subject propagation on the reserved chooser
 // name to enforce this in code.
 //
-// A Scope naming anything the request did not carry is refused with
-// [errScopeNotRequested], whichever interaction returned it.
-func recordInteractionResult(st State, name string, res interaction.Result) (State, error) {
+// Whichever interaction returned it, a Scope naming anything the request
+// did not carry is refused with [errScopeNotRequested], and one leaving
+// out a requested scope that [RequiredScopes] holds is refused with
+// [ErrRequiredScopeDeclined].
+func (o *Orchestrator) recordInteractionResult(st State, name string, res interaction.Result) (State, error) {
 	for _, scope := range res.Scope {
 		if !slices.Contains(st.RequestedScopes, scope) {
 			return st, fmt.Errorf("%w: %q", errScopeNotRequested, scope)
@@ -374,6 +380,9 @@ func recordInteractionResult(st State, name string, res interaction.Result) (Sta
 	// HTTP layer's fallback for the latter is the full requested set:
 	// an empty approval would silently become a total one.
 	if res.Scope != nil || name == BuiltinConsentName {
+		if err := o.cfg.RequiredScopes.check(res.Scope, st.RequestedScopes); err != nil {
+			return st, err
+		}
 		st.ApprovedScopes = append([]string(nil), res.Scope...)
 		st.ScopeApprovalRecorded = true
 	}

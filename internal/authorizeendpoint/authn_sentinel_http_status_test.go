@@ -154,6 +154,7 @@ var authnSentinelClasses = map[string]sentinelClass{
 	"authn.ErrNoEligibleAuthenticator": {err: authn.ErrNoEligibleAuthenticator, class: wireServerFault},
 	"authn.ErrPromptType":              {err: authn.ErrPromptType, class: wireServerFault},
 	"authn.ErrReauthNotPerformed":      {err: authn.ErrReauthNotPerformed, class: wireServerFault},
+	"authn.ErrRequiredScopeDeclined":   {err: authn.ErrRequiredScopeDeclined, class: wireAbort},
 	"authn.ErrRiskDenied":              {err: authn.ErrRiskDenied, class: wireRiskDenied},
 	"authn.ErrStateRefExpired":         {err: authn.ErrStateRefExpired, class: wireTranslated, via: "authn.ErrInvalidStateRef"},
 	"authn.ErrStateRefKeyLength":       {err: authn.ErrStateRefKeyLength, class: wireOffChain},
@@ -170,7 +171,6 @@ var authnSentinelClasses = map[string]sentinelClass{
 
 	"consent.ErrApprovedScopeNotRequested": {err: consent.ErrApprovedScopeNotRequested, class: wireAbort},
 	"consent.ErrApprovedScopesMissing":     {err: consent.ErrApprovedScopesMissing, class: wireAbort},
-	"consent.ErrRequiredScopeDeclined":     {err: consent.ErrRequiredScopeDeclined, class: wireAbort},
 	"consent.ErrSubjectRequired":           {err: consent.ErrSubjectRequired, class: wireServerFault},
 
 	"emailotp.ErrCodeMissing":        {err: emailotp.ErrCodeMissing, class: wireAbort},

@@ -203,22 +203,6 @@ func TestInteraction_ContinueRejectsScopeNotInRequest(t *testing.T) {
 	}
 }
 
-func TestInteraction_ContinueRejectsRequiredScopeDecline(t *testing.T) {
-	t.Parallel()
-
-	i := consent.New(sampleCatalog())
-	_, err := i.Continue(context.Background(), authn.ContinueInput{
-		Subject:         "user-1",
-		RequestedScopes: []string{"openid", "profile"},
-		Submission: interaction.FormSubmission{
-			Values: map[string]string{consent.ApprovedScopesField: "profile"},
-		},
-	})
-	if !errors.Is(err, consent.ErrRequiredScopeDeclined) {
-		t.Fatalf("err = %v, want ErrRequiredScopeDeclined", err)
-	}
-}
-
 func TestInteraction_ContinueRequiresSubject(t *testing.T) {
 	t.Parallel()
 
@@ -248,9 +232,9 @@ func TestInteraction_ContinueRequiresApprovedScopesField(t *testing.T) {
 	}
 }
 
-// TestInteraction_OpenIDIsRequired pins that the user cannot refuse "openid"
-// whether or not the catalogue describes it: without it the client would get
-// an answer to an OAuth request it did not make.
+// TestInteraction_OpenIDIsRequired pins that the page marks "openid" as
+// required whether or not the catalogue describes it. The orchestrator
+// refuses an answer without it.
 func TestInteraction_OpenIDIsRequired(t *testing.T) {
 	t.Parallel()
 	for name, catalog := range map[string][]interaction.ConsentScope{
@@ -268,19 +252,6 @@ func TestInteraction_OpenIDIsRequired(t *testing.T) {
 			data, _ := step.Prompt.Data.(interaction.ConsentScopePromptData)
 			if len(data.Scopes) != 2 || !data.Scopes[0].Required || data.Scopes[1].Required {
 				t.Errorf("Scopes = %+v, want openid required and profile not", data.Scopes)
-			}
-			for approved, want := range map[string]error{
-				"openid":  nil,
-				"profile": consent.ErrRequiredScopeDeclined,
-				"":        consent.ErrRequiredScopeDeclined,
-			} {
-				_, err := i.Continue(t.Context(), authn.ContinueInput{
-					Subject: "user-1", RequestedScopes: []string{"openid", "profile"},
-					Submission: interaction.FormSubmission{Values: map[string]string{consent.ApprovedScopesField: approved}},
-				})
-				if !errors.Is(err, want) {
-					t.Errorf("approved %q: err = %v, want %v", approved, err, want)
-				}
 			}
 		})
 	}

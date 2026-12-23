@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
-	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 )
 
@@ -59,18 +58,14 @@ var (
 	// from minting an authorization code with a scope the RP never
 	// asked for.
 	ErrApprovedScopeNotRequested = fmt.Errorf("consent: approved scope was not requested: %w", authn.ErrFactorAbort)
-
-	// ErrRequiredScopeDeclined is returned when the SPA omits "openid"
-	// or a scope the catalogue marks Required from a request that
-	// carries it. The submission is refused; the user can answer again.
-	ErrRequiredScopeDeclined = fmt.Errorf("consent: required scope was declined: %w", authn.ErrFactorAbort)
 )
 
 // Interaction is the built-in consent screen. It is constructed by
 // [New] from the scope catalogue and is safe for concurrent use
 // after construction.
 type Interaction struct {
-	catalog map[string]interaction.ConsentScope
+	catalog  map[string]interaction.ConsentScope
+	required authn.RequiredScopes
 }
 
 // New builds a [*Interaction] from the supplied catalogue. The slice
@@ -85,7 +80,7 @@ func New(catalog []interaction.ConsentScope) *Interaction {
 	for _, s := range catalog {
 		idx[s.Name] = s
 	}
-	return &Interaction{catalog: idx}
+	return &Interaction{catalog: idx, required: authn.NewRequiredScopes(catalog)}
 }
 
 // Name implements [authn.Interaction]. Always returns [Name].
@@ -134,19 +129,18 @@ func (i *Interaction) Begin(_ context.Context, in authn.BeginInput) (interaction
 	}, nil
 }
 
-// scope returns the row shown for name. "openid" is required whatever the
-// catalogue says: without it the request is another one than the client made.
+// scope returns the row shown for name.
 func (i *Interaction) scope(name string) interaction.ConsentScope {
 	entry := i.catalog[name]
 	entry.Name = name
-	entry.Required = entry.Required || name == oidcscope.ScopeOpenID
+	entry.Required = i.required.Has(name)
 	return entry
 }
 
 // Continue implements [authn.Interaction]. It validates that every
-// approved scope was in the request set, that every required
-// scope is present, and returns the approved subset on
-// [interaction.Result.Scope]. The orchestrator records the slice on
+// approved scope was in the request set and returns the approved
+// subset on [interaction.Result.Scope]. The orchestrator refuses one that
+// leaves out a required scope and records any other on
 // [authn.State.ApprovedScopes] so the terminal Result echoes it back
 // to the HTTP layer.
 func (i *Interaction) Continue(_ context.Context, in authn.ContinueInput) (interaction.Step, error) {
@@ -159,9 +153,6 @@ func (i *Interaction) Continue(_ context.Context, in authn.ContinueInput) (inter
 	}
 	approved, err := i.parseApproved(raw, in.RequestedScopes)
 	if err != nil {
-		return interaction.Step{}, err
-	}
-	if err := i.checkRequired(approved, in.RequestedScopes); err != nil {
 		return interaction.Step{}, err
 	}
 	return interaction.Step{Result: &interaction.Result{Scope: approved}}, nil
@@ -189,24 +180,6 @@ func (i *Interaction) parseApproved(raw string, requested []string) ([]string, e
 		}
 	}
 	return slices.Clip(out), nil
-}
-
-// checkRequired ensures every requested scope the page marked as required
-// is also in the approved set.
-func (i *Interaction) checkRequired(approved, requested []string) error {
-	approvedSet := make(map[string]struct{}, len(approved))
-	for _, name := range approved {
-		approvedSet[name] = struct{}{}
-	}
-	for _, name := range requested {
-		if !i.scope(name).Required {
-			continue
-		}
-		if _, ok := approvedSet[name]; !ok {
-			return fmt.Errorf("%w: %q", ErrRequiredScopeDeclined, name)
-		}
-	}
-	return nil
 }
 
 // Compile-time confirmation that *Interaction satisfies the public

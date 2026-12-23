@@ -144,7 +144,7 @@ func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now ti
 		if step.Result == nil {
 			return st, interaction.Step{}, false, ErrInvalidStep
 		}
-		if st, err = recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
+		if st, err = o.recordInteractionResult(st, ix.Name(), *step.Result); err != nil {
 			return st, interaction.Step{}, false, err
 		}
 		st.InteractionsRun[ix.Name()] = true

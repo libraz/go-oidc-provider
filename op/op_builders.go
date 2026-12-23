@@ -1020,9 +1020,11 @@ func buildOrchestrator(cfg *config, sessMgr *sessions.Manager) (*authn.Orchestra
 		}
 		return nil, newConfigurationError("WithLoginFlow: "+err.Error(), err)
 	}
-	interactions := buildBuiltInInteractions(cfg, sessMgr)
+	catalog := consentCatalog(cfg.scopes)
+	interactions := buildBuiltInInteractions(cfg, catalog, sessMgr)
 	orch, err := authn.New(authn.Config{
 		Interactions:   interactions,
+		RequiredScopes: authn.NewRequiredScopes(catalog),
 		Observers:      cfg.loginObservers,
 		AuditEmitter:   cfg.effectiveAuditEmitter(),
 		StateRefSigner: signer,
@@ -1041,9 +1043,9 @@ func buildOrchestrator(cfg *config, sessMgr *sessions.Manager) (*authn.Orchestra
 // chooser. [authn.New] de-duplicates by [Interaction.Name] and keeps
 // the first occurrence, so the built-ins win; [config.validateInteractions]
 // therefore rejects a user extension named "consent" or "chooser".
-func buildBuiltInInteractions(cfg *config, sessMgr *sessions.Manager) []Interaction {
+func buildBuiltInInteractions(cfg *config, catalog []interaction.ConsentScope, sessMgr *sessions.Manager) []Interaction {
 	out := make([]Interaction, 0, len(cfg.interactions)+2)
-	out = append(out, consent.New(consentCatalog(cfg.scopes)))
+	out = append(out, consent.New(catalog))
 	if sessMgr != nil {
 		out = append(out, chooser.New(sessMgr, cfg.effectiveUserStore()))
 	}

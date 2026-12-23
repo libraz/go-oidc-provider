@@ -340,3 +340,13 @@ rows:
       client would get tokens for an OAuth request it did not make, and
       no ID Token.
     status: active
+
+  - id: ITX-075
+    severity: P1
+    spec: OIDC Core 1.0 §3.1.2.1
+    behaviour: |
+      An interaction the embedder adds MUST NOT approve a request without
+      "openid" or without a requested scope registered as required, at any
+      trigger, from its page or at once. The answer is refused with 400
+      and the same interaction can still end in a code.
+    status: active

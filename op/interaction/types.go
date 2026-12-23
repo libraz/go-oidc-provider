@@ -244,13 +244,18 @@ type Result struct {
 	// acr the session does not meet).
 	AuthTime time.Time
 
-	// Scope is the scope subset the user approved. It is meaningful
-	// only for the built-in consent interaction (and any user
-	// extension that emulates the same shape); the orchestrator
-	// records the value into [authn.State.ApprovedScopes] so the
-	// terminal Result carries it back to the HTTP layer for grant /
-	// authorization-code minting. Authenticator factors leave it
-	// nil.
+	// Scope is the scope subset the user approved, returned by the
+	// built-in consent interaction or by an [op.Interaction] that answers
+	// for consent. The last answer decides the scopes of the grant and the
+	// authorization code. Nil gives no answer; an empty non-nil slice
+	// approves nothing. Authenticator factors leave it nil.
+	//
+	// The slice may name requested scopes only, and has to contain every
+	// requested scope the user cannot refuse: "openid", and each scope
+	// registered as Required in [op.WithScope]. Any other answer is
+	// refused with a 400. The interaction stays open: an answer to its
+	// prompt can be submitted again, and an interaction that answers from
+	// Begin is asked again when the page is reloaded.
 	Scope []string
 
 	// UserVerified is the WebAuthn-equivalent UV bit observed on the
