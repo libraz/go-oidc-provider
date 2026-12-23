@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -62,7 +63,7 @@ func newReq(tb testing.TB, method, target string) *http.Request {
 func TestStrict_NoOrigin_PassThrough(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, newReq(t, http.MethodGet, "/x"))
 	if rec.Code != http.StatusOK {
@@ -79,7 +80,7 @@ func TestStrict_NoOrigin_PassThrough(t *testing.T) {
 func TestStrict_Preflight_Allowed(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -109,34 +110,39 @@ func TestStrict_Preflight_Allowed(t *testing.T) {
 	}
 }
 
-func TestStrict_HandlerWithMethods_OnlyOptedInRouteAllowsDELETE(t *testing.T) {
+// TestStrict_Preflight_AdmitsOnlyTheRoutesMethods pins that a route's
+// preflight offers the methods it was mounted with and no default.
+func TestStrict_Preflight_AdmitsOnlyTheRoutesMethods(t *testing.T) {
 	t.Parallel()
 
-	allow := newAllow(t, "https://app.example.com")
-	defaultHandler := cors.NewStrict(allow, nil).Handler(nextOK())
-	deleteHandler := cors.NewStrict(allow, nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost, http.MethodDelete)
-
 	for _, tc := range []struct {
-		name    string
-		handler http.Handler
-		want    int
-		methods string
+		name  string
+		mount []string
+		admit string
 	}{
-		{name: "default", handler: defaultHandler, want: http.StatusForbidden, methods: "GET, POST, OPTIONS"},
-		{name: "delete-route", handler: deleteHandler, want: http.StatusNoContent, methods: "GET, POST, DELETE, OPTIONS"},
+		{name: "DELETE left out", mount: []string{http.MethodGet, http.MethodPost}},
+		{name: "DELETE listed", mount: []string{http.MethodGet, http.MethodPost, http.MethodDelete}, admit: "GET, POST, DELETE, OPTIONS"},
+		{name: "no methods"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			r := newReq(t, http.MethodOptions, "/interaction/u/cancel")
-			r.Header.Set("Origin", "https://app.example.com")
-			r.Header.Set("Access-Control-Request-Method", http.MethodDelete)
-			rec := httptest.NewRecorder()
-			tc.handler.ServeHTTP(rec, r)
-			if rec.Code != tc.want {
-				t.Fatalf("status=%d want %d", rec.Code, tc.want)
-			}
-			if tc.want == http.StatusNoContent && rec.Header().Get("Access-Control-Allow-Methods") != tc.methods {
-				t.Errorf("ACAM=%q want %q", rec.Header().Get("Access-Control-Allow-Methods"), tc.methods)
+			h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), tc.mount...)
+			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+				r := newReq(t, http.MethodOptions, "/interaction/u")
+				r.Header.Set("Origin", "https://app.example.com")
+				r.Header.Set("Access-Control-Request-Method", method)
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				want := http.StatusForbidden
+				if slices.Contains(tc.mount, method) {
+					want = http.StatusNoContent
+				}
+				if rec.Code != want {
+					t.Errorf("%s: status=%d want %d", method, rec.Code, want)
+				}
+				if got := rec.Header().Get("Access-Control-Allow-Methods"); method == http.MethodDelete && got != tc.admit {
+					t.Errorf("%s: ACAM=%q want %q", method, got, tc.admit)
+				}
 			}
 		})
 	}
@@ -150,7 +156,7 @@ func TestStrict_HandlerWithMethods_OnlyOptedInRouteAllowsDELETE(t *testing.T) {
 func TestStrict_Preflight_CSRFTokenHeaderSurvivesIntersection(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/interaction/abc")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -174,7 +180,7 @@ func TestStrict_Preflight_CSRFTokenHeaderSurvivesIntersection(t *testing.T) {
 func TestStrict_EchoesCanonicalOrigin(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 
 	for _, raw := range []string{
 		"https://APP.example.com",
@@ -194,7 +200,7 @@ func TestStrict_EchoesCanonicalOrigin(t *testing.T) {
 func TestStrict_Preflight_Rejected(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://attacker.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -217,7 +223,7 @@ func TestStrict_Preflight_Rejected(t *testing.T) {
 func TestStrict_ActualRequest_Allowed_StampsCORS(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodPost, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	rec := httptest.NewRecorder()
@@ -247,7 +253,7 @@ func TestStrict_ActualRequest_Allowed_StampsCORS(t *testing.T) {
 func TestStrict_ActualRequest_Allowed_ExposesNonceAndFapiHeaders(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodPost, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	rec := httptest.NewRecorder()
@@ -268,7 +274,7 @@ func TestStrict_ActualRequest_Allowed_ExposesNonceAndFapiHeaders(t *testing.T) {
 func TestStrict_ActualRequest_Rejected_NoExposeHeaders(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodPost, "/oidc/token")
 	r.Header.Set("Origin", "https://attacker.example.com")
 	rec := httptest.NewRecorder()
@@ -282,7 +288,7 @@ func TestStrict_ActualRequest_Rejected_NoExposeHeaders(t *testing.T) {
 func TestStrict_ActualRequest_Rejected_NoCORS_StillServes(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodPost, "/oidc/token")
 	r.Header.Set("Origin", "https://attacker.example.com")
 	rec := httptest.NewRecorder()
@@ -306,7 +312,7 @@ func TestStrict_Preflight_BareOptionsPassesThrough(t *testing.T) {
 	// A plain OPTIONS without Access-Control-Request-Method is not a
 	// preflight; it is a server-capabilities query that the inner handler
 	// must answer.
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/x")
 	r.Header.Set("Origin", "https://app.example.com")
 	rec := httptest.NewRecorder()
@@ -320,7 +326,7 @@ func TestStrict_Preflight_BareOptionsPassesThrough(t *testing.T) {
 func TestStrict_NilAllowlist_DeniesAllCrossOrigin(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(nil, nil).Handler(nextOK())
+	h := cors.NewStrict(nil, nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/x")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -375,7 +381,7 @@ func TestPublic_PreflightAccepts(t *testing.T) {
 func TestStrict_Preflight_IntersectsRequestedHeaders(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -402,7 +408,7 @@ func TestStrict_Preflight_IntersectsRequestedHeaders(t *testing.T) {
 func TestStrict_Preflight_NoRequestHeaders_FallsBackToStatic(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -417,7 +423,7 @@ func TestStrict_Preflight_NoRequestHeaders_FallsBackToStatic(t *testing.T) {
 func TestStrict_Preflight_AllRequestedHeadersUnsupported(t *testing.T) {
 	t.Parallel()
 
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
 	r.Header.Set("Access-Control-Request-Method", "POST")
@@ -440,7 +446,7 @@ func TestStrict_Preflight_AllowedFiresAuditEvent(t *testing.T) {
 	t.Parallel()
 
 	spy := &spyEmitter{}
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 
 	r := newReq(t, http.MethodOptions, "/oidc/token")
 	r.Header.Set("Origin", "https://app.example.com")
@@ -486,7 +492,7 @@ func TestStrict_Preflight_RefusalAuditEvent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			spy := &spyEmitter{}
-			h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
+			h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 
 			r := newReq(t, http.MethodOptions, "/oidc/token")
 			r.Header.Set("Origin", tc.origin)
@@ -521,7 +527,7 @@ func TestStrict_NonPreflightDoesNotFireAuditEvent(t *testing.T) {
 	t.Parallel()
 
 	spy := &spyEmitter{}
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).HandlerWithMethods(nextOK(), http.MethodGet, http.MethodPost)
 
 	for _, origin := range []string{"https://app.example.com", "https://attacker.example.com"} {
 		r := newReq(t, http.MethodPost, "/oidc/token")
@@ -547,7 +553,7 @@ func TestStrict_VaryDeduplicatedWhenInnerAlreadySet(t *testing.T) {
 		w.Header().Set("Vary", "Origin")
 		w.WriteHeader(http.StatusOK)
 	})
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).Handler(inner)
+	h := cors.NewStrict(newAllow(t, "https://app.example.com"), nil).HandlerWithMethods(inner, http.MethodGet, http.MethodPost)
 	r := newReq(t, http.MethodGet, "/x")
 	r.Header.Set("Origin", "https://app.example.com")
 	rec := httptest.NewRecorder()

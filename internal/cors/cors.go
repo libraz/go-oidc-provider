@@ -4,9 +4,9 @@
 // metadata endpoints (discovery, JWKS).
 // The package emits headers only; it does not handle business logic and
 // never short-circuits a non-preflight request. Callers wrap their handlers
-// in [Strict.Handler] (or [Public.Handler]) and continue serving as normal.
+// in [Strict.HandlerWithMethods] (or [Public.Handler]) and continue serving as normal.
 //
-// Wrap order: callers MUST place [Strict.Handler] / [Public.Handler]
+// Wrap order: callers MUST place [Strict.HandlerWithMethods] / [Public.Handler]
 // outermost on every endpoint that opts into CORS. The strict
 // preflight branch answers an OPTIONS+ACRM probe with 204 directly
 // and never calls into next, so any audit / rate-limit / metrics
@@ -78,18 +78,7 @@ func NewStrict(allow *csrf.Allowlist, emitter audit.Emitter) *Strict {
 	return &Strict{allow: allow, emitter: emitter}
 }
 
-// AllowedMethods is the static list of methods the OP advertises on a
-// strict CORS preflight. The OP's CORS posture fixes this to
-// GET / POST / OPTIONS; callers cannot widen it without a code change.
-//
-//nolint:gochecknoglobals // Mirrors a fixed policy value.
-var allowedMethods = []string{
-	http.MethodGet,
-	http.MethodPost,
-	http.MethodOptions,
-}
-
-// Handler wraps next with CORS logic. The wrapper:
+// HandlerWithMethods wraps next with CORS logic. The wrapper:
 //  1. For an OPTIONS request with Origin + Access-Control-Request-Method:
 //     answer the preflight directly. Allowed origins receive 204 with the
 //     full header set; rejected origins receive 403 with no CORS headers.
@@ -100,15 +89,9 @@ var allowedMethods = []string{
 //
 // The wrapper never modifies the request body or methods; it only writes
 // response headers.
-func (s *Strict) Handler(next http.Handler) http.Handler {
-	return s.HandlerWithMethods(next, allowedMethods...)
-}
-
-// HandlerWithMethods wraps next with the strict credentialed-CORS profile and
-// an endpoint-specific method set. The default [Strict.Handler] deliberately
-// excludes DELETE; callers mounting an external SPA interaction cancellation
-// route must opt in on that exact route only. OPTIONS is always included so
-// the preflight itself remains usable.
+//
+// methods is the set next serves; a preflight for any other is refused, and
+// an empty list admits none. OPTIONS is always listed.
 func (s *Strict) HandlerWithMethods(next http.Handler, methods ...string) http.Handler {
 	allowed := normalizeMethods(methods)
 	return s.handler(next, allowed)
@@ -225,9 +208,6 @@ func auditableOrigin(raw string) string {
 }
 
 func normalizeMethods(methods []string) []string {
-	if len(methods) == 0 {
-		methods = allowedMethods
-	}
 	out := make([]string, 0, len(methods)+1)
 	seen := make(map[string]struct{}, len(methods)+1)
 	for _, method := range methods {
