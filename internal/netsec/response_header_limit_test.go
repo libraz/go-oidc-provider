@@ -58,7 +58,11 @@ func TestNewHTTPClient_BoundsResponseHeaders(t *testing.T) {
 			defer srv.Close()
 
 			client := netsec.NewHTTPClient(netsec.Options{AllowPrivate: true, BaseTransport: tc.base(srv)})
-			resp, err := client.Get(srv.URL)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+			if err != nil {
+				t.Fatalf("NewRequest: %v", err)
+			}
+			resp, err := client.Do(req)
 			if err != nil {
 				if !tc.refuse {
 					t.Fatalf("Get: %v", err)

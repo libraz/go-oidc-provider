@@ -30,7 +30,7 @@ func TestResolveRecipient_DocumentClientsHaveTheirOwnBudget(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Acquire: %v", err)
 		}
-		defer release()
+		t.Cleanup(release)
 	}
 
 	r := clientencjwks.New(clientencjwks.Config{AllowPrivateNetwork: true})
