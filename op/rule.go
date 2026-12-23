@@ -49,6 +49,11 @@ func RuleAlways(then Step) Rule {
 // ...)` fires for the third and every subsequent failure in the same
 // attempt, matching the natural English reading of "after three
 // failures".
+//
+// When then is a captcha step the count restarts at each solved captcha,
+// so the rule above asks again after three more failures. For every other
+// step the count covers the whole attempt: solving a captcha does not
+// discharge a step-up that repeated failures made due.
 func RuleAfterFailedAttempts(n int, then Step) Rule {
 	return Rule{
 		When: func(lc LoginContext) bool { return lc.FailedAttempts >= n },

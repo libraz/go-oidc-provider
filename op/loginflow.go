@@ -120,7 +120,8 @@ const (
 //   - ClientID is the OAuth client_id of the relying party that
 //     started the authorize request.
 //   - RequestedScopes is the scope list the relying party asked for.
-//   - FailedAttempts is this attempt's rejected submissions.
+//   - FailedAttempts is this attempt's rejected credential submissions;
+//     a rule that runs a captcha sees only those since the last solve.
 //   - RiskScore is the [LoginFlow.Risk] assessor's verdict; the
 //     orchestrator invokes [RiskAssessor.Assess] once per login chain
 //     (at chain start, before Primary) and every subsequent evaluation
@@ -163,7 +164,19 @@ type LoginContext struct {
 	// RequestedScopes is the authorize request's scope list.
 	RequestedScopes ScopeSet
 
-	// FailedAttempts is this attempt's rejected submissions.
+	// FailedAttempts is this attempt's rejected credential submissions.
+	// A refused captcha token is not counted, and a solved captcha does
+	// not lower the count.
+	//
+	// A rule whose Then is a captcha step is the one exception: its
+	// predicate sees the rejections since the last solved captcha, so a
+	// threshold of three asks again after three more.
+	//
+	// A [Decider] always sees the whole count. One that requires a captcha
+	// at FailedAttempts >= n therefore finds the condition still true after
+	// the solve: the solved captcha satisfies it until one more submission
+	// is rejected, and the next consult then demands another. Use
+	// [RuleAfterFailedAttempts] to allow n rejections between challenges.
 	FailedAttempts int
 
 	// RiskScore is the most recent [RiskAssessor.Assess] verdict.
