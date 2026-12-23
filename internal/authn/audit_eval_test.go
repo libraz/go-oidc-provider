@@ -175,12 +175,12 @@ func TestAuditAttemptPrimaryFactor(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 
-		// A chain that knows the subject but must authenticate it afresh
-		// runs Primary with the subject bound, which is what gives a
-		// failed primary attempt an actor to record.
+		// A subject the account chooser bound is what gives a failed
+		// primary attempt an actor to record.
 		state := initialState()
 		state.Subject = "user-1"
 		state.ReauthRequired = true
+		state.ChooserBoundSubject = true
 
 		st, step, err := o.Tick(context.Background(), state, authn.Input{Now: fakeNow()})
 		if err != nil {
@@ -548,6 +548,7 @@ func TestAuditAttemptFailureCarriesSubject(t *testing.T) {
 	state := initialState()
 	state.Subject = "user-1"
 	state.ReauthRequired = true
+	state.ChooserBoundSubject = true
 	st, step, err := o.Tick(context.Background(), state, authn.Input{Now: fakeNow()})
 	if err != nil {
 		t.Fatalf("first Tick: %v", err)

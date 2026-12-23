@@ -211,8 +211,19 @@ func (o *Orchestrator) reportBeginFailure(ctx context.Context, st State, kind st
 	o.emitStepBeginFailed(ctx, st, kind, reason)
 }
 
-// emitStepBeginFailed reports that the step of kind did not begin. The
-// subject is the one bound so far, empty before Primary binds one.
+// actorSubject is the subject an audit record or log line may attribute
+// the attempt to. Until a factor completes, a chain that must
+// re-authenticate names only a chooser-bound subject and a Registration
+// chain names none: the entry session's user may not be who is typing.
+func actorSubject(st State) string {
+	if len(st.Factors) == 0 && (st.Registration || (st.ReauthRequired && !st.ChooserBoundSubject)) {
+		return ""
+	}
+	return st.Subject
+}
+
+// emitStepBeginFailed reports that the step of kind did not begin, with
+// [actorSubject] as the actor.
 func (o *Orchestrator) emitStepBeginFailed(ctx context.Context, st State, kind, reason string) {
 	level := opaudit.LevelWarn
 	if reason == beginFailedNotEnrolledSkipped {
@@ -222,7 +233,7 @@ func (o *Orchestrator) emitStepBeginFailed(ctx context.Context, st State, kind, 
 		Name:      string(auditevent.AuditLoginStepBeginFailed),
 		Level:     level,
 		Message:   "login step did not begin",
-		ActorID:   st.Subject,
+		ActorID:   actorSubject(st),
 		ClientID:  st.ClientID,
 		IP:        st.RemoteIPString(),
 		UserAgent: st.UserAgent,
@@ -257,10 +268,10 @@ func (o *Orchestrator) emitStepBeginFailed(ctx context.Context, st State, kind, 
 //
 // The observer feed blanks Subject on failure so an embedder policy
 // hook cannot be turned into a user-enumeration oracle. This stream
-// carries it. The two are not in tension: the observer feed runs
-// inside the attempt and its output can steer the response, whereas
-// the audit stream reaches the embedder's own sink and nothing on the
-// wire. Withholding the subject here would leave the record unable to
+// carries it once the chain has bound one ([actorSubject]). The two are
+// not in tension: the observer feed runs inside the attempt and its
+// output can steer the response, whereas the audit stream reaches the
+// embedder's own sink and nothing on the wire. Withholding the subject here would leave the record unable to
 // answer the one question a failed-login audit exists for — which
 // account was being guessed at.
 func (o *Orchestrator) emitAttempt(ctx context.Context, st State, factor FactorType, success bool) {
@@ -278,7 +289,7 @@ func (o *Orchestrator) emitAttempt(ctx context.Context, st State, factor FactorT
 		Name:      string(name),
 		Level:     level,
 		Message:   message,
-		ActorID:   st.Subject,
+		ActorID:   actorSubject(st),
 		ClientID:  st.ClientID,
 		IP:        st.RemoteIPString(),
 		UserAgent: st.UserAgent,
