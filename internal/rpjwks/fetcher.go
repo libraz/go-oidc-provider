@@ -600,17 +600,14 @@ func (f *Fetcher) clearForced(url string) {
 //
 // The context arrives already detached from the caller that won the
 // singleflight race — [remotecache] severs it so no single waiter's
-// cancellation can abort a fetch every collapsed peer depends on — so all this
-// adds is the fetcher's own deadline, which is the bound the cache leaves to
-// the loader.
+// cancellation can abort a fetch every collapsed peer depends on. The bound the
+// cache leaves to the loader is the [securefetch.Policy.Timeout] of the client.
 func (f *Fetcher) load(jwksURI string) remotecache.TTLLoader[*entry] {
 	return func(ctx context.Context, stale *entry, hasStale bool) (*entry, time.Duration, error) {
-		fetchCtx, cancel := context.WithTimeout(ctx, f.timeout)
-		defer cancel()
 		if !hasStale {
 			stale = nil
 		}
-		return f.doFetch(fetchCtx, jwksURI, stale)
+		return f.doFetch(ctx, jwksURI, stale)
 	}
 }
 

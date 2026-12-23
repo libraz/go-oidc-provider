@@ -130,7 +130,8 @@ type Policy struct {
 	// syntax suffix; every other entry matches only verbatim.
 	AcceptContentTypes []string
 
-	// Timeout is the per-request budget. Zero falls back to
+	// Timeout is the budget of one whole fetch, from the name lookup in
+	// [Client.NewRequest] to the last body byte. Zero falls back to
 	// [netsec.DefaultTimeout].
 	Timeout time.Duration
 
@@ -235,6 +236,15 @@ func (p Policy) resolvedMaxBody() int64 {
 	return DefaultMaxBody
 }
 
+// resolvedTimeout returns the whole-fetch budget, folding the zero-value
+// default in one place.
+func (p Policy) resolvedTimeout() time.Duration {
+	if p.Timeout > 0 {
+		return p.Timeout
+	}
+	return netsec.DefaultTimeout
+}
+
 // Client wraps a [*http.Client] hardened by [netsec.NewHTTPClient]
 // and applies the response-side gates ([Policy.MaxBodyBytes],
 // [Policy.AcceptContentTypes], status check) on every fetch. The
@@ -328,21 +338,62 @@ func (c *Client) Post(ctx context.Context, rawURL, contentType string, body io.R
 // HTTP layer; the dial-time gate baked into [Client.HTTPClient] runs
 // independently so a TOCTOU window between the two cannot widen the
 // surface.
+//
+// The fetch's deadline ([Policy.Timeout]) starts here: the time the gate
+// spends on name resolution is not given back to [Client.Do].
 func (c *Client) NewRequest(ctx context.Context, method, rawURL string, body io.Reader) (*http.Request, error) {
 	if rawURL == "" {
 		return nil, ErrEmptyURL
 	}
-	if err := netsec.AssertSafeURL(ctx, rawURL, c.policy.netsecOptions()); err != nil {
+	gateCtx, cancel := context.WithTimeout(ctx, c.policy.resolvedTimeout())
+	defer cancel()
+	if err := netsec.AssertSafeURL(gateCtx, rawURL, c.policy.netsecOptions()); err != nil {
 		return nil, err
 	}
 	if body == nil {
 		body = http.NoBody
 	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
+	// The deadline travels as a value: the request may never be sent, so
+	// a live timer here would have nobody to release it.
+	deadline, _ := gateCtx.Deadline()
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, deadlineKey{}, deadline), method, rawURL, body)
 	if err != nil {
 		return nil, fmt.Errorf("securefetch: build request: %w", err)
 	}
 	return req, nil
+}
+
+// deadlineKey carries the fetch deadline from [Client.NewRequest] to
+// [Client.send].
+type deadlineKey struct{}
+
+// send executes req under the deadline [Client.NewRequest] fixed. The
+// deadline stays armed until the response body is closed.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	deadline, ok := req.Context().Value(deadlineKey{}).(time.Time)
+	if !ok {
+		return c.http.Do(req) //nolint:gosec // G704: this package is the SSRF-hardened envelope; the dial-time gate still applies.
+	}
+	ctx, cancel := context.WithDeadline(req.Context(), deadline)
+	resp, err := c.http.Do(req.WithContext(ctx)) //nolint:gosec // G704: this package is the SSRF-hardened envelope; AssertSafeURL ran in NewRequest.
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases the fetch deadline once the body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+// Close implements [io.Closer].
+func (b *cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 // AssertSafeURL runs the URL-time SSRF gate against rawURL using the
@@ -377,7 +428,7 @@ func (c *Client) AssertSafeURLParsed(ctx context.Context, u *url.URL) error {
 // than a silent truncation. The body is fully drained before the
 // function returns so the underlying connection can be re-used.
 func (c *Client) Do(req *http.Request) ([]byte, *http.Response, error) {
-	resp, err := c.http.Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -425,7 +476,7 @@ func DrainErrorBody(body io.Reader) {
 // Most call sites should prefer [Client.Do]; the raw surface is the
 // exception, not the rule.
 func (c *Client) DoRaw(req *http.Request) (*http.Response, error) {
-	return c.http.Do(req) //nolint:gosec // G704: this package is the SSRF-hardened envelope; AssertSafeURL ran in NewRequest.
+	return c.send(req)
 }
 
 // DoAndDiscard executes req through the hardened [*http.Client] and
@@ -438,7 +489,7 @@ func (c *Client) DoRaw(req *http.Request) (*http.Response, error) {
 // [ErrUnexpectedStatus]); the content-type and body-cap gates do not
 // because the response body is intentionally discarded.
 func (c *Client) DoAndDiscard(req *http.Request) (*http.Response, error) {
-	resp, err := c.http.Do(req) //nolint:gosec // G704: this package is the SSRF-hardened envelope; AssertSafeURL ran in NewRequest.
+	resp, err := c.send(req)
 	if err != nil {
 		return nil, err
 	}
