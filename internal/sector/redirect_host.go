@@ -13,6 +13,16 @@ var (
 	ErrRedirectNotHTTPS    = errors.New("sector: a redirect_uri is not https")
 )
 
+// Of returns the sector an admitted client's pairwise subjects are derived
+// from (OIDC Core 1.0 §8.1): the host of its sector_identifier_uri, or
+// [RedirectHost] without one.
+func Of(sectorIdentifierURI string, redirectURIs []string) (string, error) {
+	if sectorIdentifierURI == "" {
+		return RedirectHost(redirectURIs)
+	}
+	return RedirectHost([]string{sectorIdentifierURI})
+}
+
 // HTTPSRedirectHost is [RedirectHost] for admitting a client: it also
 // requires every redirect URI to be https. Any other scheme proves no
 // control of the host it names, so such a client could claim the sector,

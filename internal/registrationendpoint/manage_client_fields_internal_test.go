@@ -187,6 +187,7 @@ func TestUpdateKeepsConfigurationTheMetadataCannotExpress(t *testing.T) {
 	existing := seedEveryClientField(t)
 	existing.ID = clientID
 	existing.Source = store.ClientSourceDynamic
+	existing.SubjectType = defaultSubjectType // an update cannot change it, by omission either
 	stored := *existing
 	registry := &fieldProbeRegistry{client: existing}
 	handler := Handler(Deps{

@@ -676,6 +676,69 @@ func TestScenario_RM_PUT_17_ClientIDMismatchRejected(t *testing.T) {
 	}
 }
 
+// TestScenario_RM_PUT_18_SubjectIsFixedAtRegistration refuses an update that
+// would change the sub of a client's users, and checks that a refresh chain
+// opened before it keeps the original sub.
+//
+// Spec: OIDC Core 1.0 §8.1 / §12.2.
+func TestScenario_RM_PUT_18_SubjectIsFixedAtRegistration(t *testing.T) {
+	t.Parallel()
+
+	const callback = "https://rp.example.com/cb"
+	for name, tc := range map[string]struct {
+		registered string
+		update     map[string]any
+	}{
+		"public to pairwise":     {"public", map[string]any{"redirect_uris": []string{callback}, "subject_type": "pairwise"}},
+		"pairwise to public":     {"pairwise", map[string]any{"redirect_uris": []string{callback}, "subject_type": "public"}},
+		"subject_type omitted":   {"pairwise", map[string]any{"redirect_uris": []string{callback}}},
+		"pairwise to other host": {"pairwise", map[string]any{"redirect_uris": []string{"https://other.example.com/cb"}, "subject_type": "pairwise"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tk := newPairwiseDCRProvider(t)
+			body := map[string]any{
+				"redirect_uris": []string{callback}, "subject_type": tc.registered,
+				"grant_types": []string{"authorization_code", "refresh_token"}, "scope": "openid offline_access",
+			}
+			status, created := postPairwiseRegistration(t, tk, body)
+			if status != http.StatusCreated {
+				t.Fatalf("register: %d %v", status, created)
+			}
+			id, _ := created["client_id"].(string)
+			secret, _ := created["client_secret"].(string)
+			rat, _ := created["registration_access_token"].(string)
+			pkce := scenariokit.NewPKCEPair("")
+			flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+				ClientID: id, RedirectURI: callback, Scope: "openid offline_access", PKCE: pkce,
+			})
+			first := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+				Code: flow.Code, RedirectURI: callback, Verifier: pkce.Verifier, ClientID: id, ClientSecret: secret,
+			})
+			if first.RefreshToken == "" {
+				t.Fatalf("no refresh token: %d %v", first.StatusCode, first.Raw)
+			}
+
+			tc.update["grant_types"], tc.update["scope"] = body["grant_types"], body["scope"]
+			put := rmManage(t, tk, http.MethodPut, tk.Server.URL+"/oidc/register/"+id, rat, tc.update)
+			refused := decodePairwiseBody(t, put)
+			if put.StatusCode != http.StatusBadRequest || refused["error"] != "invalid_client_metadata" {
+				t.Errorf("PUT: %d %v, want 400 invalid_client_metadata", put.StatusCode, refused)
+			}
+
+			refreshed := refreshScenarioTokenWithResource(t, tk, first.RefreshToken, id, secret, "")
+			if refreshed.IDToken == "" {
+				t.Fatalf("refresh: %d %v", refreshed.StatusCode, refreshed.Raw)
+			}
+			before, after := scenariokit.DecodeJWSClaims(t, first.IDToken)["sub"], scenariokit.DecodeJWSClaims(t, refreshed.IDToken)["sub"]
+			if before != after {
+				t.Errorf("sub changed from %v to %v inside one refresh chain", before, after)
+			}
+		})
+	}
+}
+
 // TestScenario_RM_DEL_01_RequiresRAT checks DELETE
 // /register/{client_id} without RAT yields 401 invalid_token
 // "registration access token is required", and with a wrong RAT

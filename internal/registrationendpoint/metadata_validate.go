@@ -1,6 +1,7 @@
 package registrationendpoint
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1132,6 +1133,28 @@ func validatePairwiseMetadata(m ClientMetadata) error {
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when a redirect_uri is not https")
 	case err != nil:
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when there is no redirect_uri")
+	}
+	return nil
+}
+
+// validateSubjectUnchanged refuses an update that would give the client's
+// users other subjects: the refreshed ID Token must keep the original sub
+// (OIDC Core 1.0 §12.2), and the relying party keys accounts on it. A stored
+// client no sector can be derived for has no subjects yet and may gain one.
+func validateSubjectUnchanged(existing *store.Client, m ClientMetadata) error {
+	was := cmp.Or(existing.SubjectType, defaultSubjectType)
+	if was == store.SubjectModePairwise {
+		before, err := sector.Of(existing.SectorIdentifierURI, existing.RedirectURIs)
+		if err != nil {
+			return nil
+		}
+		after, err := sector.Of(m.SectorIdentifierURI, m.RedirectURIs)
+		if m.SubjectType == was && (err != nil || after != before) {
+			return errInvalidClientMetadata("the pairwise sector (the host of sector_identifier_uri, or else of redirect_uris) is immutable; register a new client")
+		}
+	}
+	if m.SubjectType != was {
+		return errInvalidClientMetadata("subject_type is immutable; register a new client")
 	}
 	return nil
 }

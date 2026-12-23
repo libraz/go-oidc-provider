@@ -203,6 +203,16 @@ rows:
       immutable".
     status: active
 
+  - id: RM-PUT-18
+    severity: P0
+    spec: OIDC Core 1.0 §8.1 / §12.2
+    behaviour: |
+      An update that would change the sub issued to the client's users
+      (another subject_type, or another host for the pairwise sector)
+      is rejected with 400 invalid_client_metadata, and a refresh chain
+      opened earlier keeps its sub.
+    status: active
+
   - id: RM-DEL-01
     severity: P0
     spec: RFC 7592 §2.3

@@ -108,6 +108,10 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
+	if err := validateSubjectUnchanged(existing, canonical); err != nil {
+		writeMetadataValidationError(ctx, w, deps, err, clientID)
+		return
+	}
 	if err := validateSectorIdentifierURI(ctx, deps, canonical); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
