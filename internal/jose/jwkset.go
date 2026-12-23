@@ -95,9 +95,18 @@ func declaredUse(key josev4.JSONWebKey, member []byte) (use string, ok bool) {
 	if declared.KeyOps == nil || (key.Use != "" && key.Use != "sig" && key.Use != "enc") {
 		return key.Use, true
 	}
-	ops := *declared.KeyOps
+	use, ok = keyOpsUse(key.Key, *declared.KeyOps)
+	if !ok || (key.Use != "" && key.Use != use) {
+		return "", false
+	}
+	return use, true
+}
+
+// keyOpsUse returns the "use" value ops amounts to for the public key pub,
+// empty when ops permits both purposes, and ok false when it permits neither.
+func keyOpsUse(pub crypto.PublicKey, ops []string) (use string, ok bool) {
 	encrypts := false
-	switch key.Key.(type) {
+	switch pub.(type) {
 	case *rsa.PublicKey:
 		encrypts = slices.Contains(ops, "encrypt") || slices.Contains(ops, "wrapKey")
 	case *ecdsa.PublicKey:
@@ -105,18 +114,14 @@ func declaredUse(key josev4.JSONWebKey, member []byte) (use string, ok bool) {
 	}
 	switch verifies := slices.Contains(ops, "verify"); {
 	case verifies && encrypts:
-		use = ""
+		return "", true
 	case verifies:
-		use = "sig"
+		return "sig", true
 	case encrypts:
-		use = "enc"
+		return "enc", true
 	default:
 		return "", false
 	}
-	if key.Use != "" && key.Use != use {
-		return "", false
-	}
-	return use, true
 }
 
 // ParseJWKSet parses a JWKS document and returns the valid keys it contains.
