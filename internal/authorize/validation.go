@@ -203,13 +203,13 @@ func loopbackRedirectMatchesAnyPort(registered, requested string) bool {
 	if !isWildcardLoopbackHost(regURL.Hostname()) {
 		return false
 	}
-	if regURL.Path != reqURL.Path ||
-		regURL.RawPath != reqURL.RawPath ||
-		regURL.RawQuery != reqURL.RawQuery ||
-		regURL.Fragment != reqURL.Fragment {
-		return false
-	}
-	return true
+	// url.Parse keeps a bare "?" only as ForceQuery and drops a bare "#".
+	return regURL.Path == reqURL.Path &&
+		regURL.RawPath == reqURL.RawPath &&
+		regURL.RawQuery == reqURL.RawQuery &&
+		regURL.ForceQuery == reqURL.ForceQuery &&
+		regURL.Fragment == reqURL.Fragment &&
+		strings.Contains(registered, "#") == strings.Contains(requested, "#")
 }
 
 //nolint:gochecknoglobals // immutable loopback literals, parsed once.

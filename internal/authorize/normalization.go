@@ -51,6 +51,7 @@ func AuthenticationIsStale(authTime, now time.Time, maxAge int64) bool {
 		return true
 	}
 	elapsed := now.UTC().Sub(authTime.UTC())
+	// internal/authn refuses a factor's auth_time beyond now plus its leeway.
 	if elapsed <= 0 {
 		return false
 	}

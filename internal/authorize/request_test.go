@@ -786,6 +786,47 @@ func TestRequest_Validate_LoopbackRedirectWildcardDoesNotCoverLocalhostOrPathVar
 	}
 }
 
+// TestRequest_Validate_LoopbackRedirectAnyPortRelaxesThePortOnly holds the
+// match to the port for a client the rule applies to: a bare "?" or "#" is a
+// different URI, as it is for a non-loopback redirect_uri.
+func TestRequest_Validate_LoopbackRedirectAnyPortRelaxesThePortOnly(t *testing.T) {
+	t.Parallel()
+
+	client := goodClient()
+	client.PublicClient = true
+	client.RedirectURIs = []string{"http://127.0.0.1/cb", "http://[::1]/cb"}
+
+	for _, uri := range []string{
+		"http://127.0.0.1:49152/cb#",
+		"http://127.0.0.1:49152/cb?",
+		"http://127.0.0.1:49152/cb?#",
+		"http://127.0.0.1/cb#",
+		"http://127.0.0.1/cb?",
+		"http://[::1]:49152/cb#",
+		"http://[::1]:49152/cb?",
+		"http://127.0.0.1:49152/cb#f",
+		"http://127.0.0.1:49152/cb?x=1",
+		"http://127.0.0.1:49152/cb/extra",
+		"http://127.0.0.1:49152/other",
+		"http://localhost:49152/cb",
+		"http://127.0.0.2:49152/cb",
+	} {
+		t.Run(uri, func(t *testing.T) {
+			t.Parallel()
+			values := goodValues()
+			values.Set("redirect_uri", uri)
+			req, err := authorize.ParseValues(values)
+			if err != nil {
+				t.Fatalf("ParseValues: %v", err)
+			}
+			err = req.Validate(client, nil, authorize.Policy{PKCERequired: true})
+			if !errors.Is(err, authorize.ErrRedirectURIInvalid) {
+				t.Fatalf("Validate(%q) err=%v want ErrRedirectURIInvalid", uri, err)
+			}
+		})
+	}
+}
+
 // TestRequest_Validate_PKCEPolicyConditional covers the profile-
 // conditional gate: with Policy{PKCERequired:false} a request that
 // omits code_challenge MUST be accepted (the OIDC vanilla path that
