@@ -33,6 +33,12 @@ func TestPromptWireKeys_Golden(t *testing.T) {
 				{ID: []byte{0xff, 0xee}, Type: "public-key", Transports: []string{"usb", "internal"}},
 			},
 		}},
+		{"auth-passkey-ceremony-options", interaction.PasskeyPromptData{
+			Challenge:        []byte{0x01, 0x02, 0x03, 0x04},
+			AllowCredentials: []interaction.PasskeyCredentialDescriptor{},
+			RPID:             "example.com",
+			UserVerification: "required",
+		}},
 		{"auth-recovery-code", interaction.RecoveryCodePromptData{AttemptsRemaining: 2}},
 		{"captcha", interaction.CaptchaPromptData{Provider: "turnstile", SiteKey: "test-site-key"}},
 		{"consent-scope", interaction.ConsentScopePromptData{

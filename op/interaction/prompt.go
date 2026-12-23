@@ -83,6 +83,21 @@ type PasskeyPromptData struct {
 	// means "discoverable credentials": the browser will choose a
 	// resident credential without a username hint.
 	AllowCredentials []PasskeyCredentialDescriptor `json:"allow_credentials"`
+
+	// RPID is the relying party identifier the credentials were enrolled
+	// under. Pass it as rpId: without it the browser assumes the page's
+	// host and finds no credential when the two differ. It is omitted when
+	// the authenticator that built the prompt did not state one.
+	//
+	// Stable since v1.6.
+	RPID string `json:"rp_id,omitempty"`
+
+	// UserVerification is the WebAuthn userVerification requirement of the
+	// ceremony: "required", "preferred" or "discouraged". Omitted when not
+	// stated, which a browser treats as "preferred".
+	//
+	// Stable since v1.6.
+	UserVerification string `json:"user_verification,omitempty"`
 }
 
 func (PasskeyPromptData) isPromptData() {}
