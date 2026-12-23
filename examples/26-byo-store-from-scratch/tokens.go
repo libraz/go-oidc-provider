@@ -59,7 +59,7 @@ func (s *accessTokenStore) Register(ctx context.Context, rec store.AccessTokenRe
 // permits so callers distinguish "not registered" from a fault.
 func (s *accessTokenStore) Find(ctx context.Context, jti string) (*store.AccessTokenRecord, error) {
 	if jti == "" {
-		return nil, requireOpen(ctx, s.q) //nolint:nilnil // contract permits (nil, nil) for absent records.
+		return nil, requireOpen(ctx, s.q)
 	}
 	var (
 		rec     store.AccessTokenRecord
