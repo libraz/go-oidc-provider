@@ -39,31 +39,41 @@ func checkMySQLMode(mode string) error {
 		"add STRICT_TRANS_TABLES to the server's sql_mode, or set it on every connection through the DSN (sql_mode=%%27STRICT_TRANS_TABLES%%27 with go-sql-driver/mysql)", mode)
 }
 
+// minMySQLVersion is the oldest MySQL that parses the row alias of
+// INSERT ... AS new ON DUPLICATE KEY UPDATE.
+const minMySQLVersion = "8.0.20"
+
 // plainMySQLVersion matches the version of a MySQL server without another
 // vendor's marker; the suffixes are the ones MySQL's own builds add.
 var plainMySQLVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-(?:log|debug|community|commercial|enterprise))*$`)
 
 // checkMySQLVersion refuses what is known not to run: MariaDB and MySQL
-// before 8.0.20, whose parsers lack the row alias of INSERT ... AS new ON
-// DUPLICATE KEY UPDATE. Any other version passes to the schema checks.
+// before [minMySQLVersion]. Any other version passes to the schema checks.
 func checkMySQLVersion(version string) error {
 	if strings.Contains(strings.ToLower(version), "mariadb") {
-		return fmt.Errorf("oidcsql: server version %s: MariaDB is not supported, because it does not parse the row alias in the adapter's upserts; use MySQL 8.0.20 or newer", version)
+		return fmt.Errorf("oidcsql: server version %s: MariaDB is not supported, because it does not parse the row alias in the adapter's upserts; use MySQL %s or newer", version, minMySQLVersion)
 	}
+	number, minimum := mysqlVersionNumber(version), mysqlVersionNumber(minMySQLVersion)
+	if number != nil && slices.Compare(number, minimum) < 0 {
+		return fmt.Errorf("oidcsql: server version %s: the MySQL dialect needs MySQL %s or newer", version, minMySQLVersion)
+	}
+	return nil
+}
+
+// mysqlVersionNumber returns the three numbers of a [plainMySQLVersion], or
+// nil for any other version.
+func mysqlVersionNumber(version string) []int {
 	parts := plainMySQLVersion.FindStringSubmatch(version)
 	if parts == nil {
 		return nil
 	}
-	var number [3]int
-	for i := range number {
-		n, err := strconv.Atoi(parts[i+1])
+	number := make([]int, 0, 3)
+	for _, part := range parts[1:] {
+		n, err := strconv.Atoi(part)
 		if err != nil {
-			return nil //nolint:nilerr // a number out of range is a version this check does not know.
+			return nil
 		}
-		number[i] = n
+		number = append(number, n)
 	}
-	if slices.Compare(number[:], []int{8, 0, 20}) < 0 {
-		return fmt.Errorf("oidcsql: server version %s: the MySQL dialect needs MySQL 8.0.20 or newer", version)
-	}
-	return nil
+	return number
 }

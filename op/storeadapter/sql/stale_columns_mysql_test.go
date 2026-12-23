@@ -14,7 +14,12 @@ import (
 // the checks instead of the request that first needs them.
 func TestMySQL_SchemaCheckSeesUnappliedColumnChanges(t *testing.T) {
 	t.Parallel()
-	e := mysqlEngine(t)
+	onSupportedMySQL(t, testSchemaCheckSeesUnappliedColumnChanges)
+}
+
+func testSchemaCheckSeesUnappliedColumnChanges(t *testing.T, image string) {
+	t.Helper()
+	e := mysqlServerEngine(t, image)
 
 	t.Run("substores of the previous level", func(t *testing.T) {
 		t.Parallel()

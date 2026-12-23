@@ -18,9 +18,14 @@ import (
 // for the stored key, and utf8mb4_bin one with a trailing space.
 func TestMySQL_KeyVariantIsNotFound(t *testing.T) {
 	t.Parallel()
+	onSupportedMySQL(t, testKeyVariantIsNotFound)
+}
+
+func testKeyVariantIsNotFound(t *testing.T, image string) {
+	t.Helper()
 	const key = "Key-a"
 	ctx := t.Context()
-	s, err := oidcsql.New(newMySQLDBFactory(t, false)(t), oidcsql.MySQL(), oidcsql.WithClock(&fixedClock{now: contract.Reference}))
+	s, err := oidcsql.New(newMySQLServerDBFactory(t, image, false)(t), oidcsql.MySQL(), oidcsql.WithClock(&fixedClock{now: contract.Reference}))
 	if err != nil {
 		t.Fatalf("oidcsql.New: %v", err)
 	}

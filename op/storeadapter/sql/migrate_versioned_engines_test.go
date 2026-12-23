@@ -262,11 +262,17 @@ func lockKey(s string) uint32 {
 // mysqlEngine boots one MySQL container and returns the engine over it.
 func mysqlEngine(t *testing.T) versionedEngine {
 	t.Helper()
+	return mysqlServerEngine(t, mysqlImage)
+}
+
+// mysqlServerEngine is mysqlEngine for another server image.
+func mysqlServerEngine(t *testing.T, image string) versionedEngine {
+	t.Helper()
 
 	// The factory hands out each database's config here so a test can open a
 	// second pool on it.
 	var configs sync.Map
-	openDB := newMySQLDBFactory(t, false, func(cfg *mysqldriver.Config) { configs.Store(cfg.DBName, cfg.Clone()) })
+	openDB := newMySQLServerDBFactory(t, image, false, func(cfg *mysqldriver.Config) { configs.Store(cfg.DBName, cfg.Clone()) })
 
 	return versionedEngine{
 		name:    "mysql",
@@ -406,7 +412,10 @@ func postgresEngine(t *testing.T) versionedEngine {
 func TestMigrate_VersionedMySQL(t *testing.T) {
 	t.Parallel()
 
-	runVersionedEngineTests(t, mysqlEngine(t))
+	onSupportedMySQL(t, func(t *testing.T, image string) {
+		t.Helper()
+		runVersionedEngineTests(t, mysqlServerEngine(t, image))
+	})
 }
 
 func TestMigrate_VersionedPostgres(t *testing.T) {

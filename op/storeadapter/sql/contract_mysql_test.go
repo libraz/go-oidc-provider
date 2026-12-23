@@ -29,6 +29,19 @@ import (
 // the example compose files (examples/07-mysql-store, examples/09-redis-volatile).
 const mysqlImage = "mysql:8.4"
 
+// onSupportedMySQL runs test against the oldest server the adapter accepts and
+// against [mysqlImage]. The schema tests use it; the store contract runs on
+// [mysqlImage] only.
+func onSupportedMySQL(t *testing.T, test func(t *testing.T, image string)) {
+	t.Helper()
+	for _, image := range []string{"mysql:" + oidcsql.MinMySQLVersion, mysqlImage} {
+		t.Run(image, func(t *testing.T) {
+			t.Parallel()
+			test(t, image)
+		})
+	}
+}
+
 // newMySQLFactory boots a single MySQL container for the calling test,
 // opens a root admin connection, and returns a [contract.Factory] that
 // creates a fresh database per sub-test. The container terminates via
@@ -147,7 +160,7 @@ func newMySQLServerDBFactory(t *testing.T, image string, clientFoundRows bool, o
 }
 
 // TestMySQL_Contract runs the full store contract harness against a
-// MySQL 8.0 instance booted via testcontainers-go. The test is gated
+// MySQL instance booted via testcontainers-go. The test is gated
 // by the `testcontainers` build tag so a default `go test` invocation
 // stays driver- and Docker-free; CI opts in via
 // `go test -tags=testcontainers ./...` when Docker is available.

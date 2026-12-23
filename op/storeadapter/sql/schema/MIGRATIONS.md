@@ -9,8 +9,9 @@ so a migration tool can read them directly; take the files from it rather than
 from the repository when the names differ from the defaults. `TABLES.md` lists
 what each table holds and when the OP uses it.
 
-On MySQL the adapter supports 8.0.20 or newer and is tested on 8.4. MariaDB
-does not parse the row alias in the adapter's upserts, so `Store.Migrate` and
+On MySQL the adapter supports 8.0.20 or newer. Its migrations and schema checks
+are tested on 8.0.20 and 8.4, the store as a whole on 8.4. MariaDB does not
+parse the row alias in the adapter's upserts, so `Store.Migrate` and
 `Store.ValidateSchema` refuse it, as they refuse an older MySQL. A server that
 reports another vendor's version string is not refused, and not tested.
 

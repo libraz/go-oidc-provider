@@ -13,7 +13,12 @@ import (
 // the table.
 func TestMySQL_AddedColumnsAreInstant(t *testing.T) {
 	t.Parallel()
-	e := mysqlEngine(t)
+	onSupportedMySQL(t, testAddedColumnsAreInstant)
+}
+
+func testAddedColumnsAreInstant(t *testing.T, image string) {
+	t.Helper()
+	e := mysqlServerEngine(t, image)
 	db := e.openDB(t)
 	s := e.newStore(t, db)
 	e.applyThrough(t, s, db, latestVersion-1)
