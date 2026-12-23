@@ -382,15 +382,14 @@ func secretMaterialForUpdate(existing *store.Client, confidential, highEntropy b
 	return "", existing.SecretHash, nil
 }
 
-// handleDelete implements DELETE /register/{client_id} (RFC 7592 §2.3).
-// The handler revokes the RAT, deletes the client, invokes the
-// embedder-supplied [Deps.OnClientDeleted] cascade hook, and returns
-// 204. The library does not perform a built-in cascade because the
-// store surfaces required to enumerate access_token / refresh_token /
-// session records keyed by client are not part of v1.0 — embedders
-// that maintain those indexes wire the cascade through the hook, whose
-// contract is to revoke every access_token / refresh_token / session
-// the deleted client holds and to deliver Back-Channel Logout.
+// handleDelete implements DELETE /register/{client_id} (RFC 7592 §2.3) and
+// answers 204. In order, it removes the client's shared signals stream with
+// its queued events, the client record and the RAT, then revokes the
+// client's refresh tokens, grants and access tokens
+// ([cascadeRevokeByClient]), sends Back-Channel Logout and calls the
+// embedder's hooks. A failure up to the client record answers 500 and leaves
+// the registration for a retry; a later one is reported and does not change
+// the response.
 func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID string) {
 	ctx := r.Context()
 	client, _, ok := verifyRAT(ctx, w, r, deps, clientID)
@@ -434,8 +433,8 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// implementations on the supplied refresh / grant substores so a
 	// deleted client takes its outstanding tokens / consent with it
 	// without requiring the embedder to hand-roll the cascade.
-	// Backends that do not implement the optional interface fall
-	// through silently, preserving the prior behaviour.
+	// A backend that does not implement the optional interface is
+	// skipped; see [cascadeRevokeByClient].
 	cascadeRevokeByClient(cleanup, deps, clientID)
 	_ = deleteSSFStream(cleanup, deps, clientID) // reported by the helper
 	notifyClientDeleted(ctx, deps, clientID, snapshot)

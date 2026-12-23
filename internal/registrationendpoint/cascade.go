@@ -28,9 +28,11 @@ func detachCleanup(ctx context.Context) (context.Context, context.CancelFunc) {
 //
 // The probed substores cover refresh tokens, grants, the JWT
 // access-token registry, and the opaque access-token store.
-// Backends that do not implement [store.RevokeByClient] fall
-// through silently; the embedder's [OnClientDeleted] hook is
-// responsible for cleanup the library cannot reach.
+// A backend that does not implement [store.RevokeByClient] is
+// skipped, and the embedder's [Deps.OnClientDeleted] hook is
+// responsible for its records. The operator learns of it at startup:
+// op.New logs every such substore as a missing optional capability
+// when dynamic registration is on.
 //
 // Failures are logged but do not abort the cascade or the response:
 // the client record is already gone and re-creating it under the
