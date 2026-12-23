@@ -3,6 +3,7 @@ package op
 import (
 	"bytes"
 	"html/template"
+	"io"
 	"strconv"
 	"strings"
 
@@ -58,9 +59,11 @@ type LogoutUI struct {
 //   - ContentSecurityPolicy, when set, MUST pass
 //     [interaction.NormalizeCSP].
 //   - ConfirmTemplate is executed once against sample data and MUST emit
-//     every [interaction.LogoutConfirmTemplateData.Fields] value; a
-//     template that omits {{range .Fields}} would otherwise fail every
+//     every [interaction.LogoutConfirmTemplateData.Fields] name and value;
+//     a template that omits {{range .Fields}} would otherwise fail every
 //     confirmation at request time.
+//   - SignedOutTemplate is executed once against sample data and MUST NOT
+//     fail.
 //   - Repeated [WithLogoutUI] calls are rejected.
 //
 // The Referrer-Policy of these pages stays same-origin and is not
@@ -91,6 +94,13 @@ func WithLogoutUI(ui LogoutUI) Option {
 		if err := checkLogoutConfirmFields(ui.ConfirmTemplate); err != nil {
 			return err
 		}
+		if err := ui.SignedOutTemplate.Execute(io.Discard, interaction.LogoutSignedOutTemplateData{
+			Locale: "en",
+			Title:  "Title",
+			Body:   "Body",
+		}); err != nil {
+			return newConfigurationError("WithLogoutUI: SignedOutTemplate failed to execute", err)
+		}
 		c.logoutUI = ui
 		c.logoutUI.ContentSecurityPolicy = policy
 		return nil
@@ -98,7 +108,7 @@ func WithLogoutUI(ui LogoutUI) Option {
 }
 
 // checkLogoutConfirmFields executes tpl against sentinel hidden-field
-// values and reports a configuration error unless every sentinel appears
+// names and values and reports a configuration error unless each appears
 // in the output.
 func checkLogoutConfirmFields(tpl *template.Template) error {
 	const count = 3
@@ -125,7 +135,7 @@ func checkLogoutConfirmFields(tpl *template.Template) error {
 		return newConfigurationError("WithLogoutUI: ConfirmTemplate failed to execute", err)
 	}
 	for _, f := range fields {
-		if !strings.Contains(out.String(), f.Value) {
+		if !strings.Contains(out.String(), f.Name) || !strings.Contains(out.String(), f.Value) {
 			return newConfigurationError("WithLogoutUI: ConfirmTemplate must render every entry of Fields as a hidden input", nil)
 		}
 	}

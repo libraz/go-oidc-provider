@@ -1,7 +1,10 @@
 package op
 
 import (
+	"net/url"
+	"path"
 	"strconv"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/protectedresource"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -76,6 +79,9 @@ type ProtectedResource struct {
 //   - At least one [ProtectedResource] is required.
 //   - Each Resource MUST be a valid resource indicator (absolute URI,
 //     no fragment), validated like an RFC 8707 resource parameter.
+//   - The resource's path MUST NOT contain an empty or dot segment: the
+//     HTTP router redirects such a request path away from the document.
+//     A trailing slash is accepted.
 //   - Duplicate Resource values (after canonicalisation) are rejected;
 //     the cross-call check runs in [New] so repeated calls and a single
 //     variadic call are equivalent.
@@ -93,10 +99,25 @@ func WithProtectedResources(resources ...ProtectedResource) Option {
 			if err := resourceindicator.Validate(r.Resource); err != nil {
 				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: invalid resource "+strconv.Quote(r.Resource), err)
 			}
+			if !routableResourcePath(r.Resource) {
+				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: resource "+strconv.Quote(r.Resource)+
+					" must not have an empty or dot path segment; the metadata path derived from it could not be requested", nil)
+			}
 		}
 		c.protectedResources = append(c.protectedResources, resources...)
 		return nil
 	})
+}
+
+// routableResourcePath reports whether the path of resource survives the
+// path cleaning [http.ServeMux] applies to a request.
+func routableResourcePath(resource string) bool {
+	u, err := url.Parse(resource)
+	if err != nil {
+		return false
+	}
+	p := strings.TrimRight(u.EscapedPath(), "/")
+	return p == "" || path.Clean(p) == p
 }
 
 // validateProtectedResources rejects two registered resources that
@@ -119,13 +140,13 @@ func (c *config) validateProtectedResources() error {
 		}
 		seen[canon] = struct{}{}
 
-		path := protectedresource.WellKnownPath(r.Resource)
-		if prev, dup := paths[path]; dup {
+		mount := protectedresource.WellKnownPath(r.Resource)
+		if prev, dup := paths[mount]; dup {
 			return newConfigurationError("WithProtectedResources: resources "+strconv.Quote(prev)+" and "+
-				strconv.Quote(r.Resource)+" map to the same metadata path "+strconv.Quote(path)+
+				strconv.Quote(r.Resource)+" map to the same metadata path "+strconv.Quote(mount)+
 				" (RFC 9728 §3.1 derives the path from the resource path component, ignoring host)", nil)
 		}
-		paths[path] = r.Resource
+		paths[mount] = r.Resource
 	}
 	return nil
 }

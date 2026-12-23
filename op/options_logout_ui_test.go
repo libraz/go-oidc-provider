@@ -102,6 +102,26 @@ func TestWithLogoutUI_Validation(t *testing.T) {
 			wantErr: "must render every entry of Fields",
 		},
 		{
+			name: "confirm template drops the field names",
+			opts: func(t *testing.T) []op.Option {
+				return []op.Option{op.WithLogoutUI(op.LogoutUI{
+					ConfirmTemplate:   logoutUITemplate(t, "c", `{{range .Fields}}<input type="hidden" value="{{.Value}}">{{end}}`),
+					SignedOutTemplate: logoutUITemplate(t, "s", "x"),
+				})}
+			},
+			wantErr: "must render every entry of Fields",
+		},
+		{
+			name: "signed-out template fails to execute",
+			opts: func(t *testing.T) []op.Option {
+				return []op.Option{op.WithLogoutUI(op.LogoutUI{
+					ConfirmTemplate:   logoutUITemplate(t, "c", logoutUIConfirmSrc),
+					SignedOutTemplate: logoutUITemplate(t, "s", `{{.NoSuchField}}`),
+				})}
+			},
+			wantErr: "SignedOutTemplate failed to execute",
+		},
+		{
 			name: "confirm template fails to execute",
 			opts: func(t *testing.T) []op.Option {
 				return []op.Option{op.WithLogoutUI(op.LogoutUI{

@@ -3,6 +3,8 @@ package op
 import (
 	"net/http"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 )
 
 // BackchannelAllowsPrivateNetwork reports whether
@@ -108,6 +110,9 @@ func WithBackchannelLogout(b BackchannelLogout) Option {
 	return optionFunc(func(c *config) error {
 		if err := c.claimOnce("WithBackchannelLogout"); err != nil {
 			return err
+		}
+		if b.Transport != nil && nilcheck.IsNil(b.Transport) {
+			return newConfigurationError("WithBackchannelLogout: Transport holds a nil pointer; leave it unset for the default", nil)
 		}
 		if b.Timeout < 0 {
 			return newConfigurationError("WithBackchannelLogout: Timeout must not be negative (zero selects the default)", nil)

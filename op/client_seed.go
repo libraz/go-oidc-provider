@@ -222,7 +222,7 @@ func (c PublicClient) seed() (store.Client, error) {
 // Any other value is written to the record verbatim and then checked by
 // [New]: client_secret_jwt and unrecognised values fail construction with a
 // configuration error, as does a method the active [WithProfile] excludes.
-// private_key_jwt and none pass that check, but [PrivateKeyJWTClient] and
+// private_key_jwt and none are refused too: [PrivateKeyJWTClient] and
 // [PublicClient] are the builders for them.
 //
 //	op.WithStaticClients(
@@ -300,7 +300,8 @@ type ConfidentialClient struct {
 	PreviousSecretExpiresAt time.Time
 
 	// AuthMethod selects the token-endpoint authentication method.
-	// Empty defaults to [AuthClientSecretBasic].
+	// Empty defaults to [AuthClientSecretBasic]. [AuthNone] is refused:
+	// a client without a credential is a [PublicClient].
 	AuthMethod AuthMethod
 
 	// RedirectURIs lists the exact-match redirect_uri values the
@@ -446,6 +447,10 @@ func (c ConfidentialClient) seed() (store.Client, error) {
 	method := c.AuthMethod
 	if method == "" {
 		method = AuthClientSecretBasic
+	}
+	if method == AuthNone {
+		return store.Client{}, newConfigurationError("ConfidentialClient "+c.ID+
+			": AuthMethod must not be op.AuthNone; seed an op.PublicClient instead", nil)
 	}
 	hash, err := c.secretHash(method)
 	if err != nil {

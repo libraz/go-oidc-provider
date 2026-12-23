@@ -93,6 +93,12 @@ func (c *config) nilSubstoreErrors() []error {
 			desc:    "GrantStore",
 			because: "an interactive grant that issues consent records is enabled",
 		},
+		{
+			need:    c.grantManagementEnabled && !needsGrantStore(c.grants),
+			got:     c.store.Grants(),
+			desc:    "GrantStore",
+			because: "WithGrantManagement serves the grants it holds",
+		},
 	} {
 		if !check.need {
 			continue
