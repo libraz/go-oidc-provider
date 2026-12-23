@@ -11,7 +11,7 @@ import (
 )
 
 // rawClientStoreExemptions names the functions allowed to read
-// store.Clients() directly. Every other client lookup goes through
+// substores().Clients() directly. Every other client lookup goes through
 // [config.clientStore] so a client ID metadata document client resolves
 // at every endpoint.
 var rawClientStoreExemptions = map[string]string{
@@ -20,7 +20,7 @@ var rawClientStoreExemptions = map[string]string{
 	"buildClientStore": "op_builders.go",
 }
 
-// TestClientStoreHygiene_NoRawClientsLookup fails on any `<x>.store.Clients()`
+// TestClientStoreHygiene_NoRawClientsLookup fails on any `<x>.substores().Clients()`
 // call in the op package outside [rawClientStoreExemptions]. The DCR
 // registry (resolveClientRegistry) is a write-side view and is not a
 // Clients() call, so it needs no entry here.
@@ -58,7 +58,7 @@ func TestClientStoreHygiene_NoRawClientsLookup(t *testing.T) {
 					seen[fn.Name.Name] = true
 					return true
 				}
-				t.Errorf("%s: %s calls store.Clients() directly; use cfg.clientStore()",
+				t.Errorf("%s: %s calls substores().Clients() directly; use cfg.clientStore()",
 					fset.Position(n.Pos()), fn.Name.Name)
 				return true
 			})
@@ -67,12 +67,13 @@ func TestClientStoreHygiene_NoRawClientsLookup(t *testing.T) {
 	// A stale exemption would silently widen the allow-list.
 	for fn, file := range rawClientStoreExemptions {
 		if !seen[fn] {
-			t.Errorf("exemption %s (%s) no longer calls store.Clients(); drop it", fn, file)
+			t.Errorf("exemption %s (%s) no longer calls substores().Clients(); drop it", fn, file)
 		}
 	}
 }
 
-// isRawClientsCall matches `<x>.store.Clients()`.
+// isRawClientsCall matches `<x>.substores().Clients()`. A read that skips the
+// view is TestSubstores_AreReadThroughTheView's to refuse.
 func isRawClientsCall(n ast.Node) bool {
 	call, ok := n.(*ast.CallExpr)
 	if !ok || len(call.Args) != 0 {
@@ -82,6 +83,10 @@ func isRawClientsCall(n ast.Node) bool {
 	if !ok || sel.Sel.Name != "Clients" {
 		return false
 	}
-	recv, ok := sel.X.(*ast.SelectorExpr)
-	return ok && recv.Sel.Name == "store"
+	view, ok := sel.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	recv, ok := view.Fun.(*ast.SelectorExpr)
+	return ok && recv.Sel.Name == "substores"
 }
