@@ -243,8 +243,9 @@ type Deps struct {
 	// the provider default of five minutes.
 	AccessTokenTTL time.Duration
 
-	// Clock supplies the wall-clock instant written to grant tombstones and
-	// the one an asserted authentication time is checked against.
+	// Clock supplies the wall-clock instant a record's expiry and an asserted
+	// authentication time are checked against, and the one written to grant
+	// tombstones. Give it the clock [Deps.DeviceCodes] and the provider use.
 	// A nil value uses the library system clock.
 	Clock Clock
 
@@ -562,7 +563,7 @@ func VerifyUserCode(ctx context.Context, deps *Deps, deviceCodeID, submittedUser
 		canonical = ""
 	}
 
-	rec, err := pendingRecord(deps.DeviceCodes.FindByDeviceCode(ctx, deviceCodeID))
+	rec, err := deps.pendingRecord(deps.DeviceCodes.FindByDeviceCode(ctx, deviceCodeID))
 	if err != nil {
 		return false, err
 	}
@@ -574,13 +575,15 @@ func VerifyUserCode(ctx context.Context, deps *Deps, deviceCodeID, submittedUser
 }
 
 // pendingRecord maps a lookup result to the verification errors: an absent
-// record is [ErrUnknownDeviceCode], a decided one [ErrAlreadyDecided].
-func pendingRecord(rec *store.DeviceCode, lookupErr error) (*store.DeviceCode, error) {
+// or expired record is [ErrUnknownDeviceCode], a decided one
+// [ErrAlreadyDecided]. A record without an expiry is expired, as at the token
+// endpoint, although the store's own lookup returns it.
+func (d *Deps) pendingRecord(rec *store.DeviceCode, lookupErr error) (*store.DeviceCode, error) {
 	if lookupErr != nil {
 		return nil, mapNotFound(lookupErr)
 	}
-	if rec == nil {
-		// A nil record alongside a nil error violates the store contract.
+	// A nil record alongside a nil error violates the store contract.
+	if rec == nil || timex.Expired(rec.ExpiresAt, d.now()) {
 		return nil, ErrUnknownDeviceCode
 	}
 	if rec.Status != store.DeviceCodeStatusPending {
@@ -617,7 +620,7 @@ func VerifyUserCodeByUserCode(ctx context.Context, deps *Deps, recordUserCode, s
 	if err != nil {
 		submittedCanonical = ""
 	}
-	rec, err := pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, recordCanonical))
+	rec, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, recordCanonical))
 	if err != nil {
 		return false, err
 	}
@@ -665,8 +668,8 @@ func VerifyUserCodeByAttemptKey(ctx context.Context, deps *Deps, attemptKey, sub
 		return false, ErrUnknownDeviceCode
 	}
 	rec, lookupErr := deps.DeviceCodes.FindByUserCode(ctx, canonical)
-	if lookupErr == nil && rec == nil {
-		// A nil record alongside a nil error violates the store contract.
+	if lookupErr == nil && (rec == nil || timex.Expired(rec.ExpiresAt, deps.now())) {
+		// Both are answered like an absent record; see [Deps.pendingRecord].
 		lookupErr = store.ErrNotFound
 	}
 	if lookupErr != nil {
@@ -736,7 +739,7 @@ func PendingRequest(ctx context.Context, deps *Deps, userCode string) (*store.De
 	if err != nil {
 		return nil, ErrUnknownDeviceCode
 	}
-	return pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical))
+	return deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical))
 }
 
 // ApproveUserCode transitions a Pending device authorization to
@@ -814,13 +817,17 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	if err != nil {
 		return ErrUnknownDeviceCode
 	}
-	if auth.ACR == "" && len(auth.AMR) == 0 {
+	extended, ok := deps.DeviceCodes.(store.DeviceCodeStoreAuthContext)
+	bare := auth.ACR == "" && len(auth.AMR) == 0
+	if !bare && !ok {
+		return ErrAuthContextUnsupported
+	}
+	if _, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical)); err != nil {
+		return err
+	}
+	if bare {
 		err = deps.DeviceCodes.ApproveByUserCode(ctx, canonical, subject, auth.AuthTime)
 	} else {
-		extended, ok := deps.DeviceCodes.(store.DeviceCodeStoreAuthContext)
-		if !ok {
-			return ErrAuthContextUnsupported
-		}
 		err = extended.ApproveByUserCodeWithAuthContext(ctx, canonical, subject, auth.ACR, auth.AMR, auth.AuthTime)
 	}
 	if err != nil {
@@ -872,6 +879,9 @@ func DenyUserCode(ctx context.Context, deps *Deps, userCode, reason string) erro
 	canonical, err := devicecode.NormaliseUserCode(userCode)
 	if err != nil {
 		return ErrUnknownDeviceCode
+	}
+	if _, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical)); err != nil {
+		return err
 	}
 	if err := deps.DeviceCodes.DenyByUserCode(ctx, canonical, reason); err != nil {
 		return mapStoreErr(err)

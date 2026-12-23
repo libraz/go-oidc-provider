@@ -138,6 +138,7 @@ func TestDeps_AuditLoggerRecordsCarryTheirEvidence(t *testing.T) {
 
 	var buf bytes.Buffer
 	deps := &devicecodekit.Deps{
+		Clock:       fixedClock{now: verificationNow},
 		DeviceCodes: s.DeviceCodes(),
 		AuditLogger: slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
@@ -161,7 +162,7 @@ func TestDeps_NoAuditSinkStaysSilent(t *testing.T) {
 	s := newVerificationStore()
 	newPendingDeviceCode(t, s, "dev-logger-silent", "GHJKMNPQ")
 
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), Clock: fixedClock{now: verificationNow}}
 	if err := devicecodekit.ApproveUserCode(ctx, deps, "GHJKMNPQ", "user-1", verificationNow); err != nil {
 		t.Fatalf("ApproveUserCode: %v", err)
 	}

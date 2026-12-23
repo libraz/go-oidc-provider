@@ -58,7 +58,7 @@ func TestApproveUserCode_EmitsVerificationApproved(t *testing.T) {
 	s := newVerificationStore()
 	newPendingDeviceCode(t, s, "dev-approve-audit", "ABCDEFGH")
 	emitter := &captureEmitter{}
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), Clock: fixedClock{now: verificationNow}}
 	deps.SetAuditEmitter(emitter)
 
 	if err := devicecodekit.ApproveUserCode(ctx, deps, "ABCDEFGH", "user-1", time.Time{}); err != nil {
@@ -87,7 +87,7 @@ func TestApproveUserCode_SecondApprovalIsNotAudited(t *testing.T) {
 	s := newVerificationStore()
 	newPendingDeviceCode(t, s, "dev-approve-twice", "ABCDEFGH")
 	emitter := &captureEmitter{}
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), Clock: fixedClock{now: verificationNow}}
 	deps.SetAuditEmitter(emitter)
 
 	if err := devicecodekit.ApproveUserCode(ctx, deps, "ABCDEFGH", "user-1", time.Time{}); err != nil {
@@ -108,7 +108,7 @@ func TestDenyUserCode_EmitsVerificationDeniedWithReason(t *testing.T) {
 	s := newVerificationStore()
 	newPendingDeviceCode(t, s, "dev-deny-audit", "ABCDEFGH")
 	emitter := &captureEmitter{}
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), Clock: fixedClock{now: verificationNow}}
 	deps.SetAuditEmitter(emitter)
 
 	if err := devicecodekit.DenyUserCode(ctx, deps, "ABCDEFGH", "user_denied"); err != nil {
@@ -140,7 +140,7 @@ func TestVerificationHelpers_MissingRecordIsNotAudited(t *testing.T) {
 	ctx := context.Background()
 	s := newVerificationStore()
 	emitter := &captureEmitter{}
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), Clock: fixedClock{now: verificationNow}}
 	deps.SetAuditEmitter(emitter)
 
 	if err := devicecodekit.ApproveUserCode(ctx, deps, "ZZZZZZZZ", "user-1", time.Time{}); !errors.Is(err, devicecodekit.ErrUnknownDeviceCode) {
