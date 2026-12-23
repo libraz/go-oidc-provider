@@ -165,6 +165,62 @@ func TestInteractionRoute_PreflightRejectsClientRedirectOrigin(t *testing.T) {
 	}
 }
 
+// TestCeremonyRoutes_PreflightAdmitsCancellation pins that both interaction
+// mounts admit DELETE, the cancel request their handler serves, for the same
+// origins as POST, and that no other ceremony route does.
+func TestCeremonyRoutes_PreflightAdmitsCancellation(t *testing.T) {
+	t.Parallel()
+
+	html := httptest.NewServer(ceremonyCORSProvider(t))
+	t.Cleanup(html.Close)
+	spa := httptest.NewServer(ceremonyCORSProvider(t, op.WithUI(op.SPAUI{LoginMount: "/login"})))
+	t.Cleanup(spa.Close)
+
+	for _, tc := range []struct {
+		srv          *httptest.Server
+		path, origin string
+		want         int
+	}{
+		{html, "/oidc/interaction/probe-uid", ceremonyUIOrigin, http.StatusNoContent},
+		{html, "/oidc/interaction/probe-uid", ceremonyIssuerOrigin, http.StatusNoContent},
+		{html, "/oidc/interaction/probe-uid", clientRedirectOrigin, http.StatusForbidden},
+		{spa, "/login/state/probe-uid", ceremonyUIOrigin, http.StatusNoContent},
+		{spa, "/login/state/probe-uid", clientRedirectOrigin, http.StatusForbidden},
+		{html, "/oidc/end_session", ceremonyUIOrigin, http.StatusForbidden},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, tc.srv.URL+tc.path, http.NoBody)
+		if err != nil {
+			t.Fatalf("NewRequest: %v", err)
+		}
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("Access-Control-Request-Method", http.MethodDelete)
+		resp, err := tc.srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("preflight %s from %s: %v", tc.path, tc.origin, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("DELETE preflight %s from %s: status = %d, want %d", tc.path, tc.origin, resp.StatusCode, tc.want)
+		}
+	}
+}
+
+// TestInteractionCancel_StillNeedsCSRFToken pins the other half of admitting
+// DELETE: an allowlisted origin that presents no CSRF token cancels nothing.
+func TestInteractionCancel_StillNeedsCSRFToken(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(crossSiteCeremonyProvider(t))
+	t.Cleanup(srv.Close)
+	path, cookies := stageCeremony(t, srv)
+
+	for _, origin := range []string{ceremonyUIOrigin, clientRedirectOrigin} {
+		if got := ceremonyRequest(t, srv, http.MethodDelete, path, origin, cookies); got != http.StatusForbidden {
+			t.Errorf("DELETE from %s without a CSRF token: status = %d, want 403", origin, got)
+		}
+	}
+}
+
 // TestSPAStateRoute_CORSHonoursCeremonyAllowlist covers the SPA mode's
 // JSON surface. It carries the prompt envelope — CSRF token, account
 // list, client metadata — so it is the highest-value read on the

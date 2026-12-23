@@ -667,14 +667,14 @@ func mountAuthorizeHandlers(
 		// like /authorize, so the callback carries no CORS layer either.
 		mux.Handle(callbackPath+"/{kind}", handler)
 	}
+	// The interaction mount is the only cross-origin route that serves
+	// DELETE, the cancel request, behind the same Origin and CSRF gate as
+	// POST. Every other strict-CORS route keeps the default method set.
+	interactionCORS := ceremonyCORS.HandlerWithMethods(handler, http.MethodGet, http.MethodPost, http.MethodDelete)
 	if spaLoginMount == "" {
-		mux.Handle(interactionPath+"/{uid}", ceremonyCORS.Handler(handler))
+		mux.Handle(interactionPath+"/{uid}", interactionCORS)
 	} else {
-		// The external interaction UI is the only cross-origin route that
-		// supports DELETE cancellation. Keep that permission scoped to this
-		// exact mount; every other strict-CORS endpoint retains the default
-		// GET/POST/OPTIONS method set.
-		mux.Handle(spaLoginMount+"/state/{uid}", ceremonyCORS.HandlerWithMethods(handler, http.MethodGet, http.MethodPost, http.MethodDelete))
+		mux.Handle(spaLoginMount+"/state/{uid}", interactionCORS)
 		mux.Handle(spaLoginMount+"/{uid}", handler)
 		if spaStaticDir != "" {
 			// A login UI hosted off-issuer loads the bundle's module
