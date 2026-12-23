@@ -117,6 +117,7 @@ func initialAuthnState(
 	}
 	return authn.State{
 		ReauthRequired:           hint.reauth,
+		FreshAuthDemanded:        hint.freshAuthDemanded,
 		EntryAuthn:               entryAuthn(active, hint.reauth || willRunChooser || addAccount),
 		InteractionUID:           uid,
 		ClientID:                 client.ID,

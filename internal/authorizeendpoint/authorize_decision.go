@@ -80,6 +80,11 @@ type authorizeHint struct {
 	// inherited subject stand in for a credential.
 	reauth bool
 
+	// freshAuthDemanded mirrors [hintState.freshAuthDemanded] onto
+	// [authn.State.FreshAuthDemanded]. Unlike reauth it stays false for a
+	// plain first sign-in.
+	freshAuthDemanded bool
+
 	// startPhase is the phase the interaction's chain starts in. The
 	// zero value is [authn.PhaseBeforeAuthn]; [routeMintThroughInteraction]
 	// sets [authn.PhaseBeforeToken] for a mint it turned into an
@@ -108,7 +113,9 @@ func computeAuthorizeHint(
 	if state.promptNone {
 		return decideHintPromptNone(state), nil
 	}
-	return decideHintInteractive(state), nil
+	hint := decideHintInteractive(state)
+	hint.freshAuthDemanded = state.freshAuthDemanded()
+	return hint, nil
 }
 
 // hintState collects the pre-computed flags that drive
@@ -123,7 +130,15 @@ type hintState struct {
 	promptNone     bool
 	selectAcct     bool
 	create         bool
+	maxAge         bool
 	existing       *store.Grant
+}
+
+// freshAuthDemanded reports whether the request itself asked for a fresh
+// authentication. With no session there is none for max_age to exceed, so
+// its presence alone counts.
+func (s hintState) freshAuthDemanded() bool {
+	return s.forceLogin || s.acrUnsatisfied || (s.maxAge && !s.hasSession)
 }
 
 // buildHintState computes the orthogonal flag set used by the decision
@@ -144,6 +159,7 @@ func buildHintState(
 		promptNone: slices.Contains(req.Prompt, interaction.PromptNone),
 		selectAcct: slices.Contains(req.Prompt, interaction.PromptSelectAccount),
 		create:     slices.Contains(req.Prompt, interaction.PromptCreate),
+		maxAge:     req.MaxAge != nil,
 	}
 	if out.hasSession {
 		// The door, the chooser pick and the terminal gate share
