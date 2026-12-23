@@ -171,9 +171,12 @@ func (s *passkeyStore) Delete(ctx context.Context, credentialID []byte) error {
 // applyAssertion folds one verified assertion into the stored record,
 // implementing the monotonicity rules [store.PasskeyStore] declares:
 // the sign counter never moves backwards, the clone warning is sticky
-// once raised, and a counterless authenticator (all three counters
-// zero) still refreshes the ceremony flags.
+// once raised, a used counter that does not advance raises it, and a
+// counterless authenticator (all three counters zero) still refreshes the
+// ceremony flags.
 func applyAssertion(rec store.PasskeyRecord, update store.PasskeyAssertionUpdate) store.PasskeyRecord {
+	repeated := rec.SignCount != 0 && update.SignCount <= rec.SignCount
+	rec.CloneWarning = rec.CloneWarning || update.CloneWarning || repeated
 	counterless := rec.SignCount == 0 && update.ExpectedSignCount == 0 && update.SignCount == 0
 	if update.SignCount > rec.SignCount || counterless {
 		rec.SignCount = update.SignCount
@@ -181,7 +184,6 @@ func applyAssertion(rec store.PasskeyRecord, update store.PasskeyAssertionUpdate
 		rec.UserVerified = update.UserVerified
 		rec.BackupState = update.BackupState
 	}
-	rec.CloneWarning = rec.CloneWarning || update.CloneWarning
 	return rec
 }
 

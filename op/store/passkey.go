@@ -187,9 +187,18 @@ type PasskeyStore interface {
 	//     or equal non-zero update leaves those fields unchanged.
 	//   - CloneWarning is sticky: the stored value is ORed with the
 	//     update value regardless of counter freshness.
+	//   - A counter that does not advance is itself a clone signal (W3C
+	//     WebAuthn Level 3 §7.2): when the stored SignCount is non-zero
+	//     and the update's SignCount is less than or equal to it,
+	//     CloneWarning is set on the stored and the returned record, even
+	//     if the update carries none. The library cannot see this case
+	//     itself: two concurrent assertions with one new counter both
+	//     verify against the value stored before either. A backend that
+	//     does not implement the rule keeps clone detection for
+	//     assertions that arrive one after the other only.
 	//   - Counterless authenticators are the exception to the equal
 	//     rule: when stored, expected, and updated counters are all
-	//     zero, the assertion flags are updated.
+	//     zero, the assertion flags are updated and no warning is set.
 	//
 	// The read, comparison, and write MUST be one atomic backend
 	// operation. It MUST return [ErrNotFound] when credentialID does

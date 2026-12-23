@@ -21,6 +21,8 @@ var passkeyCases = []factorCase[store.PasskeyStore]{
 	{"UpdateAssertionReverseOrderIsMonotonic", passkeyReverseOrder},
 	{"StaleCloneWarningRemainsSticky", passkeyStaleCloneWarning},
 	{"CounterlessAssertionUpdatesFlags", passkeyCounterless},
+	{"RepeatedCounterRaisesCloneWarning", passkeyRepeatedCounter},
+	{"ConcurrentEqualCountersRaiseCloneWarning", passkeyConcurrentEqualCounters},
 	{"UpdateAssertionPreservesRegistrationFields", passkeyPreservesRegistration},
 	{"UpdateAssertionReturnsClone", passkeyReturnsClone},
 	{"UpdateAssertionNotFound", passkeyUpdateNotFound},
@@ -146,6 +148,85 @@ func passkeyCounterless(t *testing.T, s store.PasskeyStore) {
 	}
 	if !got.UserPresent || !got.UserVerified || !got.BackupState {
 		t.Errorf("assertion flags not updated: %+v", got)
+	}
+	if got.CloneWarning {
+		t.Error("CloneWarning = true for an authenticator without a counter")
+	}
+}
+
+// passkeyRepeatedCounter pins that a used counter which does not advance
+// raises the warning on the stored and the returned record, though the
+// update itself, verified against an older counter, carries none.
+func passkeyRepeatedCounter(t *testing.T, s store.PasskeyStore) {
+	t.Helper()
+	ctx := context.Background()
+	for name, signCount := range map[string]uint32{"equal": 7, "lower": 6, "zero": 0} {
+		rec := passkeyContractRecord()
+		rec.CredentialID = []byte("credential-repeated-" + name)
+		if err := s.Put(ctx, rec); err != nil {
+			t.Fatalf("%s: Put: %v", name, err)
+		}
+		got, err := s.UpdateAssertion(ctx, rec.CredentialID, store.PasskeyAssertionUpdate{
+			ExpectedSignCount: 5,
+			SignCount:         signCount,
+		})
+		if err != nil {
+			t.Fatalf("%s: UpdateAssertion: %v", name, err)
+		}
+		stored, err := s.Get(ctx, rec.CredentialID)
+		if err != nil {
+			t.Fatalf("%s: Get: %v", name, err)
+		}
+		if !got.CloneWarning || !stored.CloneWarning {
+			t.Errorf("%s: CloneWarning returned=%v stored=%v, want both true", name, got.CloneWarning, stored.CloneWarning)
+		}
+		if stored.SignCount != 7 {
+			t.Errorf("%s: SignCount = %d, want 7", name, stored.SignCount)
+		}
+	}
+}
+
+// passkeyConcurrentEqualCounters races assertions that all carry the same
+// new counter, as an authenticator and its clone do. Exactly one may come
+// back without the warning, and the stored record must carry it.
+func passkeyConcurrentEqualCounters(t *testing.T, s store.PasskeyStore) {
+	t.Helper()
+	ctx := context.Background()
+	seedPasskey(t, ctx, s)
+	expected := passkeyContractRecord().SignCount
+	warned := make([]bool, concurrentRacers)
+	errs := race(
+		func() { _, _ = s.Get(ctx, []byte("credential-race-warmup")) },
+		everyRacer(func(i int) error {
+			got, err := s.UpdateAssertion(ctx, []byte("credential"), store.PasskeyAssertionUpdate{
+				ExpectedSignCount: expected,
+				SignCount:         expected + 1,
+				UserPresent:       true,
+			})
+			if err == nil {
+				warned[i] = got.CloneWarning
+			}
+			return err
+		})...,
+	)
+	clean := 0
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent UpdateAssertion %d: %v", i, err)
+		}
+		if !warned[i] {
+			clean++
+		}
+	}
+	if clean != 1 {
+		t.Fatalf("%d of %d assertions with one counter returned without a clone warning, want exactly 1", clean, len(errs))
+	}
+	stored, err := s.Get(ctx, []byte("credential"))
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !stored.CloneWarning {
+		t.Error("stored CloneWarning = false after a repeated counter")
 	}
 }
 

@@ -102,9 +102,11 @@ func (s *passkeyStore) UpdateAssertion(
 		return nil, store.ErrNotFound
 	}
 
-	// CloneWarning is independent of counter freshness. A clone signal
-	// observed by a stale concurrent assertion must remain sticky.
-	rec.CloneWarning = rec.CloneWarning || update.CloneWarning
+	// Sticky, and raised here when a used counter does not advance: of two
+	// assertions verified against one stored counter, only the store sees
+	// that the second repeats what the first already spent.
+	rec.CloneWarning = rec.CloneWarning || update.CloneWarning ||
+		(rec.SignCount != 0 && update.SignCount <= rec.SignCount)
 
 	counterless := rec.SignCount == 0 &&
 		update.ExpectedSignCount == 0 &&
