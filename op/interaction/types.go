@@ -225,13 +225,21 @@ type Result struct {
 	// Once an earlier factor or the chooser has bound the subject, a
 	// factor that returns a different non-empty Subject ends the
 	// chain with an error; it may return the bound subject or leave
-	// the field empty.
+	// the field empty. A primary step handed an empty Subject MUST name
+	// one, or the attempt ends with an error.
 	Subject string
 
 	// AuthTime is the wall-clock time at which the factor confirmed
 	// the user. Implementations read it from
 	// [op.BeginInput.AuthTime] or the orchestrator [op.Clock];
 	// direct [time.Now()] calls are forbidden by depguard.
+	//
+	// Zero asserts no time: the attempt keeps the one it has, its start or
+	// an earlier factor's. A redirect step's callback MUST set it. A time
+	// later than now plus 60 seconds ends the attempt with a 4xx, and so
+	// does one earlier than the start of the attempt minus 60 seconds when
+	// the request demanded a fresh sign-in (prompt=login, max_age, or an
+	// acr the session does not meet).
 	AuthTime time.Time
 
 	// Scope is the scope subset the user approved. It is meaningful

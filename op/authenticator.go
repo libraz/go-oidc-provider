@@ -34,6 +34,8 @@ type ContinueInput = authn.ContinueInput
 //     prompt is presented again.
 //   - An error wrapping [ErrFactorAbort] ends the attempt for a reason the
 //     user caused; the response is a 4xx.
+//   - An error wrapping [ErrFactorDenied] reports that the user declined; the
+//     relying party receives error=access_denied.
 //   - Any other error is treated as a server fault (5xx).
 //   - Returning the prompt again with a nil error is not counted as a
 //     failure.
