@@ -197,12 +197,10 @@ func (v *Verifier) verifySignature(ctx context.Context, raw string) ([]byte, *Er
 // key in the issuer's JWK Set, and returns the verified payload.
 //
 // The alg is already inside the allow-list once jose.ParseSigned accepts
-// the token. A JWK that declares an alg must declare that same one, and a
-// JWK whose use is not "sig" never verifies. A kid the cached set does
-// not hold triggers one throttled refetch, which is how a key rotation
-// propagates.
+// the token; which keys may verify it is [rpjwks.VerifySignature]'s rule. A
+// failure a key rotation could explain triggers one throttled refetch.
 func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind) ([]byte, error) {
-	jws, alg, err := jose.ParseSigned(raw)
+	jws, _, err := jose.ParseSigned(raw)
 	if err != nil {
 		return nil, errors.Join(errJWSMalformed, err)
 	}
@@ -221,30 +219,37 @@ func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind
 	if e != nil {
 		return nil, e
 	}
-	kid := sig.Header.KeyID
 	set, err := v.keys.Fetch(ctx, uri)
-	if err == nil && kid != "" && len(set.Key(kid)) == 0 {
-		cached := set
-		set, err = v.keys.FetchFresh(ctx, uri)
-		if err != nil && errors.Is(err, rpjwks.ErrOverloaded) {
-			// Capacity pressure must not turn a held key set into a 503; the
-			// unknown kid is then rejected as an invalid signature.
-			set, err = cached, nil
-		}
-	}
 	if err != nil {
-		v.logFault("JWK Set fetch failed", err)
-		return nil, unavailable("the issuer's signing keys are unavailable")
+		return nil, v.keysUnavailable(err)
 	}
-	for _, k := range set.Keys {
-		if !keyEligible(kid, alg.String(), k.KeyID, k.Use, k.Algorithm) {
-			continue
-		}
-		if payload, err := jws.Verify(k.Key); err == nil {
+	payload, err := rpjwks.VerifySignature(jws, set)
+	if err == nil {
+		return payload, nil
+	}
+	fresh, ok, err := rpjwks.RefreshOnKIDMiss(ctx, jws, set, bindURI(v.keys.FetchFresh, uri))
+	// Capacity pressure must not turn a held key set into a 503; the unknown
+	// kid is then rejected as an invalid signature.
+	if err != nil && !errors.Is(err, rpjwks.ErrOverloaded) {
+		return nil, v.keysUnavailable(err)
+	}
+	if ok {
+		if payload, err := rpjwks.VerifySignature(jws, fresh); err == nil {
 			return payload, nil
 		}
 	}
 	return nil, errJWSSignature
+}
+
+// bindURI fixes the URI of a key-set fetch without naming the JOSE library's
+// type here.
+func bindURI[T any](fetch func(context.Context, string) (T, error), uri string) func(context.Context) (T, error) {
+	return func(ctx context.Context) (T, error) { return fetch(ctx, uri) }
+}
+
+func (v *Verifier) keysUnavailable(err error) *Error {
+	v.logFault("JWK Set fetch failed", err)
+	return unavailable("the issuer's signing keys are unavailable")
 }
 
 // isIntrospectionTyp reports whether a "typ" header value names an RFC
@@ -252,22 +257,6 @@ func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind
 func isIntrospectionTyp(typ any) bool {
 	s, _ := typ.(string)
 	return strings.EqualFold(s, typIntrospectionJWT) || strings.EqualFold(s, mediaTypeIntrospectionJWT)
-}
-
-// keyEligible reports whether a JWK may verify a JWS with header kid and
-// alg: the kid matches when the header names one, the key is not
-// restricted to another use, and a declared alg equals the header's.
-func keyEligible(kid, alg, keyID, use, keyAlg string) bool {
-	switch {
-	case kid != "" && keyID != kid:
-		return false
-	case !rpjwks.SigningUsable(use):
-		return false
-	case keyAlg != "" && keyAlg != alg:
-		return false
-	default:
-		return true
-	}
 }
 
 // checkClaims applies the iss, aud and time rules every accepted token
