@@ -36,9 +36,8 @@ type Clock = timex.Clock
 // layer constructs a [Deps] once at startup and passes it to
 // [Handler]; the handler is otherwise self-contained.
 type Deps struct {
-	// Issuer is the OP issuer URL. Currently informational; logged
-	// on diagnostic paths so a multi-tenant deployment can attribute
-	// errors to the right OP.
+	// Issuer is the OP issuer URL. Its origin tells a POST from the OP's
+	// own pages from one another site submitted.
 	Issuer string
 
 	// Clients is the read-only client registry. The handler looks
@@ -256,6 +255,9 @@ type flow struct {
 //     before the session is terminated. This is OIDC RP-Initiated
 //     Logout 1.0 §5's "the OP SHOULD confirm" plus an OWASP-grade
 //     CSRF defense.
+//
+// A POST from another site arrives without the SameSite=Lax session cookie
+// and is first turned into a GET; see [redirectToGET].
 func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	values, ok := readValues(w, r)
 	if !ok {
@@ -279,6 +281,10 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	if !validatePostLogout(w, f.client, f.req.postLogout) {
+		return
+	}
+	if crossSitePOSTWithoutCookie(r, deps.Issuer) {
+		redirectToGET(w, r, f, values)
 		return
 	}
 	f.session = readSessionLookup(r, deps)
