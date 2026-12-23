@@ -32,13 +32,14 @@ type PasswordPromptData struct {
 	// provided. The SPA pre-fills the username field from it.
 	//
 	// While IDTokenHintLocked is set it is instead the username of the
-	// account IDTokenHintSub names, and "" when the OP does not know it.
+	// account IDTokenHintSub names, and "" when the OP does not know it or
+	// it holds a Unicode direction control; the user then types it.
 	// It is always "" when claims.id_token.sub alone names the account:
 	// anybody can write that claim, and echoing login_hint would confirm
 	// which username belongs to the sub.
 	//
-	// It may hold Unicode direction controls; show it through
-	// [DisplayText].
+	// Without the lock it may hold Unicode direction controls; show it
+	// through [DisplayText].
 	UsernameHint string `json:"username_hint"`
 
 	// IDTokenHintSub is the sub the request asks for, through a verified
@@ -82,7 +83,8 @@ func (EmailOTPSendPromptData) isPromptData() {}
 type EmailOTPVerifyPromptData struct {
 	// MaskedEmail is the destination address with privacy-preserving
 	// masking applied (e.g., "a***@e***"). The full address never
-	// leaves the orchestrator.
+	// leaves the orchestrator. It may hold Unicode direction controls;
+	// show it through [DisplayText].
 	MaskedEmail string `json:"masked_email"`
 
 	// ExpiresAt is the wall-clock time at which the issued code
@@ -408,7 +410,9 @@ type LoginTemplateData struct {
 	Type string
 
 	// Data is the typed payload of a built-in step. It is nil for a custom
-	// Step and for [op.WithInteractions] prompts.
+	// Step and for [op.WithInteractions] prompts. It is a copy for display:
+	// Unicode direction controls in a username hint, a masked email address
+	// and a captcha provider are replaced with U+FFFD.
 	Data PromptData
 
 	// Fields is [Prompt.Inputs]. LabelText is never empty: where the OP
@@ -454,7 +458,8 @@ type ChooserAccount struct {
 	// Subject is the OP-internal subject identifier for this
 	// account row. The SPA may render it directly (e.g.,
 	// "user_017fa3...") or use it to call /userinfo for a
-	// richer display.
+	// richer display. Subject and DisplayName may hold Unicode direction
+	// controls; show them through [DisplayText] and submit SessionID.
 	Subject string `json:"subject"`
 
 	// DisplayName is the human-friendly label the chooser screen
@@ -503,7 +508,9 @@ type ChooserTemplateData struct {
 	// Accounts is the live chooser-group membership in
 	// orchestrator-defined display order (most-recently-used
 	// first). An empty slice indicates no live accounts; the
-	// template typically renders an "add account" CTA only.
+	// template typically renders an "add account" CTA only. It is a copy
+	// for display: Unicode direction controls in Subject and DisplayName
+	// are replaced with U+FFFD.
 	Accounts []ChooserAccount
 
 	// AddAccountURL is the URL the template renders for the

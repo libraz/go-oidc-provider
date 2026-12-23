@@ -18,13 +18,15 @@ import (
 func TestStampAccountHints(t *testing.T) {
 	t.Parallel()
 
+	// No page can show this username as it is, so a lock does not carry it.
+	const spoofed = "al\u202Eice"
 	ctx := context.Background()
 	clients := inmem.New()
 	if err := clients.RegisterClient(ctx, &store.Client{ID: "rp", SubjectType: "pairwise"}); err != nil {
 		t.Fatalf("RegisterClient: %v", err)
 	}
 	directory := func(_ context.Context, username string) (*store.User, error) {
-		subject, ok := map[string]string{"alice": "account-a", "bob": "account-b"}[username]
+		subject, ok := map[string]string{"alice": "account-a", "bob": "account-b", spoofed: "account-a"}[username]
 		if !ok {
 			return nil, store.ErrNotFound
 		}
@@ -47,7 +49,7 @@ func TestStampAccountHints(t *testing.T) {
 		"two sub values": {Claims: subSpec(authorize.ClaimSpec{Values: []any{named, "other"}})},
 	} {
 		for lookup, find := range lookups {
-			for _, loginHint := range []string{"", "alice", "bob", "stranger"} {
+			for _, loginHint := range []string{"", "alice", "bob", "stranger", spoofed} {
 				deps := resolved{Deps: Deps{
 					Clients:        clients,
 					UserByUsername: find,

@@ -114,17 +114,22 @@ func TestChooser_AccountLabelShowsDirectionControls(t *testing.T) {
 	for name, driver := range map[string]interaction.Driver{
 		"built-in": interaction.HTMLDriver{},
 		"template": interaction.TemplateOverlayDriver{Inner: interaction.HTMLDriver{}, ChooserTemplate: template.Must(
-			template.New("chooser").Parse(`{{range .Accounts}}{{.DisplayName}}{{end}}`),
+			template.New("chooser").Parse(`{{range .Accounts}}{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Subject}}{{end}}{{end}}`),
 		)},
 	} {
-		data := interaction.ChooserPromptData{Accounts: []interaction.ChooserAccount{{SessionID: "s", Subject: "u", DisplayName: "Al\u202Eice"}}}
+		data := interaction.ChooserPromptData{Accounts: []interaction.ChooserAccount{
+			{SessionID: "s", Subject: "u", DisplayName: "Al\u202Eice"}, {SessionID: "t", Subject: "us\u2066er"},
+		}}
 		rec := httptest.NewRecorder()
 		if err := driver.Render(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/interaction/u", nil),
 			interaction.Prompt{Type: interaction.PromptTypeChooser, StateRef: "ref", Data: data}); err != nil {
 			t.Fatalf("%s: Render: %v", name, err)
 		}
-		if !strings.Contains(rec.Body.String(), "Al\uFFFDice") || data.Accounts[0].DisplayName != "Al\u202Eice" {
-			t.Errorf("%s: page = %+q, prompt data = %+q", name, rec.Body.String(), data.Accounts[0].DisplayName)
+		if page := rec.Body.String(); !strings.Contains(page, "Al\uFFFDice") || !strings.Contains(page, "us\uFFFDer") {
+			t.Errorf("%s: page = %+q", name, page)
+		}
+		if data.Accounts[0].DisplayName != "Al\u202Eice" || data.Accounts[1].Subject != "us\u2066er" {
+			t.Errorf("%s: prompt data changed: %+q", name, data.Accounts)
 		}
 	}
 }
@@ -149,6 +154,50 @@ func TestHTMLDriver_LoginHintShowsDirectionControls(t *testing.T) {
 	})
 	if !strings.Contains(page, "<p>Hint: a\uFFFDb</p>") {
 		t.Errorf("page does not show the hint: %+q", page)
+	}
+}
+
+// TestTemplateOverlay_LoginDataShowsDirectionControls covers the texts of the
+// built-in steps in an embedder's template, which cannot replace them itself.
+func TestTemplateOverlay_LoginDataShowsDirectionControls(t *testing.T) {
+	t.Parallel()
+
+	for member, data := range map[string]interaction.PromptData{
+		"UsernameHint": interaction.PasswordPromptData{UsernameHint: "a\u202Eb"},
+		"MaskedEmail":  interaction.EmailOTPVerifyPromptData{MaskedEmail: "a\u202Eb"},
+		"Provider":     interaction.CaptchaPromptData{Provider: "a\u202Eb"},
+	} {
+		prompt := interaction.Prompt{Type: "auth", StateRef: "ref", Data: data}
+		rec := httptest.NewRecorder()
+		driver := interaction.TemplateOverlayDriver{
+			Inner:         interaction.HTMLDriver{},
+			LoginTemplate: template.Must(template.New("login").Parse(`{{with .Data}}{{.` + member + `}}{{end}}`)),
+		}
+		if err := driver.Render(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/interaction/u", nil), prompt); err != nil {
+			t.Fatalf("%s: Render: %v", member, err)
+		}
+		if got := rec.Body.String(); got != "a\uFFFDb" {
+			t.Errorf("%s: page = %+q", member, got)
+		}
+		if prompt.Data != data {
+			t.Errorf("%s: prompt data changed: %+q", member, prompt.Data)
+		}
+	}
+}
+
+// TestHTMLDriver_LockedUsernameWithDirectionControls pins that the page does
+// not fix a username it cannot show as it is: the user types it.
+func TestHTMLDriver_LockedUsernameWithDirectionControls(t *testing.T) {
+	t.Parallel()
+
+	page := renderToString(t, interaction.Prompt{
+		Type: "auth.password", StateRef: "ref",
+		Data:   interaction.PasswordPromptData{UsernameHint: "a\u202Eb", IDTokenHintSub: "sub", IDTokenHintLocked: true},
+		Inputs: []interaction.FieldSpec{{Name: "username", Kind: interaction.FieldText, Required: true}},
+	})
+	assertNoDirectionControls(t, page)
+	if strings.Contains(page, "readonly") || !strings.Contains(page, `<input name="username" type="text" required>`) {
+		t.Errorf("page fixes the username: %+q", page)
 	}
 }
 

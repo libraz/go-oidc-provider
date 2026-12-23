@@ -344,7 +344,7 @@ const (
 func (d HTMLDriver) writePromptIntro(b *strings.Builder, prompt Prompt) {
 	switch data := prompt.Data.(type) {
 	case PasswordPromptData:
-		if username := displaytext.Plain(lockedUsername(prompt)); username != "" {
+		if username := lockedUsername(prompt); username != "" {
 			writeParagraph(b, d.messageOr(prompt.Locale, "login.signing_in_as",
 				map[string]string{"username": username}, "You are signing in as "+username+"."))
 			break
@@ -425,8 +425,10 @@ const passwordUsernameField = "username"
 // lockedUsername returns the username a password prompt is locked to, or
 // "" when the user may type one. A lock whose username the OP does not
 // know leaves the field editable: a read-only blank could not be submitted.
+// So does one with a direction control, which could not be shown as it is.
 func lockedUsername(prompt Prompt) string {
-	if data, ok := prompt.Data.(PasswordPromptData); ok && data.IDTokenHintLocked {
+	if data, ok := prompt.Data.(PasswordPromptData); ok && data.IDTokenHintLocked &&
+		displaytext.Plain(data.UsernameHint) == data.UsernameHint {
 		return data.UsernameHint
 	}
 	return ""

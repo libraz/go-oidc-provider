@@ -251,10 +251,12 @@ func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Requ
 }
 
 // renderChooser executes ChooserTemplate against a [ChooserTemplateData]
-// populated from the prompt.
+// populated from the prompt, with the direction controls in the subjects and
+// names replaced.
 func (d TemplateOverlayDriver) renderChooser(w http.ResponseWriter, r *http.Request, p Prompt, data ChooserPromptData) error {
 	accounts := slices.Clone(data.Accounts)
 	for i := range accounts {
+		accounts[i].Subject = displaytext.Plain(accounts[i].Subject)
 		accounts[i].DisplayName = displaytext.Plain(accounts[i].DisplayName)
 	}
 	td := ChooserTemplateData{
@@ -270,6 +272,24 @@ func (d TemplateOverlayDriver) renderChooser(w http.ResponseWriter, r *http.Requ
 	return executeOverlay(w, d.ChooserTemplate, td, d.ChooserCSP, "chooser")
 }
 
+// displayData returns a copy of data with the direction controls in the text
+// the built-in pages show replaced.
+func displayData(data PromptData) PromptData {
+	switch data := data.(type) {
+	case PasswordPromptData:
+		data.UsernameHint = displaytext.Plain(data.UsernameHint)
+		return data
+	case EmailOTPVerifyPromptData:
+		data.MaskedEmail = displaytext.Plain(data.MaskedEmail)
+		return data
+	case CaptchaPromptData:
+		data.Provider = displaytext.Plain(data.Provider)
+		return data
+	default:
+		return data
+	}
+}
+
 // renderLogin executes LoginTemplate against a [LoginTemplateData]. Inputs
 // are copied so the empty-LabelText fallback never mutates the prompt.
 func (d TemplateOverlayDriver) renderLogin(w http.ResponseWriter, r *http.Request, p Prompt) error {
@@ -282,7 +302,7 @@ func (d TemplateOverlayDriver) renderLogin(w http.ResponseWriter, r *http.Reques
 	}
 	td := LoginTemplateData{
 		Type:         p.Type,
-		Data:         p.Data,
+		Data:         displayData(p.Data),
 		Fields:       fields,
 		FactorField:  FactorChoiceField,
 		Error:        p.Error,

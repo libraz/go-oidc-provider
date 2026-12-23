@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 	"github.com/libraz/go-oidc-provider/internal/i18n"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 )
@@ -180,9 +181,12 @@ func stampConsentDetails(deps resolved, prompt *interaction.Prompt, reqState aut
 // lockedUsername returns the request's login_hint when it is the username
 // of the account a verified id_token_hint names, and "" otherwise. A bare
 // claims.id_token.sub is not enough: anybody can write one, and the answer
-// would confirm which username belongs to it.
+// would confirm which username belongs to it. A username with a direction
+// control is not returned either: a page cannot both show it safely and
+// submit it.
 func lockedUsername(ctx context.Context, deps resolved, req *authorize.Request) string {
-	if req.LoginHint == "" || req.IDTokenHintSubject == "" || deps.UserByUsername == nil {
+	if req.LoginHint == "" || req.IDTokenHintSubject == "" || deps.UserByUsername == nil ||
+		displaytext.Plain(req.LoginHint) != req.LoginHint {
 		return ""
 	}
 	user, err := deps.UserByUsername(ctx, req.LoginHint)

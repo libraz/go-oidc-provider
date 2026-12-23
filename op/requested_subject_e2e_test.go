@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	authnpassword "github.com/libraz/go-oidc-provider/internal/authn/password"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -268,6 +269,40 @@ func TestLockedSignIn_ReportsOnlyTheNamedAccountsUsername(t *testing.T) {
 			data := f.openAt(f.authorize(clientID, extra)).data()
 			if data["username_hint"] != tc.want || data["id_token_hint_locked"] != true || data["id_token_hint_sub"] != sub {
 				t.Errorf("%s, %s: prompt data %v, want username_hint %q locked to %q", clientID, name, data, tc.want, sub)
+			}
+		}
+	}
+}
+
+// TestLockedSignIn_TypedUsernameIsHeldToTheLock names an account whose
+// username has a direction control. The prompt leaves the username out, and
+// typing it signs in to that account only: another account with the right
+// password gets no code.
+func TestLockedSignIn_TypedUsernameIsHeldToTheLock(t *testing.T) {
+	t.Parallel()
+	f := newSignedOutSubjectFixture(t, testkit.AutoConsentDriver{})
+	const own, other = "al\u202Eice", "bo\u202Eb"
+	hash, err := op.HashPassword(ucPassword)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	f.st.PutUserWithPassword(t.Context(), &store.User{Subject: ucSubject}, own, hash)
+	f.st.PutUserWithPassword(t.Context(), &store.User{Subject: "user-other"}, other, hash)
+
+	for _, loginHint := range []string{own, other} {
+		for _, typed := range []string{other, own} {
+			f.newBrowser()
+			page := f.openAt(f.authorize(ucClient, url.Values{
+				"id_token_hint": {f.hint(f.active, ucClient, ucSubject)}, "login_hint": {loginHint},
+			}))
+			if data := page.data(); data["username_hint"] != "" || data["id_token_hint_locked"] != true {
+				t.Errorf("login_hint=%+q: prompt data %+q, want a lock without a username", loginHint, data)
+			}
+			credentials := ucCredentials()
+			credentials[authnpassword.UsernameFieldName] = typed
+			got := f.terminal(page, f.post(page, credentials)).Query() //nolint:bodyclose // terminal closes the body.
+			if signedIn := got.Get("code") != ""; signedIn != (typed == own) || !signedIn && got.Get("error") != "login_required" {
+				t.Errorf("login_hint=%+q typed=%+q: %v", loginHint, typed, got)
 			}
 		}
 	}
