@@ -861,7 +861,8 @@ func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolic
 	var keys []internaljose.JWK
 	if len(m.JWKs) > 0 {
 		var err error
-		keys, err = usableInlineKeys(m.JWKs, !profile.jwksFetched && !profile.jwksKept)
+		keys, err = usableInlineKeys(m.JWKs, !profile.jwksFetched && !profile.jwksKept,
+			m.TokenEndpointAuthMethod == string(clientauth.MethodSelfSignedTLSClientAuth))
 		if err != nil && !profile.jwksKept {
 			return err
 		}

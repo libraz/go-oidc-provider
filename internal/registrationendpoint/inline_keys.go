@@ -13,7 +13,11 @@ import (
 // over: whoever sent an unusable key is there to correct it, so the set is
 // refused. In a set the OP fetched the key is skipped. A foreign key, like a
 // member the JOSE layer cannot decode, is skipped in both (RFC 7517 §5).
-func usableInlineKeys(raw json.RawMessage, handed bool) ([]internaljose.JWK, error) {
+//
+// namesCertificate marks the set of a self_signed_tls_client_auth client. Its
+// keys are compared with the certificate's and never used, so a foreign key
+// serves and the result may be empty.
+func usableInlineKeys(raw json.RawMessage, handed, namesCertificate bool) ([]internaljose.JWK, error) {
 	parse := internaljose.ParseFetchedJWKSet
 	if handed {
 		parse = internaljose.ParseJWKSet
@@ -26,15 +30,19 @@ func usableInlineKeys(raw json.RawMessage, handed bool) ([]internaljose.JWK, err
 		return nil, errInvalidClientMetadata("jwks must contain at least one key")
 	}
 	var usable []internaljose.JWK
+	served := false
 	for _, key := range keys {
 		switch verdict, err := internaljose.ClassifyJWK(key); {
 		case verdict == internaljose.JWKUsable:
 			usable = append(usable, key)
+			served = true
+		case verdict == internaljose.JWKForeign && namesCertificate:
+			served = true
 		case verdict == internaljose.JWKUnusable && handed:
 			return nil, inlineKeyError(err)
 		}
 	}
-	if len(usable) == 0 {
+	if !served {
 		return nil, errInvalidClientMetadata("jwks must contain at least one supported key")
 	}
 	return usable, nil

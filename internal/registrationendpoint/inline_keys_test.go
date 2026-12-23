@@ -100,6 +100,11 @@ func TestInlineJWKS_BothPolicies(t *testing.T) {
 	usable := newECKey(t, elliptic.P256())
 	good := marshalJWK(t, josev4.JSONWebKey{Key: usable.Public(), KeyID: "usable", Use: "sig", Algorithm: "ES256"})
 	p384 := newECKey(t, elliptic.P384())
+	strongKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strong := &strongKey.PublicKey
 	weak := &rsa.PublicKey{N: new(big.Int).SetBit(big.NewInt(1), 1023, 1), E: 65537}
 
 	const refused, ignored = true, false
@@ -119,6 +124,15 @@ func TestInlineJWKS_BothPolicies(t *testing.T) {
 		"symmetric key":           {`{"kty":"oct","kid":"k","k":"AAAA"}`, refused},
 		"P-384 for signing":       {marshalJWK(t, josev4.JSONWebKey{Key: p384.Public(), KeyID: "k", Use: "sig"}), ignored},
 		"P-384 with ES384":        {marshalJWK(t, josev4.JSONWebKey{Key: p384.Public(), KeyID: "k", Algorithm: "ES384"}), ignored},
+		"RS384 on RSA":            {marshalJWK(t, josev4.JSONWebKey{Key: strong, KeyID: "k", Use: "sig", Algorithm: "RS384"}), ignored},
+		"PS512 on RSA":            {marshalJWK(t, josev4.JSONWebKey{Key: strong, KeyID: "k", Algorithm: "PS512"}), ignored},
+		"RSA-OAEP with use enc":   {marshalJWK(t, josev4.JSONWebKey{Key: strong, KeyID: "k", Use: "enc", Algorithm: "RSA-OAEP"}), ignored},
+		"ECDH-ES+A192KW":          {`{` + ecMembers + `,"kid":"k","alg":"ECDH-ES+A192KW"}`, ignored},
+		"RS384 with use enc":      {marshalJWK(t, josev4.JSONWebKey{Key: strong, KeyID: "k", Use: "enc", Algorithm: "RS384"}), refused},
+		"RSA-OAEP with use sig":   {marshalJWK(t, josev4.JSONWebKey{Key: strong, KeyID: "k", Use: "sig", Algorithm: "RSA-OAEP"}), refused},
+		"RSA-OAEP on EC":          {`{` + ecMembers + `,"kid":"k","alg":"RSA-OAEP"}`, refused},
+		"ES384 on P-256":          {`{` + ecMembers + `,"kid":"k","alg":"ES384"}`, refused},
+		"HS256":                   {`{` + ecMembers + `,"kid":"k","alg":"HS256"}`, refused},
 		"curve not decoded":       {`{"kty":"EC","crv":"secp256k1","kid":"k","x":"AAAA","y":"AAAA"}`, ignored},
 		"unknown key type":        {`{"kty":"XYZ","kid":"k","pub":"AAAA"}`, ignored},
 	} {
