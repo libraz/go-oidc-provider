@@ -130,27 +130,37 @@ return 1
 `
 
 // ssfClaimDueLua: ARGV[2] = now, ARGV[3] = n, ARGV[4] = per-stream cap,
-// ARGV[5] = now+lease. It visits the streams whose earliest due event is
-// earliest, at most n of them, and leases up to the cap from each.
+// ARGV[5] = now+lease. It gathers up to the cap from each of the n streams
+// whose earliest due event is earliest, which hold every event the claim can
+// return, and leases the n earliest of what it gathered.
 // Selecting and re-scoring happen in this one script, which is what makes
 // ClaimDue single-winner across replicas.
 const ssfClaimDueLua = ssfLuaPrelude + `
 local n, per = tonumber(ARGV[3]), tonumber(ARGV[4])
-local out = {}
-for _, sid in ipairs(redis.call("ZRANGEBYSCORE", due_key, "-inf", ARGV[2], "LIMIT", 0, n)) do
-	local sdue = sdue_key(sid)
-	for _, jti in ipairs(redis.call("ZRANGEBYSCORE", sdue, "-inf", ARGV[2], "LIMIT", 0, math.min(per, n - #out))) do
-		if redis.call("EXISTS", ev_key(jti)) == 1 then
-			redis.call("ZADD", sdue, ARGV[5], jti)
-			redis.call("HSET", ev_key(jti), "next", ARGV[5])
-			out[#out + 1] = read_event(jti)
+local streams = redis.call("ZRANGEBYSCORE", due_key, "-inf", ARGV[2], "LIMIT", 0, n)
+local found = {}
+for _, sid in ipairs(streams) do
+	local due = redis.call("ZRANGEBYSCORE", sdue_key(sid), "-inf", ARGV[2], "WITHSCORES", "LIMIT", 0, math.min(per, n))
+	for i = 1, #due, 2 do
+		if redis.call("EXISTS", ev_key(due[i])) == 1 then
+			found[#found + 1] = {jti = due[i], sid = sid, at = tonumber(due[i + 1])}
 		else
-			redis.call("ZREM", sdue, jti)
+			redis.call("ZREM", sdue_key(sid), due[i])
 		end
 	end
-	sync_head(sid)
-	if #out == n then break end
 end
+table.sort(found, function(a, b)
+	if a.at ~= b.at then return a.at < b.at end
+	return a.jti < b.jti
+end)
+local out = {}
+for i = 1, math.min(n, #found) do
+	local ev = found[i]
+	redis.call("ZADD", sdue_key(ev.sid), ARGV[5], ev.jti)
+	redis.call("HSET", ev_key(ev.jti), "next", ARGV[5])
+	out[i] = read_event(ev.jti)
+end
+for _, sid in ipairs(streams) do sync_head(sid) end
 return out
 `
 
@@ -219,15 +229,18 @@ return 1
 `
 
 // ssfStreamUpdateLua: ARGV[2..5] = stream ID, record, delivery method,
-// status; ARGV[6] = "1" when a stream-updated notice follows in
-// ARGV[7..15] (jti, stream, kind, delivery, held, claims, attempts, next,
-// expires). It rewrites the stream, moves its queued events to the new
-// state and stores the notice. Returns 0 when the stream is missing and 2
-// when the notice JTI is already queued, both before any write.
+// status; ARGV[6] = the record the stream must still hold, or "" for any;
+// ARGV[7] = "1" when a stream-updated notice follows in ARGV[8..16] (jti,
+// stream, kind, delivery, held, claims, attempts, next, expires). It
+// rewrites the stream, moves its queued events to the new state and stores
+// the notice. Returns 0 when the stream is missing, 3 when it holds another
+// record and 2 when the notice JTI is already queued, all before any write.
 const ssfStreamUpdateLua = ssfLuaPrelude + `
 local sid, delivery, status = ARGV[2], ARGV[4], ARGV[5]
-if redis.call("HEXISTS", streams_key, sid) == 0 then return 0 end
-if ARGV[6] == "1" and redis.call("EXISTS", ev_key(ARGV[7])) == 1 then return 2 end
+local stored = redis.call("HGET", streams_key, sid)
+if not stored then return 0 end
+if ARGV[6] ~= "" and stored ~= ARGV[6] then return 3 end
+if ARGV[7] == "1" and redis.call("EXISTS", ev_key(ARGV[8])) == 1 then return 2 end
 redis.call("HSET", streams_key, sid, ARGV[3])
 for _, jti in ipairs(redis.call("SMEMBERS", idx_key(sid))) do
 	local f = redis.call("HMGET", ev_key(jti), "kind", "next")
@@ -240,8 +253,8 @@ for _, jti in ipairs(redis.call("SMEMBERS", idx_key(sid))) do
 		sync_queues(jti, sid, delivery, held, f[2])
 	end
 end
-if ARGV[6] == "1" then
-	put_event(ARGV[7], ARGV[8], ARGV[9], ARGV[10], ARGV[11], ARGV[12], ARGV[13], ARGV[14], ARGV[15])
+if ARGV[7] == "1" then
+	put_event(ARGV[8], ARGV[9], ARGV[10], ARGV[11], ARGV[12], ARGV[13], ARGV[14], ARGV[15], ARGV[16])
 end
 return 1
 `
@@ -382,14 +395,23 @@ func (s *ssfStreamStore) Create(ctx context.Context, in *store.SSFStream) error 
 }
 
 func (s *ssfStreamStore) Get(ctx context.Context, id string) (*store.SSFStream, error) {
-	raw, err := s.parent.client.HGet(ctx, s.parent.ssfStreamsKey(), id).Result()
-	if errors.Is(err, redis.Nil) {
-		return nil, store.ErrNotFound
-	}
+	raw, err := s.getRaw(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("oidcredis: HGET ssf stream: %w", err)
+		return nil, err
 	}
 	return decodeSSFStream(raw)
+}
+
+// getRaw returns the stored record as it is encoded.
+func (s *ssfStreamStore) getRaw(ctx context.Context, id string) (string, error) {
+	raw, err := s.parent.client.HGet(ctx, s.parent.ssfStreamsKey(), id).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", store.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("oidcredis: HGET ssf stream: %w", err)
+	}
+	return raw, nil
 }
 
 func (s *ssfStreamStore) GetByClient(ctx context.Context, clientID string) (*store.SSFStream, error) {
@@ -424,12 +446,41 @@ func (s *ssfStreamStore) ListActive(ctx context.Context) ([]*store.SSFStream, er
 // Update replaces the record but keeps the client the stream was created
 // for: the client index maps client ID to stream ID and is never rewritten.
 func (s *ssfStreamStore) Update(ctx context.Context, in *store.SSFStream, notice *store.SSFEvent) error {
+	return s.replace(ctx, nil, in, notice)
+}
+
+// CompareAndSwap implements [store.SSFStreamStoreCAS]. The record read is
+// compared with previous here, and the script then writes only while the
+// stream still holds exactly that record.
+func (s *ssfStreamStore) CompareAndSwap(
+	ctx context.Context, previous, next *store.SSFStream, notice *store.SSFEvent,
+) error {
+	if previous == nil || next == nil || previous.ID != next.ID {
+		return errors.New("oidcredis: ssf stream swap requires two streams of one id")
+	}
+	return s.replace(ctx, previous, next, notice)
+}
+
+// replace is the shared body of Update and, for a non-nil previous,
+// CompareAndSwap.
+func (s *ssfStreamStore) replace(ctx context.Context, previous, in *store.SSFStream, notice *store.SSFEvent) error {
 	if in == nil {
 		return errors.New("oidcredis: nil ssf stream")
 	}
-	cur, err := s.Get(ctx, in.ID)
+	raw, err := s.getRaw(ctx, in.ID)
 	if err != nil {
 		return err
+	}
+	cur, err := decodeSSFStream(raw)
+	if err != nil {
+		return err
+	}
+	expected := ""
+	if previous != nil {
+		if !cur.UpdatedAt.Equal(previous.UpdatedAt) {
+			return store.ErrConflict
+		}
+		expected = raw
 	}
 	keep := *in
 	keep.ClientID = cur.ClientID
@@ -437,7 +488,7 @@ func (s *ssfStreamStore) Update(ctx context.Context, in *store.SSFStream, notice
 	if err != nil {
 		return err
 	}
-	args := []any{s.parent.prefix, in.ID, payload, string(in.Delivery.Method), string(in.Status), ssfFlag(notice != nil)}
+	args := []any{s.parent.prefix, in.ID, payload, string(in.Delivery.Method), string(in.Status), expected, ssfFlag(notice != nil)}
 	if notice != nil {
 		if err := s.parent.checkPayloadSize("ssf event", notice.Claims); err != nil {
 			return err
@@ -453,6 +504,8 @@ func (s *ssfStreamStore) Update(ctx context.Context, in *store.SSFStream, notice
 		return store.ErrNotFound
 	case 2:
 		return store.ErrAlreadyExists
+	case 3:
+		return store.ErrConflict
 	}
 	return nil
 }
