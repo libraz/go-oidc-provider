@@ -44,6 +44,10 @@
 // Either form decodes to the same record, so v1.5 and v1.6 nodes can share
 // the tables.
 //
+// DynamoDB limits an item to 400 KB, and an item counts again in every
+// index that projects it. A shared signals event waiting on a poll stream
+// is projected whole, so its claims can hold about 150 KB of JSON.
+//
 // # Expiry
 //
 // The TTL attribute lets DynamoDB reclaim storage, but expiry is always

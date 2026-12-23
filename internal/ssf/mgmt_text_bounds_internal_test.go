@@ -61,6 +61,27 @@ func TestMgmtRefusesNUL(t *testing.T) {
 	}
 }
 
+// A byte that is not UTF-8 would be stored as a replacement character of three
+// bytes, so the receiver would read back another text than it sent.
+func TestMgmtRefusesInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	f := newMgmtFixture(t)
+	s := f.mgmtCreate(t, `{"description":"kept"}`)
+	for name, tc := range map[string]struct{ method, target, body string }{
+		"state":       {http.MethodPost, mgmtVerifyPath, fmt.Sprintf(`{"stream_id":%q,"state":"a`+"\xff"+`b"}`, s.ID)},
+		"description": {http.MethodPatch, mgmtStreamsPath, fmt.Sprintf(`{"stream_id":%q,"description":"a`+"\xff"+`b"}`, s.ID)},
+		"unknown":     {http.MethodPatch, mgmtStreamsPath, fmt.Sprintf(`{"stream_id":%q,"other":"a`+"\xff"+`b"}`, s.ID)},
+	} {
+		w := f.do(t, mgmtScopeManage, tc.method, tc.target, tc.body)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400 (%s)", name, w.Code, w.Body.String())
+		}
+	}
+	if got := f.stream(t, s.ID); got.Description != "kept" {
+		t.Errorf("stream changed: %+v", got)
+	}
+}
+
 // rejectingStreams answers like a database that refuses the ID as a value.
 type rejectingStreams struct{ store.SSFStreamStore }
 
