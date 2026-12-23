@@ -9,6 +9,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -88,5 +89,23 @@ func TestGrantWrites_KeepTheDetailLimit(t *testing.T) {
 				t.Error("the stored list is over the limit")
 			}
 		})
+	}
+}
+
+// A grant_id no store can hold is answered as an unknown one, without a lookup.
+func TestMutateManagedGrant_UnstorableGrantIDIsUnknown(t *testing.T) {
+	t.Parallel()
+	for name, id := range map[string]string{
+		"too long": strings.Repeat("g", identifier.MaxLen+1), "NUL": "g\x00", "invalid UTF-8": "g\xff",
+	} {
+		for _, action := range []string{gmActionReplace, gmActionMerge} {
+			grants := &corruptGrantStore{findErr: errors.New("the store was asked")}
+			_, _, err := mutateManagedGrant(context.Background(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
+				Subject: "user-1", ClientID: "client-1", GMAction: action, GMGrantID: id,
+			})
+			if !errors.Is(err, errGrantNotOwned) {
+				t.Errorf("%s, %s: err = %v, want errGrantNotOwned", action, name, err)
+			}
+		}
 	}
 }

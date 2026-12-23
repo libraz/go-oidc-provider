@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -315,6 +316,9 @@ func createGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Gra
 // mutation, returning [errGrantNotOwned] otherwise so a hostile request
 // cannot read or rewrite another principal's grant.
 func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, int, error) {
+	if !identifier.Storable(in.GMGrantID) {
+		return nil, 0, errGrantNotOwned
+	}
 	g, err := deps.Grants.Find(ctx, in.GMGrantID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
