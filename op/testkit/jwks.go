@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	josev4 "github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
@@ -46,9 +45,8 @@ func (p *Provider) SignedJWT(claims any) (string, error) {
 // go-jose failure.
 var ErrSignerMismatch = errors.New("testkit: active signer is not a key the OP signs with (ES256 or RS256)")
 
-// signWith is the package-private workhorse: it builds a [jose.Signer]
-// stamped with the supplied kid, hands the claims to the [jwt] builder,
-// and returns the compact serialisation.
+// signWith builds a signer stamped with kid and returns claims as a compact
+// JWS.
 func signWith(signer crypto.Signer, kid string, claims any) (string, error) {
 	alg, err := signerAlg(signer)
 	if err != nil {
@@ -68,7 +66,7 @@ func signWith(signer crypto.Signer, kid string, claims any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("testkit: build signer: %w", err)
 	}
-	out, err := jwt.Signed(js).Claims(claims).Serialize()
+	out, err := jose.SerializeClaims(js, claims)
 	if err != nil {
 		return "", fmt.Errorf("testkit: serialise jwt: %w", err)
 	}
