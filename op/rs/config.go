@@ -17,6 +17,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
+	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -64,8 +65,13 @@ type Config struct {
 	Issuer string
 
 	// Audience is this resource server's identifier. A token is accepted
-	// only when its "aud" (a string or an array) contains it. It is also
-	// the realm of the Bearer challenge.
+	// only when its "aud" (a string or an array) contains it. Two URIs are
+	// compared in the canonical form the OP gives a resource (RFC 8707):
+	// the case of scheme and host, a default port, a trailing slash and
+	// the way a path character is percent-encoded make no difference. A
+	// value that is no absolute URI is compared byte for byte. [New]
+	// refuses one with a fragment or userinfo. It is also the realm of the
+	// Bearer challenge.
 	Audience string
 
 	// JWKSURI is the issuer's JWK Set URL. Empty takes "jwks_uri" from the
@@ -311,6 +317,12 @@ func (c Config) validate(rule schemeRule) error {
 		return errors.New("rs: Config.Issuer is not valid UTF-8, so no token can carry it")
 	case !utf8.ValidString(c.Audience):
 		return errors.New("rs: Config.Audience is not valid UTF-8, so no token can carry it")
+	}
+	switch _, err := resourceindicator.Canonicalize(c.Audience); {
+	case errors.Is(err, resourceindicator.ErrFragment):
+		return errors.New("rs: Config.Audience has a fragment, so no token can match it")
+	case errors.Is(err, resourceindicator.ErrUserinfo):
+		return errors.New("rs: Config.Audience has userinfo, so no token can match it")
 	}
 	switch c.DPoP {
 	case DPoPAllowed, DPoPRequired:

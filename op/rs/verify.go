@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/jose"
+	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 )
@@ -261,7 +261,7 @@ func (v *Verifier) checkClaims(c *tokens.AccessTokenClaims, raw map[string]any, 
 	switch {
 	case c.Issuer != v.issuer:
 		return invalidToken("access token was issued by another issuer")
-	case !slices.Contains(c.Audience, v.audience):
+	case !resourceindicator.ContainsLabel(c.Audience, v.audience):
 		return invalidToken("access token is not addressed to this resource")
 	case c.ExpiresAt > 0 && now.Unix() >= c.ExpiresAt:
 		return invalidToken("access token has expired")
