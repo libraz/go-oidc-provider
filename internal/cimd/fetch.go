@@ -45,9 +45,8 @@ const (
 const fallbackValidationCode = "invalid_client_metadata"
 
 // fetchFailure is the loader error for a document that could not be used. It
-// deliberately does not wrap the underlying cause: a transport timeout would
-// otherwise read as context.DeadlineExceeded, which remotecache refuses to
-// negative-cache, and a slow attacker URL would be re-fetched on every request.
+// carries only the closed reason and not the cause: the caller reports every
+// failure as an unknown client, and remotecache negative-caches it.
 type fetchFailure struct {
 	reason string
 }
