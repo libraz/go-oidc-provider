@@ -107,19 +107,9 @@ func WithHighEntropyClientSecrets() Option {
 func collectStaticClientSeeds(seeds []ClientSeed) (records []store.Client, plaintexts map[string]staticSeedSecrets, err error) {
 	records = make([]store.Client, 0, len(seeds))
 	for i, seed := range seeds {
-		if nilcheck.IsNil(seed) {
-			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: nil ClientSeed", nil)
-		}
-		rec, seedErr := seed.seed()
+		rec, seedErr := projectStaticClientSeed(i, seed)
 		if seedErr != nil {
-			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: "+seedErr.Error(), seedErr)
-		}
-		if rec.ID == "" {
-			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id must not be empty", nil)
-		}
-		if identifier.HasOuterSpace(rec.ID) {
-			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
-				strconv.Quote(rec.ID)+" must not have leading or trailing white space", nil)
+			return nil, nil, seedErr
 		}
 		records = append(records, rec)
 		current, hasCurrent := staticClientPlaintext(seed)
@@ -140,6 +130,27 @@ func collectStaticClientSeeds(seeds []ClientSeed) (records []store.Client, plain
 		seen[records[i].ID] = struct{}{}
 	}
 	return records, plaintexts, nil
+}
+
+// projectStaticClientSeed projects the seed at index i onto a store.Client
+// record and rejects a seed that is invalid on its own; i names the seed in
+// the error.
+func projectStaticClientSeed(i int, seed ClientSeed) (store.Client, error) {
+	if nilcheck.IsNil(seed) {
+		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: nil ClientSeed", nil)
+	}
+	rec, err := seed.seed()
+	if err != nil {
+		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: "+err.Error(), err)
+	}
+	if rec.ID == "" {
+		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id must not be empty", nil)
+	}
+	if identifier.HasOuterSpace(rec.ID) {
+		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
+			strconv.Quote(rec.ID)+" must not have leading or trailing white space", nil)
+	}
+	return rec, nil
 }
 
 // recordDefaultedSeedGrants notes the client_id of every seed that left
