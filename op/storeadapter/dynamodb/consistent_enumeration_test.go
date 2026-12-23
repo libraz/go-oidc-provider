@@ -5,6 +5,7 @@ package oidcdynamo_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,6 +189,23 @@ func TestCascades_ReachItemsTheIndexesDoNotShow(t *testing.T) {
 		if err != nil || len(got) != 2 {
 			t.Fatalf("ListBySubject = %d grants, %v; want 2", len(got), err)
 		}
+		found, err := s.Grants().FindBySubjectClient(ctx, "alice", "c2")
+		if err != nil || found.ID != "gr2" {
+			t.Fatalf("FindBySubjectClient = %v, %v; want gr2", found, err)
+		}
+		clientLister := s.Grants().(store.GrantClientLister)
+		first, err := clientLister.ListClientIDsBySubject(ctx, "alice", "", 1)
+		if err != nil || !slices.Equal(first.ClientIDs, []string{"c1"}) || first.NextCursor == "" {
+			t.Fatalf("ListClientIDsBySubject first page = %+v, %v; want [c1] and a cursor", first, err)
+		}
+		second, err := clientLister.ListClientIDsBySubject(ctx, "alice", first.NextCursor, 1)
+		if err != nil || !slices.Equal(second.ClientIDs, []string{"c2"}) || second.NextCursor != "" {
+			t.Fatalf("ListClientIDsBySubject second page = %+v, %v; want [c2] and no cursor", second, err)
+		}
+		subjects, err := s.Grants().(store.GrantSubjectLister).ListSubjectsByClient(ctx, "c1", "", 10)
+		if err != nil || !slices.Equal(subjects.Subjects, []string{"alice", "bob"}) {
+			t.Fatalf("ListSubjectsByClient = %+v, %v; want [alice bob]", subjects, err)
+		}
 		if err := s.Grants().(store.RevokeByClient).RevokeByClient(ctx, "c1"); err != nil {
 			t.Fatalf("RevokeByClient: %v", err)
 		}
@@ -198,6 +216,56 @@ func TestCascades_ReachItemsTheIndexesDoNotShow(t *testing.T) {
 		}
 		if _, err := s.Grants().Find(ctx, "gr2"); err != nil {
 			t.Errorf("bystander grant lost: %v", err)
+		}
+		requireNoScan(t, scans)
+	})
+
+	t.Run("Sessions", func(t *testing.T) {
+		t.Parallel()
+		s, scans := newBlindIndexStore(t, "blindsess_")
+		for id, subject := range map[string]string{"s1": "alice", "s2": "alice", "s3": "bob"} {
+			if err := s.Sessions().Save(ctx, &store.Session{
+				ID: id, Subject: subject, ChooserGroupID: "group",
+				ExpiresAt: exp, CreatedAt: contract.Reference, UpdatedAt: contract.Reference,
+			}); err != nil {
+				t.Fatalf("Save %s: %v", id, err)
+			}
+		}
+		if err := s.Sessions().Delete(ctx, "s1"); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+		got, err := s.Sessions().ListByChooserGroup(ctx, "group")
+		if err != nil || len(got) != 2 {
+			t.Fatalf("ListByChooserGroup = %d sessions, %v; want 2", len(got), err)
+		}
+		if err := s.Sessions().(store.SessionSubjectDeleter).DeleteBySubject(ctx, "alice"); err != nil {
+			t.Fatalf("DeleteBySubject: %v", err)
+		}
+		if _, err := s.Sessions().Find(ctx, "s2"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("session s2 survived: %v", err)
+		}
+		if _, err := s.Sessions().Find(ctx, "s3"); err != nil {
+			t.Errorf("bystander session lost: %v", err)
+		}
+		requireNoScan(t, scans)
+	})
+
+	t.Run("Passkeys", func(t *testing.T) {
+		t.Parallel()
+		s, scans := newBlindIndexStore(t, "blindpk_")
+		for id, subject := range map[string]string{"k1": "alice", "k2": "alice", "k3": "bob"} {
+			if err := s.Passkeys().Put(ctx, &store.PasskeyRecord{
+				CredentialID: []byte(id), Subject: subject, PublicKey: []byte("pk"), CreatedAt: contract.Reference,
+			}); err != nil {
+				t.Fatalf("Put %s: %v", id, err)
+			}
+		}
+		if err := s.Passkeys().Delete(ctx, []byte("k1")); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+		got, err := s.Passkeys().ListBySubject(ctx, "alice")
+		if err != nil || len(got) != 1 || string(got[0].CredentialID) != "k2" {
+			t.Fatalf("ListBySubject = %d credentials, %v; want k2 alone", len(got), err)
 		}
 		requireNoScan(t, scans)
 	})

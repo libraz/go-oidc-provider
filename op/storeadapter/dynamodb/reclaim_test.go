@@ -414,11 +414,14 @@ func TestGC_DeletesPageByPageFromKeyOnlyScans(t *testing.T) {
 	if firstDelete < 0 || firstDelete > lastScan {
 		t.Fatalf("GC fetched every page before deleting: calls %v", api.calls)
 	}
-	for _, id := range []string{"grant-at-cutoff", "grant-never"} {
-		revoked, err := revocations.IsRevoked(ctx, id, "", cutoff.Add(-2*time.Hour))
-		if err != nil || !revoked {
-			t.Fatalf("GC removed live tombstone %s: revoked=%v err=%v", id, revoked, err)
-		}
+	revoked, err := revocations.IsRevoked(ctx, "grant-never", "", cutoff.Add(-2*time.Hour))
+	if err != nil || !revoked {
+		t.Fatalf("GC removed the tombstone without an expiry: revoked=%v err=%v", revoked, err)
+	}
+	// A lookup at the cutoff already reads grant-at-cutoff as expired, so the
+	// next pass is what shows that this one left it.
+	if n, err := revocations.GC(ctx, cutoff.Add(time.Nanosecond)); err != nil || n != 1 {
+		t.Fatalf("GC just past the cutoff deleted %d (%v), want the tombstone expiring at the cutoff", n, err)
 	}
 }
 

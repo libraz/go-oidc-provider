@@ -182,8 +182,8 @@ func (s *totpStore) Accept(ctx context.Context, r *store.TOTPRecord) error {
 	})
 	if err != nil {
 		if isConditionalCheckFailed(err) {
-			if _, getErr := s.Get(ctx, r.Subject); errors.Is(getErr, store.ErrNotFound) {
-				return store.ErrNotFound
+			if _, err := s.Get(ctx, r.Subject); err != nil {
+				return err
 			}
 			return store.ErrAlreadyConsumed
 		}
@@ -365,7 +365,7 @@ func (s *emailOTPStore) Consume(ctx context.Context, r *store.EmailOTPRecord) er
 		return err
 	}
 	now := s.parent.now()
-	if patterns.IsExpiredStrict(current.ExpiresAt, now) {
+	if patterns.IsExpiredInclusive(current.ExpiresAt, now) {
 		return store.ErrNotFound
 	}
 	if !current.ConsumedAt.IsZero() {
@@ -440,7 +440,7 @@ func emailOTPHorizon(rec *store.EmailOTPRecord) time.Time {
 }
 
 func emailOTPRetentionElapsed(rec *store.EmailOTPRecord, now time.Time) bool {
-	return patterns.IsExpiredStrict(emailOTPHorizon(rec), now)
+	return patterns.IsExpiredInclusive(emailOTPHorizon(rec), now)
 }
 
 const mfaPutAttempts = 8
@@ -811,7 +811,7 @@ func (s *passkeyStore) Get(ctx context.Context, credentialID []byte) (*store.Pas
 }
 
 func (s *passkeyStore) ListBySubject(ctx context.Context, subject string) ([]*store.PasskeyRecord, error) {
-	matches, err := s.parent.queryIndex(
+	keys, err := s.parent.enumerateCommitted(
 		ctx, s.parent.names.passkeys, indexBySubject, attrSubject, subject,
 	)
 	if err != nil {
@@ -819,13 +819,22 @@ func (s *passkeyStore) ListBySubject(ctx context.Context, subject string) ([]*st
 	}
 	// A subject with no passkeys yields an empty, non-nil slice: the
 	// interface forbids reporting "none registered" as ErrNotFound.
-	out := make([]*store.PasskeyRecord, 0, len(matches))
-	for _, match := range matches {
-		rec, err := decodePasskey(match)
+	out := make([]*store.PasskeyRecord, 0, len(keys))
+	for _, pk := range keys {
+		found, err := s.parent.get(ctx, s.parent.names.passkeys, pk)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, wrapErr("passkeys.ListBySubject", err)
+		}
+		rec, err := decodePasskey(found)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, rec)
+		if rec.Subject == subject {
+			out = append(out, rec)
+		}
 	}
 	slices.SortFunc(out, func(a, b *store.PasskeyRecord) int {
 		if a.CreatedAt.Equal(b.CreatedAt) {
@@ -854,6 +863,9 @@ func (s *passkeyStore) Put(ctx context.Context, r *store.PasskeyRecord) error {
 	entry, err := passkeyItem(r)
 	if err != nil {
 		return err
+	}
+	if err := s.parent.putLinks(ctx, s.links(entry)); err != nil {
+		return wrapErr("passkeys.Put", err)
 	}
 	if _, err := s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName:           aws.String(s.parent.names.passkeys),
@@ -948,9 +960,12 @@ const passkeyUpdateAttempts = 16
 
 // applyAssertion implements the monotonicity rules [store.PasskeyStore]
 // declares: the sign counter never moves backwards, the clone warning
-// is sticky once raised, and a counterless authenticator (all three
-// counters zero) still refreshes the ceremony flags.
+// is sticky once raised, a used counter that does not advance raises it,
+// and a counterless authenticator (all three counters zero) still
+// refreshes the ceremony flags.
 func applyAssertion(rec store.PasskeyRecord, update store.PasskeyAssertionUpdate) store.PasskeyRecord {
+	repeated := rec.SignCount != 0 && update.SignCount <= rec.SignCount
+	rec.CloneWarning = rec.CloneWarning || update.CloneWarning || repeated
 	counterless := rec.SignCount == 0 && update.ExpectedSignCount == 0 && update.SignCount == 0
 	if update.SignCount > rec.SignCount || counterless {
 		rec.SignCount = update.SignCount
@@ -958,19 +973,26 @@ func applyAssertion(rec store.PasskeyRecord, update store.PasskeyAssertionUpdate
 		rec.UserVerified = update.UserVerified
 		rec.BackupState = update.BackupState
 	}
-	rec.CloneWarning = rec.CloneWarning || update.CloneWarning
 	return rec
 }
 
 func (s *passkeyStore) Delete(ctx context.Context, credentialID []byte) error {
-	existed, err := s.parent.deleteKey(ctx, s.parent.names.passkeys, credentialKey(credentialID))
+	old, err := s.parent.deleteReturningOld(ctx, s.parent.names.passkeys, credentialKey(credentialID))
 	if err != nil {
 		return wrapErr("passkeys.Delete", err)
 	}
-	if !existed {
+	if old == nil {
 		return store.ErrNotFound
 	}
+	if err := s.parent.dropLinks(ctx, s.links(old)); err != nil {
+		return wrapErr("passkeys.Delete", err)
+	}
 	return nil
+}
+
+// links renders the link a credential is enumerated through.
+func (s *passkeyStore) links(entry item) []item {
+	return linkItems(s.parent.names.passkeys, entry, attrSubject)
 }
 
 func passkeyItem(r *store.PasskeyRecord) (item, error) {
@@ -1086,26 +1108,33 @@ func (s *authnLockoutStore) Delete(ctx context.Context, subject string) error {
 // putIfDocMatches writes entry only when the stored document still equals
 // expected. Passkey assertions retain whole-document CAS because their
 // record has not adopted the MFA generation token.
+//
+// The write is a one-action transaction for its idempotency token. When
+// the SDK retries a write whose response was lost, a plain conditional put
+// would be refused by its own first attempt, and the assertion would then
+// be compared with the counter it had just stored and read as a clone.
 func (s *Store) putIfDocMatches(
 	ctx context.Context,
 	table string,
 	entry item,
 	expected types.AttributeValue,
 ) error {
-	_, err := s.api.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName:           aws.String(table),
-		Item:                entry,
-		ConditionExpression: aws.String("attribute_exists(#pk) AND #doc = :expected"),
-		ExpressionAttributeNames: map[string]string{
-			"#pk":  attrPK,
-			"#doc": attrDoc,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":expected": expected,
-		},
+	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{{Put: &types.Put{
+			TableName:           aws.String(table),
+			Item:                entry,
+			ConditionExpression: aws.String("attribute_exists(#pk) AND #doc = :expected"),
+			ExpressionAttributeNames: map[string]string{
+				"#pk":  attrPK,
+				"#doc": attrDoc,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":expected": expected,
+			},
+		}}},
 	})
 	if err != nil {
-		if isConditionalCheckFailed(err) {
+		if isTransactionCanceledByCondition(err) || isTransactionConflict(err) {
 			return store.ErrConflict
 		}
 		return err

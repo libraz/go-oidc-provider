@@ -24,6 +24,9 @@ func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
 	if sess == nil {
 		return errors.New("oidcdynamo: nil session")
 	}
+	if sess.ExpiresAt.IsZero() {
+		return errors.New("oidcdynamo: session requires ExpiresAt")
+	}
 	entry, err := newItem(sess.ID).doc(sess)
 	if err != nil {
 		return err
@@ -31,10 +34,18 @@ func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
 	entry.expires(sess.ExpiresAt)
 	entry.set(attrChooserGroup, sess.ChooserGroupID)
 	entry.set(attrSubject, sess.Subject)
+	if err := s.parent.putLinks(ctx, s.links(entry)); err != nil {
+		return wrapErr("sessions.Save", err)
+	}
 	if err := s.parent.overwrite(ctx, s.parent.names.sessions, entry); err != nil {
 		return wrapErr("sessions.Save", err)
 	}
 	return nil
+}
+
+// links renders the links a session is enumerated through.
+func (s *sessionStore) links(entry item) []item {
+	return linkItems(s.parent.names.sessions, entry, attrChooserGroup, attrSubject)
 }
 
 func (s *sessionStore) Find(ctx context.Context, id string) (*store.Session, error) {
@@ -67,6 +78,9 @@ const touchAttempts = 3
 // a caller that keeps losing gets [store.ErrConflict] rather than a
 // stale overwrite.
 func (s *sessionStore) Touch(ctx context.Context, id string, expiresAt, updatedAt time.Time) error {
+	if expiresAt.IsZero() {
+		return errors.New("oidcdynamo: session requires ExpiresAt")
+	}
 	for attempt := range touchAttempts {
 		err := s.touchOnce(ctx, id, expiresAt, updatedAt)
 		if !errors.Is(err, store.ErrConflict) || attempt == touchAttempts-1 {
@@ -96,6 +110,10 @@ func (s *sessionStore) touchOnce(ctx context.Context, id string, expiresAt, upda
 	entry.set(attrChooserGroup, current.ChooserGroupID)
 	// Also how a session saved before the attribute existed enters by_subject.
 	entry.set(attrSubject, current.Subject)
+	// The links carry the session's TTL, so they have to be extended too.
+	if err := s.parent.putLinks(ctx, s.links(entry)); err != nil {
+		return wrapErr("sessions.Touch", err)
+	}
 
 	_, err = s.parent.api.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: aws.String(s.parent.names.sessions),
@@ -130,46 +148,52 @@ func (s *sessionStore) touchOnce(ctx context.Context, id string, expiresAt, upda
 // reclamation is asynchronous, so answering from mere presence would
 // make the result depend on when DynamoDB got around to the row.
 func (s *sessionStore) Delete(ctx context.Context, id string) error {
-	live, err := s.parent.deleteLiveKey(ctx, s.parent.names.sessions, id)
+	old, err := s.parent.deleteReturningOld(ctx, s.parent.names.sessions, id)
 	if err != nil {
 		return wrapErr("sessions.Delete", err)
 	}
-	if !live {
+	if err := s.parent.dropLinks(ctx, s.links(old)); err != nil {
+		return wrapErr("sessions.Delete", err)
+	}
+	if old == nil || s.parent.expired(old) {
 		return store.ErrNotFound
 	}
 	return nil
 }
 
 // DeleteBySubject implements [store.SessionSubjectDeleter]. It
-// enumerates through by_subject alone and ignores liveness, so an expired
-// item still awaiting TTL reclamation goes too. Each delete is
-// conditioned on the stored subject, because the index read is eventually
-// consistent and a stale hit must not remove another subject's session. A
-// session saved before the subject attribute existed and never touched
-// since is not indexed and stays until its TTL removes it.
+// enumerates through the links and by_subject and ignores liveness, so an
+// expired item still awaiting TTL reclamation goes too. Each delete is
+// conditioned on the stored subject, because a listed key may be stale and
+// must not remove another subject's session. A session saved before the
+// subject attribute existed and never touched since is listed nowhere and
+// stays until its TTL removes it.
 func (s *sessionStore) DeleteBySubject(ctx context.Context, subject string) error {
 	if subject == "" {
 		return errors.New("oidcdynamo: empty session subject")
 	}
-	matches, err := s.parent.queryIndex(
+	ids, err := s.parent.enumerateCommitted(
 		ctx, s.parent.names.sessions, indexBySubject, attrSubject, subject,
 	)
 	if err != nil {
 		return wrapErr("sessions.DeleteBySubject", err)
 	}
-	for _, match := range matches {
-		id := readS(match, attrPK)
-		if id == "" {
-			continue
-		}
-		_, err := s.parent.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+	for _, id := range ids {
+		out, err := s.parent.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
 			TableName:                 aws.String(s.parent.names.sessions),
 			Key:                       key(id),
 			ConditionExpression:       aws.String("#subject = :subject"),
 			ExpressionAttributeNames:  map[string]string{"#subject": attrSubject},
 			ExpressionAttributeValues: map[string]types.AttributeValue{":subject": avS(subject)},
+			ReturnValues:              types.ReturnValueAllOld,
 		})
-		if err != nil && !isConditionalCheckFailed(err) {
+		if isConditionalCheckFailed(err) {
+			continue
+		}
+		if err != nil {
+			return wrapErr("sessions.DeleteBySubject", err)
+		}
+		if err := s.parent.dropLinks(ctx, s.links(out.Attributes)); err != nil {
 			return wrapErr("sessions.DeleteBySubject", err)
 		}
 	}
@@ -177,25 +201,20 @@ func (s *sessionStore) DeleteBySubject(ctx context.Context, subject string) erro
 }
 
 // ListByChooserGroup returns every live session sharing a chooser
-// group. The index read is eventually consistent, so each hit is
-// re-read by primary key: the account chooser must not offer a session
+// group. A listed key may be stale, so each is re-read by primary key: the account chooser must not offer a session
 // that has already been signed out.
 func (s *sessionStore) ListByChooserGroup(ctx context.Context, groupID string) ([]*store.Session, error) {
 	if groupID == "" {
 		return nil, nil
 	}
-	matches, err := s.parent.queryIndex(
+	ids, err := s.parent.enumerateCommitted(
 		ctx, s.parent.names.sessions, indexByChooserGroup, attrChooserGroup, groupID,
 	)
 	if err != nil {
 		return nil, wrapErr("sessions.ListByChooserGroup", err)
 	}
-	out := make([]*store.Session, 0, len(matches))
-	for _, match := range matches {
-		id := readS(match, attrPK)
-		if id == "" {
-			continue
-		}
+	out := make([]*store.Session, 0, len(ids))
+	for _, id := range ids {
 		sess, err := s.Find(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
