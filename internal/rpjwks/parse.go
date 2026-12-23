@@ -110,3 +110,10 @@ func EncryptionUsable(use string) bool {
 func AlgUsable(keyAlg, headerAlg string) bool {
 	return keyAlg == "" || keyAlg == headerAlg
 }
+
+// KeyVerifies reports whether key may verify a signature declaring alg: its
+// "use" and "alg" members permit it, and its type and size fit the algorithm.
+func KeyVerifies(key josev4.JSONWebKey, alg string) bool {
+	return SigningUsable(key.Use) && AlgUsable(key.Algorithm, alg) &&
+		jose.AssertAlgKeyShape(alg, key.Key) == nil
+}

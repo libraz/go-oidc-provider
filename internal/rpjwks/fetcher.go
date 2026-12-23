@@ -556,10 +556,7 @@ func VerifySignature(jws *josev4.JSONWebSignature, keys *josev4.JSONWebKeySet) (
 	}
 	trials := 0
 	for i := range candidates {
-		if !SigningUsable(candidates[i].Use) || !AlgUsable(candidates[i].Algorithm, alg) {
-			continue
-		}
-		if jose.AssertAlgKeyShape(alg, candidates[i].Key) != nil {
+		if !KeyVerifies(candidates[i], alg) {
 			continue
 		}
 		payload, err := jws.Verify(candidates[i])

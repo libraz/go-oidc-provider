@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
@@ -156,13 +157,17 @@ func (c *config) validateAssertionIssuer(i int, iss AssertionIssuer) error {
 	if len(iss.JWKS) == 0 {
 		return nil
 	}
-	return validateAssertionIssuerJWKS(prefix+".JWKS", iss.JWKS)
+	algs := c.clientSigningAlgs()
+	if algs == nil {
+		algs = jose.AllowedAlgorithmNames()
+	}
+	return validateAssertionIssuerJWKS(prefix+".JWKS", iss.JWKS, algs)
 }
 
 // validateAssertionIssuerJWKS refuses an inline JWK Set that holds a key the
-// OP could not honour, or none that verifies a signature. A key of a type
-// this build does not know is skipped (RFC 7517 §5).
-func validateAssertionIssuerJWKS(field string, raw []byte) error {
+// OP could not honour, or none that verifies a signature under one of algs. A
+// key of a type this build does not know is skipped (RFC 7517 §5).
+func validateAssertionIssuerJWKS(field string, raw []byte, algs []string) error {
 	keys, err := jose.ParseJWKSet(raw)
 	var restricted *jose.KeyRestrictionError
 	switch {
@@ -173,14 +178,19 @@ func validateAssertionIssuerJWKS(field string, raw []byte) error {
 		return newConfigurationError(field+" must contain public asymmetric keys only", err)
 	case err != nil || len(keys) == 0:
 		return newConfigurationError(field+" must parse as a JWK Set with at least one supported key", err)
-	case !slices.ContainsFunc(keys, func(k jose.JWK) bool { return rpjwks.SigningUsable(k.Use) }):
-		return newConfigurationError(field+" must contain a key that may verify a signature", nil)
 	}
 	// The resolver applies the member cap at run time.
-	if _, err := rpjwks.ParseKeySet(raw); err != nil {
+	set, err := rpjwks.ParseKeySet(raw)
+	if err != nil {
 		return newConfigurationError(field+" is not usable", err)
 	}
-	return nil
+	for _, key := range set.Keys {
+		if slices.ContainsFunc(algs, func(alg string) bool { return rpjwks.KeyVerifies(key, alg) }) {
+			return nil
+		}
+	}
+	return newConfigurationError(field+" must contain a key that can verify a signature under one of "+
+		strings.Join(algs, ", ")+"; check the use, alg, curve and size of its keys", nil)
 }
 
 // isHTTPSURL reports whether raw parses as an absolute https URL with a
