@@ -48,6 +48,10 @@ func assertionAlg(key crypto.Signer) (jose.Algorithm, bool) {
 // every profile of the OP accepts. The key signs once here, so one that
 // cannot sign fails [New] and not the first introspection.
 func newClientAssertion(clientID, keyID, issuer string, key crypto.Signer) (*clientAssertion, error) {
+	key, err := jose.PinSigner(key)
+	if err != nil {
+		return nil, err
+	}
 	alg, ok := assertionAlg(key)
 	if !ok {
 		return nil, jose.ErrUnsupportedKeyShape

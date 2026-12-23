@@ -155,9 +155,10 @@ type IntrospectionConfig struct {
 	// assertion signed with this key, with iss and sub set to ClientID and
 	// aud set to Config.Issuer. The key is ECDSA P-256 (ES256), RSA of at
 	// least 2048 bits (PS256) or Ed25519 (EdDSA). It may be backed by a KMS
-	// or HSM. [New] signs once with it and fails when the result does not
-	// verify under Public. The interface has no context, so a signer that
-	// calls a remote service must bound each call itself.
+	// or HSM. [New] reads Public once and signs once with the key; every
+	// signature is verified under the public key read then. The interface
+	// has no context, so a signer that calls a remote service must bound
+	// each call itself.
 	PrivateKey crypto.Signer
 
 	// KeyID is the "kid" header of the client assertion, naming the

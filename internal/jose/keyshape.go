@@ -110,9 +110,9 @@ func rsaShape(k *rsa.PublicKey) (alg, kty, crv string, ok bool) {
 
 // ecdsaShape returns the [KeyShape] triple for an ECDSA public key on
 // the supported curves (P-256 / P-384 / P-521 per RFC 7518 §3.4), or
-// ok=false otherwise (P-224 and any caller-provided curve).
+// ok=false otherwise (P-224, any caller-provided curve, no coordinates).
 func ecdsaShape(k *ecdsa.PublicKey) (alg, kty, crv string, ok bool) {
-	if k == nil || k.Curve == nil {
+	if k == nil || k.Curve == nil || k.X == nil || k.Y == nil { //nolint:staticcheck // Bytes panics on nil coordinates.
 		return "", "", "", false
 	}
 	switch k.Curve {

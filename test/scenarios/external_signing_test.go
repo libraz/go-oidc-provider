@@ -30,17 +30,35 @@ import (
 // externalSigner stands in for a KMS or HSM key: it exposes Public and Sign,
 // and nothing of the key type behind them.
 type externalSigner struct {
-	key    crypto.Signer
-	calls  atomic.Int64
-	denied atomic.Pointer[error]
+	key      crypto.Signer
+	calls    atomic.Int64
+	reads    atomic.Int64
+	denied   atomic.Pointer[error]
+	replaced atomic.Pointer[replacedKey]
 }
 
-func (s *externalSigner) Public() crypto.PublicKey { return s.key.Public() }
+// replacedKey is the key a backend holds after a change; Public presents it
+// only when follows is set.
+type replacedKey struct {
+	key     crypto.Signer
+	follows bool
+}
+
+func (s *externalSigner) Public() crypto.PublicKey {
+	s.reads.Add(1)
+	if r := s.replaced.Load(); r != nil && r.follows {
+		return r.key.Public()
+	}
+	return s.key.Public()
+}
 
 func (s *externalSigner) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
 	s.calls.Add(1)
 	if err := s.denied.Load(); err != nil {
 		return nil, *err
+	}
+	if r := s.replaced.Load(); r != nil {
+		return r.key.Sign(random, digest, opts)
 	}
 	return s.key.Sign(random, digest, opts)
 }
@@ -186,17 +204,49 @@ func TestScenario_ESK_023_PrivateKeyMaterialNeverExtracted(t *testing.T) {
 	}
 }
 
+// TestScenario_ESK_024_ReplacedKeyIssuesNothing checks that a signature by
+// another key than the published one never reaches a client.
+func TestScenario_ESK_024_ReplacedKeyIssuesNothing(t *testing.T) {
+	t.Parallel()
+	for _, alg := range sigAlgBoth {
+		for name, follows := range map[string]bool{"public key kept": false, "public key follows": true} {
+			t.Run(string(alg)+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				signer := newExternalSigner(t, alg)
+				var before int64
+				got := eskTokenAfter(t, alg, signer, func() {
+					before = signer.reads.Load()
+					signer.replaced.Store(&replacedKey{key: newExternalSigner(t, alg).key, follows: follows})
+				})
+				if got.StatusCode != http.StatusInternalServerError || got.Raw["error"] != "server_error" {
+					t.Errorf("status %d, body %v; want 500 server_error", got.StatusCode, got.Raw)
+				}
+				if reads := signer.reads.Load() - before; reads != 0 {
+					t.Errorf("the public key was read %d times after construction, want 0", reads)
+				}
+			})
+		}
+	}
+}
+
 // eskDeniedToken redeems a code after the external signer starts to fail with
 // cause, and returns the token response.
 func eskDeniedToken(t *testing.T, cause error) scenariokit.TokenResponse {
 	t.Helper()
 	signer := newExternalSigner(t, op.AlgES256)
-	f := sigAlgRunFlow(t, op.AlgES256, signWithExternal(signer))
+	return eskTokenAfter(t, op.AlgES256, signer, func() { signer.deny(cause) })
+}
+
+// eskTokenAfter runs a flow that signs with signer, obtains another code, and
+// redeems it after change.
+func eskTokenAfter(t *testing.T, alg op.SigningAlgorithm, signer *externalSigner, change func()) scenariokit.TokenResponse {
+	t.Helper()
+	f := sigAlgRunFlow(t, alg, signWithExternal(signer))
 	pkce := scenariokit.NewPKCEPair("")
 	flow := scenariokit.RunCodeFlow(t, f.tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
 		ClientID: sigAlgClientID, RedirectURI: sigAlgCallback, Scope: "openid", PKCE: pkce,
 	})
-	signer.deny(cause)
+	change()
 	return scenariokit.ExchangeCode(t, f.tk, scenariokit.ExchangeCodeRequest{
 		Code: flow.Code, RedirectURI: sigAlgCallback, Verifier: pkce.Verifier,
 		ClientID: sigAlgClientID, ClientSecret: sigAlgSecret,

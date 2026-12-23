@@ -103,6 +103,17 @@ rows:
       Sign is enough, and each JWT costs one Sign request.
     status: active
 
+  - id: ESK-024
+    severity: P0
+    spec: implementation contract
+    behaviour: |
+      The OP MUST NOT issue a token that does not verify under the key it
+      publishes. When the private key behind the signer is replaced after
+      construction, whether or not the public key it presents follows,
+      /token MUST answer 500 server_error with no token, and the public
+      key MUST NOT be read from the signer again.
+    status: active
+
   - id: ESK-030
     severity: P0
     spec: RFC 6749 §5.2

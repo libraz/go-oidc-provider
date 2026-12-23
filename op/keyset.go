@@ -33,12 +33,19 @@ type SigningKey struct {
 	// The OP reaches the key through this interface alone, so a signer
 	// backed by a KMS or HSM works like a key in memory. It must be safe
 	// for concurrent use and return what [crypto.Signer] specifies for the
-	// key type, which for ECDSA is an ASN.1 signature. [op.New] signs once
-	// with the active entry and fails when the result does not verify
-	// under Public; a retiring entry is never asked to sign. The interface
-	// has no context, so a signer that calls a remote service must bound
-	// each call itself: the OP waits for it, and an error it returns
-	// becomes a server_error response.
+	// key type, which for ECDSA is an ASN.1 signature. [op.New] reads
+	// Public once and signs once with the active entry; a retiring entry
+	// is never asked to sign. Every signature is verified under the key
+	// read then before it leaves the OP, so replacing the key behind a
+	// signer takes a new [Keyset] entry, not a change in the backend.
+	//
+	// The interface has no context, so a signer that calls a remote
+	// service must bound each call itself: the OP waits for it. An error,
+	// or a signature that does not verify, becomes a server_error
+	// response. At the token endpoint it costs the user the authorization
+	// code, which is consumed first; a refresh token can be sent again.
+	// Sign must not panic: back-channel logout and the shared signals push
+	// call it outside a request, where a panic ends the process.
 	Signer crypto.Signer
 
 	// NotAfter is the optional retirement deadline for the entry.

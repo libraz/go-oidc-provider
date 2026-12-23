@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/i18n"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/proxy"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -168,6 +169,7 @@ func New(opts ...Option) (*Provider, error) {
 		clear(cfg.staticClientSecrets)
 		cfg.staticClientSecrets = nil
 	}()
+	pinSigners(cfg.keyset)
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
@@ -353,6 +355,20 @@ func toScopeEntries(scopes []Scope) []scoperegistry.Entry {
 		})
 	}
 	return out
+}
+
+// pinSigners has every entry of ks keep the public key it presents now, so the
+// one the OP publishes is the one each signature is verified with. An entry it
+// cannot pin is left for [validateKeyset] to refuse.
+func pinSigners(ks Keyset) {
+	for i := range ks {
+		if nilcheck.IsNil(ks[i].Signer) {
+			continue
+		}
+		if pinned, err := jose.PinSigner(ks[i].Signer); err == nil {
+			ks[i].Signer = pinned
+		}
+	}
 }
 
 // toKeyEntries converts the public [Keyset] to the internal slice the

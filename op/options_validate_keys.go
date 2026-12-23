@@ -80,6 +80,9 @@ func validateKeyset(ks Keyset, alg SigningAlgorithm) error {
 			return newConfigurationError("keyset entry "+k.KeyID+" is "+shape+" but the OP signs with "+string(alg)+
 				"; a key of the other type must set NotAfter", nil)
 		}
+		if _, err := jose.PinSigner(k.Signer); err != nil {
+			return newConfigurationError("keyset entry "+k.KeyID+" presents an invalid public key", err)
+		}
 	}
 	return nil
 }

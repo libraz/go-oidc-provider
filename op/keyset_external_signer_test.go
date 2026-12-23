@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -57,6 +58,10 @@ func TestNew_ActiveKeyMustSign(t *testing.T) {
 		"retiring key disabled": {keys: op.Keyset{working, {KeyID: "old", Signer: failing}}},
 		"active key denied":     {keys: op.Keyset{{KeyID: "active", Signer: failing}}, cause: denied, want: "active keyset entry active cannot sign with ES256"},
 		"public key of another": {keys: op.Keyset{{KeyID: "active", Signer: remoteKey{Signer: key, public: other.Public()}}}, want: "does not verify"},
+		"no coordinates":        {keys: op.Keyset{{KeyID: "active", Signer: remoteKey{Signer: key, public: &ecdsa.PublicKey{Curve: elliptic.P256()}}}}, want: "keyset entry active presents an invalid public key"},
+		"retiring, off curve": {keys: op.Keyset{working, {KeyID: "old", Signer: remoteKey{
+			Signer: key, public: &ecdsa.PublicKey{Curve: elliptic.P256(), X: big.NewInt(1), Y: big.NewInt(1)}, //nolint:staticcheck // an invalid key on purpose.
+		}}}, want: "keyset entry old presents an invalid public key"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
