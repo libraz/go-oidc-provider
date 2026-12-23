@@ -10,7 +10,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 )
 
-//nolint:gochecknoglobals // immutable attribute OIDs.
 var (
 	oidCN    = asn1.ObjectIdentifier{2, 5, 4, 3}
 	oidO     = asn1.ObjectIdentifier{2, 5, 4, 10}

@@ -62,8 +62,8 @@ func TestAuthorize_PushedRequestQuery(t *testing.T) {
 	f := newJARFixture(t)
 	resp := postPARForm(t, f.prov.HTTPClient(nil), f.endpoint,
 		url.Values{"request": {f.jarSign(t, f.happyClaims())}}, f.rp.ID, f.secret)
-	defer resp.Body.Close()
 	uri, _ := decodeJSON(t, resp)["request_uri"].(string)
+	_ = resp.Body.Close()
 	if uri == "" {
 		t.Fatal("request_uri missing")
 	}
@@ -78,6 +78,7 @@ func TestAuthorize_PushedRequestQuery(t *testing.T) {
 		{"client_id and request_uri", url.Values{"client_id": {f.rp.ID}, "request_uri": {uri}}, http.StatusFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
 				f.prov.Server.URL+"/oidc/auth?"+tc.query.Encode(), http.NoBody)
 			if err != nil {

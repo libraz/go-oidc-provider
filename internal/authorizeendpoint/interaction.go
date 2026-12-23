@@ -329,9 +329,10 @@ func tickInteraction(
 	if !reachedConsent || next.ChooserAddAccount || deps.Grants == nil {
 		return next, step, err
 	}
-	grant, err := findGrantForConsentDecision(ctx, deps.Grants, next.Subject, state.Library.ClientID)
-	if err != nil || !consentAlreadyCovered(state.Library.ToRequest(), grant) {
-		// An unreadable grant shows the screen, which grants nothing by itself.
+	// An unreadable grant shows the screen, which grants nothing by itself.
+	grant, grantErr := findGrantForConsentDecision(ctx, deps.Grants, next.Subject, state.Library.ClientID)
+	covered := grantErr == nil && consentAlreadyCovered(state.Library.ToRequest(), grant)
+	if !covered {
 		return next, step, nil
 	}
 	next.InteractionsRun[consent.Name] = true

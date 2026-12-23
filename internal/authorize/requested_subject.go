@@ -56,22 +56,29 @@ func (r *Request) validateRequestedSubject(ctx context.Context, client *store.Cl
 		return ErrRequestedSubjectWithCreate
 	}
 	spec, _ := r.Claims.IDTokenSpec("sub")
-	named := slices.Clone(spec.Values)
-	if spec.Value != nil {
-		named = append(named, spec.Value)
-	}
-	for _, v := range named {
-		if s, ok := v.(string); !ok || s == "" {
-			return ErrRequestedSubjectInvalid
-		}
-	}
-	if spec.Value != nil && !spec.Allows(spec.Value) {
+	if !satisfiableSubSpec(spec) {
 		return ErrRequestedSubjectInvalid
 	}
 	if r.IDTokenHintSubject != "" && !spec.Allows(r.IDTokenHintSubject) {
 		return ErrRequestedSubjectConflict
 	}
 	return nil
+}
+
+// satisfiableSubSpec reports whether some subject can meet spec: every
+// named one is a non-empty string, and value is among values when both are
+// given.
+func satisfiableSubSpec(spec ClaimSpec) bool {
+	named := slices.Clone(spec.Values)
+	if spec.Value != nil {
+		named = append(named, spec.Value)
+	}
+	for _, v := range named {
+		if s, ok := v.(string); !ok || s == "" {
+			return false
+		}
+	}
+	return spec.Value == nil || spec.Allows(spec.Value)
 }
 
 // hintSubject returns the sub of an ID Token this OP issued to client. An

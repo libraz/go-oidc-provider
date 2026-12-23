@@ -78,9 +78,10 @@ func TestRefreshCompletionSession_RequiresTheServingSession(t *testing.T) {
 		{"switch, ended session", serving, "ended", sessions.EstablishSwitch, errSessionAuthnUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "https://op.example/", http.NoBody)
+			t.Parallel()
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://op.example/", http.NoBody)
 			if tc.cookie != "" {
-				r.AddCookie(&http.Cookie{Name: cookie.SessionProfile.Name, Value: tc.cookie}) //nolint:gosec // request cookie.
+				r.AddCookie(&http.Cookie{Name: cookie.SessionProfile.Name, Value: tc.cookie})
 			}
 			intent := &authorize.CompletionIntent{Session: authorize.CompletionSessionIntent{
 				Mode: string(tc.mode), SessionID: tc.sessionID, ChooserGroupID: "group-" + tc.sessionID,

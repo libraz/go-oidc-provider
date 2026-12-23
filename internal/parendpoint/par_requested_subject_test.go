@@ -25,6 +25,7 @@ func TestPushedRequest_UnsatisfiableSubjectRejected(t *testing.T) {
 		form.Set(tc.param, tc.value)
 		resp := f.post(t, form, client.ID, secret)
 		body := decodeJSON(t, resp)
+		_ = resp.Body.Close()
 		if resp.StatusCode != tc.status {
 			t.Errorf("%s: status=%d want %d (%v)", name, resp.StatusCode, tc.status, body)
 		}

@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -28,7 +29,7 @@ func TestResolve_TrustMatchesEveryAddressForm(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewTrust: %v", err)
 			}
-			r := httptest.NewRequest(http.MethodGet, "http://op.example/", http.NoBody)
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://op.example/", http.NoBody)
 			r.RemoteAddr = tc.remote
 			if got := proxy.Resolve(r, trust).Trusted; got != tc.trusted {
 				t.Errorf("Trusted=%v want %v", got, tc.trusted)
@@ -56,7 +57,7 @@ func TestResolve_ForwardedHostExactEntries(t *testing.T) {
 		"op.example.com":      "internal",
 		"op.example.com:9443": "internal",
 	} {
-		r := httptest.NewRequest(http.MethodGet, "http://internal/", http.NoBody)
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "http://internal/", http.NoBody)
 		r.RemoteAddr = "10.0.0.1:80"
 		r.Header.Set("X-Forwarded-Host", host)
 		if got := proxy.Resolve(r, trust).Host; got != want {

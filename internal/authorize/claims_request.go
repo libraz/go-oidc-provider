@@ -231,21 +231,29 @@ func parseClaimSpec(raw json.RawMessage) (ClaimSpec, error) {
 		spec.Value = v
 	}
 	if raw, ok := body["values"]; ok {
-		var arr []json.RawMessage
-		if err := json.Unmarshal(raw, &arr); err != nil {
+		values, err := parseClaimValues(raw)
+		if err != nil {
 			return ClaimSpec{}, ErrClaimsRequestInvalid
 		}
-		out := make([]any, 0, len(arr))
-		for _, item := range arr {
-			v, err := decodeJSONAny(item)
-			if err != nil {
-				return ClaimSpec{}, ErrClaimsRequestInvalid
-			}
-			out = append(out, v)
-		}
-		spec.Values = out
+		spec.Values = values
 	}
 	return spec, nil
+}
+
+func parseClaimValues(raw json.RawMessage) ([]any, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		v, err := decodeJSONAny(item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 // decodeJSONAny turns a JSON value into a Go any with json.Number

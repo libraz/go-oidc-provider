@@ -39,6 +39,7 @@ func TestSafeFS_OpenRejectsSymlinkedDirectoryEscapes(t *testing.T) {
 		"link_to_dotfile":                 "/assets/dotfile",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, err := safeFS{root: root}.Open(path)
 			if err == nil {
 				_ = f.Close()

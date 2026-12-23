@@ -204,21 +204,7 @@ func resumeInteractionCompletion(
 	}
 	code, _, err := ensureDurableCompletion(r.Context(), deps, req, intent)
 	if err != nil {
-		if errors.Is(err, errGrantNotOwned) {
-			_ = deleteCompletionAnchor(r.Context(), deps, rec)
-			cookie.ClearOn(w, cookie.InteractionProfile)
-			cookie.ClearOn(w, cookie.CSRFProfile)
-			emitAuthorizeError(w, r, deps, req, errInvalidGrant, "grant_id is not owned by this subject/client")
-			return
-		}
-		if errors.Is(err, store.ErrAlreadyConsumed) {
-			_ = deleteCompletionAnchor(r.Context(), deps, rec)
-			cookie.ClearOn(w, cookie.InteractionProfile)
-			cookie.ClearOn(w, cookie.CSRFProfile)
-			emitAuthorizeError(w, r, deps, req, errAccessDenied, "request_uri is no longer valid")
-			return
-		}
-		renderServerError(w, r, deps, "authorization completion unavailable", err)
+		failDurableCompletion(w, r, deps, rec, req, err)
 		return
 	}
 	out, err := deps.Sessions.Establish(r.Context(), decodeCompletionSession(intent.Session))
@@ -247,6 +233,33 @@ func resumeInteractionCompletion(
 	cookie.ClearOn(w, cookie.InteractionProfile)
 	cookie.ClearOn(w, cookie.CSRFProfile)
 	emitAuthorizeSuccess(w, r, deps, req, code.ID)
+}
+
+// failDurableCompletion answers a completion that could not be stored. One
+// no retry can finish is retired with an error to the client; any other
+// failure keeps the interaction so the browser can try again.
+func failDurableCompletion(
+	w http.ResponseWriter,
+	r *http.Request,
+	deps resolved,
+	rec *store.Interaction,
+	req *authorize.Request,
+	err error,
+) {
+	var code, description string
+	switch {
+	case errors.Is(err, errGrantNotOwned):
+		code, description = errInvalidGrant, "grant_id is not owned by this subject/client"
+	case errors.Is(err, store.ErrAlreadyConsumed):
+		code, description = errAccessDenied, "request_uri is no longer valid"
+	default:
+		renderServerError(w, r, deps, "authorization completion unavailable", err)
+		return
+	}
+	_ = deleteCompletionAnchor(r.Context(), deps, rec)
+	cookie.ClearOn(w, cookie.InteractionProfile)
+	cookie.ClearOn(w, cookie.CSRFProfile)
+	emitAuthorizeError(w, r, deps, req, code, description)
 }
 
 // refreshCompletionSession applies the sliding-idle policy to the session

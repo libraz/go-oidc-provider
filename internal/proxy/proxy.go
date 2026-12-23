@@ -52,26 +52,11 @@ func NewTrust(cidrs []string) (*Trust, error) {
 // back to r.Host. An empty list disables the XFH allowlist; pass the issuer
 // host explicitly to keep XFH honoured only for the canonical issuer.
 func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
-	t := &Trust{}
-	if len(cidrs) > 0 {
-		parsed := make([]netip.Prefix, 0, len(cidrs))
-		for _, raw := range cidrs {
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
-				return nil, errors.New("proxy: trusted CIDR must not be empty")
-			}
-			p, err := netip.ParsePrefix(raw)
-			if err != nil {
-				return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
-			}
-			p, err = UnmapPrefix(p)
-			if err != nil {
-				return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
-			}
-			parsed = append(parsed, p.Masked())
-		}
-		t.cidrs = parsed
+	parsed, err := parseTrustedCIDRs(cidrs)
+	if err != nil {
+		return nil, err
 	}
+	t := &Trust{cidrs: parsed}
 	if len(allowedHosts) > 0 {
 		t.allowedHosts = make(map[string]struct{}, len(allowedHosts))
 		for _, h := range allowedHosts {
@@ -83,6 +68,26 @@ func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
 		}
 	}
 	return t, nil
+}
+
+func parseTrustedCIDRs(cidrs []string) ([]netip.Prefix, error) {
+	parsed := make([]netip.Prefix, 0, len(cidrs))
+	for _, raw := range cidrs {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return nil, errors.New("proxy: trusted CIDR must not be empty")
+		}
+		p, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
+		}
+		p, err = UnmapPrefix(p)
+		if err != nil {
+			return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
+		}
+		parsed = append(parsed, p.Masked())
+	}
+	return parsed, nil
 }
 
 // UnmapPrefix rewrites an IPv4-mapped IPv6 prefix ("::ffff:10.0.0.0/104") to
