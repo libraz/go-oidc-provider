@@ -220,7 +220,8 @@ type Document struct {
 	RequestParameterSupported bool `json:"request_parameter_supported"`
 
 	// RequestURIParameterSupported reports whether the OP accepts
-	// "request_uri" (JAR). It is false unless JAR is enabled.
+	// "request_uri" (JAR). It is false unless JAR is enabled and the
+	// authorization endpoint is mounted.
 	RequestURIParameterSupported bool `json:"request_uri_parameter_supported"`
 
 	// RequireRequestURIRegistration reports whether the OP requires
@@ -229,6 +230,10 @@ type Document struct {
 	// enabled (FAPI 2.0 Message Signing posture); the field is true
 	// only when JAR is on so RPs can plan accordingly.
 	RequireRequestURIRegistration bool `json:"require_request_uri_registration,omitempty"`
+
+	// RequireSignedRequestObject reports whether every authorization
+	// request must carry a signed request object (RFC 9101 §10.5).
+	RequireSignedRequestObject bool `json:"require_signed_request_object,omitempty"`
 
 	// RequestObjectSigningAlgValuesSupported lists the JWS alg values
 	// the OP accepts on a JAR request object (RFC 9101 §10.1). Only

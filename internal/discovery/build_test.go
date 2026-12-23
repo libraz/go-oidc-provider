@@ -175,7 +175,7 @@ func TestBuild_EmitsEndpointsWhenFeaturesEnabled(t *testing.T) {
 			PAR:        "/par",
 		},
 		Features: discovery.Features{
-			PAR: true, JAR: true, Introspect: true, Revoke: true,
+			PAR: true, JAR: true, Introspect: true, Revoke: true, AuthorizeEndpoint: true,
 		},
 	})
 	if got := doc.IntrospectionEndpoint; got != "https://idp.example.com/oidc/introspect" {

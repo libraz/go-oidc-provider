@@ -9,6 +9,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/dpop"
@@ -152,6 +153,15 @@ type Input struct {
 	// through the pushed authorization request endpoint. FAPI 2.0
 	// Baseline requires this; vanilla OIDC leaves it false.
 	RequirePAR bool
+
+	// RequireJARMResponseMode reports whether the authorization endpoint
+	// refuses every response mode but the JARM ones, which are then the
+	// only ones advertised.
+	RequireJARMResponseMode bool
+
+	// RequireSignedRequestObject reports whether an unsigned authorization
+	// request is refused. It maps to require_signed_request_object.
+	RequireSignedRequestObject bool
 
 	// GrantManagementEnabled gates the OAuth 2.0 Grant Management draft
 	// discovery fields. GrantManagementActions is the advertised action
@@ -399,7 +409,7 @@ func ValidateIssuerWithLocalhostName(raw string, allowLocalhostName bool) error 
 	if err != nil {
 		return fmt.Errorf("%w: parse: %w", ErrIssuerInvalid, err)
 	}
-	if err := validateIssuerStructure(u); err != nil {
+	if err := validateIssuerStructure(raw, u); err != nil {
 		return err
 	}
 	if err := validateIssuerCanonicalForm(raw, u); err != nil {
@@ -409,18 +419,29 @@ func ValidateIssuerWithLocalhostName(raw string, allowLocalhostName bool) error 
 }
 
 // validateIssuerStructure enforces the URL-shape rules: absolute,
-// non-empty authority, no query, no fragment, no trailing slash.
-func validateIssuerStructure(u *url.URL) error {
+// a host name, no userinfo, a usable port if any, no query, no fragment,
+// no trailing slash.
+func validateIssuerStructure(raw string, u *url.URL) error {
 	if !u.IsAbs() {
 		return fmt.Errorf("%w: must be absolute", ErrIssuerInvalid)
 	}
 	if u.Host == "" {
 		return fmt.Errorf("%w: must carry an authority (non-empty host)", ErrIssuerInvalid)
 	}
-	if u.RawQuery != "" {
+	if u.Hostname() == "" {
+		return fmt.Errorf("%w: must carry a host name", ErrIssuerInvalid)
+	}
+	if u.User != nil {
+		return fmt.Errorf("%w: must not carry userinfo", ErrIssuerInvalid)
+	}
+	if err := validateIssuerPort(u); err != nil {
+		return err
+	}
+	if u.RawQuery != "" || u.ForceQuery {
 		return fmt.Errorf("%w: must not carry a query", ErrIssuerInvalid)
 	}
-	if u.Fragment != "" {
+	// url.Parse drops an empty fragment, so look for the marker itself.
+	if strings.Contains(raw, "#") {
 		return fmt.Errorf("%w: must not carry a fragment", ErrIssuerInvalid)
 	}
 	if strings.HasSuffix(u.Path, "/") {
@@ -430,6 +451,21 @@ func validateIssuerStructure(u *url.URL) error {
 		// because the issuer identifier is concatenated verbatim with
 		// "/.well-known/..." to produce the configuration URI.
 		return fmt.Errorf("%w: must not end with a trailing slash", ErrIssuerInvalid)
+	}
+	return nil
+}
+
+// validateIssuerPort refuses "host:" and a port outside 1-65535.
+func validateIssuerPort(u *url.URL) error {
+	port := u.Port()
+	if port == "" {
+		if strings.HasSuffix(u.Host, ":") {
+			return fmt.Errorf("%w: must not carry an empty port", ErrIssuerInvalid)
+		}
+		return nil
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return fmt.Errorf("%w: port must be between 1 and 65535", ErrIssuerInvalid)
 	}
 	return nil
 }
@@ -753,6 +789,13 @@ func applyJARFeature(in Input, doc *Document) {
 		return
 	}
 	doc.RequestParameterSupported = true
+	doc.RequireSignedRequestObject = in.RequireSignedRequestObject
+	// The CIBA endpoint takes "request" but not "request_uri", so without
+	// /authorize nothing accepts one.
+	if !in.Features.AuthorizeEndpoint {
+		doc.RequestObjectSigningAlgValuesSupported = clientSigningAlgs(in)
+		return
+	}
 	doc.RequestURIParameterSupported = true
 	// RFC 9101 §5.2.2 leaves the registration policy to the OP; the
 	// library is strict (FAPI 2.0 Message Signing posture) and refuses
@@ -845,10 +888,14 @@ func applyDynamicRegistration(in Input, doc *Document) {
 // signing-alg list (the single issuing alg) when JARM is enabled. The
 // legacy "query" / "form_post" entries come from [newBaseDocument];
 // this helper appends the JWT variants on top so a deployment without
-// JARM still advertises form_post.
+// JARM still advertises form_post, and drops the plain entries when the
+// profile makes JARM mandatory.
 func applyJARMFeature(in Input, doc *Document) {
 	if !in.Features.JARM {
 		return
+	}
+	if in.RequireJARMResponseMode {
+		doc.ResponseModesSupported = nil
 	}
 	doc.ResponseModesSupported = append(doc.ResponseModesSupported,
 		"query.jwt", "fragment.jwt", "form_post.jwt", "jwt")
