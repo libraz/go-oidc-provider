@@ -27,7 +27,7 @@ func (s *Store) BeginTx(ctx context.Context) (store.Tx, error) {
 	}
 	tx := &sqlTx{
 		store:              s,
-		txLifecycle:        txLifecycle{tx: dbtx, release: release},
+		txLifecycle:        txLifecycle{tx: dbtx, ctxErr: ctx.Err, release: release},
 		authCodes:          newAuthCodeStore(s, dbtx),
 		refreshes:          newRefreshStore(s, dbtx),
 		grants:             newGrantStore(s, dbtx),
@@ -87,6 +87,8 @@ type internalTx struct {
 // internal one so the two cannot disagree on what a settled handle does.
 type txLifecycle struct {
 	tx *databasesql.Tx
+	// ctxErr is Err of the context the transaction was opened with.
+	ctxErr func() error
 	// release hands the transaction slot back to the Store. It is
 	// idempotent, so the deferred-Rollback cleanup pattern cannot
 	// release a slot a Commit already gave up.
@@ -96,13 +98,23 @@ type txLifecycle struct {
 
 // commit finalises the transaction and returns the gate slot. A second
 // settle reports [errTxClosed]; the driver error is returned undecorated.
+//
+// database/sql rolls back by itself when the transaction's context ends and
+// then answers ErrTxDone. The context's own error is returned instead, so a
+// caller that gave up is not read as a failure of the database.
 func (l *txLifecycle) commit() error {
 	if l.done {
 		return errTxClosed
 	}
 	l.done = true
 	defer l.release()
-	return l.tx.Commit()
+	err := l.tx.Commit()
+	if errors.Is(err, databasesql.ErrTxDone) {
+		if ctxErr := l.ctxErr(); ctxErr != nil {
+			return ctxErr
+		}
+	}
+	return err
 }
 
 // rollback discards every change. It is a no-op after either settle, so
@@ -183,7 +195,7 @@ func (s *Store) beginInternalTx(ctx context.Context, label string) (*internalTx,
 		release()
 		return nil, wrapErr(label, err)
 	}
-	return &internalTx{txLifecycle{tx: dbtx, release: release}}, nil
+	return &internalTx{txLifecycle{tx: dbtx, ctxErr: ctx.Err, release: release}}, nil
 }
 
 // Commit finalises the transaction and returns the gate slot. The
