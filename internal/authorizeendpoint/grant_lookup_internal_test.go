@@ -52,55 +52,37 @@ func (*corruptGrantStore) ListClientIDsBySubject(
 func (*corruptGrantStore) Delete(context.Context, string) error { return store.ErrNotFound }
 func (*corruptGrantStore) HasAny(context.Context) (bool, error) { return false, nil }
 
-func TestReuseOrCreateGrant_RejectsCorruptLookupResults(t *testing.T) {
+func TestReuseOrCreateGrant_GrantWithoutAnIDIsAFault(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name   string
-		result *store.Grant
-	}{
-		{name: "nil record"},
-		{
-			name: "empty id",
-			result: &store.Grant{
-				Subject:  "user-1",
-				ClientID: "client-1",
-			},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			grants := &corruptGrantStore{findBySubjectResult: tc.result}
-			_, _, err := reuseOrCreateGrant(context.Background(), resolved{
-				Deps: Deps{Grants: grants},
-			}, grantUpsert{
-				Subject:  "user-1",
-				ClientID: "client-1",
-				Scope:    []string{"openid"},
-				Now:      time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC),
-			})
-			if err == nil {
-				t.Fatal("corrupt grant lookup was treated as absence")
-			}
-			if grants.saved != nil {
-				t.Fatalf("corrupt lookup created replacement grant: %+v", grants.saved)
-			}
-		})
+	grants := &corruptGrantStore{findBySubjectResult: &store.Grant{Subject: "user-1", ClientID: "client-1"}}
+	_, _, err := reuseOrCreateGrant(t.Context(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
+		Subject:  "user-1",
+		ClientID: "client-1",
+		Scope:    []string{"openid"},
+		Now:      time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC),
+	})
+	if err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("err = %v, want a fault that is not ErrNotFound", err)
+	}
+	if grants.saved != nil {
+		t.Fatalf("saved %+v, want nothing", grants.saved)
 	}
 }
 
-// The grant of another subject or client is not found: a new grant is created
-// and the other one is not written.
-func TestReuseOrCreateGrant_GrantOfAnotherOwnerIsNotFound(t *testing.T) {
+// A nil record, or the grant of another subject or client, is not found: a new
+// grant is created and the other one is not written.
+func TestReuseOrCreateGrant_WithoutTheGrantCreatesOne(t *testing.T) {
 	t.Parallel()
 
-	for name, other := range map[string]store.Grant{
-		"subject": {ID: "grant-1", Subject: "USER-1", ClientID: "client-1", Scope: []string{"openid", "email"}},
-		"client":  {ID: "grant-1", Subject: "user-1", ClientID: "CLIENT-1", Scope: []string{"openid", "email"}},
+	for name, other := range map[string]*store.Grant{
+		"nil record": nil,
+		"subject":    {ID: "grant-1", Subject: "USER-1", ClientID: "client-1", Scope: []string{"openid", "email"}},
+		"client":     {ID: "grant-1", Subject: "user-1", ClientID: "CLIENT-1", Scope: []string{"openid", "email"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			grants := &corruptGrantStore{findBySubjectResult: &other}
+			grants := &corruptGrantStore{findBySubjectResult: other}
 			got, _, err := reuseOrCreateGrant(t.Context(), resolved{Deps: Deps{Grants: grants}}, grantUpsert{
 				Subject:  "user-1",
 				ClientID: "client-1",
@@ -110,7 +92,7 @@ func TestReuseOrCreateGrant_GrantOfAnotherOwnerIsNotFound(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reuseOrCreateGrant: %v", err)
 			}
-			if grants.saved != got || got == &other || got.ID == other.ID {
+			if grants.saved != got || got == other || got.ID == "" || got.ID == "grant-1" {
 				t.Fatalf("saved %+v, returned %+v; want one new grant", grants.saved, got)
 			}
 			if got.Subject != "user-1" || got.ClientID != "client-1" || !slices.Equal(got.Scope, []string{"openid"}) {

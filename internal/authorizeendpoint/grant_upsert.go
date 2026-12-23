@@ -263,20 +263,15 @@ func stampReusedGrantAuthContext(g *store.Grant, in grantUpsert) {
 }
 
 // findGrantOf returns the grant subject gave clientID, or [store.ErrNotFound].
-// The grant of another subject or client is not found, see [lookup.Exact]. A
-// nil record without an error, or one without an ID, is a fault of the store.
+// The grant of another subject or client is not found, nor is a nil record, see
+// [lookup.Exact]. A grant without an ID is a fault of the store.
 func findGrantOf(ctx context.Context, grants store.GrantStore, subject, clientID string) (*store.Grant, error) {
 	g, err := lookup.Exact(ctx, subject, func(ctx context.Context, subject string) (*store.Grant, error) {
 		g, err := grants.FindBySubjectClient(ctx, subject, clientID)
-		switch {
-		case err != nil:
-			return nil, err
-		case g == nil:
-			return nil, errors.New("the store returned no record and no error")
-		case g.ClientID != clientID:
+		if err == nil && g != nil && g.ClientID != clientID {
 			return nil, store.ErrNotFound
 		}
-		return g, nil
+		return g, err
 	}, func(g *store.Grant) string { return g.Subject })
 	if err != nil {
 		return nil, fmt.Errorf("authorizeendpoint: find grant of subject and client: %w", err)
