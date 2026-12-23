@@ -200,6 +200,7 @@ type ClientMetadata struct {
 	// Custom-scheme redirect URIs require "native"; loopback http
 	// redirect URIs admit the IP literals for either type and the
 	// textual "localhost" only under [WithAllowLocalhostRedirectURIs].
+	// Under a FAPI profile only a "native" client may use http at all.
 	ApplicationType string
 
 	// SubjectType is "public" or "pairwise". v1.0 only accepts

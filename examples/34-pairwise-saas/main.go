@@ -35,7 +35,7 @@
 //  2. "[op] tenant-a sector=tenant-a.example.com" /
 //     "[op] tenant-b sector=tenant-b.example.com" — the per-tenant
 //     sector hosts the pairwise generator derives from each client's
-//     single registered redirect_uri (no sector_identifier_uri
+//     registered https redirect_uri (no sector_identifier_uri
 //     fetch needed).
 //  3. "[probe] tenant-a / user-42 -> sub=..." (twice) and
 //     "[probe] tenant-b / user-42 -> sub=..." — the three Generate
@@ -47,14 +47,16 @@
 //
 //	Pairwise sector resolution prefers
 //	[store.Client.SectorIdentifierURI] and falls back to the host of
-//	the single registered redirect_uri per OIDC Core 1.0 §8.1. Because
+//	the registered redirect URIs per OIDC Core 1.0 §8.1, which must
+//	then all be https URIs on one host. Because
 //	this example registers exactly one redirect_uri per tenant and
 //	the two URIs use distinct hosts (tenant-a.example.com vs
 //	tenant-b.example.com), the fallback yields two stable sectors
-//	with no remote HTTP round-trip. A real multi-redirect tenant
-//	MUST publish a sector_identifier_uri document and reference it
-//	from [op.ConfidentialClient]; this example skips that to stay
-//	single-binary.
+//	with no remote HTTP round-trip. A tenant with redirect URIs on
+//	several hosts, or with a loopback or private-use one, MUST publish
+//	a sector_identifier_uri document and name it in the
+//	SectorIdentifierURI field of its client seed; this example needs
+//	none.
 //
 // PRODUCTION CAVEATS:
 //   - Salt: the demo generates a 32-byte ephemeral salt at startup,

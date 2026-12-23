@@ -123,8 +123,8 @@ func (j *jtiStore) jtiKey(jti string) string {
 // the past writes nothing, since its marker would read as absent, but is
 // still refused while a live marker for the jti is present.
 //
-// A zero expiresAt means "no expiry" — the project-wide convention the
-// inmem and SQL adapters honour by retaining the marker permanently.
+// A zero expiresAt means the marker never expires, as
+// [store.ConsumedJTIStore] requires of every adapter.
 // Redis expresses that as a key with no TTL; dropping such a marker
 // would silently disable replay protection for any caller that passes a
 // zero expiry (a third-party grant handler or an embedder marking a JTI

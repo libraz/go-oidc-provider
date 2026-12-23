@@ -1334,8 +1334,8 @@ func jtiExpiredMarkerCanBeReplaced(t *testing.T, f Factory) {
 	}
 }
 
-// jtiZeroExpiryPersists pins the project-wide "zero time means no expiry"
-// convention for replay markers: a jti marked with a zero expiresAt must
+// jtiZeroExpiryPersists pins that a replay marker is one of the records on
+// which a zero expiry means "never": a jti marked with a zero expiresAt must
 // be retained permanently (Has stays true) and must reject a later Mark
 // as a replay. A backend that dropped the zero-expiry marker would
 // silently lose replay protection for any caller passing a zero expiry.

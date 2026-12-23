@@ -276,7 +276,7 @@ func hasImplicitResponseType(responseTypes []string) bool {
 
 // isLoopbackRedirectHost reports whether host is a loopback literal
 // the RFC 8252 §7.3 native-app carve-out admits over plain http. The
-// IP literals 127.0.0.1 and [::1] are always admitted; the textual
+// IP literals 127.0.0.1 and [::1] need no option; the textual
 // "localhost" token is admitted only when allowLocalhostLoopback is
 // true. Hostname() strips the bracket from "[::1]"; we only accept
 // the exact loopback addresses (not the 127.0.0.0/8 block) because a

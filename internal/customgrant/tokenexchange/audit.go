@@ -27,14 +27,10 @@ const (
 	auditSelfExchange          = string(auditevent.AuditTokenExchangeSelfExchange)
 	auditIDJAGIssued           = string(auditevent.AuditTokenExchangeIDJAGIssued)
 
-	// auditSubjectTokenRegistryError fires when the access-token
-	// registry returned a non-ErrNotFound error during subject_token
-	// (or actor_token) lookup. The wire shape is unchanged — the
-	// request still collapses to invalid_grant — but operators need
-	// a separate observation channel so a transient registry outage
-	// (DB blip, network partition) is distinguishable from an actual
-	// revocation. The event is warn-level: a healthy deployment
-	// should never emit it.
+	// auditSubjectTokenRegistryError fires when a store or the subject
+	// projection failed, so a subject_token (or actor_token) could not be
+	// judged. The request answers server_error, and the event names the
+	// token. Warn-level: a healthy deployment should never emit it.
 	auditSubjectTokenRegistryError = string(auditevent.AuditTokenExchangeSubjectTokenRegistryError)
 )
 
