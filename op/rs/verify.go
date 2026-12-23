@@ -275,10 +275,23 @@ func (v *Verifier) checkClaims(c *tokens.AccessTokenClaims, raw map[string]any, 
 	case c.IssuedAt > now.Unix():
 		return invalidToken("access token is issued in the future")
 	}
-	if nbf, ok := raw["nbf"].(float64); ok && float64(now.Unix()) < nbf {
+	nbf, present, err := notBefore(raw)
+	if err != nil {
+		return invalidToken("access token claims are malformed")
+	}
+	if present && now.Before(nbf) {
 		return invalidToken("access token is not yet valid")
 	}
 	return nil
+}
+
+// notBefore reads nbf under the NumericDate grammar exp and iat follow.
+func notBefore(raw map[string]any) (at time.Time, present bool, err error) {
+	value, err := json.Marshal(raw["nbf"])
+	if err != nil {
+		return time.Time{}, true, err
+	}
+	return jose.ParseNumericDate(value)
 }
 
 // checkBinding enforces the token's sender constraint against the request.

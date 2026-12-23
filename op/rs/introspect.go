@@ -135,25 +135,21 @@ func (v *Verifier) openIntrospectionJWT(ctx context.Context, raw string) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	var envelope struct {
-		Issuer   string          `json:"iss"`
-		Audience json.RawMessage `json:"aud"`
-		Response json.RawMessage `json:"token_introspection"`
-	}
-	if err := json.Unmarshal(payload, &envelope); err != nil {
+	envelope, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return nil, errors.Join(errIntrospectionJWT, err)
 	}
-	if envelope.Issuer != v.issuer {
+	if iss, _, err := envelope.String("iss"); err != nil || iss != v.issuer {
 		return nil, errors.Join(errIntrospectionJWT, errors.New("iss does not match Config.Issuer"))
 	}
-	aud, err := jose.DecodeAudience(envelope.Audience)
-	if err != nil || !slices.Contains(aud, v.introspection.ClientID) {
+	if aud, err := envelope.Audience(); err != nil || !slices.Contains(aud, v.introspection.ClientID) {
 		return nil, errors.Join(errIntrospectionJWT, errors.New("aud does not name the introspecting client"))
 	}
-	if len(envelope.Response) == 0 || envelope.Response[0] != '{' {
+	response := envelope["token_introspection"]
+	if len(response) == 0 || response[0] != '{' {
 		return nil, errors.Join(errIntrospectionJWT, errors.New("token_introspection is not an object"))
 	}
-	return envelope.Response, nil
+	return response, nil
 }
 
 // jwksEndpoint returns the configured JWK Set URL, or the discovered one.
