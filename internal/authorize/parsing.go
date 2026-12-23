@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 )
 
@@ -73,13 +74,22 @@ func ParseValues(v url.Values) (*Request, error) {
 			return nil, ErrInvalidRequestURI
 		}
 	}
+	state, malformed := singles["state"], false
+	for _, names := range [][]string{singleParseFields, multiParseFields} {
+		if _, ok := httpx.FirstMalformedParameter(v, names); !ok {
+			malformed = true
+		}
+	}
+	if !httpx.WellFormedParameter("state", state) {
+		state = ""
+	}
 	return &Request{
 		ClientID:                singles["client_id"],
 		ResponseType:            singles["response_type"],
 		RedirectURI:             singles["redirect_uri"],
 		Scope:                   DedupePreserve(oidcscope.Parse(multis["scope"])),
 		Resource:                singles["resource"],
-		State:                   singles["state"],
+		State:                   state,
 		Nonce:                   singles["nonce"],
 		CodeChallenge:           singles["code_challenge"],
 		CodeChallengeMethod:     singles["code_challenge_method"],
@@ -99,6 +109,7 @@ func ParseValues(v url.Values) (*Request, error) {
 		GrantID:                 singles["grant_id"],
 		InternalAddAccount:      singles["_oidc_add_account"] == "1",
 		InternalChooserGroupID:  singles["_oidc_chooser_group"],
+		Malformed:               malformed,
 	}, nil
 }
 

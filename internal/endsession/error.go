@@ -85,6 +85,10 @@ const (
 	// CIBA endpoints so the input-shape policy is uniform.
 	descDuplicateParameter = "duplicate single-valued parameter"
 
+	// descMalformedParameter is rendered for the refusals of
+	// [httpx.WellFormedParameter].
+	descMalformedParameter = "a parameter holds a control character or is not valid UTF-8"
+
 	// descInvalidLogoutScope is rendered when logout_scope is present but
 	// empty or not the sole supported explicit scope (current). Absence is
 	// the intentional group-wide default.

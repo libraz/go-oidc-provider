@@ -181,6 +181,13 @@ var (
 	// the parser, so NOT redirect-safe. Maps to invalid_request.
 	ErrDuplicateParameter = newErr("invalid_request", "request parameter appeared more than once")
 
+	// ErrParameterMalformed indicates a request parameter that is not valid
+	// UTF-8 or holds a control character. Maps to invalid_request.
+	// Redirect-safe: Validate raises it for [Request.Malformed], and a
+	// malformed state is already gone from the request.
+	ErrParameterMalformed = newErr("invalid_request",
+		"request parameter holds a control character or is not valid UTF-8")
+
 	// ErrInvalidRequestURI indicates the request_uri value presented at
 	// /authorize is unknown, expired, already consumed, or otherwise
 	// unredeemable. Maps to invalid_request_uri (RFC 9126 §2.3). NOT

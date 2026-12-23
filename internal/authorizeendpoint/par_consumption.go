@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -91,6 +92,10 @@ func resolvePARIfNeeded(
 	}
 	if queryClientID == "" {
 		renderAuthorizeError(w, r, deps, authorize.ErrClientIDRequired)
+		return nil, true
+	}
+	if !httpx.WellFormedParameter("request_uri", uri) {
+		renderAuthorizeError(w, r, deps, authorize.ErrInvalidRequestURI)
 		return nil, true
 	}
 	rec, err := requireFound(deps.PARs.Find(ctx, uri))

@@ -66,16 +66,10 @@ func ValidateBindingMessage(s string) (string, error) {
 // list. Duplicates are preserved; the caller is responsible for any
 // further normalisation.
 //
-// Tokenisation uses [strings.Fields] (any Unicode whitespace run), a
-// deliberate superset of the RFC 6749 §3.3 separator (ASCII space,
-// 0x20) so a lenient CIBA client that separates scopes with tabs still
-// authenticates. Spec-conformant (0x20-separated) inputs tokenise
-// identically to the wire-facing 0x20-only path in internal/oidcscope.
+// The separator is the ASCII space alone (RFC 6749 §3.3), as on the other
+// endpoints.
 func ValidateScope(raw string) ([]string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return nil, ErrMissingScope
-	}
-	parts := strings.Fields(raw)
+	parts := oidcscope.Parse(raw)
 	if len(parts) == 0 {
 		return nil, ErrMissingScope
 	}

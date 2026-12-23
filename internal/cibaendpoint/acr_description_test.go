@@ -20,7 +20,6 @@ func TestServe_ACRRejectionDescriptionStaysPrintable(t *testing.T) {
 		"urn:gold":      "urn:gold",
 		`urn:"gold"`:    "urn:?gold?",
 		`urn:\\gold`:    "urn:??gold",
-		"urn:\x1b[31m":  "urn:?[31m",
 		"urn:g\u00f6ld": "urn:g?ld",
 	}
 	clock := fixedClock{now: time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)}

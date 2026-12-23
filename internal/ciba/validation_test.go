@@ -103,11 +103,11 @@ func TestValidateScope(t *testing.T) {
 		wantErr error
 	}{
 		{name: "empty rejected", in: "", wantErr: ciba.ErrMissingScope},
-		{name: "whitespace-only rejected", in: "   \t", wantErr: ciba.ErrMissingScope},
+		{name: "whitespace-only rejected", in: "   ", wantErr: ciba.ErrMissingScope},
 		{name: "missing openid rejected", in: "profile email", wantErr: ciba.ErrScopeMissingOpenID},
 		{name: "openid-only accepted", in: "openid", want: []string{"openid"}, wantErr: nil},
 		{name: "openid plus extras accepted", in: "openid profile email", want: []string{"openid", "profile", "email"}, wantErr: nil},
-		{name: "tab-separated accepted", in: "openid\tprofile", want: []string{"openid", "profile"}, wantErr: nil},
+		{name: "a tab does not separate", in: "openid\tprofile", wantErr: ciba.ErrScopeMissingOpenID},
 		{name: "duplicates preserved", in: "openid openid profile", want: []string{"openid", "openid", "profile"}, wantErr: nil},
 	}
 

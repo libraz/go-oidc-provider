@@ -58,6 +58,12 @@ type Request struct {
 	// value is guaranteed to be non-negative.
 	MaxAge *int64
 
+	// Malformed reports that a parameter is not valid UTF-8 or holds a
+	// control character. The parser records it, with State emptied when State
+	// is such a one, and [Request.Validate] refuses the request once the
+	// redirect target is trusted.
+	Malformed bool
+
 	// LoginHint is the OIDC login_hint parameter, verbatim.
 	LoginHint string
 

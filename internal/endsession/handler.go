@@ -267,6 +267,10 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 		writeLogoutError(w, http.StatusBadRequest, descDuplicateParameter)
 		return
 	}
+	if _, ok := httpx.FirstMalformedParameter(values, endSessionSingleValuedParams); !ok {
+		writeLogoutError(w, http.StatusBadRequest, descMalformedParameter)
+		return
+	}
 	f := flow{req: parseRequest(values)}
 	if !validateLogoutScope(w, values, f.req.logoutScope) {
 		return

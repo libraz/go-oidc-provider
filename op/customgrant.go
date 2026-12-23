@@ -33,6 +33,10 @@ import (
 //   - TTL bounds (handler-supplied TTL is truncated to the OP's
 //     global cap before issuance).
 //
+// The OP does not bound the characters or the length of a parameter only
+// this grant defines: the handler receives it as sent and checks it before
+// it stores it.
+//
 // Handlers are invoked from the request goroutine and MUST be safe
 // for concurrent use. A panic inside [Handle] is converted to an
 // RFC 6749 server_error with the stack trace routed to the audit

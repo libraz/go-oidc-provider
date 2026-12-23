@@ -285,6 +285,11 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
+	if name, ok := httpx.FirstMalformedParameter(merged, cibaSingleValuedParams); !ok {
+		rejectRequest(r.Context(), w, deps, client.ID, errInvalidRequest, "malformed_parameter",
+			"parameter "+name+" holds a control character or is not valid UTF-8")
+		return
+	}
 	hintKind, hintValue, ok := classifyHint(r.Context(), w, deps, merged, client.ID)
 	if !ok {
 		return

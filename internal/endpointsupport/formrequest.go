@@ -26,11 +26,30 @@ var TokenLookupSingleValuedParams = []string{
 	"client_assertion",
 }
 
+// textParams are checked for malformed text on every endpoint, listed as
+// single-valued there or not: resource and audience may repeat, the token
+// exchange names belong to one grant, and the client credentials have their
+// own rule for repeats.
+//
+//nolint:gochecknoglobals // closed list, intentional package state.
+var textParams = []string{
+	"resource",
+	"audience",
+	"subject_token",
+	"subject_token_type",
+	"actor_token",
+	"actor_token_type",
+	"requested_token_type",
+	"client_id",
+	"client_assertion",
+	"client_assertion_type",
+}
+
 // ParseFormRequest runs the request-shape gates every form-bodied POST
 // endpoint clears before any cryptographic or business work: HTTP
-// method, content type, body size, body parse, and the RFC 6749 §3.2
+// method, content type, body size, body parse, the RFC 6749 §3.2
 // rejection of a repeated name from singleValued (nil skips that
-// check). On failure it writes the OAuth error envelope and returns
+// check), and the text rule of [httpx.WellFormedParameter]. On failure it writes the OAuth error envelope and returns
 // false; on success r.PostForm is populated.
 func ParseFormRequest(w http.ResponseWriter, r *http.Request, singleValued []string) bool {
 	if !httpx.EnforceMethod(w, r, http.MethodPost) {
@@ -50,6 +69,13 @@ func ParseFormRequest(w http.ResponseWriter, r *http.Request, singleValued []str
 		WriteOAuthError(w, http.StatusBadRequest, ErrInvalidRequest,
 			"parameter "+name+" must not be repeated")
 		return false
+	}
+	for _, names := range [][]string{singleValued, textParams} {
+		if name, ok := httpx.FirstMalformedParameter(r.PostForm, names); !ok {
+			WriteOAuthError(w, http.StatusBadRequest, ErrInvalidRequest,
+				"parameter "+name+" holds a control character or is not valid UTF-8")
+			return false
+		}
 	}
 	return true
 }

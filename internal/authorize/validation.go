@@ -110,6 +110,10 @@ func (req *Request) Validate(client *store.Client, scopes *scoperegistry.Registr
 	if err := req.validatePrompt(policy.PromptCreate); err != nil {
 		return err
 	}
+	// Last, so a value a rule above refuses keeps the code of that rule.
+	if req.Malformed {
+		return ErrParameterMalformed
+	}
 	return nil
 }
 
