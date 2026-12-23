@@ -446,7 +446,6 @@ func New(opts ...Option) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, _ := routes[Clients].(store.ClientRegistry)
 	staticReconciler, _ := routes[Clients].(store.StaticClientReconciler)
 	txAnchor, ok := anchor.(store.Transactional)
 	if !ok {
@@ -462,7 +461,7 @@ func New(opts ...Option) (*Store, error) {
 	return &Store{
 		routes:           routes,
 		txAnchor:         txAnchor,
-		registry:         registry,
+		registry:         registryView(routes),
 		staticReconciler: staticReconciler,
 		authnLockouts:    resolveAuthnLockouts(routes),
 		ssfStreams:       ssfStreams,
@@ -758,6 +757,29 @@ func (s *Store) ClientRegistry() (store.ClientRegistry, bool) {
 		return nil, false
 	}
 	return s.registry, true
+}
+
+// registryView narrows the Clients backend's registry to what the
+// composition can honour. [store.ClientRegistryCAS] writes the client and
+// its registration access token together in one backend, so it is withheld
+// when the two are routed apart: the backend would otherwise compare
+// against tokens it does not hold and refuse every update.
+func registryView(routes map[Kind]store.Store) store.ClientRegistry {
+	registry, ok := routes[Clients].(store.ClientRegistry)
+	if !ok {
+		return nil
+	}
+	if _, cas := registry.(store.ClientRegistryCAS); !cas || sameBackend(routes[Clients], routes[RegistrationAccessTokens]) {
+		return registry
+	}
+	return struct{ store.ClientRegistry }{registry}
+}
+
+// sameBackend reports whether a and b are one backend. Values of a type
+// that cannot be compared are reported as different.
+func sameBackend(a, b store.Store) bool {
+	t := reflect.TypeOf(a)
+	return t != nil && t.Comparable() && a == b
 }
 
 // StaticClientReconciler returns the atomic startup-seeding capability of the

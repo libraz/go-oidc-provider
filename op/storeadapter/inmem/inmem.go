@@ -123,11 +123,13 @@ package inmem
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
 
 // Clock returns the wall-clock time used to evaluate record expiry. It is
@@ -381,6 +383,30 @@ func (s *Store) RegisterClient(ctx context.Context, c *store.Client) error {
 // UpdateClient implements [store.ClientRegistry].
 func (s *Store) UpdateClient(ctx context.Context, c *store.Client) error {
 	return s.clients.Update(ctx, c)
+}
+
+// CompareAndSwapClient implements [store.ClientRegistryCAS]. Both locks
+// are held across the comparison and the two writes.
+func (s *Store) CompareAndSwapClient(
+	_ context.Context, c *store.Client, previous, next *store.RegistrationAccessToken,
+) error {
+	if c == nil || previous == nil || next == nil || c.ID != previous.ClientID || c.ID != next.ClientID {
+		return errors.New("inmem: client swap requires a client and two tokens of one client id")
+	}
+	s.rats.mu.Lock()
+	defer s.rats.mu.Unlock()
+	s.clients.mu.Lock()
+	defer s.clients.mu.Unlock()
+	stored, ok := s.rats.m[c.ID]
+	if _, exists := s.clients.m[c.ID]; !exists || !ok {
+		return store.ErrNotFound
+	}
+	if !patterns.ConstantTimeKeyMatch(stored.HashedValue, previous.HashedValue) {
+		return store.ErrConflict
+	}
+	s.clients.m[c.ID] = c.Clone()
+	s.rats.m[c.ID] = cloneRAT(next)
+	return nil
 }
 
 // DeleteClient implements [store.ClientRegistry].

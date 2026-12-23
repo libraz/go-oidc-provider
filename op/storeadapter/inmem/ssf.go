@@ -69,7 +69,11 @@ func (s *Store) SSFStreams() store.SSFStreamStore { return s.ssfStreams }
 // SSFEvents implements [store.SharedSignalsStore].
 func (s *Store) SSFEvents() store.SSFEventStore { return s.ssfEvents }
 
-var _ store.SharedSignalsStore = (*Store)(nil)
+var (
+	_ store.SharedSignalsStore = (*Store)(nil)
+	_ store.SSFStreamStoreCAS  = (*ssfStreamStore)(nil)
+	_ store.ClientRegistryCAS  = (*Store)(nil)
+)
 
 func (s *ssfStreamStore) Create(_ context.Context, in *store.SSFStream) error {
 	if in == nil {
@@ -121,6 +125,22 @@ func (s *ssfStreamStore) ListActive(_ context.Context) ([]*store.SSFStream, erro
 }
 
 func (s *ssfStreamStore) Update(_ context.Context, in *store.SSFStream, notice *store.SSFEvent) error {
+	return s.replace(nil, in, notice)
+}
+
+// CompareAndSwap implements [store.SSFStreamStoreCAS].
+func (s *ssfStreamStore) CompareAndSwap(
+	_ context.Context, previous, next *store.SSFStream, notice *store.SSFEvent,
+) error {
+	if previous == nil || next == nil || previous.ID != next.ID {
+		return errors.New("inmem: ssf stream swap requires two streams of one id")
+	}
+	return s.replace(previous, next, notice)
+}
+
+// replace writes in over the stored stream and brings its queue in line,
+// for a non-nil previous only while the stored stream is still that one.
+func (s *ssfStreamStore) replace(previous, in *store.SSFStream, notice *store.SSFEvent) error {
 	if in == nil {
 		return errors.New("inmem: nil ssf stream")
 	}
@@ -129,6 +149,9 @@ func (s *ssfStreamStore) Update(_ context.Context, in *store.SSFStream, notice *
 	cur, ok := s.st.streams[in.ID]
 	if !ok {
 		return store.ErrNotFound
+	}
+	if previous != nil && !cur.UpdatedAt.Equal(previous.UpdatedAt) {
+		return store.ErrConflict
 	}
 	if notice != nil {
 		if _, dup := s.st.events[notice.JTI]; dup {
