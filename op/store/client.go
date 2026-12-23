@@ -421,6 +421,14 @@ type ClientRegistry interface {
 	// DeleteClient removes the client identified by id. It MUST return
 	// [ErrNotFound] if no such client exists so that callers can
 	// distinguish a no-op delete from a successful one.
+	//
+	// It removes only the client. The records that depend on it are the
+	// registration endpoint's work on DELETE /register/{client_id}: it
+	// deletes the client's Shared Signals stream with its queued events
+	// before the client, and afterwards its registration access token and,
+	// through [RevokeByClient], its refresh tokens, grants, JWT
+	// access-token records and opaque access tokens. A caller that deletes
+	// a client directly owns that cleanup.
 	DeleteClient(ctx context.Context, id string) error
 }
 
