@@ -48,24 +48,6 @@ func TestBuild_OmitsEmptyOptionalFields(t *testing.T) {
 	}
 }
 
-func TestWellKnownPath(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]string{
-		"https://api.example.com":         protectedresource.WellKnownPrefix,
-		"https://api.example.com/":        protectedresource.WellKnownPrefix,
-		"https://api.example.com/orders":  protectedresource.WellKnownPrefix + "/orders",
-		"https://api.example.com/orders/": protectedresource.WellKnownPrefix + "/orders",
-		"https://api.example.com/a/b/c":   protectedresource.WellKnownPrefix + "/a/b/c",
-		"://nonsense\x00":                 protectedresource.WellKnownPrefix,
-	}
-	for resource, want := range cases {
-		if got := protectedresource.WellKnownPath(resource); got != want {
-			t.Errorf("WellKnownPath(%q)=%q want %q", resource, got, want)
-		}
-	}
-}
-
 func TestHandler_ServesJSONOnGetAndHead(t *testing.T) {
 	t.Parallel()
 

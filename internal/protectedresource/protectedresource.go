@@ -9,8 +9,6 @@ package protectedresource
 
 import (
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -18,7 +16,7 @@ import (
 
 // WellKnownPrefix is the fixed path segment RFC 9728 §3 reserves for
 // protected-resource metadata. A resource whose identifier carries a
-// path component appends that component per §3.1 (see [WellKnownPath]).
+// path component appends that component per §3.1 (see [MetadataPath]).
 const WellKnownPrefix = "/.well-known/oauth-protected-resource"
 
 // Document is the RFC 9728 §2 metadata object. Every field except
@@ -72,27 +70,6 @@ func canonicalResource(resource string) string {
 		return resource
 	}
 	return canonical
-}
-
-// WellKnownPath returns the request path at which the document for
-// resource MUST be served, following RFC 9728 §3.1: the fixed
-// /.well-known/oauth-protected-resource prefix, with the resource
-// identifier's path component (if any) appended. A resource with no path
-// (or a bare "/") is served at the prefix itself.
-//
-// resource is assumed already validated as an absolute URI (the option
-// layer canonicalises it); a parse failure falls back to the bare prefix
-// so the caller never produces a malformed mount pattern.
-func WellKnownPath(resource string) string {
-	u, err := url.Parse(resource)
-	if err != nil {
-		return WellKnownPrefix
-	}
-	p := strings.TrimRight(u.Path, "/")
-	if p == "" {
-		return WellKnownPrefix
-	}
-	return WellKnownPrefix + p
 }
 
 // Handler returns a read-only [http.Handler] that serves doc as JSON.
