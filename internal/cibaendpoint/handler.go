@@ -3,6 +3,7 @@ package cibaendpoint
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -241,7 +242,7 @@ func Handler(deps Deps) http.Handler {
 
 // serve is the request-scoped entry point. It validates the
 // request shape, authenticates the client, classifies the hint,
-// resolves it to a subject, parses the requested parameters,
+// parses the requested parameters, resolves the hint to a subject,
 // mints the auth_req_id, and persists the resulting record.
 //
 // The gates are enumerated in flat shape so each one maps onto the
@@ -277,19 +278,25 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	subject, ok := resolveHint(r.Context(), w, deps, hintKind, hintValue, client)
-	if !ok {
-		return
-	}
 	scope, ok := parseScope(r.Context(), w, deps, merged, client)
 	if !ok {
 		return
 	}
 	resource, ok := endpointsupport.ParseSingleResource(w, merged, client, "backchannel-authentication endpoint")
 	if !ok {
+		emitRejected(r.Context(), deps, client.ID, "resource not acceptable", "resource_rejected")
 		return
 	}
-	params, ok := parseRemainingParams(w, deps, merged)
+	reject := func(code, reason, description string) {
+		rejectRequest(r.Context(), w, deps, client.ID, code, reason, description)
+	}
+	params, ok := parseRemainingParams(reject, deps, merged)
+	if !ok {
+		return
+	}
+	// The embedder's resolver runs only for a request whose every
+	// parameter validated.
+	subject, ok := resolveHint(r.Context(), w, deps, hintKind, hintValue, client)
 	if !ok {
 		return
 	}
@@ -350,3 +357,14 @@ func emitRejected(ctx context.Context, deps Deps, clientID, detail, reason strin
 		Extras:   map[string]any{"reason": reason},
 	})
 }
+
+// rejectRequest audits a parameter rejection under reason and writes the
+// 400 response. description may quote the request, so it stays off the
+// audit message.
+func rejectRequest(ctx context.Context, w http.ResponseWriter, deps Deps, clientID, code, reason, description string) {
+	emitRejected(ctx, deps, clientID, strings.ReplaceAll(reason, "_", " "), reason)
+	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, code, description)
+}
+
+// rejectFunc is [rejectRequest] bound to one request.
+type rejectFunc func(code, reason, description string)

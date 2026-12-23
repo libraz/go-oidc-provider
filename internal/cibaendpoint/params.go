@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/ciba"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -37,24 +36,24 @@ type parsedRequestParams struct {
 // resource resolution in [serve]: acr_values, binding_message,
 // requested_expiry, user_code and client_notification_token. See
 // serve's doc comment for why this tail alone is factored out.
-func parseRemainingParams(w http.ResponseWriter, deps Deps, merged url.Values) (parsedRequestParams, bool) {
-	acrValues, ok := parseACRValues(w, merged.Get("acr_values"), deps)
+func parseRemainingParams(reject rejectFunc, deps Deps, merged url.Values) (parsedRequestParams, bool) {
+	acrValues, ok := parseACRValues(reject, merged.Get("acr_values"), deps)
 	if !ok {
 		return parsedRequestParams{}, false
 	}
-	bindingMessage, ok := parseBindingMessage(w, merged.Get("binding_message"))
+	bindingMessage, ok := parseBindingMessage(reject, merged.Get("binding_message"))
 	if !ok {
 		return parsedRequestParams{}, false
 	}
-	expiresIn, ok := parseRequestedExpiry(w, merged.Get("requested_expiry"), deps)
+	expiresIn, ok := parseRequestedExpiry(reject, merged.Get("requested_expiry"), deps)
 	if !ok {
 		return parsedRequestParams{}, false
 	}
-	userCode, ok := parseUserCode(w, merged.Get("user_code"))
+	userCode, ok := parseUserCode(reject, merged.Get("user_code"))
 	if !ok {
 		return parsedRequestParams{}, false
 	}
-	if !parseClientNotificationToken(w, merged.Get("client_notification_token")) {
+	if !parseClientNotificationToken(reject, merged.Get("client_notification_token")) {
 		return parsedRequestParams{}, false
 	}
 	return parsedRequestParams{
@@ -79,25 +78,24 @@ func parseScope(
 	if err != nil {
 		switch {
 		case errors.Is(err, ciba.ErrMissingScope):
-			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+			rejectRequest(ctx, w, deps, client.ID, errInvalidRequest, "scope_missing",
 				"scope parameter is required")
 		case errors.Is(err, ciba.ErrScopeMissingOpenID):
-			emitRejected(ctx, deps, client.ID, "scope missing openid", "scope_missing_openid")
-			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
+			rejectRequest(ctx, w, deps, client.ID, errInvalidScope, "scope_missing_openid",
 				"the openid scope value is required for ciba")
 		default:
-			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+			rejectRequest(ctx, w, deps, client.ID, errInvalidRequest, "scope_invalid",
 				"scope parameter is invalid")
 		}
 		return nil, false
 	}
 	if !oidcscope.Subset(scope, client.Scopes) {
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
+		rejectRequest(ctx, w, deps, client.ID, errInvalidScope, "scope_not_registered",
 			"requested scope is not permitted for this client")
 		return nil, false
 	}
 	if !deps.Scopes.AllowsAll(scope, client.ID) {
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
+		rejectRequest(ctx, w, deps, client.ID, errInvalidScope, "scope_restricted",
 			"scope is restricted to a different client")
 		return nil, false
 	}
@@ -116,7 +114,7 @@ func parseScope(
 // (the operator declared the allowlist in discovery); an empty list
 // preserves the legacy "carry verbatim" posture so a deployment that
 // did not opt into discovery advertisement is unaffected.
-func parseACRValues(w http.ResponseWriter, raw string, deps Deps) ([]string, bool) {
+func parseACRValues(reject rejectFunc, raw string, deps Deps) ([]string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil, true
@@ -127,7 +125,7 @@ func parseACRValues(w http.ResponseWriter, raw string, deps Deps) ([]string, boo
 	}
 	for _, v := range values {
 		if !slices.Contains(deps.ACRValuesSupported, v) {
-			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+			reject(errInvalidRequest, "acr_values_unsupported",
 				"acr_values entry "+v+" is not advertised in acr_values_supported")
 			return nil, false
 		}
@@ -137,15 +135,15 @@ func parseACRValues(w http.ResponseWriter, raw string, deps Deps) ([]string, boo
 
 // parseBindingMessage dispatches to [ciba.ValidateBindingMessage]
 // and maps the sentinel onto the wire response.
-func parseBindingMessage(w http.ResponseWriter, raw string) (string, bool) {
+func parseBindingMessage(reject rejectFunc, raw string) (string, bool) {
 	value, err := ciba.ValidateBindingMessage(raw)
 	if err != nil {
 		if errors.Is(err, ciba.ErrBindingMessageTooLong) {
-			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidBindingMessage,
+			reject(errInvalidBindingMessage, "binding_message_invalid",
 				"binding_message exceeds the OP-supported length")
 			return "", false
 		}
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidBindingMessage,
+		reject(errInvalidBindingMessage, "binding_message_invalid",
 			"binding_message is invalid")
 		return "", false
 	}
@@ -165,18 +163,18 @@ func parseBindingMessage(w http.ResponseWriter, raw string) (string, bool) {
 // deployments still tolerate over-spec asks against
 // [Deps.MaxExpiresIn].
 func parseRequestedExpiry(
-	w http.ResponseWriter,
+	reject rejectFunc,
 	raw string,
 	deps Deps,
 ) (time.Duration, bool) {
 	seconds, err := ciba.ParseRequestedExpirySeconds(raw)
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+		reject(errInvalidRequest, "requested_expiry_invalid",
 			"requested_expiry must be a positive integer")
 		return 0, false
 	}
 	if deps.FAPICIBAProfileActive && seconds > int64(FAPICIBAMaxExpiry.Seconds()) {
-		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+		reject(errInvalidRequest, "requested_expiry_too_long",
 			"requested_expiry exceeds FAPI-CIBA 10-minute cap")
 		return 0, false
 	}
@@ -195,20 +193,20 @@ func parseRequestedExpiry(
 // rejects any non-empty user_code with invalid_request rather than
 // silently stamping it onto the persisted record where it would have
 // no downstream effect.
-func parseUserCode(w http.ResponseWriter, raw string) (string, bool) {
+func parseUserCode(reject rejectFunc, raw string) (string, bool) {
 	if strings.TrimSpace(raw) == "" {
 		return "", true
 	}
-	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+	reject(errInvalidRequest, "user_code_unsupported",
 		"user_code parameter is not supported")
 	return "", false
 }
 
-func parseClientNotificationToken(w http.ResponseWriter, raw string) bool {
+func parseClientNotificationToken(reject rejectFunc, raw string) bool {
 	if strings.TrimSpace(raw) == "" {
 		return true
 	}
-	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+	reject(errInvalidRequest, "client_notification_token_unsupported",
 		"client_notification_token parameter is not supported")
 	return false
 }
