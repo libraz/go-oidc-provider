@@ -236,6 +236,10 @@ func currentSubject(active *sessions.Active) string {
 // host (and whether that host is loopback) for the user to judge, and
 // drops the logo: hotlinking a document-supplied logo_uri lets the
 // document host observe the consent screen.
+//
+// A display URI that fails [authorize.SafeRedirectTarget] is left empty: a
+// surface that writes it into an href must not depend on the client store
+// having validated it.
 func projectClientView(c *store.Client, redirectURI string) interaction.ClientView {
 	if c == nil {
 		return interaction.ClientView{}
@@ -243,10 +247,10 @@ func projectClientView(c *store.Client, redirectURI string) interaction.ClientVi
 	view := interaction.ClientView{
 		ClientID:  c.ID,
 		Name:      c.ClientName,
-		LogoURL:   c.LogoURI,
-		ClientURI: c.ClientURI,
-		PolicyURI: c.PolicyURI,
-		TosURI:    c.TosURI,
+		LogoURL:   displayURI(c.LogoURI),
+		ClientURI: displayURI(c.ClientURI),
+		PolicyURI: displayURI(c.PolicyURI),
+		TosURI:    displayURI(c.TosURI),
 	}
 	if c.Source != store.ClientSourceMetadataDocument {
 		return view
@@ -260,6 +264,14 @@ func projectClientView(c *store.Client, redirectURI string) interaction.ClientVi
 		view.RedirectLoopback = isLoopbackHost(view.RedirectHost)
 	}
 	return view
+}
+
+// displayURI returns raw when the OP may present it as a link, "" otherwise.
+func displayURI(raw string) string {
+	if !authorize.SafeRedirectTarget(raw) {
+		return ""
+	}
+	return raw
 }
 
 // isLoopbackHost reports whether host is "localhost" or a loopback IP
