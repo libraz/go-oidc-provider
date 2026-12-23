@@ -188,11 +188,13 @@ func issueCustomGrantTokens(
 	if err != nil {
 		return customGrantIssued{}, err
 	}
-	refreshToken, err := issueCustomGrantRefresh(ctx, deps, client, resp, grantID, binding)
+	idToken, err := resolveCustomGrantIDToken(ctx, deps, client, resp)
 	if err != nil {
 		return customGrantIssued{}, err
 	}
-	idToken, err := resolveCustomGrantIDToken(ctx, deps, client, resp)
+	// Last, because it persists and audits a chain root: a fault in an
+	// earlier step must not leave one behind for an undelivered response.
+	refreshToken, err := issueCustomGrantRefresh(ctx, deps, client, resp, grantID, binding)
 	if err != nil {
 		return customGrantIssued{}, err
 	}
