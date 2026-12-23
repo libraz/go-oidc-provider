@@ -21,6 +21,25 @@ func (r *Request) NamesSubject() bool {
 	return r.IDTokenHintSubject != "" || spec.Value != nil || len(spec.Values) > 0
 }
 
+// NamedSubject returns the sub of the one End-User who can answer the
+// request, in the form the requesting client sees it, or "" when the
+// request names nobody or leaves a choice between several.
+func (r *Request) NamedSubject() string {
+	if r == nil {
+		return ""
+	}
+	if r.IDTokenHintSubject != "" {
+		return r.IDTokenHintSubject
+	}
+	spec, _ := r.Claims.IDTokenSpec("sub")
+	named := spec.Value
+	if named == nil && len(spec.Values) == 1 {
+		named = spec.Values[0]
+	}
+	sub, _ := named.(string)
+	return sub
+}
+
 // AdmitsSubject reports whether an ID Token carrying sub answers the
 // request. sub is the value the requesting client sees, so a pairwise
 // subject is projected before it is compared.

@@ -1,6 +1,7 @@
 package authorizeendpoint
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -135,16 +136,48 @@ func chooserAddAccountValues(s authorize.RequestSnapshot, chooserGroupID string)
 	return values, nil
 }
 
-// stampLoginHint passes the request's login_hint to the password prompt so
-// the login screen can pre-fill the username. The hint is unverified RP
-// input: it is display data only and never selects the subject.
-func stampLoginHint(prompt *interaction.Prompt, reqState authorize.RequestState) {
+// stampAccountHints tells the password prompt which account to expect. The
+// request's login_hint is unverified RP input that only pre-fills the
+// username. A request naming one End-User locks the sign-in to it instead,
+// and a front end shows the username read-only, so there login_hint is
+// passed on only when it is that account's username.
+func stampAccountHints(
+	ctx context.Context,
+	deps resolved,
+	prompt *interaction.Prompt,
+	reqState authorize.RequestState,
+) {
 	data, ok := prompt.Data.(interaction.PasswordPromptData)
-	if !ok || data.UsernameHint != "" {
+	if !ok {
 		return
 	}
-	data.UsernameHint = reqState.Library.LoginHint
+	req := reqState.Library.ToRequest()
+	if sub := req.NamedSubject(); sub != "" {
+		data.IDTokenHintSub, data.IDTokenHintLocked = sub, true
+		data.UsernameHint = lockedUsername(ctx, deps, req)
+	} else if data.UsernameHint == "" {
+		data.UsernameHint = req.LoginHint
+	}
 	prompt.Data = data
+}
+
+// lockedUsername returns the request's login_hint when it is the username
+// of the account a verified id_token_hint names, and "" otherwise. A bare
+// claims.id_token.sub is not enough: anybody can write one, and the answer
+// would confirm which username belongs to it.
+func lockedUsername(ctx context.Context, deps resolved, req *authorize.Request) string {
+	if req.LoginHint == "" || req.IDTokenHintSubject == "" || deps.UserByUsername == nil {
+		return ""
+	}
+	user, err := deps.UserByUsername(ctx, req.LoginHint)
+	if err != nil || user == nil {
+		return ""
+	}
+	projected, err := projectRequestedSubject(ctx, deps, req, nil, user.Subject)
+	if err != nil || !req.AdmitsSubject(projected.Sub) {
+		return ""
+	}
+	return req.LoginHint
 }
 
 // stampPromptLocale walks the locale priority chain through the

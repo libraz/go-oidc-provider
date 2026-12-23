@@ -382,6 +382,12 @@ type Deps struct {
 	// OP-internal subject.
 	SubjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
 
+	// UserByUsername looks an account up by the username its owner signs in
+	// with. It is consulted only to tell whether login_hint belongs to the
+	// account a verified id_token_hint names. Nil, or any error, leaves the
+	// username of such a sign-in unknown.
+	UserByUsername func(ctx context.Context, username string) (*store.User, error)
+
 	// LocaleResolver, when non-nil, walks the locale priority chain
 	// (PreferredLocaleStore → ui_locales → __Host-oidc_locale cookie
 	// → Accept-Language → default) and stamps the result onto every
