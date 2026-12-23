@@ -31,6 +31,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/proxy"
 	"github.com/libraz/go-oidc-provider/internal/registrationendpoint"
+	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/internal/sector"
@@ -71,7 +72,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		JWEPolicy:                   cfg.jwePolicy(),
 		RequireSignedRequestObject:  cfg.requireSignedRequestObject(),
 		RequestObjectEncryptionAlgs: cfg.inboundEncryptionAlgs(),
-		SectorResolver:              buildSectorResolver(cfg, sector.WithMaxInflight(cimd.MaxInflight)),
+		SectorResolver:              buildSectorResolver(cfg, sector.WithLoadGate(remotecache.UnregisteredLoadGate())),
 		Logger:                      cfg.logger,
 	}
 	resources := make([]string, 0, len(cfg.protectedResources))

@@ -63,7 +63,7 @@ func TestCIMD_SectorFetchDrawsOnDocumentBudget(t *testing.T) {
 	}
 	buildClientStore(cfg, scoperegistry.New(nil))
 
-	gate := remotecache.SharedLoadGate(cimd.MaxInflight)
+	gate := remotecache.UnregisteredLoadGate()
 	held := make([]func(), 0, cimd.MaxInflight-1)
 	free := func() {
 		for _, release := range held {

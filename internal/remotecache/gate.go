@@ -27,7 +27,7 @@ const UnregisteredMaxInflight = DefaultMaxInflight / 2
 var ErrOverloaded = errors.New("remotecache: URL-load capacity exhausted")
 
 // processLoadSlots is the process-wide hard ceiling every [LoadGate] draws
-// from. The per-limit groups provide tighter local budgets while this channel
+// from. The local groups provide tighter local budgets while this channel
 // keeps independently configured resolvers from exceeding the safe process
 // default in aggregate.
 //
@@ -36,17 +36,21 @@ var (
 	processLoadSlots = make(chan struct{}, DefaultMaxInflight)
 	loadGroupsMu     sync.Mutex
 	loadGroups       = map[int]chan struct{}{}
+	unregisteredGate = LoadGate{group: make(chan struct{}, UnregisteredMaxInflight), name: "unregistered"}
 )
 
 // LoadGate is a local in-flight budget inside the process-wide ceiling. The
-// zero value is not usable; obtain one from [SharedLoadGate].
+// zero value is not usable; obtain one from [SharedLoadGate] or
+// [UnregisteredLoadGate].
 type LoadGate struct {
 	group chan struct{}
+	name  string
 }
 
 // SharedLoadGate returns the gate for limit concurrent loads. Gates asked for
 // with the same limit share one budget. A non-positive limit, or one above
-// [DefaultMaxInflight], selects [DefaultMaxInflight].
+// [DefaultMaxInflight], selects [DefaultMaxInflight]. No limit selects the
+// [UnregisteredLoadGate] budget.
 func SharedLoadGate(limit int) LoadGate {
 	if limit <= 0 || limit > DefaultMaxInflight {
 		limit = DefaultMaxInflight
@@ -58,21 +62,25 @@ func SharedLoadGate(limit int) LoadGate {
 		group = make(chan struct{}, limit)
 		loadGroups[limit] = group
 	}
-	return LoadGate{group: group}
+	return LoadGate{group: group, name: strconv.Itoa(limit)}
 }
 
+// UnregisteredLoadGate returns the one budget, [UnregisteredMaxInflight]
+// wide, of clients known only from their metadata document.
+func UnregisteredLoadGate() LoadGate { return unregisteredGate }
+
 // ClientLoadGate returns the gate for loading a URL client names. Clients
-// known only from their metadata document share the
-// [UnregisteredMaxInflight] budget; every other client gets fallback.
+// known only from their metadata document share [UnregisteredLoadGate]; every
+// other client gets fallback.
 func ClientLoadGate(client *store.Client, fallback LoadGate) LoadGate {
 	if client != nil && client.Source == store.ClientSourceMetadataDocument {
-		return SharedLoadGate(UnregisteredMaxInflight)
+		return UnregisteredLoadGate()
 	}
 	return fallback
 }
 
 // lane names g's budget in a [Cache] flight key.
-func (g LoadGate) lane() string { return strconv.Itoa(cap(g.group)) }
+func (g LoadGate) lane() string { return g.name }
 
 // Acquire takes one slot from both the process-wide ceiling and g's group. It
 // never blocks: when either is saturated it returns [ErrOverloaded] rather than

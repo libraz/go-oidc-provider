@@ -34,7 +34,8 @@ func TestForClient_DocumentClientsLeaveSlotsForRegistered(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	f := New(Config{FetchError: errSentinel, AllowPrivateNetwork: true})
+	// The fetcher's own limit equals the document budget and must not join it.
+	f := New(Config{FetchError: errSentinel, AllowPrivateNetwork: true, MaxInflight: remotecache.UnregisteredMaxInflight})
 	document := f.ForClient(&store.Client{Source: store.ClientSourceMetadataDocument})
 	registered := f.ForClient(&store.Client{Source: store.ClientSourceStatic, JWKsURI: srv.URL + "/registered"})
 	stalled := func(want int32) {

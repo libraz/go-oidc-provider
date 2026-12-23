@@ -142,7 +142,7 @@ func TestGetClient_StalledSectorDocumentsLeaveCapacity(t *testing.T) {
 	t.Cleanup(func() { close(stall.release) })
 	resolver := sector.New(
 		sector.AllowPrivateNetwork(),
-		sector.WithMaxInflight(MaxInflight), sector.WithHTTPClient(&http.Client{Transport: stall}),
+		sector.WithLoadGate(remotecache.UnregisteredLoadGate()), sector.WithHTTPClient(&http.Client{Transport: stall}),
 	)
 	h := newHarness(t, func(cfg *Config) {
 		cfg.Validate = func(_ []byte, url string) (*store.Client, error) {

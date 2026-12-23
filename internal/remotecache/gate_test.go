@@ -85,3 +85,16 @@ func TestLoadGate_GroupBoundAndRelease(t *testing.T) {
 	second()
 	third()
 }
+
+// TestSharedLoadGate_NoLimitSelectsUnregistered pins that a configured limit
+// cannot join the budget of clients known only from a metadata document.
+func TestSharedLoadGate_NoLimitSelectsUnregistered(t *testing.T) {
+	t.Parallel()
+
+	unregistered := UnregisteredLoadGate()
+	for limit := range DefaultMaxInflight + 2 {
+		if gate := SharedLoadGate(limit); gate.group == unregistered.group || gate.lane() == unregistered.lane() {
+			t.Errorf("limit %d shares the unregistered budget", limit)
+		}
+	}
+}

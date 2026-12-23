@@ -24,10 +24,10 @@ import (
 // [store.ErrNotFound].
 var ErrUnavailable = errors.New("cimd: client metadata document resolution unavailable")
 
-// MaxInflight is the budget documents share with every URL they name. Every
-// resolver a document's validation fetches through takes the same limit,
-// because gates with one limit share one budget ([remotecache.SharedLoadGate])
-// and a document holds its slot meanwhile.
+// MaxInflight is the size of the budget documents share with every URL they
+// name. Every resolver a document's validation fetches through takes the same
+// [remotecache.UnregisteredLoadGate], because a document holds its slot
+// meanwhile.
 const MaxInflight = remotecache.UnregisteredMaxInflight
 
 // Config wires the decorator. Inner and Validate are required.
@@ -110,7 +110,7 @@ func New(cfg Config) *Store {
 				return !errors.Is(err, remotecache.ErrOverloaded)
 			},
 		}),
-		loads: remotecache.SharedLoadGate(MaxInflight),
+		loads: remotecache.UnregisteredLoadGate(),
 	}
 }
 

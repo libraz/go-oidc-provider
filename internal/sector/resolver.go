@@ -108,7 +108,7 @@ type resolverConfig struct {
 	ttl                time.Duration
 	negativeTTL        time.Duration
 	cacheMaxEntries    int
-	maxInflight        int
+	loads              remotecache.LoadGate
 	allowPrivate       bool
 	optIn              string
 	resolverLookupHook func(ctx context.Context, host string) ([]net.IPAddr, error)
@@ -186,11 +186,10 @@ func WithCacheMaxEntries(n int) Option {
 	}
 }
 
-// WithMaxInflight tightens how many fetches may run at once. Zero, negative
-// or anything above [remotecache.DefaultMaxInflight] selects that default.
-// Resolvers and other loaders given the same limit share one budget.
-func WithMaxInflight(n int) Option {
-	return func(cfg *resolverConfig) { cfg.maxInflight = n }
+// WithLoadGate sets the budget fetches draw on. The default is the
+// process-wide one, [remotecache.DefaultMaxInflight] wide.
+func WithLoadGate(gate remotecache.LoadGate) Option {
+	return func(cfg *resolverConfig) { cfg.loads = gate }
 }
 
 // AllowPrivateNetwork lifts the SSRF deny-list. Embedders fronting
@@ -239,6 +238,7 @@ func New(opts ...Option) *Resolver {
 		ttl:             timex.SectorURICacheTTLDefault,
 		negativeTTL:     defaultNegativeTTL,
 		cacheMaxEntries: defaultCacheMaxEntries,
+		loads:           remotecache.SharedLoadGate(remotecache.DefaultMaxInflight),
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -269,7 +269,7 @@ func New(opts ...Option) *Resolver {
 			},
 		}),
 		client: securefetch.NewClient(policy),
-		loads:  remotecache.SharedLoadGate(cfg.maxInflight),
+		loads:  cfg.loads,
 	}
 }
 
