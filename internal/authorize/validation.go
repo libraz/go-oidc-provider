@@ -44,7 +44,9 @@ func (req *Request) ValidateEffectiveRequest(
 }
 
 // applyClientDefaults copies the client's DefaultMaxAge and
-// DefaultACRValues onto req where the request left them unset.
+// DefaultACRValues onto req where the request left them unset. An
+// individual acr claim request overrides the default as acr_values does
+// (OIDC Dynamic Client Registration 1.0 §2).
 func (req *Request) applyClientDefaults(client *store.Client) {
 	if client == nil {
 		return
@@ -53,7 +55,8 @@ func (req *Request) applyClientDefaults(client *store.Client) {
 		v := *client.DefaultMaxAge
 		req.MaxAge = &v
 	}
-	if len(req.ACRValues) == 0 && len(client.DefaultACRValues) > 0 {
+	_, acrClaim := req.Claims.IDTokenSpec("acr")
+	if len(req.ACRValues) == 0 && !acrClaim && len(client.DefaultACRValues) > 0 {
 		req.ACRValues = append([]string(nil), client.DefaultACRValues...)
 	}
 }

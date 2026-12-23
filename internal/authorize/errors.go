@@ -22,7 +22,10 @@
 // side.
 package authorize
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // Error is a wire-coded validation failure. Code is the OAuth error
 // identifier ("invalid_request", "invalid_scope"...) and Description is a
@@ -302,8 +305,12 @@ func grantIDRequiredFor(action string) *Error {
 // acrValueUnsupported builds the rejection for an acr_values entry the
 // OP has not advertised in acr_values_supported. The offending value is
 // named in the description, which is why this is a constructor rather
-// than a singleton sentinel.
+// than a singleton sentinel. A value holding a character RFC 6749
+// §4.1.2.1 bars from error_description is left out.
 func acrValueUnsupported(value string) *Error {
+	if strings.ContainsFunc(value, func(r rune) bool { return r < 0x20 || r > 0x7e || r == '"' || r == '\\' }) {
+		return newErr("invalid_request", "an acr_values entry is not advertised in acr_values_supported")
+	}
 	return newErr("invalid_request", "acr_values entry "+value+" is not advertised in acr_values_supported")
 }
 
