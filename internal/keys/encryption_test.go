@@ -126,7 +126,7 @@ func TestEncryptionSet_Resolve_HappyPath(t *testing.T) {
 	if !ok {
 		t.Fatalf("Resolve(k1): want ok=true")
 	}
-	if got != rsaKey {
+	if got.Key != rsaKey {
 		t.Fatalf("Resolve(k1): wrong key returned")
 	}
 	if _, ok := set.Resolve("nope"); ok {
@@ -305,7 +305,7 @@ func TestEncryptionSet_All_HoldsLiveKeysOnly(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("All: want 1 live key, got %d", len(all))
 	}
-	if all[0] != rsaA {
+	if all[0].Key != rsaA {
 		t.Fatalf("All: returned the wrong key")
 	}
 }

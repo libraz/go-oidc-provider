@@ -25,15 +25,15 @@ type staticEncryptionResolver struct {
 	priv *rsa.PrivateKey
 }
 
-func (r *staticEncryptionResolver) Resolve(kid string) (any, bool) {
+func (r *staticEncryptionResolver) Resolve(kid string) (jose.DecryptionKey, bool) {
 	if kid != r.kid {
-		return nil, false
+		return jose.DecryptionKey{}, false
 	}
-	return r.priv, true
+	return jose.DecryptionKey{Key: r.priv}, true
 }
 
-func (r *staticEncryptionResolver) All() []any {
-	return []any{r.priv}
+func (r *staticEncryptionResolver) All() []jose.DecryptionKey {
+	return []jose.DecryptionKey{{Key: r.priv}}
 }
 
 // newJWEVerifier wires a verifier with the JWE seam plugged in. It
@@ -289,7 +289,7 @@ type countingEncryptionResolver struct {
 	lookups int
 }
 
-func (r *countingEncryptionResolver) Resolve(kid string) (any, bool) {
+func (r *countingEncryptionResolver) Resolve(kid string) (jose.DecryptionKey, bool) {
 	r.lookups++
 	return r.staticEncryptionResolver.Resolve(kid)
 }

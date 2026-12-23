@@ -102,6 +102,20 @@ var (
 	ErrJWEPlaintextTooLarge = errors.New("jose: JWE plaintext exceeds size cap")
 )
 
+// DecryptionKey is a private key together with the one alg its entry
+// declares. An empty Alg declares none, leaving every allowed alg the key
+// fits.
+type DecryptionKey struct {
+	Key any
+	Alg JWEAlg
+}
+
+// accepts reports whether k may decrypt a ciphertext whose protected header
+// names alg. A declared alg binds the key to it (RFC 8725 §3.1).
+func (k DecryptionKey) accepts(alg JWEAlg) bool {
+	return (k.Alg == "" || k.Alg == alg) && keyMatchesAlg(k.Key, alg)
+}
+
 // EncryptionKeyResolver looks up a private encryption key by its
 // `kid`. Implementations wrap an embedder-supplied keyset (use=enc
 // only) and live alongside the decryption-driving handler.
@@ -119,8 +133,8 @@ var (
 // against a truncated subset, so a kid-less ciphertext cannot amplify
 // CPU work across an unbounded keyset.
 type EncryptionKeyResolver interface {
-	Resolve(kid string) (priv any, ok bool)
-	All() []any
+	Resolve(kid string) (key DecryptionKey, ok bool)
+	All() []DecryptionKey
 }
 
 // ContextualEncryptionKeyResolver is the optional extension an
@@ -338,21 +352,15 @@ func resolverPolicy(resolver EncryptionKeyResolver) JWEPolicy {
 // timing cannot leak which key matched.
 func decryptWithResolver(obj *josev4.JSONWebEncryption, resolver EncryptionKeyResolver, kid string, alg JWEAlg) ([]byte, error) {
 	if kid != "" {
-		priv, found := resolver.Resolve(kid)
+		key, found := resolver.Resolve(kid)
 		if !found {
 			return nil, fmt.Errorf("%w: %q", ErrJWEKidUnknown, kid)
 		}
-		// Pre-validate the resolved key's Go type against the protected-
-		// header `alg` before attempting Decrypt, mirroring the check
-		// [filterKeysForAlg] applies on the kid-absent trial path. go-jose
-		// v4 already rejects an alg/key-shape mismatch inside Decrypt, so
-		// this is defence-in-depth rather than an active gap; it keeps the
-		// kid-present and kid-absent branches validating consistently
-		// rather than relying solely on the underlying library's behaviour.
-		if !keyMatchesAlg(priv, alg) {
+		// The same rule [filterKeysForAlg] applies on the kid-absent path.
+		if !key.accepts(alg) {
 			return nil, fmt.Errorf("%w: kid match", ErrJWEDecryptFailed)
 		}
-		pt, derr := obj.Decrypt(priv)
+		pt, derr := obj.Decrypt(key.Key)
 		if derr != nil {
 			return nil, fmt.Errorf("%w: kid match", ErrJWEDecryptFailed)
 		}
@@ -370,7 +378,7 @@ func decryptWithResolver(obj *josev4.JSONWebEncryption, resolver EncryptionKeyRe
 
 	var success []byte
 	for _, k := range candidates {
-		pt, derr := obj.Decrypt(k)
+		pt, derr := obj.Decrypt(k.Key)
 		if derr == nil && success == nil {
 			success = pt
 		}
@@ -381,15 +389,15 @@ func decryptWithResolver(obj *josev4.JSONWebEncryption, resolver EncryptionKeyRe
 	return success, nil
 }
 
-// filterKeysForAlg returns the subset of keys whose Go type matches the
-// JWE protected-header `alg`. Filtering by key type before any cryptographic
+// filterKeysForAlg returns the subset of keys that accept the JWE
+// protected-header `alg`. Filtering by key type and declared alg before any cryptographic
 // operation runs bounds the trial work an attacker can amplify with one
 // kid-less ciphertext: a deployment with one RSA key and one EC key only
 // runs a single trial per ciphertext, regardless of the keyset's true size.
-func filterKeysForAlg(keys []any, alg JWEAlg) []any {
-	out := make([]any, 0, len(keys))
+func filterKeysForAlg(keys []DecryptionKey, alg JWEAlg) []DecryptionKey {
+	out := make([]DecryptionKey, 0, len(keys))
 	for _, k := range keys {
-		if keyMatchesAlg(k, alg) {
+		if k.accepts(alg) {
 			out = append(out, k)
 		}
 	}

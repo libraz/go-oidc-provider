@@ -582,21 +582,32 @@ type singleKeyResolver struct {
 	key any
 }
 
-func (r singleKeyResolver) Resolve(kid string) (any, bool) {
+func (r singleKeyResolver) Resolve(kid string) (jose.DecryptionKey, bool) {
 	if kid == r.kid {
-		return r.key, true
+		return jose.DecryptionKey{Key: r.key}, true
 	}
-	return nil, false
+	return jose.DecryptionKey{}, false
 }
 
-func (r singleKeyResolver) All() []any { return []any{r.key} }
+func (r singleKeyResolver) All() []jose.DecryptionKey { return []jose.DecryptionKey{{Key: r.key}} }
 
 type allKeysResolver struct {
 	keys []any
 }
 
-func (r allKeysResolver) Resolve(string) (any, bool) { return nil, false }
-func (r allKeysResolver) All() []any                 { return r.keys }
+func (r allKeysResolver) Resolve(string) (jose.DecryptionKey, bool) {
+	return jose.DecryptionKey{}, false
+}
+func (r allKeysResolver) All() []jose.DecryptionKey { return undeclared(r.keys) }
+
+// undeclared wraps keys as entries that declare no alg.
+func undeclared(keys []any) []jose.DecryptionKey {
+	out := make([]jose.DecryptionKey, len(keys))
+	for i, k := range keys {
+		out[i].Key = k
+	}
+	return out
+}
 
 // allCallCounterResolver wraps a keyset and counts how often [Decrypt]
 // asks for the full set. Used by the kid-absent tests to assert that the
@@ -606,11 +617,13 @@ type allCallCounterResolver struct {
 	allCalls int
 }
 
-func (r *allCallCounterResolver) Resolve(string) (any, bool) { return nil, false }
+func (r *allCallCounterResolver) Resolve(string) (jose.DecryptionKey, bool) {
+	return jose.DecryptionKey{}, false
+}
 
-func (r *allCallCounterResolver) All() []any {
+func (r *allCallCounterResolver) All() []jose.DecryptionKey {
 	r.allCalls++
-	return r.keys
+	return undeclared(r.keys)
 }
 
 func mustRSAKey(t *testing.T) *rsa.PrivateKey {

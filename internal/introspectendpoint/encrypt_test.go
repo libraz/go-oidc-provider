@@ -90,14 +90,14 @@ type privKeyResolver struct {
 	key *rsa.PrivateKey
 }
 
-func (r privKeyResolver) Resolve(kid string) (any, bool) {
+func (r privKeyResolver) Resolve(kid string) (jose.DecryptionKey, bool) {
 	if kid == r.kid {
-		return r.key, true
+		return jose.DecryptionKey{Key: r.key}, true
 	}
-	return nil, false
+	return jose.DecryptionKey{}, false
 }
 
-func (r privKeyResolver) All() []any { return []any{r.key} }
+func (r privKeyResolver) All() []jose.DecryptionKey { return []jose.DecryptionKey{{Key: r.key}} }
 
 // TestHandler_Encrypted_MetadataForcesJWTShape confirms a client that
 // registered introspection_encrypted_response_alg / _enc receives the

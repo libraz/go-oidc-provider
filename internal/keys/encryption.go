@@ -36,9 +36,10 @@ type EncryptionEntry struct {
 	// *ecdsa.PrivateKey (with curve P-256 / P-384 / P-521).
 	PrivateKey crypto.PrivateKey
 
-	// Algorithm pins the JWE alg this key advertises in JWKS when
-	// the embedder needs a specific "alg" claim on the published
-	// JWK. Empty (the default) infers from the key shape:
+	// Algorithm declares the one JWE alg this key serves: the published
+	// JWK advertises it and decryption accepts no other. Empty (the
+	// default) leaves decryption open to every allowed alg the key fits,
+	// and the advertised value is inferred from the key shape:
 	// RSA-OAEP-256 for *rsa.PublicKey, ECDH-ES for *ecdsa.PublicKey.
 	Algorithm string
 
@@ -47,6 +48,11 @@ type EncryptionEntry struct {
 	// [EncryptionSet.Resolve] rejects the kid on or after the
 	// deadline (mirroring the signing keyset's posture).
 	NotAfter time.Time
+}
+
+// decryptionKey is the entry as [jose.Decrypt] consumes it.
+func (e EncryptionEntry) decryptionKey() jose.DecryptionKey {
+	return jose.DecryptionKey{Key: e.PrivateKey, Alg: jose.JWEAlg(e.Algorithm)}
 }
 
 // EncryptionSet is the validated, immutable collection of encryption
@@ -290,28 +296,28 @@ func (s *EncryptionSet) observerContext() context.Context {
 // Decrypt callers MUST treat ok=false as a hard kid-unknown signal
 // and MUST NOT fall back to trial decryption when kid is present —
 // see [jose.Decrypt] for the rationale.
-func (s *EncryptionSet) Resolve(keyID string) (any, bool) {
+func (s *EncryptionSet) Resolve(keyID string) (jose.DecryptionKey, bool) {
 	entry, ok := findLive(s.entries, keyID,
 		func(e EncryptionEntry) (string, time.Time) { return e.KeyID, e.NotAfter },
 		s.now, s.observer, s.observerContext())
 	if !ok {
-		return nil, false
+		return jose.DecryptionKey{}, false
 	}
-	return entry.PrivateKey, true
+	return entry.decryptionKey(), true
 }
 
 // All returns every live private key in rotation order (as the
 // embedder supplied them). Used by [jose.Decrypt] for the
 // kid-absent fallback iteration; retired entries are skipped so the
 // fallback respects the same rotation gate as [Resolve].
-func (s *EncryptionSet) All() []any {
-	out := make([]any, 0, len(s.entries))
+func (s *EncryptionSet) All() []jose.DecryptionKey {
+	out := make([]jose.DecryptionKey, 0, len(s.entries))
 	now := s.now()
 	for _, e := range s.entries {
 		if retiredBy(now, e.NotAfter) {
 			continue
 		}
-		out = append(out, e.PrivateKey)
+		out = append(out, e.decryptionKey())
 	}
 	return out
 }

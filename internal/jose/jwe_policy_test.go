@@ -18,14 +18,14 @@ type policyResolver struct {
 	policy jose.JWEPolicy
 }
 
-func (r policyResolver) Resolve(kid string) (any, bool) {
+func (r policyResolver) Resolve(kid string) (jose.DecryptionKey, bool) {
 	if kid == r.kid {
-		return r.key, true
+		return jose.DecryptionKey{Key: r.key}, true
 	}
-	return nil, false
+	return jose.DecryptionKey{}, false
 }
 
-func (r policyResolver) All() []any { return []any{r.key} }
+func (r policyResolver) All() []jose.DecryptionKey { return []jose.DecryptionKey{{Key: r.key}} }
 
 func (r policyResolver) JWEPolicy() jose.JWEPolicy { return r.policy }
 
