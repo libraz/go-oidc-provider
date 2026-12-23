@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/jar"
@@ -167,9 +168,10 @@ func renderJARError(w http.ResponseWriter, r *http.Request, deps resolved, code,
 //   - No redirects. RFC 9101 leaves the matter open, but a 30x is the
 //     easiest way an attacker upstream of the RP could pivot the OP
 //     onto a different host whose SSRF disposition was not validated.
-//   - The process-wide URL-load gate shared with the JWKS fetcher, and a
-//     short negative cache per URI, so a slow or failing request_uri
-//     cannot turn each /authorize into a new outbound socket.
+//   - The process-wide URL-load gate shared with the JWKS fetcher, at the
+//     client's own budget ([remotecache.ClientLoadGate]), and a short
+//     negative cache per URI, so a slow or failing request_uri cannot turn
+//     each /authorize into a new outbound socket.
 //   - Content-Type whitelist. The body is permitted to declare
 //     application/oauth-authz-req+jwt (RFC 9101 §10.6),
 //     application/jwt, text/plain, or be absent (some IdPs publish
@@ -193,8 +195,10 @@ func fetchJARRequestURI(
 			"request_uri is not preregistered for this client", state)
 		return "", false
 	}
-	body, err := deps.jarRequestURIs.Load(ctx, uri, func(ctx context.Context, _ string, _ bool) (string, error) {
-		return loadJARRequestURI(ctx, deps, client.ID, uri)
+	gate := remotecache.ClientLoadGate(client, deps.jarLoads)
+	body, err := deps.jarRequestURIs.LoadGated(ctx, gate, uri, func(ctx context.Context, _ string, _ bool) (string, time.Duration, error) {
+		body, err := loadJARRequestURI(ctx, deps, client.ID, uri)
+		return body, 0, err
 	})
 	if errors.Is(err, remotecache.ErrOverloaded) {
 		renderBrowserError(w, r, deps.Driver, http.StatusServiceUnavailable, errServerError,
@@ -220,14 +224,9 @@ type jarRequestURIError string
 
 func (e jarRequestURIError) Error() string { return string(e) }
 
-// loadJARRequestURI performs one request_uri fetch under the process-wide
-// URL-load gate the JWKS fetcher also draws from.
+// loadJARRequestURI performs one request_uri fetch. It is the loader of
+// [remotecache.Cache.LoadGated], which holds the URL-load slot around it.
 func loadJARRequestURI(ctx context.Context, deps resolved, clientID, uri string) (string, error) {
-	release, err := deps.jarLoads.Acquire(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer release()
 	// NewRequest runs the URL-time SSRF gate; the dial-time gate rides on
 	// the shared client's transport.
 	fetchReq, err := deps.jarFetch.NewRequest(ctx, http.MethodGet, uri, nil)

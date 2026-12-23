@@ -945,7 +945,7 @@ type DefaultResolver struct {
 // Resolve implements [JWKSResolver] under the exactly-one-source rule of
 // [rpjwks.Fetcher.Resolve]: inline JWKs or JWKsURI, never both.
 func (r *DefaultResolver) Resolve(ctx context.Context, c *store.Client) (*josev4.JSONWebKeySet, error) {
-	return keySourceResult(r.fetcher.Resolve(ctx, c.JWKs, c.JWKsURI))
+	return keySourceResult(r.fetcher.ForClient(c).Resolve(ctx, c.JWKs, c.JWKsURI))
 }
 
 // ResolveFresh implements the optional [freshJWKSResolver] key-rotation
@@ -954,7 +954,7 @@ func (r *DefaultResolver) Resolve(ctx context.Context, c *store.Client) (*josev4
 // cache-bypassing refetch for a jwks_uri client; inline-JWKs clients
 // cannot rotate out-of-band, so their keyset is returned unchanged.
 func (r *DefaultResolver) ResolveFresh(ctx context.Context, c *store.Client) (*josev4.JSONWebKeySet, error) {
-	return keySourceResult(r.fetcher.ResolveFresh(ctx, c.JWKs, c.JWKsURI))
+	return keySourceResult(r.fetcher.ForClient(c).ResolveFresh(ctx, c.JWKs, c.JWKsURI))
 }
 
 // keySourceResult maps a client with no key source, or both, onto
