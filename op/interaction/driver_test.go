@@ -71,6 +71,22 @@ func TestJSONDriver_ParseSubmissionRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+// TestJSONDriver_ParseSubmissionRejectsNonUnicodeStrings keeps two different
+// usernames from reaching the user store as one: the decoder turns a byte that
+// is not UTF-8 and an unpaired surrogate into U+FFFD.
+func TestJSONDriver_ParseSubmissionRejectsNonUnicodeStrings(t *testing.T) {
+	t.Parallel()
+
+	for value, ok := range map[string]bool{`bob\ud800`: false, "bob\xff": false, `bob\ud83d\ude00`: true, "日本": true} {
+		body := `{"state_ref":"ref-1","values":{"username":"` + value + `"}}`
+		r := httptest.NewRequestWithContext(context.Background(), "POST", "/interaction/u-1", strings.NewReader(body))
+		got, err := (interaction.JSONDriver{}).ParseSubmission(r)
+		if ok != (err == nil) || !ok && !errors.Is(err, interaction.ErrSubmissionMalformed) {
+			t.Errorf("username %q: %+v, %v; want accepted=%t", value, got, err, ok)
+		}
+	}
+}
+
 func TestJSONDriver_ParseSubmissionRejectsEmptyBody(t *testing.T) {
 	t.Parallel()
 

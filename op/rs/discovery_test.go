@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,6 +122,22 @@ func TestVerifier_DiscoveryIssuerMismatchIsServerFault(t *testing.T) {
 	}
 }
 
+// TestVerifier_DiscoveryStringsMustBeUnicode: a document with a string the
+// decoder would alter is malformed as a whole.
+func TestVerifier_DiscoveryStringsMustBeUnicode(t *testing.T) {
+	t.Parallel()
+
+	for _, extra := range []string{`{"x":"\ud800",`, "{\"x\":\"\xff\","} {
+		f := newFixture(t)
+		s := newIssuerServer(t, f.ks)
+		s.discovery = func(issuer string) (int, string) {
+			return http.StatusOK, strings.Replace(discoveryDoc(issuer, issuer+"/jwks"), "{", extra, 1)
+		}
+		_, err := s.verifier(t, f.clock).Verify(newRequest(t, "Bearer", s.token(t, f)))
+		wantError(t, err, http.StatusServiceUnavailable, "")
+	}
+}
+
 // TestVerifier_DiscoveredEndpointMustPassURLRule: a discovered jwks_uri is
 // held to the same scheme rule as a configured one.
 func TestVerifier_DiscoveredEndpointMustPassURLRule(t *testing.T) {
@@ -187,6 +204,8 @@ func TestVerifier_IntrospectionProtocolFailureIsServerFault(t *testing.T) {
 		"not json":          `<html>maintenance</html>`,
 		"malformed claims":  `{"active":true,"exp":"soon"}`,
 		"active not a bool": `{"active":"true"}`,
+		"lone surrogate":    `{"active":true,"sub":"a\ud800"}`,
+		"not UTF-8":         "{\"active\":false,\"sub\":\"a\xff\"}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

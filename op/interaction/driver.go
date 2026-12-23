@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 // maxSubmissionBytes caps the body size [JSONDriver.ParseSubmission]
@@ -105,7 +107,14 @@ func (JSONDriver) Render(w http.ResponseWriter, _ *http.Request, prompt Prompt) 
 // [ErrSubmissionMalformed].
 func (JSONDriver) ParseSubmission(r *http.Request) (FormSubmission, error) {
 	r.Body = http.MaxBytesReader(nil, r.Body, maxSubmissionBytes)
-	dec := json.NewDecoder(r.Body)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return FormSubmission{}, fmt.Errorf("%w: %w", ErrSubmissionMalformed, err)
+	}
+	if !jsontext.IsUnicode(raw) {
+		return FormSubmission{}, ErrSubmissionMalformed
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var body FormSubmission
 	if err := dec.Decode(&body); err != nil {

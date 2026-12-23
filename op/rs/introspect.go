@@ -11,6 +11,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/jose"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -65,6 +66,10 @@ func (v *Verifier) introspect(ctx context.Context, raw string) (*tokens.AccessTo
 			v.logFault("introspection response JWT is not acceptable", err)
 			return nil, nil, unavailable("token introspection is unavailable")
 		}
+	}
+	if !jsontext.IsUnicode(body) {
+		v.logFault("introspection response is malformed", errors.New("a string is not Unicode"))
+		return nil, nil, unavailable("token introspection is unavailable")
 	}
 	var all map[string]any
 	if err := json.Unmarshal(body, &all); err != nil {
@@ -223,6 +228,9 @@ func (v *Verifier) discover(ctx context.Context) (*serverMetadata, error) {
 	body, _, err := v.fetch.Get(ctx, target) //nolint:bodyclose // securefetch.Get drains and closes the body internally.
 	if err != nil {
 		return nil, err
+	}
+	if !jsontext.IsUnicode(body) {
+		return nil, errors.Join(errMetadata, errors.New("a string is not Unicode"))
 	}
 	var meta serverMetadata
 	if err := json.Unmarshal(body, &meta); err != nil {
