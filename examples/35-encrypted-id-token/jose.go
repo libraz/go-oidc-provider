@@ -13,8 +13,8 @@
 //  3. Parse the inner compact JWS with the sig-alg allowlist.
 //  4. Look up the OP's signing key by `kid`, verify the JWS, and
 //     unmarshal the claim set.
-//  5. Confirm the `iss` matches the OP the RP was configured to talk
-//     to.
+//  5. Confirm `iss` names the configured OP, `aud` contains this
+//     client, and `exp` is in the future.
 //
 // The dance lives in its own file so readers can find it without
 // scrolling past HTTP handler boilerplate.
@@ -25,8 +25,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	josev4 "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 // decryptAndVerify splits the JWE-of-JWS shape: it decrypts the JWE
@@ -70,8 +72,19 @@ func (r *rp) decryptAndVerify(rawJWE string) (map[string]any, error) {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return nil, fmt.Errorf("decode claims: %w", err)
 	}
-	if iss, _ := claims["iss"].(string); iss != r.opts.Issuer {
-		return nil, fmt.Errorf("iss mismatch: got %q want %q", iss, r.opts.Issuer)
+	var std jwt.Claims
+	if err := json.Unmarshal(payload, &std); err != nil {
+		return nil, fmt.Errorf("decode registered claims: %w", err)
+	}
+	if std.Issuer != r.opts.Issuer {
+		return nil, fmt.Errorf("iss mismatch: got %q want %q", std.Issuer, r.opts.Issuer)
+	}
+	if !std.Audience.Contains(r.opts.ClientID) {
+		return nil, fmt.Errorf("aud %v does not contain %q", std.Audience, r.opts.ClientID)
+	}
+	now := time.Now() //nolint:forbidigo // demo RP; embedders pass their own clock.
+	if std.Expiry == nil || !now.Before(std.Expiry.Time()) {
+		return nil, errors.New("id_token is expired or carries no exp")
 	}
 	return claims, nil
 }

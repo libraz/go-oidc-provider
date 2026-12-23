@@ -26,6 +26,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,9 @@ type discoveryDoc struct {
 	AuthEndpoint  string `json:"authorization_endpoint"`
 	TokenEndpoint string `json:"token_endpoint"`
 	JWKSURI       string `json:"jwks_uri"`
+
+	// IssParameterSupported is the RFC 9207 §3 metadata member.
+	IssParameterSupported bool `json:"authorization_response_iss_parameter_supported"`
 }
 
 // rp is a minimal Authorization Code + PKCE Relying Party that
@@ -195,6 +199,7 @@ func (r *rp) login(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.pending[state] = pendingState{verifier: verifier, nonce: nonce}
 	r.mu.Unlock()
+	http.SetCookie(w, r.stateCookie(state, state, 600))
 
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -214,6 +219,11 @@ func (r *rp) login(w http.ResponseWriter, req *http.Request) {
 
 func (r *rp) callback(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
+	// RFC 9207 §2.4: establish which OP answered before acting on the response.
+	if iss := q.Get("iss"); iss != r.opts.Issuer && (iss != "" || r.endpoints.IssParameterSupported) {
+		http.Error(w, "rp: authorization response iss does not identify the OP", http.StatusBadRequest)
+		return
+	}
 	if errCode := q.Get("error"); errCode != "" {
 		http.Error(w, "rp: OP returned error="+errCode+" desc="+q.Get("error_description"),
 			http.StatusBadGateway)
@@ -225,6 +235,15 @@ func (r *rp) callback(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "rp: missing state or code", http.StatusBadRequest)
 		return
 	}
+
+	// Checked before the pending entry is consumed, so a browser that did
+	// not start the flow cannot spend it.
+	cookie, err := req.Cookie(stateCookiePrefix + state)
+	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		http.Error(w, "rp: sign-in was not started in this browser", http.StatusBadRequest)
+		return
+	}
+	http.SetCookie(w, r.stateCookie(state, "", -1))
 
 	r.mu.Lock()
 	pending, ok := r.pending[state]
@@ -269,6 +288,32 @@ func (r *rp) callback(w http.ResponseWriter, req *http.Request) {
 	r.mu.Unlock()
 
 	http.Redirect(w, req, "/me", http.StatusFound)
+}
+
+// stateCookiePrefix names the per-attempt cookie, one per state so that
+// two tabs can sign in side by side.
+const stateCookiePrefix = "rp_state_"
+
+// stateCookie binds a state to the browser that started the flow, so a
+// callback URL minted by someone else is refused (RFC 6749 §10.12).
+func (r *rp) stateCookie(state, value string, maxAge int) *http.Cookie {
+	path, secure := "/", false
+	if u, err := url.Parse(r.opts.RedirectURL); err == nil {
+		secure = u.Scheme == "https"
+		if u.Path != "" {
+			path = u.Path
+		}
+	}
+	//nolint:gosec // G124: Secure follows the redirect URL's scheme; the loopback demo is plain HTTP.
+	return &http.Cookie{
+		Name:     stateCookiePrefix + state,
+		Value:    value,
+		Path:     path,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	}
 }
 
 // exchangeCode POSTs to /token with client_secret_basic credentials
