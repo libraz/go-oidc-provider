@@ -56,7 +56,7 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 	}
 	resp, err := deps.CustomGrants.Dispatch(ctx, dispatchIn)
 	if err != nil {
-		writeCustomGrantError(w, err)
+		writeCustomGrantError(w, r, err)
 		return
 	}
 	// A response issuing a credential for another authorization server
@@ -481,9 +481,15 @@ func resolveCustomGrantIDToken(ctx context.Context, deps Deps, client *store.Cli
 // chain the handler returned is propagated verbatim through the
 // [opErrorWriter] interface check so a handler that synthesises its own
 // wire shape keeps it, wrapped or not.
-func writeCustomGrantError(w http.ResponseWriter, err error) {
+func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 	var hookErr opErrorWriter
 	if errors.As(err, &hookErr) {
+		// RFC 6749 §5.2: a client that used the Authorization header is
+		// answered with the matching challenge.
+		var coded interface{ OAuthCode() string }
+		if _, _, basic := r.BasicAuth(); basic && errors.As(err, &coded) && coded.OAuthCode() == endpointsupport.ErrInvalidClient {
+			w.Header().Set("WWW-Authenticate", basicChallenge)
+		}
 		hookErr.WriteOAuthError(w)
 		return
 	}
@@ -516,6 +522,9 @@ func writeCustomGrantError(w http.ResponseWriter, err error) {
 			"the supplied grant could not be honoured")
 	}
 }
+
+// basicChallenge matches the one [endpointsupport.WriteInvalidClient] sends.
+const basicChallenge = `Basic realm="oidc"`
 
 // opErrorWriter is the structural interface a handler-supplied
 // error MAY satisfy to pin the wire shape of its rejection. The
