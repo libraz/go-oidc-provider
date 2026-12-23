@@ -40,6 +40,9 @@ import (
 // CSRF gate ran, so the session that gets destroyed is exactly the one
 // the gate authorised.
 //
+// A [sessionGroupOnly] lookup runs the all-scope branch over the siblings
+// and does nothing for the current scope.
+//
 // The all-scope branch snapshots the chooser group before deleting anything;
 // the snapshot is the source of truth for both the revocation and BCL
 // cascades. The current-scope branch removes only the active row and lets the
@@ -73,12 +76,18 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 		// as though the logout had nothing to do.
 		emitSessionLookupFailed(ctx, deps, lookup)
 		return errSessionNotDestroyed
+	case sessionGroupOnly:
+		if scope == logoutScopeCurrent {
+			// The session this scope means is already gone. The cookie stays:
+			// it is the only handle on the siblings, which remain signed in.
+			return nil
+		}
 	case sessionActive:
 		// Fall through to the destructive workflow.
 	}
 
 	sess := lookup.fingerprint
-	if sess.sessionID == "" {
+	if sess.sessionID == "" && lookup.state == sessionActive {
 		cookie.ClearOn(w, cookie.SessionProfile)
 		return nil
 	}
@@ -113,20 +122,19 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 			snapshot, err = deps.Sessions.SnapshotGroup(ctx, sess.chooserGroupID)
 			if err != nil {
 				sessionErr = err
-				// Keep the active row in the cascade and make one best-effort
-				// deletion attempt. A failed snapshot cannot safely be claimed
-				// as group-wide success, but leaving the active row untouched is
-				// worse for the browser that explicitly confirmed logout.
-				snapshot = append(snapshot, &store.Session{
-					ID:             sess.sessionID,
-					Subject:        sess.subject,
-					ChooserGroupID: sess.chooserGroupID,
-				})
-				if logoutErr := deps.Sessions.Logout(ctx, sess.sessionID); logoutErr != nil && !errors.Is(logoutErr, store.ErrNotFound) {
+				// Keep the rows the lookup resolved in the cascade and make one
+				// best-effort deletion attempt. A failed snapshot cannot safely
+				// be claimed as group-wide success, but leaving those rows
+				// untouched is worse for the browser that explicitly confirmed
+				// logout.
+				snapshot = lookup.rows()
+				failed = []string{}
+				var partial *sessions.SnapshotLogoutError
+				if logoutErr := deps.Sessions.LogoutAllSnapshot(ctx, snapshot); errors.As(logoutErr, &partial) {
 					sessionErr = errors.Join(sessionErr, logoutErr)
+					failed = partial.FailedSessionIDs
 				} else {
-					failed = []string{}
-					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the active session was removed", err)
+					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the resolved sessions were removed", err)
 				}
 			} else {
 				sessionErr = deps.Sessions.LogoutAllSnapshot(ctx, snapshot)

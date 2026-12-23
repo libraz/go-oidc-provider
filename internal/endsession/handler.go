@@ -353,7 +353,7 @@ func enforceCSRFGate(w http.ResponseWriter, r *http.Request, deps Deps, f flow) 
 		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
 		return false
 	}
-	if f.session.fingerprint.sessionID != "" && f.req.chooserGroupID != f.session.fingerprint.chooserGroupID {
+	if f.session.state != sessionAbsent && f.req.chooserGroupID != f.session.fingerprint.chooserGroupID {
 		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
 		return false
 	}
@@ -389,7 +389,7 @@ func enforceCSRFGate(w http.ResponseWriter, r *http.Request, deps Deps, f flow) 
 // hinted account (see [scopeTouchesOnlySubject]); a group-wide logout
 // that would take other accounts down needs the user's confirmation.
 //
-// Two admissions remain:
+// Three admissions remain:
 //
 //   - The cookie proved there is no session ([sessionAbsent]). There is
 //     nothing to terminate, so the request cannot destroy anyone's
@@ -397,6 +397,9 @@ func enforceCSRFGate(w http.ResponseWriter, r *http.Request, deps Deps, f flow) 
 //     RP asked for. The admission keys on that proof rather than on an
 //     empty fingerprint: a lookup the store could not answer produces
 //     the same empty fingerprint and must not buy the same exemption.
+//   - Only siblings of the cookie's session are left ([sessionGroupOnly]).
+//     A current-scope logout has nothing to remove, and a group-wide one is
+//     admitted when every row belongs to the hinted subject.
 //   - Matching subject. The comparison runs in the per-client subject
 //     space: the session stores the OP-internal subject while the
 //     id_token carries whatever [Deps.SubjectProjector] derived for
@@ -413,15 +416,33 @@ func hintAuthorizesSession(ctx context.Context, deps Deps, f flow) bool {
 	if f.session.state == sessionAbsent {
 		return true
 	}
-	sess := f.session.fingerprint
-	if f.hint.subject == "" || sess.subject == "" {
-		return false
+	if f.session.state == sessionGroupOnly {
+		return f.req.logoutScope == logoutScopeCurrent || hintNamesEvery(ctx, deps, f)
 	}
-	projected, ok := projectSessionSubject(ctx, deps, sess.subject, f.client)
-	if !ok || projected != f.hint.subject {
+	if !hintNames(ctx, deps, f, f.session.fingerprint.subject) {
 		return false
 	}
 	return scopeTouchesOnlySubject(ctx, deps, f)
+}
+
+// hintNames reports whether id_token_hint was issued for raw, compared in
+// the resolved client's subject space.
+func hintNames(ctx context.Context, deps Deps, f flow, raw string) bool {
+	if f.hint.subject == "" || raw == "" {
+		return false
+	}
+	projected, ok := projectSessionSubject(ctx, deps, raw, f.client)
+	return ok && projected == f.hint.subject
+}
+
+// hintNamesEvery is [hintNames] for all rows of a [sessionGroupOnly] lookup.
+func hintNamesEvery(ctx context.Context, deps Deps, f flow) bool {
+	for _, row := range f.session.group {
+		if !hintNames(ctx, deps, f, row.Subject) {
+			return false
+		}
+	}
+	return len(f.session.group) > 0
 }
 
 // scopeTouchesOnlySubject reports whether the requested logout scope

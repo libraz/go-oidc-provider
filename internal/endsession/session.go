@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
+	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
 
@@ -35,7 +36,7 @@ func sessionBinding(sess sessionFingerprint) string {
 }
 
 // sessionState classifies what reading the session cookie proved. The
-// three values are the only outcomes the logout flow may act on, and
+// four values are the only outcomes the logout flow may act on, and
 // keeping them apart is a security property rather than a nicety: a
 // backend that could not answer says nothing about whether a session
 // exists, so folding it onto "there is nothing here" would let a
@@ -59,9 +60,14 @@ const (
 	// sessionActive means the cookie resolved to a live session whose
 	// fingerprint is carried alongside.
 	sessionActive
+
+	// sessionGroupOnly means the session the cookie calls current is gone
+	// while others of its chooser group are live. The fingerprint names the
+	// group alone: the browser is not signed in as any of them.
+	sessionGroupOnly
 )
 
-// sessionLookup is the three-valued result of reading the session
+// sessionLookup is the classified result of reading the session
 // cookie. The fingerprint travels with its state so every consumer
 // decides from the classification rather than from whether the
 // fingerprint happens to be empty — the distinction between "resolved
@@ -69,15 +75,29 @@ const (
 type sessionLookup struct {
 	state       sessionState
 	fingerprint sessionFingerprint
+	// group holds the live rows behind [sessionGroupOnly]; nil otherwise.
+	group []*store.Session
 	// err carries the backend failure behind [sessionStoreUnavailable]
 	// so the audit record names the cause. It is nil in every other
 	// state.
 	err error
 }
 
+// rows returns the sessions the lookup itself proved live.
+func (l sessionLookup) rows() []*store.Session {
+	if l.state != sessionActive {
+		return l.group
+	}
+	return []*store.Session{{
+		ID:             l.fingerprint.sessionID,
+		Subject:        l.fingerprint.subject,
+		ChooserGroupID: l.fingerprint.chooserGroupID,
+	}}
+}
+
 // admitSessionLookup decides whether the flow may continue past the
-// session read. It returns true for the two states that describe the
-// session — resolved, or proven absent — and false once it has written
+// session read. It returns true for the states that describe the session
+// or its group, or prove there is neither, and false once it has written
 // the response for a session store that could not answer.
 //
 // The unavailable branch deliberately does all three of the following,
@@ -106,7 +126,7 @@ type sessionLookup struct {
 // permissive one, and the fallthrough return is a refusal either way.
 func admitSessionLookup(w http.ResponseWriter, r *http.Request, deps Deps, lookup sessionLookup) bool {
 	switch lookup.state {
-	case sessionActive, sessionAbsent:
+	case sessionActive, sessionGroupOnly, sessionAbsent:
 		return true
 	case sessionStoreUnavailable:
 		emitSessionLookupFailed(r.Context(), deps, lookup)
@@ -136,14 +156,14 @@ func emitSessionLookupFailed(ctx context.Context, deps Deps, lookup sessionLooku
 }
 
 // readSessionLookup classifies the __Host-oidc_session cookie into one
-// of the three [sessionState] outcomes and, when a session resolves,
+// of the [sessionState] outcomes and, when a session resolves,
 // pulls out the session id and the authenticated subject.
 //
-// Only two failures are answers about the session: an unusable cookie
-// ([sessions.ErrCookieInvalid] — missing, undecryptable, or bound to a
-// foreign chooser group) and a session the store confirmed is gone or
-// expired ([sessions.ErrCurrentSessionExpired]). Both prove there is
-// nothing to terminate. Everything else — a transport failure, a
+// An unusable cookie ([sessions.ErrCookieInvalid] — missing, undecryptable,
+// or bound to a foreign chooser group) proves there is nothing to
+// terminate. A current session that is gone or expired
+// ([sessions.ErrCurrentSessionExpired]) proves it only once the rest of its
+// chooser group is gone too; see [readGroupLookup]. Everything else — a transport failure, a
 // timeout, a backend that answered nothing at all — is a fault: the OP
 // asked whether a session exists and did not learn the answer, so it
 // may not proceed as though the answer were "no".
@@ -154,8 +174,11 @@ func readSessionLookup(r *http.Request, deps Deps) sessionLookup {
 	}
 	active, err := deps.Sessions.Resolve(r.Context(), c.Value)
 	if err != nil {
-		if errors.Is(err, sessions.ErrCookieInvalid) || errors.Is(err, sessions.ErrCurrentSessionExpired) {
+		if errors.Is(err, sessions.ErrCookieInvalid) {
 			return sessionLookup{state: sessionAbsent}
+		}
+		if errors.Is(err, sessions.ErrCurrentSessionExpired) {
+			return readGroupLookup(r.Context(), deps, c.Value)
 		}
 		return sessionLookup{state: sessionStoreUnavailable, err: err}
 	}
@@ -172,6 +195,26 @@ func readSessionLookup(r *http.Request, deps Deps) sessionLookup {
 			subject:        active.Session.Subject,
 			chooserGroupID: active.Session.ChooserGroupID,
 		},
+	}
+}
+
+// readGroupLookup classifies a cookie whose current session is gone. A
+// logout that failed partway leaves exactly this behind, and so does a
+// current session that idled out before its siblings.
+func readGroupLookup(ctx context.Context, deps Deps, cookieValue string) sessionLookup {
+	rows, err := deps.Sessions.ResolveGroup(ctx, cookieValue)
+	switch {
+	case errors.Is(err, sessions.ErrCookieInvalid):
+		return sessionLookup{state: sessionAbsent}
+	case err != nil:
+		return sessionLookup{state: sessionStoreUnavailable, err: err}
+	case len(rows) == 0:
+		return sessionLookup{state: sessionAbsent}
+	}
+	return sessionLookup{
+		state:       sessionGroupOnly,
+		fingerprint: sessionFingerprint{chooserGroupID: rows[0].ChooserGroupID},
+		group:       rows,
 	}
 }
 
