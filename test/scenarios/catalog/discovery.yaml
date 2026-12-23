@@ -235,6 +235,17 @@ rows:
       earlier can be read, updated and deleted.
     status: active
 
+  - id: DIS-039
+    severity: P1
+    spec: OIDC Core §5.3 / RFC 6749 §4.4 / RFC 7523 §2.1
+    behaviour: |
+      The client_credentials and jwt-bearer grants refuse the openid
+      scope with invalid_scope, and /userinfo answers the access tokens
+      they issue with 401 invalid_token. An OP with no other grant
+      therefore leaves userinfo_endpoint out of the document (DIS-037).
+    shape: identity
+    status: active
+
   - id: DIS-040
     severity: P0
     spec: Fetch CORS / OIDC Discovery §5

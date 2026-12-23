@@ -676,6 +676,7 @@ func TestScenario_DIS_037_NoAuthorizeMembersWithoutTheGrant(t *testing.T) {
 				"prompt_values_supported", "claims_parameter_supported",
 				"authorization_response_iss_parameter_supported",
 				"require_request_uri_registration", "require_signed_request_object",
+				"ui_locales_supported",
 			} {
 				if got, present := doc[member]; present {
 					t.Errorf("%s = %v, want it absent", member, got)
@@ -733,6 +734,76 @@ func TestScenario_DIS_038_RegistrationEndpointNeedsAnAdmissibleGrant(t *testing.
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /register/{client_id} without a token = %d, want 401 from the mounted endpoint", resp.StatusCode)
+	}
+}
+
+// TestScenario_DIS_039_UserInfoRefusesTokensWithoutAnEndUserGrant measures why
+// DIS-037 leaves userinfo_endpoint out for these two grants.
+//
+// Spec: OIDC Core §5.3 / RFC 6749 §4.4 / RFC 7523 §2.1.
+func TestScenario_DIS_039_UserInfoRefusesTokensWithoutAnEndUserGrant(t *testing.T) {
+	t.Parallel()
+
+	t.Run("client_credentials", func(t *testing.T) {
+		t.Parallel()
+		const secret = "rp-dis-039-secret"
+		hash, err := op.HashClientSecret(secret)
+		if err != nil {
+			t.Fatalf("HashClientSecret: %v", err)
+		}
+		tk := testkit.NewProvider(t, testkit.WithOptions(scenariokit.WithClientCredentials()))
+		tk.RegisterClient(t, testkit.ClientFixture{
+			ID: "rp-dis-039", SecretHash: hash, Scopes: []string{"openid", "api"},
+			TokenEndpointAuthMethod: "client_secret_basic", GrantTypes: []string{"client_credentials"},
+		})
+		token := func(scope string) (int, map[string]any) {
+			form := url.Values{"grant_type": {"client_credentials"}, "scope": {scope}}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tk.Issuer+"/oidc/token", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth("rp-dis-039", secret)
+			rec := httptest.NewRecorder()
+			tk.OP.ServeHTTP(rec, req)
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode %q: %v", rec.Body, err)
+			}
+			return rec.Code, body
+		}
+		if status, body := token("openid"); status != http.StatusBadRequest || body["error"] != "invalid_scope" {
+			t.Errorf("scope openid: status = %d, body = %v; want 400 invalid_scope", status, body)
+		}
+		status, body := token("api")
+		if status != http.StatusOK {
+			t.Fatalf("scope api: status = %d, body = %v; want 200", status, body)
+		}
+		userInfoRefuses(t, tk, body["access_token"])
+	})
+
+	t.Run("jwt-bearer", func(t *testing.T) {
+		t.Parallel()
+		f := newJBGFixture(t, jbgConfig{})
+		assertion := f.sign(t, f.plainClaims("alice"), "")
+		f.expectError(t, f.post(t, jbgReq{assertion: assertion, extra: url.Values{"scope": {"openid"}}}),
+			http.StatusBadRequest, "invalid_scope", "scope")
+		resp := f.post(t, jbgReq{assertion: assertion})
+		f.expectOK(t, resp)
+		userInfoRefuses(t, f.tk, resp.body["access_token"])
+	})
+}
+
+// userInfoRefuses presents an access token the OP has just issued.
+func userInfoRefuses(t *testing.T, tk *testkit.Provider, token any) {
+	t.Helper()
+	at, _ := token.(string)
+	if at == "" {
+		t.Fatal("no access token to present")
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tk.Issuer+"/oidc/userinfo", http.NoBody)
+	req.Header.Set("Authorization", "Bearer "+at)
+	rec := httptest.NewRecorder()
+	tk.OP.ServeHTTP(rec, req)
+	if challenge := rec.Header().Get("WWW-Authenticate"); rec.Code != http.StatusUnauthorized || !strings.Contains(challenge, `error="invalid_token"`) {
+		t.Errorf("/userinfo = %d, WWW-Authenticate = %q; want 401 invalid_token", rec.Code, challenge)
 	}
 }
 

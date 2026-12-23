@@ -3,6 +3,7 @@ package discovery_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,16 @@ var memberRules = map[string]func(discovery.Input) bool{
 	"authorization_grant_profiles_supported":                   always,
 	"identity_chaining_requested_token_types_supported":        always,
 
+	// Published as the op layer hands them over.
+	"acr_values_supported":                  always,
+	"authorization_details_types_supported": always,
+	"claims_supported":                      always,
+	"mtls_endpoint_aliases":                 always,
+	"op_policy_uri":                         always,
+	"op_tos_uri":                            always,
+	"service_documentation":                 always,
+	"ui_locales_supported":                  always,
+
 	// Describe /authorize, its parameters and responses, or need its sessions.
 	"authorization_endpoint":                         authorize,
 	"end_session_endpoint":                           authorize,
@@ -122,6 +133,31 @@ var memberRules = map[string]func(discovery.Input) bool{
 	"device_authorization_endpoint": deviceGrant,
 }
 
+// offWithoutTheGrant names the members of the features the op layer refuses or
+// leaves off without authorization_code, and one that is never true.
+var offWithoutTheGrant = []string{
+	"pushed_authorization_request_endpoint", "require_pushed_authorization_requests",
+	"authorization_signing_alg_values_supported",
+	"authorization_encryption_alg_values_supported", "authorization_encryption_enc_values_supported",
+	"client_id_metadata_document_supported",
+	"backchannel_user_code_parameter_supported",
+}
+
+// TestMemberRules_NameEveryMember keeps the table complete.
+func TestMemberRules_NameEveryMember(t *testing.T) {
+	t.Parallel()
+	typ := reflect.TypeFor[discovery.Document]()
+	for i := range typ.NumField() {
+		member, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if member == "-" {
+			continue
+		}
+		if _, ok := memberRules[member]; !ok && !slices.Contains(offWithoutTheGrant, member) {
+			t.Errorf("%s has no rule; add it to memberRules", member)
+		}
+	}
+}
+
 // grantSets returns every subset of the grants, the empty one left out.
 func grantSets() [][]string {
 	all := []string{grantCode, grantRefresh, grantCC, grantDevice, grantCIBA, grantJWTBearer, grantExchange}
@@ -152,6 +188,16 @@ func gatedInput(grants []string, jar bool) discovery.Input {
 	in.ClientIDMetadataDocuments = false
 	in.ClaimsParameterSupported = true
 	in.RequireSignedRequestObject = true
+	in.ACRValuesSupported = []string{"urn:example:acr"}
+	in.ClaimsSupported = []string{"sub"}
+	in.AuthorizationDetailsTypesSupported = []string{"payment"}
+	in.Metadata = discovery.Metadata{
+		ServiceDocumentation: "https://idp.example.com/docs",
+		OPPolicyURI:          "https://idp.example.com/policy",
+		OPTermsOfServiceURI:  "https://idp.example.com/tos",
+		UILocalesSupported:   []string{"en"},
+		MTLSEndpointAliases:  map[string]string{"token_endpoint": "https://mtls.example.com/oidc/token"},
+	}
 	return in
 }
 
