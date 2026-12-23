@@ -1082,7 +1082,9 @@ func enabledGrantWireNames(cfg *config) []string {
 func buildDiscoveryInput(cfg *config, scopes *scoperegistry.Registry, locales *i18n.Resolver) discovery.Input {
 	grantStrings := enabledGrantWireNames(cfg)
 	uiLocales := cfg.discoveryMetadata.UILocalesSupported
-	if len(uiLocales) == 0 && locales != nil {
+	if len(uiLocales) == 0 && locales != nil && grantsRequireAuthorizeEndpoint(cfg.grants) {
+		// Only an OP with /authorize advertises a default: elsewhere no
+		// sign-in request carries ui_locales.
 		// Fall back to the registered locale set so the resolver and
 		// the discovery surface stay in lock-step: the OP advertises
 		// every tag for which a bundle has been registered (seed +

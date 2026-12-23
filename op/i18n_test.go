@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/grant"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
 // stubPreferredLocaleStore returns a fixed locale for any subject.
@@ -447,6 +449,33 @@ func fetchUILocalesSupported(t *testing.T, provider *op.Provider) []string {
 		t.Fatalf("decode discovery: %v", err)
 	}
 	return doc.UILocalesSupported
+}
+
+// TestDiscovery_UILocalesNeedAuthorizeEndpoint pins that the bundled locales
+// are not advertised by an OP no user signs in at, while an explicit list is.
+func TestDiscovery_UILocalesNeedAuthorizeEndpoint(t *testing.T) {
+	t.Parallel()
+
+	build := func(extra ...op.Option) *op.Provider {
+		provider, err := op.New(append([]op.Option{
+			op.WithIssuer(validIssuer),
+			op.WithStore(inmem.New()),
+			op.WithKeyset(validKeyset(t)),
+			op.WithCookieKeys(newRandomCookieKey(t)),
+			op.WithGrants(grant.ClientCredentials),
+		}, extra...)...)
+		if err != nil {
+			t.Fatalf("op.New: %v", err)
+		}
+		return provider
+	}
+	if got := fetchUILocalesSupported(t, build()); len(got) != 0 {
+		t.Errorf("ui_locales_supported = %v without an authorization endpoint, want none", got)
+	}
+	explicit := build(op.WithDiscoveryMetadata(op.DiscoveryMetadata{UILocalesSupported: []string{"ja"}}))
+	if got := fetchUILocalesSupported(t, explicit); !slices.Equal(got, []string{"ja"}) {
+		t.Errorf("ui_locales_supported = %v, want the explicit [ja]", got)
+	}
 }
 
 // An explicit ui_locales_supported list is a promise the OP has to be
