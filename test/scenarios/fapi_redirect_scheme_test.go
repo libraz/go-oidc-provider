@@ -99,6 +99,11 @@ func TestFAPIRedirectScheme_StoredClientIsJudgedPerRequest(t *testing.T) {
 			if refused := resp.StatusCode == http.StatusBadRequest; refused != tc.refused {
 				t.Errorf("/auth status=%d, refused want %v", resp.StatusCode, tc.refused)
 			}
+			if tc.refused {
+				if answer := scenariokit.DecodeJSON(t, resp); answer["error"] != "invalid_request" {
+					t.Errorf("/auth answer=%v, want invalid_request", answer)
+				}
+			}
 			if location := resp.Header.Get("Location"); tc.refused && location != "" {
 				t.Errorf("/auth redirects to %q, want no redirect", location)
 			}

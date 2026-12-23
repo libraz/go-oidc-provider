@@ -12,7 +12,8 @@ import (
 )
 
 // TestHandler_PostLogoutScriptTargetIsNeverEmitted seeds the client record
-// with a target the browser would execute, or one that is not absolute, as
+// with a target the browser would execute, one that is not absolute, or one
+// without a host, which the browser would take from the path, as
 // an embedder's own ClientStore might return it. Logout ends on the OP's
 // signed-out page.
 func TestHandler_PostLogoutScriptTargetIsNeverEmitted(t *testing.T) {
@@ -25,6 +26,9 @@ func TestHandler_PostLogoutScriptTargetIsNeverEmitted(t *testing.T) {
 		"vbscript":          "vbscript:msgbox(1)//marker",
 		"scheme relative":   "//marker.example.com/bye",
 		"path only":         "/marker",
+		"empty host":        "https:///marker.example.com/cb",
+		"one slash":         "https:/marker.example.com/cb",
+		"no slash":          "https:marker.example.com/cb",
 	} {
 		for _, state := range []string{"", "x"} {
 			t.Run(name+"/state="+state, func(t *testing.T) {
