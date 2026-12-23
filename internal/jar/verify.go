@@ -416,7 +416,7 @@ func (v *Verifier) verifySignature(ctx context.Context, parsed *Object, client *
 	if keys == nil || len(keys.Keys) == 0 {
 		return nil, ErrNoMatchingJWK
 	}
-	jwk, err := pickKey(keys, parsed.KeyID)
+	jwk, err := pickKey(keys, parsed)
 	if err != nil {
 		jwk, err = v.pickFromRefreshedKeys(ctx, parsed, client, keys, err)
 		if err != nil {
@@ -470,7 +470,7 @@ func (v *Verifier) pickFromRefreshedKeys(
 	if err != nil || !ok {
 		return nil, miss
 	}
-	jwk, err := pickKey(fresh, parsed.KeyID)
+	jwk, err := pickKey(fresh, parsed)
 	if err != nil {
 		return nil, miss
 	}
@@ -665,21 +665,25 @@ func jtiExpiry(claims map[string]any, now time.Time, maxAge, skew, maxLifetime t
 // hide an OP-side key-rotation bug.
 //
 // Either branch additionally requires the selected key to be usable for
-// signatures ([rpjwks.SigningUsable]).
-func pickKey(keys *josev4.JSONWebKeySet, kid string) (*josev4.JSONWebKey, error) {
-	if kid != "" {
+// signatures ([rpjwks.SigningUsable]) made with the object's algorithm
+// ([rpjwks.AlgUsable]).
+func pickKey(keys *josev4.JSONWebKeySet, obj *Object) (*josev4.JSONWebKey, error) {
+	usable := func(k josev4.JSONWebKey) bool {
+		return rpjwks.SigningUsable(k.Use) && rpjwks.AlgUsable(k.Algorithm, obj.Algorithm.String())
+	}
+	if obj.KeyID != "" {
 		// JSONWebKeySet.Key returns every key whose kid matches; pick
 		// the first usable one to keep behaviour deterministic.
 		// Multiple keys sharing a kid is a misconfiguration on the RP
 		// side.
-		for _, k := range keys.Key(kid) {
-			if rpjwks.SigningUsable(k.Use) {
+		for _, k := range keys.Key(obj.KeyID) {
+			if usable(k) {
 				return &k, nil
 			}
 		}
 		return nil, ErrNoMatchingJWK
 	}
-	if len(keys.Keys) == 1 && rpjwks.SigningUsable(keys.Keys[0].Use) {
+	if len(keys.Keys) == 1 && usable(keys.Keys[0]) {
 		k := keys.Keys[0]
 		return &k, nil
 	}

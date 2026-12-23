@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -341,4 +342,54 @@ func postPARForm(tb testing.TB, client *http.Client, endpoint string, form url.V
 		tb.Fatalf("Do: %v", err)
 	}
 	return resp
+}
+
+// TestPAR_JAR_RejectsKeyDeclaredForAnotherAlg pushes a request object
+// signed RS256 by a client whose registered JWK declares alg=PS256.
+func TestPAR_JAR_RejectsKeyDeclaredForAnotherAlg(t *testing.T) {
+	t.Parallel()
+	f := newJARFixture(t)
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	for _, tc := range []struct {
+		alg  josev4.SignatureAlgorithm
+		want int
+	}{
+		{josev4.PS256, http.StatusCreated},
+		{josev4.RS256, http.StatusBadRequest},
+	} {
+		jwks, err := json.Marshal(josev4.JSONWebKeySet{Keys: []josev4.JSONWebKey{{
+			Key: &priv.PublicKey, KeyID: f.kid, Algorithm: string(josev4.PS256), Use: "sig",
+		}}})
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		updated := *f.rp
+		updated.JWKs = jwks
+		if err := f.prov.Store.UpdateClient(context.Background(), &updated); err != nil {
+			t.Fatalf("UpdateClient: %v", err)
+		}
+		signer, err := josev4.NewSigner(
+			josev4.SigningKey{Algorithm: tc.alg, Key: josev4.JSONWebKey{Key: priv, KeyID: f.kid}},
+			(&josev4.SignerOptions{}).WithType("oauth-authz-req+jwt"))
+		if err != nil {
+			t.Fatalf("NewSigner: %v", err)
+		}
+		signed, err := jwt.Signed(signer).Claims(f.happyClaims()).Serialize()
+		if err != nil {
+			t.Fatalf("Serialize: %v", err)
+		}
+		form := url.Values{"client_id": {f.rp.ID}, "request": {signed}}
+		resp := postPARForm(t, f.prov.HTTPClient(nil), f.endpoint, form, f.rp.ID, f.secret)
+		body := decodeJSON(t, resp)
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("signed %s: status=%d body=%v want %d", tc.alg, resp.StatusCode, body, tc.want)
+		}
+		if tc.want == http.StatusBadRequest && body["error"] != "invalid_request_object" {
+			t.Errorf("signed %s: error=%v want invalid_request_object", tc.alg, body["error"])
+		}
+	}
 }
