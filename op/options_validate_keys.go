@@ -163,7 +163,8 @@ func validateActiveSigningKeyLive(ks Keyset, now time.Time) error {
 // validateActiveSigningKeySigns has the active key sign once and verifies the
 // result against its public half, so a KMS or HSM signer that is denied,
 // unreachable or paired with another public key fails here instead of at every
-// token. A retiring entry never signs and is not asked to.
+// token. A retiring entry never signs and may be disabled in its backend, so
+// it is not asked to.
 func validateActiveSigningKeySigns(ks Keyset, alg SigningAlgorithm) error {
 	if err := jose.ProveSigner(ks[0].Signer, jose.Algorithm(alg)); err != nil {
 		return newConfigurationError("active keyset entry "+ks[0].KeyID+" cannot sign with "+string(alg), err)

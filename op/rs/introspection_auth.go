@@ -45,11 +45,15 @@ func assertionAlg(key crypto.Signer) (jose.Algorithm, bool) {
 
 // newClientAssertion builds the signer for clientID's assertions. The
 // audience is the issuer identifier alone, the form FAPI 2.0 requires and
-// every profile of the OP accepts.
+// every profile of the OP accepts. The key signs once here, so one that
+// cannot sign fails [New] and not the first introspection.
 func newClientAssertion(clientID, keyID, issuer string, key crypto.Signer) (*clientAssertion, error) {
 	alg, ok := assertionAlg(key)
 	if !ok {
 		return nil, jose.ErrUnsupportedKeyShape
+	}
+	if err := jose.ProveSigner(key, alg); err != nil {
+		return nil, fmt.Errorf("cannot sign with %s: %w", alg, err)
 	}
 	return &clientAssertion{key: key, alg: alg, keyID: keyID, clientID: clientID, audience: issuer}, nil
 }
