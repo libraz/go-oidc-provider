@@ -99,6 +99,7 @@ func TestClientLookup_RecordForAnotherIDIsNoClient(t *testing.T) {
 			asked := params
 			asked.ClientID = id
 			resp := getNoRedirect(t, tk, "/oidc/auth?"+asked.Values().Encode())
+			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Errorf("client_id %q: status %d, want 400", id, resp.StatusCode)
 			}

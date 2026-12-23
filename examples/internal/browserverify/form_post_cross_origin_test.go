@@ -41,7 +41,7 @@ func TestFormPostCallbackMayRedirectCrossOrigin(t *testing.T) {
 		http.Redirect(w, r, home.URL+"/", http.StatusFound)
 	}))
 	// The redirect_uri 19-default-ui registers for its client.
-	ln, err := net.Listen("tcp", "127.0.0.1:8081")
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:8081")
 	if err != nil {
 		t.Fatalf("listen on the registered callback address: %v", err)
 	}
