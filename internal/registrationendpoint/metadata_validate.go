@@ -1160,8 +1160,11 @@ func validateSubjectUnchanged(existing *store.Client, m ClientMetadata) error {
 	was := cmp.Or(existing.SubjectType, defaultSubjectType)
 	if was == store.SubjectModePairwise {
 		before, err := sector.Of(existing.SectorIdentifierURI, existing.RedirectURIs)
-		if err != nil {
+		switch {
+		case errors.Is(err, sector.ErrNoRedirectHost), errors.Is(err, sector.ErrRedirectHostsDiffer):
 			return nil
+		case err != nil:
+			return err
 		}
 		after, err := sector.Of(m.SectorIdentifierURI, m.RedirectURIs)
 		if m.SubjectType == was && (err != nil || after != before) {
