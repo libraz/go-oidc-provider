@@ -210,7 +210,7 @@ func (v *Verifier) verifyIssuerJWS(ctx context.Context, raw string, kind jwtKind
 	case jwtAccessToken:
 		typOK = tokens.ResourceServerTypHeaderMatches(sig)
 	case jwtIntrospection:
-		typOK = isIntrospectionTyp(sig.Protected.ExtraHeaders["typ"])
+		typOK = jose.IsTyp(sig.Protected.ExtraHeaders["typ"], typIntrospectionJWT)
 	}
 	if !typOK {
 		return nil, errJWSType
@@ -250,13 +250,6 @@ func bindURI[T any](fetch func(context.Context, string) (T, error), uri string) 
 func (v *Verifier) keysUnavailable(err error) *Error {
 	v.logFault("JWK Set fetch failed", err)
 	return unavailable("the issuer's signing keys are unavailable")
-}
-
-// isIntrospectionTyp reports whether a "typ" header value names an RFC
-// 9701 response, in its short or its full media-type form.
-func isIntrospectionTyp(typ any) bool {
-	s, _ := typ.(string)
-	return strings.EqualFold(s, typIntrospectionJWT) || strings.EqualFold(s, mediaTypeIntrospectionJWT)
 }
 
 // checkClaims applies the iss, aud and time rules every accepted token
