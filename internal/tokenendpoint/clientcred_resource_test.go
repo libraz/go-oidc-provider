@@ -81,6 +81,14 @@ func TestClientCredentials_Resource(t *testing.T) {
 			wantStatus:     http.StatusOK,
 		},
 		{
+			name:           "two spellings of one resource",
+			clientID:       "client-cc-spellings",
+			clientResource: []string{allowed},
+			formResources:  []string{allowed, allowed + "/"},
+			wantStatus:     http.StatusOK,
+			wantAudience:   allowed,
+		},
+		{
 			name:           "allowed resource binds aud",
 			clientID:       "client-cc-allowed",
 			clientResource: []string{allowed, allowedAlt},

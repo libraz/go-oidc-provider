@@ -77,10 +77,10 @@ func handleClientCredentials(w http.ResponseWriter, r *http.Request, deps Deps) 
 // client's registered set. RFC 8707 §2 permits at most one resource
 // indicator on a token request in this profile: the form parser
 // surfaces a wire error when the same parameter occurs more than once
-// with differing values, mirroring the authorize-side single-value
-// posture (see internal/authorize.singleValue). Repeated identical
-// values are tolerated so an HTTP middleware that re-emits the body
-// does not break the handler.
+// naming different resources, mirroring the authorize-side single-value
+// posture (see internal/authorize.singleValue). Repeats of one resource,
+// compared in canonical form, are tolerated as
+// [endpointsupport.ParseSingleResource] does.
 //
 // The returned resource string is the canonical form per
 // [resourceindicator.Canonicalize] so downstream lookups (the
@@ -96,15 +96,17 @@ func parseClientCredsRequest(w http.ResponseWriter, r *http.Request) ([]string, 
 	if len(values) == 0 {
 		return scope, "", true
 	}
-	first := values[0]
+	canonical, err := resourceindicator.Canonicalize(values[0])
 	for _, candidate := range values[1:] {
-		if candidate != first {
+		if candidate == values[0] {
+			continue
+		}
+		if other, otherErr := resourceindicator.Canonicalize(candidate); err != nil || otherErr != nil || other != canonical {
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidTarget,
 				"only a single resource indicator value is supported")
 			return nil, "", false
 		}
 	}
-	canonical, err := resourceindicator.Canonicalize(first)
 	if err != nil {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidTarget,
 			"resource parameter is not a valid absolute URI")
