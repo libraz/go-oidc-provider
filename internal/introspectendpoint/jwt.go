@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/go-jose/go-jose/v4/jwt"
-
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -76,7 +75,7 @@ func signIntrospectionJWT(deps Deps, audience string, body response) (string, er
 	if err != nil {
 		return "", fmt.Errorf("introspect: build signer: %w", err)
 	}
-	out, err := jwt.Signed(signer).Claims(claims).Serialize()
+	out, err := jose.SerializeClaims(signer, claims)
 	if err != nil {
 		return "", fmt.Errorf("introspect: sign jwt: %w", err)
 	}

@@ -4,8 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/go-jose/go-jose/v4/jwt"
-
+	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 )
@@ -132,7 +131,7 @@ func SignLogoutToken(key SigningKey, claims LogoutClaims) (string, error) {
 	if claims.SessionID != "" {
 		payload["sid"] = claims.SessionID
 	}
-	out, err := jwt.Signed(signer).Claims(payload).Serialize()
+	out, err := jose.SerializeClaims(signer, payload)
 	if err != nil {
 		return "", fmt.Errorf("backchannel: serialise logout token: %w", err)
 	}

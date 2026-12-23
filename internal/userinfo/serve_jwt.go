@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/go-jose/go-jose/v4/jwt"
-
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -82,7 +80,7 @@ func signUserInfoJWT(set *keys.Set, body map[string]any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("userinfo: build signer: %w", err)
 	}
-	out, err := jwt.Signed(signer).Claims(body).Serialize()
+	out, err := jose.SerializeClaims(signer, body)
 	if err != nil {
 		return "", fmt.Errorf("userinfo: sign: %w", err)
 	}
