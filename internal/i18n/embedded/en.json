@@ -21,6 +21,7 @@
   "login.password.label": "Password",
   "login.button.submit": "Sign in",
   "login.username_hint": "Hint: {hint}",
+  "login.signing_in_as": "You are signing in as {username}.",
 
   "auth.password": "Sign in with your password",
   "auth.password.username": "Username",

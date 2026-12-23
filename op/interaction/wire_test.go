@@ -24,6 +24,9 @@ func TestPromptWireKeys_Golden(t *testing.T) {
 		value any
 	}{
 		{"auth-password", interaction.PasswordPromptData{UsernameHint: "alice@example.com"}},
+		{"auth-password-locked", interaction.PasswordPromptData{
+			UsernameHint: "alice@example.com", IDTokenHintSub: "sub-1", IDTokenHintLocked: true,
+		}},
 		{"auth-totp", interaction.TOTPPromptData{AttemptsRemaining: 3}},
 		{"auth-email-otp-send", interaction.EmailOTPSendPromptData{}},
 		{"auth-email-otp-verify", interaction.EmailOTPVerifyPromptData{MaskedEmail: "a***@e***", ExpiresAt: stamp}},

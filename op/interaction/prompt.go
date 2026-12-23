@@ -30,7 +30,25 @@ type PromptData interface {
 type PasswordPromptData struct {
 	// UsernameHint is the login_hint passthrough; "" when not
 	// provided. The SPA pre-fills the username field from it.
+	//
+	// While IDTokenHintLocked is set it is instead the username of the
+	// account IDTokenHintSub names, and "" when the OP does not know it.
 	UsernameHint string `json:"username_hint"`
+
+	// IDTokenHintSub is the sub of the verified id_token_hint, as the
+	// requesting client sees it. Omitted when the request carried none.
+	//
+	// Stable since v1.6.
+	IDTokenHintSub string `json:"id_token_hint_sub,omitempty"`
+
+	// IDTokenHintLocked reports that only the account IDTokenHintSub names
+	// can complete this sign-in. A front end shows a non-empty UsernameHint
+	// read-only, as the account being signed in to, and leaves the username
+	// field editable when UsernameHint is "". The OP enforces the lock
+	// whatever is submitted.
+	//
+	// Stable since v1.6.
+	IDTokenHintLocked bool `json:"id_token_hint_locked,omitempty"`
 }
 
 func (PasswordPromptData) isPromptData() {}

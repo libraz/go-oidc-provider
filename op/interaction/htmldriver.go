@@ -341,6 +341,11 @@ const (
 func (d HTMLDriver) writePromptIntro(b *strings.Builder, prompt Prompt) {
 	switch data := prompt.Data.(type) {
 	case PasswordPromptData:
+		if username := lockedUsername(prompt); username != "" {
+			writeParagraph(b, d.messageOr(prompt.Locale, "login.signing_in_as",
+				map[string]string{"username": username}, "You are signing in as "+username+"."))
+			break
+		}
 		d.writeIntroLine(b, prompt.Locale, "login.username_hint", "hint", data.UsernameHint, introHintFallback)
 	case TOTPPromptData:
 		d.writeAttemptsRemaining(b, prompt.Locale, data.AttemptsRemaining)
@@ -407,7 +412,20 @@ func (d HTMLDriver) writePromptBody(b *strings.Builder, prompt Prompt) {
 		writeConsentApprovedField(b, scopes)
 		return
 	}
-	d.writeFieldInputs(b, prompt.Locale, prompt.Inputs)
+	d.writeFieldInputs(b, prompt)
+}
+
+// passwordUsernameField is the input a locked username fixes.
+const passwordUsernameField = "username"
+
+// lockedUsername returns the username a password prompt is locked to, or
+// "" when the user may type one. A lock whose username the OP does not
+// know leaves the field editable: a read-only blank could not be submitted.
+func lockedUsername(prompt Prompt) string {
+	if data, ok := prompt.Data.(PasswordPromptData); ok && data.IDTokenHintLocked {
+		return data.UsernameHint
+	}
+	return ""
 }
 
 // writeAttemptsRemaining emits an "attempts remaining" line when the
@@ -513,9 +531,14 @@ func writeConsentApprovedField(b *strings.Builder, data ConsentScopePromptData) 
 // writeFieldInputs renders one labelled <input> per [FieldSpec], in the
 // order the authenticator listed them, so a login form shows the
 // identifier above the password.
-func (d HTMLDriver) writeFieldInputs(b *strings.Builder, locale string, inputs []FieldSpec) {
-	for _, in := range inputs {
-		d.writeFieldInput(b, locale, in)
+func (d HTMLDriver) writeFieldInputs(b *strings.Builder, prompt Prompt) {
+	username := lockedUsername(prompt)
+	for _, in := range prompt.Inputs {
+		fixed := ""
+		if in.Name == passwordUsernameField {
+			fixed = username
+		}
+		d.writeFieldInput(b, prompt.Locale, in, fixed)
 	}
 }
 
@@ -529,7 +552,9 @@ func (d HTMLDriver) writeFieldInputs(b *strings.Builder, locale string, inputs [
 // A hidden field marked [FieldSpec.Required] is the exception: it is
 // presented as a text input. See [HTMLDriver] for why the alternative
 // is a step no user of this surface can ever complete.
-func (d HTMLDriver) writeFieldInput(b *strings.Builder, locale string, in FieldSpec) {
+//
+// A non-empty fixed is submitted as the field's value and cannot be edited.
+func (d HTMLDriver) writeFieldInput(b *strings.Builder, locale string, in FieldSpec, fixed string) {
 	if in.Kind == FieldHidden && !in.Required {
 		writeHiddenInput(b, in.Name, "")
 		return
@@ -545,6 +570,11 @@ func (d HTMLDriver) writeFieldInput(b *strings.Builder, locale string, in FieldS
 	b.WriteString(`" type="`)
 	b.WriteString(htmlInputType(kind))
 	b.WriteString(`"`)
+	if fixed != "" {
+		b.WriteString(` value="`)
+		b.WriteString(html.EscapeString(fixed))
+		b.WriteString(`" readonly`)
+	}
 	if in.Required {
 		b.WriteString(` required`)
 	}

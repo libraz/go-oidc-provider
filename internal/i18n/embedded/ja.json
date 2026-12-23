@@ -21,6 +21,7 @@
   "login.password.label": "パスワード",
   "login.button.submit": "サインイン",
   "login.username_hint": "ヒント: {hint}",
+  "login.signing_in_as": "{username} としてサインインします。",
 
   "auth.password": "パスワードでサインイン",
   "auth.password.username": "ユーザー名",
