@@ -14,7 +14,7 @@ import (
 )
 
 // proofTyp is the value RFC 9449 §4.2 mandates for the JOSE "typ"
-// header on a DPoP proof. RPs that emit a different value (or omit
+// header on a DPoP proof. RPs that emit a different type (or omit
 // the header) are rejected before any signature work is done.
 const proofTyp = "dpop+jwt"
 
@@ -141,21 +141,17 @@ func parseProof(raw string) (*parsedProof, error) {
 	return &parsedProof{claims: claims, jwk: jwk}, nil
 }
 
-// assertProofTyp checks the JOSE "typ" header. The value lives in the
-// signature's ExtraHeaders map because go-jose only promotes "kid",
-// "alg", "jwk", and "nonce" into the typed [Header] struct.
+// assertProofTyp checks the JOSE "typ" header, which go-jose leaves in
+// ExtraHeaders rather than promoting it into the typed [Header] struct.
 func assertProofTyp(sig josev4.Signature) error {
-	for _, hdr := range []map[josev4.HeaderKey]any{sig.Protected.ExtraHeaders, sig.Header.ExtraHeaders} {
-		if v, ok := hdr[josev4.HeaderType]; ok {
-			if s, ok := v.(string); ok {
-				if s == proofTyp {
-					return nil
-				}
-				return fmt.Errorf("%w: typ %q is not %q", ErrProofMalformed, s, proofTyp)
-			}
-		}
+	typ, ok := sig.Protected.ExtraHeaders[josev4.HeaderType]
+	if !ok {
+		return fmt.Errorf("%w: missing typ header", ErrProofMalformed)
 	}
-	return fmt.Errorf("%w: missing typ header", ErrProofMalformed)
+	if !jose.IsTyp(typ, proofTyp) {
+		return fmt.Errorf("%w: typ %v is not %q", ErrProofMalformed, typ, proofTyp)
+	}
+	return nil
 }
 
 // decodeProofClaims parses payload into a [proofClaims], surfacing

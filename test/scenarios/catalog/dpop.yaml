@@ -93,7 +93,7 @@ rows:
     severity: P0
     spec: RFC 9449 §4.2
     behaviour: |
-      The proof JWT typ header MUST equal dpop+jwt. Any other value
+      The proof JWT typ header MUST name dpop+jwt. Any other type
       (e.g. JWT, secevent+jwt) is rejected at /token with 400
       invalid_request "DPoP proof malformed".
     status: active
