@@ -19,6 +19,11 @@ func isDirectionControl(r rune) bool {
 	return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
 }
 
+// HasDirectionControl reports whether s holds an explicit direction control.
+func HasDirectionControl(s string) bool {
+	return strings.ContainsFunc(s, isDirectionControl)
+}
+
 // Plain returns s with each direction control replaced by U+FFFD.
 func Plain(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -32,7 +37,7 @@ func Plain(s string) string {
 // JSON returns encoded, a JSON text, with each direction control written as
 // its \uXXXX escape. The text still decodes to the same value.
 func JSON(encoded string) string {
-	if !strings.ContainsFunc(encoded, isDirectionControl) {
+	if !HasDirectionControl(encoded) {
 		return encoded
 	}
 	var b strings.Builder
