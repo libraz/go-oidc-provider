@@ -24,7 +24,7 @@ import (
 const PARRequestURIPrefix = "urn:ietf:params:oauth:request_uri:"
 
 // ParseRequest extracts the canonical [Request] from r. For GET it reads
-// r.URL.Query(); for POST it parses the form body via [http.Request.ParseForm]
+// the query string; for POST it parses the form body via [http.Request.ParseForm]
 // and reads r.PostForm. Other methods produce no parameters and the parser
 // will surface the request-level errors that follow.
 //
@@ -169,9 +169,9 @@ func parseMultiValues(v url.Values) (map[string]string, error) {
 }
 
 // ExtractValues returns the [url.Values] the parser should consume.
-// GET requests use [http.Request.URL.Query()]; POST requests use the parsed
-// form. Other methods return an empty value set so the per-parameter
-// "required" checks fire in the validator.
+// GET requests use the decoded query string; POST requests use the parsed
+// form. A list with a malformed pair is refused on both: serving the
+// request without the pair would silently drop a code_challenge or nonce.
 func ExtractValues(r *http.Request) (url.Values, error) {
 	if r == nil {
 		return nil, ErrClientIDRequired
@@ -182,7 +182,7 @@ func ExtractValues(r *http.Request) (url.Values, error) {
 		}
 		return r.PostForm, nil
 	}
-	return r.URL.Query(), nil
+	return url.ParseQuery(r.URL.RawQuery)
 }
 
 // singleValue returns the value of a parameter that may appear at most
