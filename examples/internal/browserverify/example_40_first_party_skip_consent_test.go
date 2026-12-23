@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +33,7 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 	chrome := requireChrome(t)
 	executedBrowserCases.Add(1)
 
-	stop, _ := startExample(t, "../../40-first-party-skip-consent")
+	stop, logPath := startExample(t, "../../40-first-party-skip-consent")
 	defer stop()
 
 	waitForReady(t, defaultOPIssuer+"/.well-known/openid-configuration")
@@ -121,6 +122,9 @@ func TestExample40FirstPartySkipConsent(t *testing.T) {
 	}
 	if u.Query().Get("code") == "" || u.Query().Get("state") != "browserverify-state" {
 		t.Fatalf("redirect lacks code or state: %s", landed)
+	}
+	if record, err := os.ReadFile(logPath); err != nil || !strings.Contains(string(record), "consent.granted.first_party") {
+		t.Errorf("the skip left no audit record on stdout (read err %v)", err)
 	}
 
 	// Control: the same navigation and sign-in for a client that is not

@@ -39,8 +39,8 @@
 //  1. Open http://127.0.0.1:8080/.well-known/openid-configuration
 //     to confirm the OP is serving.
 //  2. Drive /authorize with client_id=first-party-app and watch
-//     the audit log: no consent prompt is rendered, and
-//     AuditConsentGrantedFirstParty fires alongside the code mint.
+//     the audit log on stdout: no consent prompt is rendered, and
+//     consent.granted.first_party fires alongside the code mint.
 //  3. Drive /authorize with client_id=third-party-integration: the
 //     consent screen renders as usual.
 //
@@ -55,7 +55,9 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
 	"github.com/libraz/go-oidc-provider/examples/internal/serve"
@@ -107,6 +109,8 @@ func main() {
 		// Only the first-party app skips consent. Third-party
 		// clients still see the prompt.
 		op.WithFirstPartyClients("first-party-app"),
+		// Every skip leaves a consent.granted.first_party record here.
+		op.WithAuditLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil))),
 	)
 	if err != nil {
 		log.Fatalf("op.New: %v", err)
