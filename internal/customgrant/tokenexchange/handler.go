@@ -352,10 +352,7 @@ func (h *Handler) parseAndVerify(ctx context.Context, req customgrant.Request) (
 		return TokenView{}, nil, h.translateLookupErr(ctx, req.Client, err, subjectResult, true)
 	}
 	subjectView := subjectResult.view
-	if err := requireIDTokenAudience(req.Client.ID, subjectView); err != nil {
-		return TokenView{}, nil, err
-	}
-	if err := requireMatchingSenderConstraint(req, subjectView); err != nil {
+	if err := h.requireBoundToCaller(ctx, req, subjectView, true); err != nil {
 		return TokenView{}, nil, err
 	}
 	var actorView *TokenView
@@ -365,10 +362,7 @@ func (h *Handler) parseAndVerify(ctx context.Context, req customgrant.Request) (
 			return TokenView{}, nil, h.translateLookupErr(ctx, req.Client, aerr, actorResult, false)
 		}
 		v := actorResult.view
-		if err := requireIDTokenAudience(req.Client.ID, v); err != nil {
-			return TokenView{}, nil, err
-		}
-		if err := requireMatchingSenderConstraint(req, v); err != nil {
+		if err := h.requireBoundToCaller(ctx, req, v, false); err != nil {
 			return TokenView{}, nil, err
 		}
 		actorView = &v
@@ -380,6 +374,27 @@ func (h *Handler) parseAndVerify(ctx context.Context, req customgrant.Request) (
 		return TokenView{}, nil, invalidRequest("actor_token resolves to the same subject as subject_token")
 	}
 	return subjectView, actorView, nil
+}
+
+// requireBoundToCaller refuses a verified token that was issued to another
+// client or whose sender constraint the request does not prove, and audits
+// the refusal: the token itself is valid, so this is the only record that
+// somebody else presented it.
+func (h *Handler) requireBoundToCaller(ctx context.Context, req customgrant.Request, tok TokenView, isSubject bool) error {
+	reason := "audience_mismatch"
+	err := requireIDTokenAudience(req.Client.ID, tok)
+	if err == nil {
+		reason = "sender_constraint_mismatch"
+		err = requireMatchingSenderConstraint(req, tok)
+	}
+	if err == nil {
+		return nil
+	}
+	h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
+		"token-exchange rejected: token is not bound to the caller",
+		customgrant.ClientIDOf(req.Client), "",
+		map[string]any{"reason": reason, "is_subject": isSubject})
+	return err
 }
 
 // resolveRequestedScope returns the scope set the policy will see. The

@@ -54,10 +54,7 @@ func (h *Handler) handleIDJAG(ctx context.Context, req customgrant.Request) (cus
 		return customgrant.Response{}, h.translateLookupErr(ctx, req.Client, err, result, true)
 	}
 	subjectView := result.view
-	if err := requireIDTokenAudience(req.Client.ID, subjectView); err != nil {
-		return customgrant.Response{}, err
-	}
-	if err := requireMatchingSenderConstraint(req, subjectView); err != nil {
+	if err := h.requireBoundToCaller(ctx, req, subjectView, true); err != nil {
 		return customgrant.Response{}, err
 	}
 	lineage, err := h.grantLineage(ctx, req.Client, subjectView)
