@@ -113,6 +113,13 @@ func endSessionConfirmAdmitted(tb testing.TB, provider *op.Provider, origin stri
 // real ceremony.
 func stageInteraction(tb testing.TB, provider *op.Provider) (path string, cookies []*http.Cookie) {
 	tb.Helper()
+	return stageInteractionAt(tb, provider, "/oidc/interaction/")
+}
+
+// stageInteractionAt is [stageInteraction] for a provider whose login page
+// is served under prefix.
+func stageInteractionAt(tb testing.TB, provider *op.Provider, prefix string) (path string, cookies []*http.Cookie) {
+	tb.Helper()
 
 	verifier := strings.Repeat("v", 43)
 	sum := sha256.Sum256([]byte(verifier))
@@ -138,8 +145,8 @@ func stageInteraction(tb testing.TB, provider *op.Provider) (path string, cookie
 	if err != nil {
 		tb.Fatalf("authorize Location: %v", err)
 	}
-	if !strings.HasPrefix(location.Path, "/oidc/interaction/") {
-		tb.Fatalf("authorize Location=%s, want an interaction path", location)
+	if !strings.HasPrefix(location.Path, prefix) {
+		tb.Fatalf("authorize Location=%s, want a path under %s", location, prefix)
 	}
 	return location.RequestURI(), resp.Cookies()
 }

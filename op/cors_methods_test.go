@@ -109,8 +109,9 @@ func TestCORSRoutes_PreflightAdmitsServedMethods(t *testing.T) {
 					livePath, cookies := stageInteraction(t, provider)
 					served = servedMethods(t, provider, livePath, cookies...)
 				case "/login/state/{uid}":
-					// The same handler, behind a router whose 405 adds HEAD.
-					served = []string{http.MethodDelete, http.MethodGet, http.MethodPost}
+					shell, cookies := stageInteractionAt(t, provider, "/login/")
+					livePath := "/login/state/" + strings.TrimPrefix(shell, "/login/")
+					served = servedMethods(t, provider, livePath, cookies...)
 				default:
 					served = servedMethods(t, provider, path)
 				}
