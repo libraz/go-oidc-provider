@@ -114,9 +114,12 @@ func collectStaticClientSeeds(seeds []ClientSeed) (records []store.Client, plain
 		if seedErr != nil {
 			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: "+seedErr.Error(), seedErr)
 		}
-		if rec.ID == "" || identifier.HasOuterSpace(rec.ID) {
+		if rec.ID == "" {
+			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id must not be empty", nil)
+		}
+		if identifier.HasOuterSpace(rec.ID) {
 			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
-				strconv.Quote(rec.ID)+" must not be empty or have leading or trailing whitespace", nil)
+				strconv.Quote(rec.ID)+" must not have leading or trailing white space", nil)
 		}
 		records = append(records, rec)
 		current, hasCurrent := staticClientPlaintext(seed)

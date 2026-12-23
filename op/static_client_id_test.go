@@ -42,8 +42,12 @@ func requireStaticClientIDRefusal(t *testing.T, err error, id string) {
 	if err == nil {
 		t.Fatalf("client ID %q was accepted", id)
 	}
-	if !strings.Contains(err.Error(), "WithStaticClients[1]") || !strings.Contains(err.Error(), strconv.Quote(id)) {
-		t.Errorf("err = %v, want the seed's index and quoted ID", err)
+	want := "client_id " + strconv.Quote(id) + " must not have leading or trailing white space"
+	if id == "" {
+		want = "client_id must not be empty"
+	}
+	if !strings.Contains(err.Error(), "WithStaticClients[1]: "+want) {
+		t.Errorf("err = %v, want it to name the seed and say %q", err, want)
 	}
 }
 
