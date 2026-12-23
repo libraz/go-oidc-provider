@@ -44,6 +44,10 @@ type SigningKey struct {
 	// or a signature that does not verify, becomes a server_error
 	// response. At the token endpoint it costs the user the authorization
 	// code, which is consumed first; a refresh token can be sent again.
+	// An error from Sign ends the request with a server error, and the
+	// audit event endpoint.server_error names the endpoint and the step
+	// but not the cause, so the signer logs its own errors.
+	//
 	// Sign must not panic: back-channel logout and the shared signals push
 	// call it outside a request, where a panic ends the process.
 	Signer crypto.Signer
