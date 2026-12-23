@@ -170,6 +170,24 @@ func TestRefreshSubject_EmptyRecordHeals(t *testing.T) {
 	c.requireRefused(t, token)
 }
 
+// TestRefreshSubject_EmptyRecordTakesTheMovedSub moves the client before the
+// first refresh of a chain that recorded no sub.
+func TestRefreshSubject_EmptyRecordTakesTheMovedSub(t *testing.T) {
+	t.Parallel()
+
+	stayed := newSubjectChain(t, "")
+	before, _ := stayed.refresh(t, stayed.initial)
+	moved := newSubjectChain(t, "")
+	moved.moveTo(t, "https://other.example.com/cb")
+	after, token := moved.refresh(t, moved.initial)
+	if after == "" || after == before {
+		t.Fatalf("sub = %q, want another one than %q", after, before)
+	}
+	if again, _ := moved.refresh(t, token); again != after {
+		t.Errorf("second refresh: sub = %q, want %q", again, after)
+	}
+}
+
 // TestRefreshSubject_RefusalSpendsNothing refuses while the client's sub
 // differs and redeems the same token once the client is back.
 func TestRefreshSubject_RefusalSpendsNothing(t *testing.T) {

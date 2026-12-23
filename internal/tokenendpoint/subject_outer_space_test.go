@@ -12,7 +12,7 @@ import (
 )
 
 // TestPolledGrants_UnusableSubject approves through the store, as an
-// embedder does, naming a subject with white space at the end. The redemption
+// embedder does, naming a subject the OP takes from nobody. The redemption
 // is refused like one that names nobody, and spends nothing.
 func TestPolledGrants_UnusableSubject(t *testing.T) {
 	t.Parallel()
@@ -24,30 +24,32 @@ func TestPolledGrants_UnusableSubject(t *testing.T) {
 		}
 		assertNoCredentialsIssued(t, rec.Body.Bytes())
 	}
-	t.Run("CIBA", func(t *testing.T) {
-		t.Parallel()
-		f := newCIBAFixture(t)
-		seedSubject(t, f.store, "user-1 ")
-		f.seedCIBARequest(t, &store.CIBARequest{ID: "ciba-pad", Scope: []string{"openid"}})
-		if err := f.store.CIBARequests().Approve(context.Background(), "ciba-pad", "user-1 ", "", f.clock.now); err != nil {
-			t.Fatalf("Approve: %v", err)
-		}
-		refused(t, f.post(t, url.Values{"grant_type": {"urn:openid:params:grant-type:ciba"}, "auth_req_id": {"ciba-pad"}}))
-		rec, err := f.store.CIBARequests().FindByAuthReqID(context.Background(), "ciba-pad")
-		if err != nil || rec.Status == store.CIBARequestStatusConsumed {
-			t.Errorf("record = %+v, %v, want one not consumed", rec, err)
-		}
-	})
-	t.Run("device code", func(t *testing.T) {
-		t.Parallel()
-		f := newDeviceCodeFixture(t)
-		seedSubject(t, f.store, "user-1 ")
-		f.seedDeviceCode(t, &store.DeviceCode{ID: "dc-pad", UserCode: "PADD-PADD", Scope: []string{"openid"}})
-		if err := f.store.DeviceCodes().Approve(context.Background(), "dc-pad", "user-1 ", f.clock.now); err != nil {
-			t.Fatalf("Approve: %v", err)
-		}
-		refused(t, f.post(t, url.Values{"grant_type": {devCodeGrantURN}, "device_code": {"dc-pad"}}))
-	})
+	for name, subject := range map[string]string{"outer space": "user-1 ", "NUL": "user\x00-1", "invalid UTF-8": "user\xff-1"} {
+		t.Run("CIBA, "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newCIBAFixture(t)
+			seedSubject(t, f.store, subject)
+			f.seedCIBARequest(t, &store.CIBARequest{ID: "ciba-pad", Scope: []string{"openid"}})
+			if err := f.store.CIBARequests().Approve(context.Background(), "ciba-pad", subject, "", f.clock.now); err != nil {
+				t.Fatalf("Approve: %v", err)
+			}
+			refused(t, f.post(t, url.Values{"grant_type": {"urn:openid:params:grant-type:ciba"}, "auth_req_id": {"ciba-pad"}}))
+			rec, err := f.store.CIBARequests().FindByAuthReqID(context.Background(), "ciba-pad")
+			if err != nil || rec.Status == store.CIBARequestStatusConsumed {
+				t.Errorf("record = %+v, %v, want one not consumed", rec, err)
+			}
+		})
+		t.Run("device code, "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newDeviceCodeFixture(t)
+			seedSubject(t, f.store, subject)
+			f.seedDeviceCode(t, &store.DeviceCode{ID: "dc-pad", UserCode: "PADD-PADD", Scope: []string{"openid"}})
+			if err := f.store.DeviceCodes().Approve(context.Background(), "dc-pad", subject, f.clock.now); err != nil {
+				t.Fatalf("Approve: %v", err)
+			}
+			refused(t, f.post(t, url.Values{"grant_type": {devCodeGrantURN}, "device_code": {"dc-pad"}}))
+		})
+	}
 }
 
 // TestCustomGrant_UnusableSubject pins the wire answer to a handler that

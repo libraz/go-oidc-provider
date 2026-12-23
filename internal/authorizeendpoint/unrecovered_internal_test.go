@@ -15,7 +15,7 @@ func TestUnrecovered(t *testing.T) {
 	t.Parallel()
 
 	fault := fmt.Errorf("find: %w", context.DeadlineExceeded)
-	for _, refusal := range []error{errRequestURISpent, errGrantNotOwned, errGrantDetailsTooLarge} {
+	for _, refusal := range []error{errRequestURISpent, errGrantNotOwned, errGrantDetailsTooLarge, errGrantClaimsTooLarge} {
 		for name, cause := range map[string]error{
 			"alone":         refusal,
 			"with conflict": errors.Join(refusal, store.ErrConflict),

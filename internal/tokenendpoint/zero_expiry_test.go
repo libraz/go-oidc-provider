@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,3 +56,39 @@ func TestPolledGrant_ZeroExpiryIsExpired(t *testing.T) {
 		assertExpired(t, f.post(t, url.Values{"grant_type": {"urn:openid:params:grant-type:ciba"}, "auth_req_id": {authReqID}}))
 	})
 }
+
+// TestAuthorizationCode_ZeroExpiryIsExpired is the same for a code.
+func TestAuthorizationCode_ZeroExpiryIsExpired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	client, secret := f.confidentialClientFixture(t)
+	for name, expiresAt := range map[string]time.Time{"no expiry": {}, "control": f.clock.now.Add(time.Minute)} {
+		code := strings.ReplaceAll(name, " ", "-")
+		f.seedUser(t, "user-zero-expiry")
+		if err := f.prov.Store.AuthorizationCodes().Save(t.Context(), &store.AuthorizationCode{
+			ID: code, ClientID: client.ID, Subject: "user-zero-expiry", RedirectURI: client.RedirectURIs[0],
+			Scope: []string{"openid"}, CodeChallenge: zeroExpiryChallenge, CodeChallengeMethod: "S256",
+			CreatedAt: f.clock.now, ExpiresAt: expiresAt,
+		}); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		resp := f.post(t, url.Values{
+			"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {client.RedirectURIs[0]},
+			"code_verifier": {zeroExpiryVerifier},
+		}, client.ID, secret)
+		body := decodeJSON(t, resp)
+		_ = resp.Body.Close()
+		if expiresAt.IsZero() && (resp.StatusCode != http.StatusBadRequest || body["error"] != "invalid_grant") {
+			t.Errorf("no expiry: %d %v, want 400 invalid_grant", resp.StatusCode, body)
+		}
+		if !expiresAt.IsZero() && resp.StatusCode != http.StatusOK {
+			t.Errorf("control: %d %v, want 200", resp.StatusCode, body)
+		}
+	}
+}
+
+// The example pair of RFC 7636 appendix B.
+const (
+	zeroExpiryVerifier  = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	zeroExpiryChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+)

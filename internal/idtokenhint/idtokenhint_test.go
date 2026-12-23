@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -581,5 +582,23 @@ func TestVerify_AcceptsAbsentTypHeader(t *testing.T) {
 	}
 	if claims.Subject != hintSubject {
 		t.Fatalf("sub=%q want %q", claims.Subject, hintSubject)
+	}
+}
+
+// TestVerify_AcceptsEverySpellingOfTheHeaderAndDates covers what RFC 7515
+// §4.1.9 and the NumericDate of RFC 7519 §2 allow and this OP does not write.
+func TestVerify_AcceptsEverySpellingOfTheHeaderAndDates(t *testing.T) {
+	t.Parallel()
+	set, entry := hintKeys(t)
+	iat := hintNow().Unix()
+	for _, typ := range []string{"JWT", "application/JWT"} {
+		for _, fraction := range []string{"", ".5"} {
+			payload := fmt.Appendf(nil, `{"iss":%q,"sub":%q,"aud":%q,"iat":%d%s,"exp":%d%s}`,
+				hintIssuer, hintSubject, hintClientID, iat, fraction, iat+600, fraction)
+			raw := signRawPayloadTyped(t, entry, hintKID, typ, payload)
+			if _, err := idtokenhint.Verify(context.Background(), set, hintIssuer, raw); err != nil {
+				t.Errorf("typ %s, dates with %q: %v", typ, fraction, err)
+			}
+		}
 	}
 }

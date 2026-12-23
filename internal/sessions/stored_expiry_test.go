@@ -151,6 +151,8 @@ func TestManager_JudgesStoredSessionItself(t *testing.T) {
 		{"at the instant", now, "", true},
 		{"future", now.Add(time.Second), "", false},
 		{"subject with outer space", now.Add(time.Second), " ", true},
+		{"subject with a NUL", now.Add(time.Second), "\x00", true},
+		{"subject that is not UTF-8", now.Add(time.Second), "\xff", true},
 	} {
 		for _, path := range paths {
 			t.Run(stored.name+"/"+path.name, func(t *testing.T) {

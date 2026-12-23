@@ -16,6 +16,7 @@ package scenarios_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -1334,9 +1335,14 @@ func TestScenario_JBG_022_ProfileBoundsAssertionAlg(t *testing.T) {
 		t.Fatalf("rsa.GenerateKey: %v", err)
 	}
 	ecKey := newPKJWTKeypair(t, "jbg-ec")
+	edPublic, edKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("ed25519.GenerateKey: %v", err)
+	}
 	keys, err := json.Marshal(josev4.JSONWebKeySet{Keys: []josev4.JSONWebKey{
 		{Key: &rsaKey.PublicKey, KeyID: "jbg-rsa", Use: "sig"},
 		{Key: ecKey.priv.Public(), KeyID: ecKey.kid, Use: "sig"},
+		{Key: edPublic, KeyID: "jbg-ed", Use: "sig"},
 	}})
 	if err != nil {
 		t.Fatalf("marshal issuer JWKS: %v", err)
@@ -1346,6 +1352,9 @@ func TestScenario_JBG_022_ProfileBoundsAssertionAlg(t *testing.T) {
 		key := josev4.JSONWebKey{Key: rsaKey, KeyID: "jbg-rsa"}
 		if alg == josev4.ES256 {
 			key = josev4.JSONWebKey{Key: ecKey.priv, KeyID: ecKey.kid}
+		}
+		if alg == josev4.EdDSA {
+			key = josev4.JSONWebKey{Key: edKey, KeyID: "jbg-ed"}
 		}
 		signer, err := josev4.NewSigner(josev4.SigningKey{Algorithm: alg, Key: key},
 			(&josev4.SignerOptions{}).WithType(josev4.ContentType(typ)))
@@ -1367,7 +1376,7 @@ func TestScenario_JBG_022_ProfileBoundsAssertionAlg(t *testing.T) {
 		return out
 	}
 	for _, prof := range []profile.Profile{0, profile.FAPI2Baseline} {
-		for _, alg := range []josev4.SignatureAlgorithm{josev4.RS256, josev4.PS256, josev4.ES256} {
+		for _, alg := range []josev4.SignatureAlgorithm{josev4.RS256, josev4.PS256, josev4.ES256, josev4.EdDSA} {
 			name := "no profile"
 			if prof != 0 {
 				name = prof.String()
