@@ -96,3 +96,10 @@ func parseMaxAge(cc string) (time.Duration, bool) {
 func SigningUsable(use string) bool {
 	return use == "" || use == "sig"
 }
+
+// AlgUsable reports whether a JWK whose "alg" member is keyAlg may verify a
+// signature declaring headerAlg. The member is optional (RFC 7517 §4.4); when
+// present it binds the key to that one algorithm (RFC 8725 §3.1).
+func AlgUsable(keyAlg, headerAlg string) bool {
+	return keyAlg == "" || keyAlg == headerAlg
+}

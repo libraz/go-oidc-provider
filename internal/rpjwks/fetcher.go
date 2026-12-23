@@ -512,8 +512,8 @@ func SameKeySet(a, b *josev4.JSONWebKeySet) bool {
 //   - Trials are capped at [jose.MaxKidlessTrialKeys] whether or not a kid is
 //     named, since nothing enforces kid uniqueness in a keyset.
 //
-// A key whose "use" is not a signature purpose, or whose shape fails
-// [jose.AssertAlgKeyShape] for the declared alg, is skipped without counting
+// A key whose "use" is not a signature purpose, whose own "alg" names another
+// algorithm, or whose shape fails [jose.AssertAlgKeyShape] for the declared alg, is skipped without counting
 // against the cap, so a peer's key is held to the same floor as the OP's own.
 func VerifySignature(jws *josev4.JSONWebSignature, keys *josev4.JSONWebKeySet) ([]byte, error) {
 	if len(jws.Signatures) == 0 {
@@ -531,7 +531,7 @@ func VerifySignature(jws *josev4.JSONWebSignature, keys *josev4.JSONWebKeySet) (
 	}
 	trials := 0
 	for i := range candidates {
-		if !SigningUsable(candidates[i].Use) {
+		if !SigningUsable(candidates[i].Use) || !AlgUsable(candidates[i].Algorithm, alg) {
 			continue
 		}
 		if jose.AssertAlgKeyShape(alg, candidates[i].Key) != nil {
