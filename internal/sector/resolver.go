@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -215,6 +216,7 @@ type Resolver struct {
 	cfg    resolverConfig
 	cache  *remotecache.Cache[*cacheEntry]
 	client *securefetch.Client
+	loads  remotecache.LoadGate
 }
 
 // New returns a [Resolver] configured by the supplied options. The
@@ -255,10 +257,11 @@ func New(opts ...Option) *Resolver {
 			NegativeTTL: cfg.negativeTTL,
 			MaxEntries:  cfg.cacheMaxEntries,
 			ShouldCacheError: func(err error) bool {
-				return !errors.Is(err, ErrSectorContentChanged)
+				return !errors.Is(err, ErrSectorContentChanged) && !errors.Is(err, remotecache.ErrOverloaded)
 			},
 		}),
 		client: securefetch.NewClient(policy),
+		loads:  remotecache.SharedLoadGate(remotecache.DefaultMaxInflight),
 	}
 }
 
@@ -278,31 +281,59 @@ func New(opts ...Option) *Resolver {
 // Returned errors wrap [ErrSectorFetch]; specific failure modes are
 // reachable via [errors.Is] against the package sentinels.
 func (r *Resolver) Resolve(ctx context.Context, sectorIdentifierURI string, registeredRedirectURIs []string) (string, error) {
-	host, err := r.assertSafeURL(ctx, sectorIdentifierURI)
+	host, err := sectorHost(sectorIdentifierURI)
 	if err != nil {
 		return "", err
 	}
 	registered := canonicaliseURIs(registeredRedirectURIs)
 	entry, err := r.cache.Load(ctx, sectorIdentifierURI, func(ctx context.Context, stale *cacheEntry, hasStale bool) (*cacheEntry, error) {
-		uris, hash, fetchErr := r.doFetch(ctx, sectorIdentifierURI)
+		entry, fetchErr := r.doFetch(ctx, sectorIdentifierURI)
 		if fetchErr != nil {
 			return nil, fetchErr
 		}
-		if hasStale && stale.hash != hash {
+		if hasStale && stale.hash != entry.hash {
 			// The expired entry was already physically removed by the bounded
 			// cache. Do not negative-cache this signal: the next Resolve must
 			// be able to accept a legitimate stable rotation immediately.
 			return nil, fmt.Errorf("%w: %w", ErrSectorFetch, ErrSectorContentChanged)
 		}
-		return &cacheEntry{uris: uris, hash: hash}, nil
+		return entry, nil
 	})
 	if err != nil {
 		return "", err
+	}
+	if verifySubset(entry.uris, registered) != nil {
+		// The RP may have listed the URI after the document was cached.
+		if entry, err = r.refresh(ctx, sectorIdentifierURI, entry); err != nil {
+			return "", err
+		}
 	}
 	if err := verifySubset(entry.uris, registered); err != nil {
 		return "", err
 	}
 	return host, nil
+}
+
+// refresh re-reads a cached document that did not cover a registration, at
+// most once per negative-cache interval so a registrant naming unlisted
+// URIs cannot make the OP fetch on every request. Within the interval it
+// returns cached unchanged.
+func (r *Resolver) refresh(ctx context.Context, sectorIdentifierURI string, cached *cacheEntry) (*cacheEntry, error) {
+	if r.cfg.clock.Now().UnixNano() < cached.refreshAfter.Load() {
+		return cached, nil
+	}
+	return r.cache.RefreshTTL(ctx, sectorIdentifierURI, func(ctx context.Context, _ *cacheEntry, _ bool) (*cacheEntry, time.Duration, error) {
+		entry, err := r.doFetch(ctx, sectorIdentifierURI)
+		if err != nil {
+			cached.refreshAfter.Store(r.nextRefresh())
+			return nil, 0, err
+		}
+		return entry, 0, nil
+	})
+}
+
+func (r *Resolver) nextRefresh() int64 {
+	return r.cfg.clock.Now().Add(r.cfg.negativeTTL).UnixNano()
 }
 
 // doFetch performs the HTTP round trip and JSON parse. The function
@@ -312,51 +343,42 @@ func (r *Resolver) Resolve(ctx context.Context, sectorIdentifierURI string, regi
 //
 // Status, Content-Type, body cap, and SSRF gates are applied by the
 // shared [*securefetch.Client]; this function only adds the JSON
-// parse and the canonicalisation / hashing of the resulting URI list.
-func (r *Resolver) doFetch(ctx context.Context, sectorIdentifierURI string) ([]string, string, error) {
+// parse and the canonicalisation / hashing of the resulting URI list. It
+// runs, DNS lookups included, under the process-wide URL-load gate.
+func (r *Resolver) doFetch(ctx context.Context, sectorIdentifierURI string) (*cacheEntry, error) {
+	release, err := r.loads.Acquire(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSectorFetch, err)
+	}
+	defer release()
 	req, err := r.client.NewRequest(ctx, http.MethodGet, sectorIdentifierURI, nil)
 	if err != nil {
-		return nil, "", classifyFetchError(err)
+		return nil, classifyFetchError(err)
 	}
 	req.Header.Set("Accept", jsonContentType)
 	body, _, err := r.client.Do(req) //nolint:bodyclose // securefetch.Do drains and closes the body internally.
 	if err != nil {
-		return nil, "", classifyFetchError(err)
+		return nil, classifyFetchError(err)
 	}
 	uris, err := parseSectorDocument(body)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	canon := canonicaliseURIs(uris)
-	return canon, hashURIs(canon), nil
+	entry := &cacheEntry{uris: canon, hash: hashURIs(canon)}
+	entry.refreshAfter.Store(r.nextRefresh())
+	return entry, nil
 }
 
-// assertSafeURL is the SSRF gate. It runs before any network I/O so
-// an attacker-controlled sector_identifier_uri cannot exhaust DNS or
-// TCP resources just to be rejected on the response. The function
-// returns the canonical sector host (lower-cased) on success so the
-// caller does not have to re-parse the URL.
-//
-// The actual deny-list lives in [netsec.AssertSafeURL]; this
-// wrapper translates the package-level error into the sector
-// taxonomy ([ErrSectorPrivateAddress] / [ErrSectorFetch]) so callers
-// can branch with [errors.Is] against the existing sentinels.
-//
-// The dial-time check installed by [netsec.NewHTTPClient] re-runs the
-// same deny-list against the kernel-resolved address, so a TOCTOU
-// rebinding between this gate and [http.Client.Do] cannot escape.
-// Cloud-metadata IPs (169.254.169.254 et al) remain rejected even
-// when [Option.AllowPrivateNetwork] is set.
-func (r *Resolver) assertSafeURL(ctx context.Context, raw string) (string, error) {
+// sectorHost returns the lower-cased host of the sector URI. The address
+// itself is checked by the fetch, at request-build time and again at dial
+// time.
+func sectorHost(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", fmt.Errorf("%w: parse url: %w", ErrSectorFetch, err)
 	}
-	host := u.Hostname()
-	if err := r.client.AssertSafeURLParsed(ctx, u); err != nil {
-		return "", classifyNetsecError(err)
-	}
-	return strings.ToLower(host), nil
+	return strings.ToLower(u.Hostname()), nil
 }
 
 // classifyNetsecError maps a [netsec] sentinel onto the sector-package
@@ -475,4 +497,7 @@ func verifySubset(upstream, registered []string) error {
 type cacheEntry struct {
 	uris []string
 	hash string
+	// refreshAfter is the Unix nanosecond before which a registration the
+	// document does not cover fails without another fetch.
+	refreshAfter atomic.Int64
 }
