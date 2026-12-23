@@ -154,13 +154,14 @@ func TestValidatePolicy_URIMemberSyntax(t *testing.T) {
 	}
 }
 
-// TestParseClientMetadata_RefusesInvalidUTF8 keeps a value from being stored
+// TestParseClientMetadata_RefusesNonUnicode keeps a value from being stored
 // with a replacement character the client never sent.
-func TestParseClientMetadata_RefusesInvalidUTF8(t *testing.T) {
+func TestParseClientMetadata_RefusesNonUnicode(t *testing.T) {
 	t.Parallel()
 
 	for _, body := range []string{
 		"{\"client_name\":\"a\xff\"}", "{\"redirect_uris\":[\"https://rp.example/\xc3\"]}", "{\"x\xff\":1}",
+		`{"client_name":"a\ud800"}`, `{"redirect_uris":["https://rp.example/\udc00"]}`,
 	} {
 		if _, _, err := parseClientMetadataWithExtras(strings.NewReader(body)); err == nil {
 			t.Errorf("%q accepted", body)

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
@@ -436,6 +437,9 @@ func refuseRedirect(*http.Request, []*http.Request) error {
 func parseSectorDocument(body []byte) ([]string, error) {
 	if len(body) == 0 {
 		return nil, fmt.Errorf("%w: %w (empty body)", ErrSectorFetch, ErrSectorMalformed)
+	}
+	if !jsontext.IsUnicode(body) {
+		return nil, fmt.Errorf("%w: %w (a string is not Unicode)", ErrSectorFetch, ErrSectorMalformed)
 	}
 	var uris []string
 	dec := json.NewDecoder(bytes.NewReader(body))
