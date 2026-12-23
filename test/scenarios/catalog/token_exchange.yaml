@@ -273,11 +273,9 @@ rows:
       subject_token (or actor_token) lookup MUST surface on the
       dedicated token_exchange.subject_token_registry_error audit
       event at warn level, NOT on token_exchange.subject_token_invalid.
-      The wire response MUST stay collapsed to invalid_grant — the
-      wire shape never differentiates revocation from a transient
-      registry outage — but operators get a separate observation
-      channel so a quiet outage is distinguishable from an actual
-      revocation.
+      The answer MUST be 500 server_error, never invalid_grant: the
+      token was not judged, and invalid_grant would make the client
+      discard a token that may be good.
     status: active
   - id: TX-027
     severity: P2

@@ -14,16 +14,12 @@ import (
 type wireError struct {
 	code        string
 	description string
-	// cause is what failed inside the OP, also behind a client-class code;
-	// it never reaches the wire.
+	// cause is what failed inside the OP; it never reaches the wire.
 	cause error
 }
 
-// Unwrap exposes the cause.
+// Unwrap exposes the cause of a server_error.
 func (e *wireError) Unwrap() error { return e.cause }
-
-// InternalFault returns what failed inside the OP, or nil for a refusal.
-func (e *wireError) InternalFault() error { return e.cause }
 
 // Error implements the error interface in the canonical
 // "<code>: <description>" shape op.Error.Error uses.

@@ -2,9 +2,9 @@
 // access-token registry during subject_token / actor_token lookup
 // MUST surface on a dedicated audit event so SOC tooling can
 // distinguish a transient outage (registry timeout, secondary
-// failover) from an actual revocation. The wire response stays
-// invalid_grant either way — the wire shape MUST stay collapsed —
-// but the audit channel MUST split.
+// failover) from an actual revocation. The wire response is a
+// server_error: the token was not judged, so the client must not be
+// told to discard it.
 //
 //nolint:testpackage // exercises unexported helpers
 package tokenexchange
@@ -113,8 +113,7 @@ func (e *recordingEmitter) Emit(_ context.Context, ev audit.Event) {
 // TestHandle_RegistryFault_EmitsRegistryErrorAudit pins the same
 // invariant end-to-end through the handler:
 //
-//   - the wire response is invalid_grant (the existing wire shape
-//     MUST stay collapsed regardless of the audit split);
+//   - the wire response is server_error;
 //   - the audit stream carries token_exchange.subject_token_registry_error
 //     and NOT token_exchange.subject_token_invalid;
 //   - the dedicated event is emitted at warn level (a healthy
@@ -141,7 +140,7 @@ func TestHandle_RegistryFault_EmitsRegistryErrorAudit(t *testing.T) {
 
 	h := &Handler{
 		policy: func(_ context.Context, _ RequestView) (*Decision, error) {
-			// The registry-fault path returns invalid_grant before
+			// The registry-fault path returns server_error before
 			// the policy runs; reaching this stub means the gate
 			// regressed and the test should fail loudly rather than
 			// silently emit (nil, nil).
@@ -186,17 +185,17 @@ func TestHandle_RegistryFault_EmitsRegistryErrorAudit(t *testing.T) {
 
 	_, herr := h.Handle(context.Background(), req)
 	if herr == nil {
-		t.Fatalf("Handle returned nil error; expected invalid_grant")
+		t.Fatalf("Handle returned nil error; expected server_error")
 	}
-	// (a) wire shape: invalid_grant. The handler's invalidGrant helper
+	// (a) wire shape: server_error. The handler's serverError helper
 	// returns an oauthCoded error; pull the code out via the same
 	// interface.
 	var coded oauthCoded
 	if !errors.As(herr, &coded) {
 		t.Fatalf("err %v does not satisfy oauthCoded", herr)
 	}
-	if got := coded.OAuthCode(); got != "invalid_grant" {
-		t.Errorf("OAuthCode=%q, want invalid_grant", got)
+	if got := coded.OAuthCode(); got != "server_error" {
+		t.Errorf("OAuthCode=%q, want server_error", got)
 	}
 
 	// (b) audit channel: a single token_exchange.subject_token_registry_error

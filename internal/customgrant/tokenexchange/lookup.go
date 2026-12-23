@@ -42,6 +42,10 @@ var errExternalIssuer = errors.New("tokenexchange: token issued by an external i
 // invalid_grant.
 var errTokenInvalid = errors.New("tokenexchange: token failed verification")
 
+// errTokenNotJudged signals a failure inside the OP that left open whether
+// the token is good.
+var errTokenNotJudged = errors.New("tokenexchange: token could not be judged")
+
 var errIDTokenExpired = errors.New("tokenexchange: id_token expired")
 
 // lookupToken resolves a subject_token or actor_token presented as
@@ -106,7 +110,7 @@ func (h *Handler) lookupJWT(ctx context.Context, raw, urn string) (lookupResult,
 		RevocationStrategy: h.revocationStrategy,
 		OnStoreFault:       func(err error) { fault = err },
 	}, claims); !ok {
-		return lookupResult{reason: reasonRegistryError}, fmt.Errorf("%w: registry lookup failed: %w", errTokenInvalid, fault)
+		return lookupResult{reason: reasonRegistryError}, fmt.Errorf("%w: registry lookup failed: %w", errTokenNotJudged, fault)
 	} else if revoked {
 		return lookupResult{reason: "revoked"}, errTokenInvalid
 	}
@@ -254,7 +258,7 @@ func (h *Handler) idTokenGrant(ctx context.Context, subject, clientID string) (*
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, "grant_not_found", errTokenInvalid
 		}
-		return nil, reasonStoreError, fmt.Errorf("%w: grant store: %w", errTokenInvalid, err)
+		return nil, reasonStoreError, fmt.Errorf("%w: grant store: %w", errTokenNotJudged, err)
 	}
 	if grant == nil {
 		return nil, "grant_not_found", errTokenInvalid
@@ -279,6 +283,9 @@ func (h *Handler) lookupOpaqueAccessToken(ctx context.Context, raw string) (look
 		SubjectProjector: h.subjectProjector,
 		Grants:           h.grants,
 	}, raw, h.now())
+	if tokens.OpaqueAccessTokenFault(err) {
+		return lookupResult{reason: classifyOpaqueErr(err)}, fmt.Errorf("%w: %w", errTokenNotJudged, err)
+	}
 	if err != nil {
 		return lookupResult{reason: classifyOpaqueErr(err)}, fmt.Errorf("%w: %w", errTokenInvalid, err)
 	}

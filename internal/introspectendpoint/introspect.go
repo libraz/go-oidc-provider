@@ -321,10 +321,11 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 		Grants:           deps.Grants,
 	}, token, deps.now().UTC())
 	if err != nil {
-		if errors.Is(err, tokens.ErrOpaqueAccessTokenSubject) {
+		switch {
+		case !tokens.OpaqueAccessTokenFault(err):
+		case errors.Is(err, tokens.ErrOpaqueAccessTokenSubject):
 			holdLookupFault(deps, auditevent.StageSubjectProject, authenticatedClientID, err)
-		}
-		if errors.Is(err, tokens.ErrOpaqueAccessTokenLookup) {
+		default:
 			// RFC 7662 §2.2 constrains the wire, so the resource server
 			// must not be able to tell a fault from a miss. It says
 			// nothing about the audit stream, and an operator who cannot

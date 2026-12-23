@@ -161,8 +161,8 @@ func TestServerErrorEvent_Registration(t *testing.T) {
 }
 
 // TestServerErrorEvent_TokenExchangeRegistry fails the lookup behind a
-// subject_token. The client sees the refusal any unusable token gets, and the
-// outage is reported all the same.
+// subject_token. The token was not judged, so the client is not told that it
+// is unusable.
 func TestServerErrorEvent_TokenExchangeRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -184,7 +184,7 @@ func TestServerErrorEvent_TokenExchangeRegistry(t *testing.T) {
 			f.faults.arm(tc.call, errors.New(storeFaultText))
 			resp := f.post(t, "/token", form, nil)
 			defer resp.Body.Close()
-			requireWire(t, resp, http.StatusBadRequest, `{"error":"invalid_grant","error_description":"token failed verification"}`)
+			requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", "custom_grant", f.client.ID, true)
 			requireOwnEvent(t, f.events, audit.TokenExchangeSubjectTokenRegistryError, "")
 		})

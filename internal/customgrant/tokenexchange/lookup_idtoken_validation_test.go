@@ -299,9 +299,8 @@ func (faultyGrantStore) FindBySubjectClient(context.Context, string, string) (*s
 }
 
 // TestLookupIDToken_GrantGatesTheExchange pins the three ways the
-// consent lookup can refuse an id_token subject_token. All three MUST
-// yield errTokenInvalid so the handler collapses them to invalid_grant
-// on the wire; only the audit reason distinguishes them.
+// consent lookup can refuse an id_token subject_token. A store that does
+// not answer leaves the token unjudged; the other two refuse it.
 //
 // The withdrawn-consent row is the security-relevant one: an id_token
 // stays cryptographically valid until its own exp, so nothing else in
@@ -332,21 +331,25 @@ func TestLookupIDToken_GrantGatesTheExchange(t *testing.T) {
 	tests := []struct {
 		name       string
 		grants     store.GrantStore
+		wantErr    error
 		wantReason string
 	}{
 		{
 			name:       "consent withdrawn",
 			grants:     staticGrantStore{},
+			wantErr:    errTokenInvalid,
 			wantReason: "grant_not_found",
 		},
 		{
 			name:       "consent store unreachable",
 			grants:     faultyGrantStore{},
+			wantErr:    errTokenNotJudged,
 			wantReason: "store_error",
 		},
 		{
 			name:       "no consent store configured",
 			grants:     nil,
+			wantErr:    errTokenInvalid,
 			wantReason: "no_grant_store",
 		},
 	}
@@ -361,8 +364,8 @@ func TestLookupIDToken_GrantGatesTheExchange(t *testing.T) {
 				grants: tc.grants,
 			}
 			result, lookupErr := h.lookupIDToken(t.Context(), raw)
-			if !errors.Is(lookupErr, errTokenInvalid) {
-				t.Fatalf("lookupIDToken err=%v want errTokenInvalid", lookupErr)
+			if !errors.Is(lookupErr, tc.wantErr) {
+				t.Fatalf("lookupIDToken err=%v want %v", lookupErr, tc.wantErr)
 			}
 			if result.reason != tc.wantReason {
 				t.Errorf("reason=%q want %q", result.reason, tc.wantReason)

@@ -10,7 +10,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -606,59 +605,37 @@ func (h *Handler) assembleResponse(req customgrant.Request, subjectView TokenVie
 	return resp
 }
 
-// translateLookupErr maps an errExternalIssuer / errTokenInvalid
-// onto the right audit event and a wire error. Both classes surface
-// as invalid_grant on the wire — the wire shape MUST stay collapsed
-// so an attacker cannot probe for a known token via the audit channel —
-// but a transient registry / opaque-store fault is emitted on a
-// dedicated audit event so SOC tooling can distinguish it from an
-// actual revocation. The wire response is invalid_grant in both cases.
+// translateLookupErr maps a [Handler.lookupToken] error onto its audit event
+// and wire error. A token that was judged and refused is invalid_grant,
+// whatever the reason. One the OP could not judge is a server_error: the
+// client may hold a good token and must not discard it.
 func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, err error, result lookupResult, isSubject bool) error {
+	role := "subject_token"
+	if !isSubject {
+		role = "actor_token"
+	}
+	extras := map[string]any{"reason": result.reason, "is_subject": isSubject}
 	switch {
 	case errors.Is(err, errExternalIssuer):
 		event := auditSubjectTokenExternal
-		msg := "token-exchange rejected: subject_token issued by external issuer"
 		if !isSubject {
 			event = auditActorTokenExternal
-			msg = "token-exchange rejected: actor_token issued by external issuer"
 		}
-		h.emit(ctx, event, audit.LevelInfo, msg,
+		h.emit(ctx, event, audit.LevelInfo, "token-exchange rejected: "+role+" issued by external issuer",
 			customgrant.ClientIDOf(client), "",
 			map[string]any{"detected_issuer": result.reason})
 		return invalidGrant("token issuer not recognised")
+	case errors.Is(err, errTokenNotJudged):
+		h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
+			"token-exchange rejected: "+role+" could not be judged",
+			customgrant.ClientIDOf(client), "", extras)
+		return serverError(err)
 	case errors.Is(err, errTokenInvalid):
-		role := "subject_token"
-		if !isSubject {
-			role = "actor_token"
-		}
-		extras := map[string]any{"reason": result.reason, "is_subject": isSubject}
-		if isRegistryFaultReason(result.reason) {
-			h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
-				"token-exchange rejected: "+role+" registry observation failed",
-				customgrant.ClientIDOf(client), "", extras)
-			return &wireError{code: endpointsupport.ErrInvalidGrant, description: "token failed verification", cause: err}
-		}
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: "+role+" failed verification",
 			customgrant.ClientIDOf(client), "", extras)
-		return invalidGrant("token failed verification")
-	default:
-		return invalidGrant("token failed verification")
 	}
-}
-
-// isRegistryFaultReason reports whether the lookup classifier produced
-// a reason that names a transient registry / opaque-store fault rather
-// than an actual revocation, expiry, or signature mismatch. The set
-// agrees with the reason strings lookup.go writes when the registry
-// or opaque substore returns a non-ErrNotFound error.
-func isRegistryFaultReason(reason string) bool {
-	switch reason {
-	case reasonRegistryError, reasonStoreError:
-		return true
-	default:
-		return false
-	}
+	return invalidGrant("token failed verification")
 }
 
 // translatePolicyErr handles the two policy-error paths: a typed op

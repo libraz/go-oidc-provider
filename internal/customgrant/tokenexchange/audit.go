@@ -53,8 +53,8 @@ func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg,
 }
 
 // Failure reasons the token lookup reports and the audit translation
-// consumes: the first two name a transient registry or store fault rather than
-// a defect in the presented token.
+// consumes: the first two name a registry or store fault rather than a defect
+// in the presented token.
 const (
 	reasonRegistryError   = "registry_error"
 	reasonStoreError      = "store_error"

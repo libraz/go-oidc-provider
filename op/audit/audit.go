@@ -386,8 +386,8 @@ const (
 	// fault in more detail (client_authn.failure, custom_grant.failed,
 	// session.destroy_failed). A 500 or 503 answer, or a server_error
 	// redirect, is the usual sign but not the only one: a refresh
-	// transaction that does not commit, or a subject_token that could not
-	// be looked up, is refused as invalid_grant and reported all the same.
+	// transaction that does not commit for a replayed token is refused as
+	// invalid_grant and reported all the same.
 	// So is an introspection answered inactive, or a revocation answered
 	// 200, for a token the store could not look up or revoke.
 	// Best-effort work beside the outcome, such as a notification or a
@@ -698,16 +698,13 @@ const (
 	TokenExchangeSelfExchange          = Event(auditevent.AuditTokenExchangeSelfExchange)
 
 	// TokenExchangeSubjectTokenRegistryError fires when the in-tree
-	// RFC 8693 handler observed a non-NotFound fault from the access-
-	// token registry while looking up subject_token (or actor_token).
-	// The wire response is unchanged — the request still collapses to
-	// invalid_grant per RFC 6749 §5.2 — but SOC tooling needs a separate
-	// observation channel so a transient registry outage (DB blip,
-	// network partition, secondary failover) is visible as something
-	// other than an ordinary revocation. Warn-level: a healthy
-	// deployment should never emit this event. Extras carry: reason
-	// ("registry_error"), is_subject (true when the failed lookup was
-	// for subject_token, false for actor_token).
+	// RFC 8693 handler could not judge a subject_token (or actor_token)
+	// because a store or the subject projection failed. The request is
+	// answered server_error and also raises [EndpointServerError]; this
+	// event names the token it happened to. Warn-level: a healthy
+	// deployment should never emit it. Extras carry: reason
+	// ("registry_error", "store_error" or "subject_projection"),
+	// is_subject (true for subject_token, false for actor_token).
 	TokenExchangeSubjectTokenRegistryError = Event(auditevent.AuditTokenExchangeSubjectTokenRegistryError)
 
 	// TokenExchangeIDJAGIssued fires when the token-exchange handler

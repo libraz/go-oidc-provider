@@ -38,6 +38,12 @@ var (
 	ErrOpaqueAccessTokenLookup = errors.New("tokens: opaque access token lookup failed")
 )
 
+// OpaqueAccessTokenFault reports whether err of [ResolveOpaqueAccessToken] is
+// a failure inside the OP, which says nothing about the presented token.
+func OpaqueAccessTokenFault(err error) bool {
+	return errors.Is(err, ErrOpaqueAccessTokenLookup) || errors.Is(err, ErrOpaqueAccessTokenSubject)
+}
+
 // OpaqueAccessTokenLookup bundles the substores [ResolveOpaqueAccessToken]
 // consults.
 type OpaqueAccessTokenLookup struct {

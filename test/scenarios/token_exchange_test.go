@@ -1181,21 +1181,19 @@ func TestScenario_TX_025_IDTokenCnfMirrorsAccessTokenBinding(t *testing.T) {
 // fault is registered in the audit.Event catalogue and is byte-
 // distinct from the ordinary token_exchange.subject_token_invalid
 // event so SOC tooling can branch on it. The deep behavioural pin —
-// drive the registry-fault path end-to-end and assert the wire shape
-// stays collapsed to invalid_grant while the audit channel splits —
+// drive the registry-fault path end-to-end and assert that it is a
+// server_error with its own audit event, not a refusal of the token —
 // rides on the white-box test in
 // internal/customgrant/tokenexchange/lookup_registry_fault_test.go,
 // where the [store.AccessTokenRegistry] seam is reachable without
 // reconstructing the testkit's substore wiring around a wrapper.
 //
-// The wire shape MUST stay collapsed (invalid_grant in both cases) so
-// an attacker cannot distinguish a transient outage from an actual
-// revocation; the audit channel is the only place the split is
-// observable. This row pins both halves: the public constant exists
+// An outage says nothing about the token, so the client must not be told
+// that its token is unusable. This row pins both halves: the public constant exists
 // (so embedders can subscribe), and it is byte-distinct from the
 // generic event (so a SOC dashboard can route on the name).
 //
-// Spec: RFC 6749 §5.2 (collapsed wire taxonomy).
+// Spec: RFC 6749 §5.2 (invalid_grant is a verdict on the grant).
 func TestScenario_TX_026_RegistryFaultEmitsDedicatedAudit(t *testing.T) {
 	t.Parallel()
 	if audit.TokenExchangeSubjectTokenRegistryError == "" {

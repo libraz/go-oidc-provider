@@ -15,22 +15,23 @@ func TestTranslateLookupErr_MessageNamesTheRejectedToken(t *testing.T) {
 	tests := []struct {
 		name      string
 		reason    string
+		err       error
 		isSubject bool
 		wantEvent string
 		wantToken string
 		banToken  string
 	}{
-		{"subject registry fault", reasonRegistryError, true, auditSubjectTokenRegistryError, "subject_token", "actor_token"},
-		{"actor registry fault", reasonRegistryError, false, auditSubjectTokenRegistryError, "actor_token", "subject_token"},
-		{"subject invalid", "expired", true, auditSubjectTokenInvalid, "subject_token", "actor_token"},
-		{"actor invalid", "expired", false, auditSubjectTokenInvalid, "actor_token", "subject_token"},
+		{"subject registry fault", reasonRegistryError, errTokenNotJudged, true, auditSubjectTokenRegistryError, "subject_token", "actor_token"},
+		{"actor registry fault", reasonRegistryError, errTokenNotJudged, false, auditSubjectTokenRegistryError, "actor_token", "subject_token"},
+		{"subject invalid", "expired", errTokenInvalid, true, auditSubjectTokenInvalid, "subject_token", "actor_token"},
+		{"actor invalid", "expired", errTokenInvalid, false, auditSubjectTokenInvalid, "actor_token", "subject_token"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			emitter := &recordingEmitter{}
 			h := &Handler{audit: emitter}
-			err := h.translateLookupErr(context.Background(), &store.Client{ID: "caller"}, errTokenInvalid,
+			err := h.translateLookupErr(context.Background(), &store.Client{ID: "caller"}, tc.err,
 				lookupResult{reason: tc.reason}, tc.isSubject)
 			if err == nil {
 				t.Fatal("translateLookupErr returned nil")
