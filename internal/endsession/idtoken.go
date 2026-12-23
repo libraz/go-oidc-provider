@@ -120,21 +120,18 @@ func verifyIDTokenHint(ctx context.Context, set *keys.Set, issuer, raw string, n
 			return hintClaims{}, errIDTokenStale
 		}
 	}
-	aud, err := idtokenhint.First(claims.Audience)
+	clientID, err := idtokenhint.First(claims.Audience)
 	if err != nil {
 		return hintClaims{}, errIDTokenMalformed
 	}
+	// azp, when present, names the party the token was issued to.
 	if claims.AZP != "" {
-		// OIDC Core 1.0 §2: when azp is present it identifies the
-		// party the token was issued for. Use it as the requesting
-		// client_id and verify it appears among the aud entries so a
-		// stolen multi-aud token cannot escape its azp binding.
-		if !idtokenhint.Contains(claims.Audience, claims.AZP) {
-			return hintClaims{}, errIDTokenAZP
-		}
-		return hintClaims{clientID: claims.AZP, subject: claims.Subject}, nil
+		clientID = claims.AZP
 	}
-	return hintClaims{clientID: aud, subject: claims.Subject}, nil
+	if !claims.IssuedTo(clientID) {
+		return hintClaims{}, errIDTokenAZP
+	}
+	return hintClaims{clientID: clientID, subject: claims.Subject}, nil
 }
 
 // translateVerifyError restates an [idtokenhint] sentinel in this

@@ -152,6 +152,13 @@ func idTokenType(typ any) bool {
 	return ok && jose.IsTypJWT(s)
 }
 
+// IssuedTo reports whether the hint was issued to clientID: aud contains it,
+// and azp, when present, names it (OIDC Core 1.0 §2). A token that lists
+// clientID among its audiences but was issued to another party is refused.
+func (c Claims) IssuedTo(clientID string) bool {
+	return Contains(c.Audience, clientID) && (c.AZP == "" || c.AZP == clientID)
+}
+
 // Contains reports whether the aud claim includes want. An empty want,
 // an absent claim, or a value that decodes as neither a string nor an
 // array of strings returns false, so an unparseable audience fails
