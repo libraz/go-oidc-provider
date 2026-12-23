@@ -17,8 +17,9 @@ import (
 func TestSQLite_ConcurrentMigrateOfAnEmptyDatabase(t *testing.T) {
 	t.Parallel()
 	for round := range 10 {
+		// Under the race detector a rival Migrate holds the write lock for many seconds.
 		dsn := "file:" + filepath.Join(t.TempDir(), fmt.Sprintf("m%d.db", round)) +
-			"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+			"?_pragma=busy_timeout(60000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 		var wg sync.WaitGroup
 		errs := make([]error, 4)
 		for i := range errs {

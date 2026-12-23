@@ -310,7 +310,8 @@ func TestMigrate_VersionTableHasGolangMigrateColumns(t *testing.T) {
 func TestMigrate_ConcurrentCallsAgree(t *testing.T) {
 	t.Parallel()
 
-	dsn := "file:" + t.TempDir() + "/oidc.db?_pragma=busy_timeout(5000)"
+	// Under the race detector a rival Migrate holds the write lock for many seconds.
+	dsn := "file:" + t.TempDir() + "/oidc.db?_pragma=busy_timeout(60000)"
 	stores := make([]*Store, 2)
 	dbs := make([]*databasesql.DB, 0, len(stores))
 	for i := range stores {
