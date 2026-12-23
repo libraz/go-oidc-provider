@@ -332,6 +332,9 @@ type Notice struct {
 type ClientDeletionSnapshot struct {
 	Client   *store.Client
 	Subjects []string
+	// NextCursor is the cursor of the subject page Subjects came from,
+	// non-empty when the client had more subjects than the page holds.
+	NextCursor string
 }
 
 // Notify resolves the audience client list for the supplied notice
@@ -356,7 +359,7 @@ func (c *Coordinator) Notify(ctx context.Context, notice Notice) (int, error) {
 		return 0, err
 	}
 	if page.NextCursor != "" {
-		c.emitOverflow(ctx, notice, page.NextCursor)
+		c.emitOverflow(ctx, notice, "", page.NextCursor)
 	}
 	targets, resolutionErr := c.resolveTargets(ctx, page.ClientIDs, notice)
 	if len(targets) == 0 {
@@ -387,6 +390,7 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 	if snapshot.Client.BackchannelLogoutURI == "" || snapshot.Client.BackchannelLogoutSessionRequired {
 		return 0, nil
 	}
+	overflow := snapshot.NextCursor != ""
 	seen := make(map[string]struct{}, min(len(snapshot.Subjects), c.maxTargets))
 	targets := make([]Target, 0, min(len(snapshot.Subjects), c.maxTargets))
 	for _, rawSubject := range snapshot.Subjects {
@@ -397,6 +401,7 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 			continue
 		}
 		if len(targets) >= c.maxTargets {
+			overflow = true
 			break
 		}
 		seen[rawSubject] = struct{}{}
@@ -409,6 +414,9 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 			Subject:  subject,
 			URL:      snapshot.Client.BackchannelLogoutURI,
 		})
+	}
+	if overflow {
+		c.emitOverflow(ctx, Notice{}, snapshot.Client.ID, snapshot.NextCursor)
 	}
 	bounded, cancel := context.WithTimeout(ctx, c.fanOutBudget)
 	defer cancel()
@@ -563,12 +571,15 @@ func (c *Coordinator) emitFanOutFailure(ctx context.Context, notice Notice, caus
 	})
 }
 
-func (c *Coordinator) emitOverflow(ctx context.Context, notice Notice, nextCursor string) {
+// emitOverflow records that a fan-out dropped targets. clientID names the
+// deleted client whose subjects overflowed, "" for one subject's clients.
+func (c *Coordinator) emitOverflow(ctx context.Context, notice Notice, clientID, nextCursor string) {
 	c.emitEvent(ctx, audit.Event{
 		Name:      eventOverflow,
 		Level:     audit.LevelWarn,
 		Message:   "back-channel logout target limit exceeded",
 		ActorID:   notice.Subject,
+		ClientID:  clientID,
 		SessionID: notice.SessionID,
 		RequestID: notice.RequestID,
 		Extras: map[string]any{

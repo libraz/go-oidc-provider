@@ -463,6 +463,54 @@ func TestCoordinator_NotifyClientDeletedUsesPreDeleteSnapshot(t *testing.T) {
 	}
 }
 
+// TestCoordinator_NotifyClientDeletedAuditsOverflow covers both ways a
+// deleted client's subjects are dropped: by the target limit here, and by the
+// page the caller read.
+func TestCoordinator_NotifyClientDeletedAuditsOverflow(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		subjects []string
+		cursor   string
+		want     bool
+	}{
+		"more subjects than targets": {subjects: []string{"a", "b", "c"}, want: true},
+		"caller's page was cut":      {subjects: []string{"a"}, cursor: "a", want: true},
+		"duplicates of one subject":  {subjects: []string{"a", "a", ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, signing := mustKey(t)
+			st := inmem.New()
+			rec := &recordingEmitter{}
+			coord, err := backchannel.NewCoordinator(backchannel.Config{
+				Issuer: "https://op.example.com", Signing: signing, Clients: st.Clients(),
+				Grants:    st.Grants().(store.GrantClientLister),
+				Deliverer: backchannel.DelivererFunc(func(context.Context, backchannel.Target, string) error { return nil }),
+				Emitter:   rec, MaxTargets: 1,
+				Clock: fixedClock(time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)),
+			})
+			if err != nil {
+				t.Fatalf("NewCoordinator: %v", err)
+			}
+			n, err := coord.NotifyClientDeleted(context.Background(), backchannel.ClientDeletionSnapshot{
+				Client:   &store.Client{ID: "rp", BackchannelLogoutURI: "https://rp.example/logout"},
+				Subjects: tc.subjects, NextCursor: tc.cursor,
+			})
+			if n != 1 || err != nil {
+				t.Fatalf("NotifyClientDeleted = %d, %v; want 1 delivery", n, err)
+			}
+			ev := findEvent(rec.snapshot(), "logout.back_channel.overflow")
+			if (ev != nil) != tc.want {
+				t.Fatalf("overflow event = %+v, want present=%v", ev, tc.want)
+			}
+			if ev != nil && ev.ClientID != "rp" {
+				t.Errorf("overflow event client = %q, want rp", ev.ClientID)
+			}
+		})
+	}
+}
+
 // TestCoordinator_TwoRPsReceiveSubOnlyTokens exercises the production HTTP
 // deliverer against two real RP endpoints. A browser-session SID supplied
 // for audit correlation must not be disclosed to either RP because the

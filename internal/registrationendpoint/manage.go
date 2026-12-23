@@ -397,7 +397,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	if !ok {
 		return
 	}
-	snapshotClient, snapshotSubjects := snapshotDeletedClient(ctx, deps, client)
+	snapshot := snapshotDeletedClient(ctx, deps, client)
 	// Delete the client record first, then the RAT. The reverse
 	// order produces the unrecoverable state "RAT gone, client
 	// alive": the RP gets a 500 but can no longer invoke the
@@ -431,7 +431,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// Backends that do not implement the optional interface fall
 	// through silently, preserving the prior behaviour.
 	cascadeRevokeByClient(cleanup, deps, clientID)
-	notifyClientDeleted(ctx, deps, clientID, snapshotClient, snapshotSubjects)
+	notifyClientDeleted(ctx, deps, clientID, snapshot)
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRClientDeleted,
 		Level:    audit.LevelInfo,
@@ -445,20 +445,17 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 // notifyClientDeleted runs Back-Channel Logout and the embedder's hooks for
 // a deleted client. The hooks get a time budget of their own, after the
 // logout fan-out has spent its.
-func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, client *store.Client, subjects []string) {
-	if client != nil && deps.Backchannel != nil {
+func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapshot backchannel.ClientDeletionSnapshot) {
+	if snapshot.Client != nil && deps.Backchannel != nil {
 		// The coordinator bounds its own fan-out.
-		if _, err := deps.Backchannel.NotifyClientDeleted(context.WithoutCancel(ctx), backchannel.ClientDeletionSnapshot{
-			Client:   client,
-			Subjects: subjects,
-		}); err != nil {
+		if _, err := deps.Backchannel.NotifyClientDeleted(context.WithoutCancel(ctx), snapshot); err != nil {
 			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
 		}
 	}
 	hooks, cancel := detachCleanup(ctx)
 	defer cancel()
-	if client != nil && deps.OnClientDeletedSnapshot != nil {
-		if err := deps.OnClientDeletedSnapshot(hooks, client, slices.Clone(subjects)); err != nil {
+	if snapshot.Client != nil && deps.OnClientDeletedSnapshot != nil {
+		if err := deps.OnClientDeletedSnapshot(hooks, snapshot.Client, slices.Clone(snapshot.Subjects)); err != nil {
 			deps.logger().Error("dcr.client.snapshot_cascade_failed", "err", err, "client_id", clientID)
 		}
 	}
@@ -471,15 +468,16 @@ func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, client
 	}
 }
 
-func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client) (*store.Client, []string) {
+// snapshotDeletedClient captures what the notifications need before the
+// client and its grants are gone. It is empty when that cannot be read.
+func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client) backchannel.ClientDeletionSnapshot {
 	if client == nil || deps.GrantSubjects == nil {
-		return nil, nil
+		return backchannel.ClientDeletionSnapshot{}
 	}
-	snapshot := cloneClientForDeletion(client)
 	page, err := deps.GrantSubjects.ListSubjectsByClient(ctx, client.ID, "", deps.MaxDeleteSubjects)
 	if err != nil {
 		deps.logger().Error("dcr.client.subject_snapshot_failed", "err", err, "client_id", client.ID)
-		return nil, nil
+		return backchannel.ClientDeletionSnapshot{}
 	}
 	if page.NextCursor != "" {
 		deps.logger().Warn("dcr.client.subject_snapshot_bounded", "client_id", client.ID, "limit", deps.MaxDeleteSubjects)
@@ -487,7 +485,11 @@ func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client)
 	if len(page.Subjects) > deps.MaxDeleteSubjects {
 		page.Subjects = page.Subjects[:deps.MaxDeleteSubjects]
 	}
-	return snapshot, slices.Clone(page.Subjects)
+	return backchannel.ClientDeletionSnapshot{
+		Client:     cloneClientForDeletion(client),
+		Subjects:   slices.Clone(page.Subjects),
+		NextCursor: page.NextCursor,
+	}
 }
 
 func cloneClientForDeletion(client *store.Client) *store.Client {
