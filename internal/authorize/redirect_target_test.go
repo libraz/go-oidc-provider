@@ -67,6 +67,30 @@ func TestRequest_Validate_RefusesScriptRedirectTarget(t *testing.T) {
 	}
 }
 
+// TestRequest_Validate_RefusesWebTargetWithoutHost requires an http or https
+// target in which Go finds no host to be refused even when the client record
+// lists it: a browser takes the host from what Go reads as the path.
+func TestRequest_Validate_RefusesWebTargetWithoutHost(t *testing.T) {
+	t.Parallel()
+
+	for _, uri := range []string{
+		`https:/\other.example.com/cb`,
+		`https:\\other.example.com/cb`,
+		"https:///other.example.com/cb",
+		"https:/other.example.com/cb",
+		"https:other.example.com/cb",
+		`HTTP:/\other.example.com/cb`,
+		"https://:443/cb",
+	} {
+		if err := validateRedirect(t, uri, uri); !errors.Is(err, authorize.ErrRedirectURIInvalid) {
+			t.Errorf("registered redirect_uri=%q: err=%v want ErrRedirectURIInvalid", uri, err)
+		}
+		if authorize.SafeRedirectTarget(uri) {
+			t.Errorf("SafeRedirectTarget(%q) = true, want false", uri)
+		}
+	}
+}
+
 func validateRedirect(t *testing.T, registered, requested string) error {
 	t.Helper()
 	values := goodValues()
