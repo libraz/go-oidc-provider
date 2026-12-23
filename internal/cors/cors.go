@@ -164,7 +164,9 @@ func (s *Strict) handler(next http.Handler, allowedMethodsForEndpoint []string) 
 // On accept the function fires op/audit.CORSPreflightAllowed through
 // the configured emitter so SOC tooling sees the short-circuit even
 // when the embedder's outer middleware (rate-limit, audit) is mounted
-// inside the CORS wrapper and would otherwise miss the request.
+// inside the CORS wrapper and would otherwise miss the request. A refused
+// origin fires op/audit.CORSOriginRejected; an allowed origin asking for a
+// method the endpoint does not serve fires neither.
 func (s *Strict) servePreflight(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -172,6 +174,14 @@ func (s *Strict) servePreflight(
 	originAllowed bool,
 	allowedMethodsForEndpoint []string,
 ) {
+	if !originAllowed {
+		s.emitter.Emit(emitContext(r), audit.Event{
+			Name:    string(auditevent.AuditCORSOriginRejected),
+			Level:   audit.LevelWarn,
+			Message: "strict CORS preflight refused: origin is not in the allowlist",
+			Extras:  map[string]any{"origin": auditableOrigin(r.Header.Get("Origin"))},
+		})
+	}
 	methodAllowed := containsMethod(allowedMethodsForEndpoint, r.Header.Get("Access-Control-Request-Method"))
 	if !originAllowed || !methodAllowed {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
@@ -194,6 +204,24 @@ func (s *Strict) servePreflight(
 			"path":           r.URL.Path,
 		},
 	})
+}
+
+// maxAuditedOrigin bounds the refused Origin on the audit record. A
+// scheme, a 253-byte host name and a port fit.
+const maxAuditedOrigin = 272
+
+// auditableOrigin reduces an unauthenticated Origin header to a bounded
+// printable-ASCII string. Every byte outside that range, and the quote and
+// backslash, becomes '?' so the value cannot forge or break a log line.
+func auditableOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	out := []byte(raw[:min(len(raw), maxAuditedOrigin)])
+	for i, b := range out {
+		if b < 0x20 || b > 0x7e || b == '"' || b == '\\' {
+			out[i] = '?'
+		}
+	}
+	return string(out)
 }
 
 func normalizeMethods(methods []string) []string {

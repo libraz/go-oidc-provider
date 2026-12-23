@@ -435,8 +435,7 @@ func TestStrict_Preflight_AllRequestedHeadersUnsupported(t *testing.T) {
 // and skips every handler / middleware mounted under the CORS
 // wrapper; the audit signal makes the bypass visible to SOC tooling
 // regardless of where the embedder placed their middleware in the
-// chain. The test covers the happy path (allowed origin) and the
-// negative branch (rejected origin) — only the happy path emits.
+// chain.
 func TestStrict_Preflight_AllowedFiresAuditEvent(t *testing.T) {
 	t.Parallel()
 
@@ -464,33 +463,59 @@ func TestStrict_Preflight_AllowedFiresAuditEvent(t *testing.T) {
 	}
 }
 
-// TestStrict_Preflight_RejectedDoesNotFireAuditEvent confirms a
-// preflight whose Origin is not in the allowlist does not fire the
-// `cors.preflight.allowed` audit event — the response is 403 and
-// SOC tooling should not see a positive admission for a denied
-// fetch.
-func TestStrict_Preflight_RejectedDoesNotFireAuditEvent(t *testing.T) {
+// TestStrict_Preflight_RefusalAuditEvent requires a preflight from an
+// origin outside the allowlist to leave one cors.origin_rejected record
+// carrying only the bounded, sanitised origin. An allowed origin asking
+// for a refused method is not an origin rejection and leaves none.
+func TestStrict_Preflight_RefusalAuditEvent(t *testing.T) {
 	t.Parallel()
 
-	spy := &spyEmitter{}
-	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
+	for _, tc := range []struct {
+		name   string
+		origin string
+		method string
+		want   string
+	}{
+		{name: "origin outside the allowlist", origin: "https://attacker.example.com", method: "POST", want: "https://attacker.example.com"},
+		{name: "refused origin and refused method", origin: "https://attacker.example.com", method: "PUT", want: "https://attacker.example.com"},
+		{name: "opaque origin", origin: "null", method: "POST", want: "null"},
+		{name: "control and quoting characters", origin: "https://a\nb\x1b\"c\\d\x7f\u00e9", method: "POST", want: "https://a?b??c?d???"},
+		{name: "over-long origin", origin: "https://" + strings.Repeat("a", 4096), method: "POST", want: "https://" + strings.Repeat("a", 264)},
+		{name: "allowed origin with a refused method", origin: "https://app.example.com", method: "PUT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spy := &spyEmitter{}
+			h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
 
-	r := newReq(t, http.MethodOptions, "/oidc/token")
-	r.Header.Set("Origin", "https://attacker.example.com")
-	r.Header.Set("Access-Control-Request-Method", "POST")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status=%d want 403", rec.Code)
-	}
-	if got := spy.snapshot(); len(got) != 0 {
-		t.Errorf("rejected preflight emitted %d events, want 0: %#v", len(got), got)
+			r := newReq(t, http.MethodOptions, "/oidc/token")
+			r.Header.Set("Origin", tc.origin)
+			r.Header.Set("Access-Control-Request-Method", tc.method)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("status=%d want 403", rec.Code)
+			}
+			got := spy.snapshot()
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("emitted %#v, want no event", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Name != "cors.origin_rejected" || got[0].Level != audit.LevelWarn {
+				t.Fatalf("events=%#v want one cors.origin_rejected warning", got)
+			}
+			if len(got[0].Extras) != 1 || got[0].Extras["origin"] != tc.want {
+				t.Errorf("extras=%v want only origin=%q", got[0].Extras, tc.want)
+			}
+		})
 	}
 }
 
 // TestStrict_NonPreflightDoesNotFireAuditEvent confirms a regular
-// (non-OPTIONS) cross-origin request does not fire the preflight-
-// allowed audit event — only the OPTIONS short-circuit branch is
+// (non-OPTIONS) cross-origin request fires no audit event, whether its
+// origin is allowed or not — only the OPTIONS short-circuit branch is
 // instrumented.
 func TestStrict_NonPreflightDoesNotFireAuditEvent(t *testing.T) {
 	t.Parallel()
@@ -498,12 +523,14 @@ func TestStrict_NonPreflightDoesNotFireAuditEvent(t *testing.T) {
 	spy := &spyEmitter{}
 	h := cors.NewStrict(newAllow(t, "https://app.example.com"), spy).Handler(nextOK())
 
-	r := newReq(t, http.MethodPost, "/oidc/token")
-	r.Header.Set("Origin", "https://app.example.com")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d want 200 (next handler ran)", rec.Code)
+	for _, origin := range []string{"https://app.example.com", "https://attacker.example.com"} {
+		r := newReq(t, http.MethodPost, "/oidc/token")
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("origin=%s: status=%d want 200 (next handler ran)", origin, rec.Code)
+		}
 	}
 	if got := spy.snapshot(); len(got) != 0 {
 		t.Errorf("non-preflight emitted %d events, want 0: %#v", len(got), got)

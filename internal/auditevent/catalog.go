@@ -122,6 +122,7 @@ const (
 	AuditRedirectURIMismatch         Name = "redirect_uri.mismatch"
 	AuditAlgLegacyUsed               Name = "alg.legacy_used"
 	AuditCORSPreflightAllowed        Name = "cors.preflight.allowed"
+	AuditCORSOriginRejected          Name = "cors.origin_rejected"
 	AuditDPoPLooseMethodCaseAdmitted Name = "dpop.loose_method_case_admitted"
 	AuditKeyRetiredKidPresented      Name = "key.retired_kid_presented"
 	AuditIntrospectionError          Name = "introspection.error"
@@ -293,6 +294,7 @@ var definitions = []Definition{
 	{Name: AuditRedirectURIMismatch},
 	{Name: AuditAlgLegacyUsed},
 	{Name: AuditCORSPreflightAllowed},
+	{Name: AuditCORSOriginRejected},
 	{Name: AuditDPoPLooseMethodCaseAdmitted, Metric: MetricDPoPLooseMethodCase},
 	{Name: AuditKeyRetiredKidPresented, Metric: MetricKeyRetiredKidPresented},
 	{Name: AuditIntrospectionError, Metric: MetricIntrospectionErrors},

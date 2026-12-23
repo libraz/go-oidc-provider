@@ -484,3 +484,18 @@ func TestAuditEvent_ClientCredentialsMirror(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditEvent_CORSMirror pins the wire names of the preflight outcomes.
+func TestAuditEvent_CORSMirror(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]audit.Event{
+		"cors.preflight.allowed": audit.CORSPreflightAllowed,
+		"cors.origin_rejected":   audit.CORSOriginRejected,
+	}
+	for s, ev := range want {
+		if string(ev) != s {
+			t.Fatalf("AuditEvent %q has value %q, want %q", ev, string(ev), s)
+		}
+	}
+}

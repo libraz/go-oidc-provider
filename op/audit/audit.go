@@ -310,6 +310,14 @@ const (
 	// makes the short-circuit visible regardless of wrapper order.
 	CORSPreflightAllowed = Event(auditevent.AuditCORSPreflightAllowed)
 
+	// CORSOriginRejected fires when the strict CORS layer refuses a
+	// preflight because its Origin is not in the allowlist. Extras carry
+	// origin, the presented value sanitised and bounded in length; nothing
+	// else of the unauthenticated request is recorded.
+	//
+	// Stable since v1.6.
+	CORSOriginRejected = Event(auditevent.AuditCORSOriginRejected)
+
 	// DPoPLooseMethodCaseAdmitted fires when the DPoP verifier's
 	// loose-method-case bridge admits a proof whose "htm" claim
 	// differed from the request method only in ASCII case. The wire
