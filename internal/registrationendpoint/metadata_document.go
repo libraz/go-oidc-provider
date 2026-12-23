@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/discovery"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/sector"
@@ -44,6 +45,9 @@ type MetadataDocumentOptions struct {
 
 	// RequestObjectEncryptionAlgs mirrors [Deps.RequestObjectEncryptionAlgs].
 	RequestObjectEncryptionAlgs []string
+
+	// Discovery mirrors [Deps.Discovery].
+	Discovery *discovery.Document
 
 	// HTTPSRedirectRequired mirrors [Deps.HTTPSRedirectRequired].
 	HTTPSRedirectRequired bool
@@ -87,7 +91,7 @@ func metadataDocumentAuthMethod(m clientauth.Method) bool {
 // the returned Scopes are the document's own request. Failures are
 // [validationError] values whose code callers record.
 func ValidateClientMetadataDocument(raw []byte, documentURL string, opts MetadataDocumentOptions) (*store.Client, error) {
-	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, jwksFetched: true, httpsRedirect: opts.HTTPSRedirectRequired}
+	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, jwksFetched: true, discovery: opts.Discovery, httpsRedirect: opts.HTTPSRedirectRequired}
 	m, err := parseMetadataDocument(raw, documentURL, profile)
 	if err != nil {
 		return nil, err
@@ -167,10 +171,11 @@ func applyMetadataDocumentRules(m *ClientMetadata, opts MetadataDocumentOptions)
 	if !slices.Contains(allowedResponseTypes, "code") {
 		return errInvalidClientMetadata("response_type code is not allowed")
 	}
-	for _, rt := range m.ResponseTypes {
-		if rt != "code" {
-			return errInvalidClientMetadata("response_type " + httpx.EchoValue(rt) + " is not allowed for a client metadata document")
+	if len(m.ResponseTypes) > 0 {
+		if !slices.Contains(m.ResponseTypes, "code") {
+			return errInvalidClientMetadata("response_types has no response type usable by a client metadata document")
 		}
+		m.ResponseTypes = []string{"code"} // dropped like the grants above
 	}
 	if m.ApplicationType == "" {
 		m.ApplicationType = inferMetadataDocumentApplicationType(m.RedirectURIs)

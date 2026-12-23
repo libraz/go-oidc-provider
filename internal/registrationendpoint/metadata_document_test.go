@@ -214,8 +214,12 @@ func TestValidateClientMetadataDocument_GrantTypes(t *testing.T) {
 
 func TestValidateClientMetadataDocument_ResponseTypesCodeOnly(t *testing.T) {
 	t.Parallel()
-	for _, rts := range [][]string{{"code id_token"}, {"token"}, {"code", "id_token"}} {
+	for _, rts := range [][]string{{"code id_token"}, {"token"}} {
 		requireDocumentRejected(t, documentJSON(t, map[string]any{"response_types": rts}), MetadataDocumentOptions{}, codeInvalidClientMetadata)
+	}
+	c, err := ValidateClientMetadataDocument(documentJSON(t, map[string]any{"response_types": []string{"code", "id_token"}}), testDocumentURL, MetadataDocumentOptions{})
+	if err != nil || !slices.Equal(c.ResponseTypes, []string{"code"}) {
+		t.Errorf("code beside id_token: client = %+v, err = %v; want response_types [code]", c, err)
 	}
 }
 

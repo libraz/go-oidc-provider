@@ -159,6 +159,16 @@ func (c *config) staticClientAllowedGrantTypes() []string {
 	return allowed
 }
 
+// registrableGrantTypes returns the grant_types a dynamic registration may
+// name: the configured list, without the grants the OP does not have. The
+// result is never nil, which would select the package default.
+func (c *config) registrableGrantTypes() []string {
+	enabled := enabledGrantWireNames(c)
+	return slices.DeleteFunc(append([]string{}, c.dcr.AllowedGrantTypes...), func(g string) bool {
+		return !slices.Contains(enabled, g)
+	})
+}
+
 // staticClientAllowedResponseTypes returns the response_type whitelist
 // the static-client validator runs against. v1.0 ships with "code"
 // only at the authorization endpoint, so the helper hard-codes the

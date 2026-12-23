@@ -63,7 +63,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		return
 	}
 	opts := registrationendpoint.MetadataDocumentOptions{
-		AllowedGrantTypes:           cfg.staticClientAllowedGrantTypes(),
+		AllowedGrantTypes:           enabledGrantWireNames(cfg),
 		AllowedResponseTypes:        cfg.staticClientAllowedResponseTypes(),
 		AllowedClientAuthMethods:    cfg.allowedClientAuthMethods(),
 		AllowedClientSigningAlgs:    cfg.clientSigningJOSEAlgs(),
@@ -73,6 +73,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		RequireSignedRequestObject:  cfg.requireSignedRequestObject(),
 		HTTPSRedirectRequired:       cfg.requireHTTPSRedirectMetadata(),
 		RequestObjectEncryptionAlgs: cfg.inboundEncryptionAlgs(),
+		Discovery:                   cfg.servedMetadata(),
 		SectorResolver:              buildSectorResolver(cfg, sector.WithLoadGate(remotecache.UnregisteredLoadGate())),
 		Logger:                      cfg.logger,
 	}
@@ -1151,6 +1152,22 @@ func buildDiscoveryInput(cfg *config, scopes *scoperegistry.Registry, locales *i
 			Extra:                cfg.discoveryMetadata.Extra,
 		},
 	}
+}
+
+// servedMetadata is the part of the discovery document a client's metadata is
+// held against: what the enabled grants and features can serve.
+func (c *config) servedMetadata() *discovery.Document {
+	doc := discovery.Build(discovery.Input{
+		Features:                       buildDiscoveryFeatures(c),
+		GrantsSupported:                enabledGrantWireNames(c),
+		SigningAlg:                     string(c.issuingAlg()),
+		ProfileAllowedAuthMethods:      c.profileAllowedAuthMethodNames(),
+		ClientSigningAlgs:              c.clientSigningAlgs(),
+		EncryptionAlgsSupported:        c.effectiveEncryptionAlgs(),
+		EncryptionEncsSupported:        c.effectiveEncryptionEncs(),
+		InboundEncryptionAlgsSupported: c.inboundEncryptionAlgs(),
+	})
+	return &doc
 }
 
 // buildSubjectProjector returns the closure that converts a recorded

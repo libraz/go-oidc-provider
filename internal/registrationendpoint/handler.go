@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/discovery"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
@@ -119,9 +120,9 @@ type Deps struct {
 	OpenRegistrationDefaultScopes []string
 
 	// AllowedGrantTypes whitelists the grant_types a registration
-	// may request. Empty applies the library default {auth code,
-	// refresh}. The op layer resolves this before threading the
-	// value in, so the handler always sees a concrete list.
+	// may request. Nil applies the library default {auth code,
+	// refresh}; an empty non-nil list admits none, for an OP that
+	// enables neither. An update may keep the grants it has.
 	AllowedGrantTypes []string
 
 	// AllowedResponseTypes whitelists the response_types a
@@ -204,6 +205,11 @@ type Deps struct {
 	// values the OP holds a decryption key for. Nil applies JWEPolicy
 	// alone; an empty non-nil list refuses every value.
 	RequestObjectEncryptionAlgs []string
+
+	// Discovery is the document the OP publishes. A member for a feature
+	// the document does not advertise is refused with
+	// invalid_client_metadata. Nil turns the rule off.
+	Discovery *discovery.Document
 
 	// SectorResolver is the SSRF-defended sector_identifier_uri fetcher
 	// the validator drives at registration time (OIDC Core 1.0 §5 /
@@ -325,7 +331,7 @@ func Handler(deps Deps) http.Handler {
 // resolveDeps fills in defaults the caller chose to omit. The
 // returned value is a fresh copy; the caller's [Deps] is not mutated.
 func resolveDeps(d Deps) Deps {
-	if len(d.AllowedGrantTypes) == 0 {
+	if d.AllowedGrantTypes == nil {
 		d.AllowedGrantTypes = []string{grant.AuthorizationCode.String(), grant.RefreshToken.String()}
 	}
 	if len(d.AllowedResponseTypes) == 0 {
@@ -363,7 +369,7 @@ func (d *Deps) audit() audit.Emitter {
 // profilePolicy bundles the profile-level client-authentication
 // narrowing the metadata validator applies.
 func (d *Deps) profilePolicy() profilePolicy {
-	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, requestObjectEncryptionAlgs: d.RequestObjectEncryptionAlgs, mtlsClientAuth: d.MTLSClientAuth, httpsRedirect: d.HTTPSRedirectRequired}
+	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, requestObjectEncryptionAlgs: d.RequestObjectEncryptionAlgs, mtlsClientAuth: d.MTLSClientAuth, discovery: d.Discovery, httpsRedirect: d.HTTPSRedirectRequired}
 }
 
 // serve routes the request to the matching method+path handler. The

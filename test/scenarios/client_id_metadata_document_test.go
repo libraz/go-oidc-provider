@@ -1355,7 +1355,7 @@ func TestScenario_CIMD_META_07_ResponseTypesLimitedToCode(t *testing.T) {
 		{"token", types("token"), cdInvalidMetadata, ""},
 		{"id_token", types("id_token"), cdInvalidMetadata, ""},
 		{"code id_token", types("code id_token"), cdInvalidMetadata, ""},
-		{"code beside token", types("code", "token"), cdInvalidMetadata, ""},
+		{"code beside token", types("code", "token"), "", ""},
 	})
 }
 

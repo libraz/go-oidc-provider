@@ -523,6 +523,27 @@ rows:
       longer stored value is accepted.
     status: active
 
+  - id: DCR-VAL-15
+    severity: P1
+    spec: RFC 7591 §2 / RFC 8414 §2
+    behaviour: |
+      A signing or encryption algorithm member is accepted only when the
+      discovery document lists values for its feature. Otherwise the
+      registration is refused with invalid_client_metadata naming the
+      member; it is never dropped.
+    status: active
+
+  - id: DCR-VAL-16
+    severity: P1
+    spec: RFC 7591 §2 / §3.2.2
+    behaviour: |
+      A grant_type the OP does not have enabled is refused with
+      invalid_client_metadata naming it. On an OP without
+      authorization_code a registration that names no grant_types is
+      refused too, and the description says that the OP offers no grant a
+      registered client can use.
+    status: active
+
   - id: DCR-ERR-01
     severity: P0
     spec: RFC 7591 §3.2.2

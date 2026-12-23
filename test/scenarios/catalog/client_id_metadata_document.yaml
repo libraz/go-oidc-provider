@@ -348,7 +348,8 @@ rows:
     shape: value
     behaviour: |
       grant_types is intersected with authorization_code and
-      refresh_token (authorization_code when omitted or empty). Other
+      refresh_token, as far as the OP has them enabled
+      (authorization_code when omitted or empty). Other
       grants are dropped, and the client cannot use them at the token
       endpoint; an intersection that is empty refuses the document with
       error_code invalid_client_metadata.
@@ -359,12 +360,10 @@ rows:
     spec: RFC 7591 §2
     shape: value
     behaviour: |
-      response_types is limited to code. Any other value, alone or beside
-      code, refuses the document with error_code invalid_client_metadata.
+      response_types is limited to code. Other values beside code are
+      dropped, since a document is written for every OP; a list without
+      code refuses the document with error_code invalid_client_metadata.
     status: active
-    notes: |
-      Rewritten: the draft's filter-and-continue policy for response types
-      is replaced by refusal, since a document is written for every OP.
 
   - id: CIMD-META-08
     severity: P1

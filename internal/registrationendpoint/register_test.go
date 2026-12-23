@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
@@ -62,8 +63,8 @@ func (b *syncBuffer) String() string {
 
 // newFixture builds a DCR-enabled provider with the supplied options
 // applied on top of the testkit defaults. The clock is pinned at
-// 2026-04-26 12:00 UTC. The OP holds an EC decryption key, so clients
-// may register the ECDH-ES request object encryption algorithms.
+// 2026-04-26 12:00 UTC. The OP holds an EC decryption key and enables the
+// features an alg member needs, so clients may register each of them.
 func newFixture(tb testing.TB, regOpt op.DynamicRegistration, extra ...op.Option) *dcrFixture {
 	tb.Helper()
 	clock := fixedClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
@@ -77,6 +78,9 @@ func newFixture(tb testing.TB, regOpt op.DynamicRegistration, extra ...op.Option
 		op.WithDynamicRegistration(regOpt),
 		op.WithEncryptionKeyset(op.EncryptionKeyset{{KeyID: "enc-ec", PrivateKey: encKey}}),
 		op.WithLogger(logger),
+		op.WithFeature(feature.JAR),
+		op.WithFeature(feature.JARM),
+		op.WithFeature(feature.Introspect),
 	}, extra...)
 	prov := testkit.NewProvider(tb,
 		testkit.WithClock(clock),

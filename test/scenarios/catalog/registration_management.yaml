@@ -213,6 +213,16 @@ rows:
       opened earlier keeps its sub.
     status: active
 
+  - id: RM-PUT-19
+    severity: P1
+    spec: RFC 7592 §2
+    behaviour: |
+      A client registered before the OP dropped a grant or a feature can
+      still be read, updated with its stored values and deleted. An update
+      that adds or changes a member the OP no longer serves is refused with
+      invalid_client_metadata.
+    status: active
+
   - id: RM-DEL-01
     severity: P0
     spec: RFC 7592 §2.3

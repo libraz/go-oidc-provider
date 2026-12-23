@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/discovery"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
@@ -48,6 +49,9 @@ type profilePolicy struct {
 	// requestObjectEncryptionAlgs lists what the OP can decrypt; nil leaves
 	// the JWE policy alone in force.
 	requestObjectEncryptionAlgs []string
+	// discovery is the document the OP publishes; see
+	// [validateServedMembers]. Nil turns that rule off.
+	discovery *discovery.Document
 	// sectorKept marks an update that leaves the stored pairwise sector's
 	// basis alone, so [validatePairwiseMetadata] does not judge it again.
 	sectorKept bool
@@ -148,8 +152,13 @@ func validatePolicy(
 		func() error {
 			return validateSigningAlg("request_object_signing_alg", canonical.RequestObjectSigningAlg, profile.signingAlgs)
 		},
+		func() error { return validateServedMembers(canonical, profile) },
 		func() error {
-			return validateRequestObjectEncryption(canonical.RequestObjectEncryptionAlg, canonical.RequestObjectEncryptionEnc, jwePolicy, profile.requestObjectEncryptionAlgs)
+			decryptable := profile.requestObjectEncryptionAlgs
+			if profile.stored != nil && canonical.RequestObjectEncryptionAlg == profile.stored.RequestObjectEncryptionAlg {
+				decryptable = nil
+			}
+			return validateRequestObjectEncryption(canonical.RequestObjectEncryptionAlg, canonical.RequestObjectEncryptionEnc, jwePolicy, decryptable)
 		},
 		func() error {
 			return validateIDTokenResponseEncryption(canonical.IDTokenEncryptedResponseAlg, canonical.IDTokenEncryptedResponseEnc, jwePolicy)
@@ -210,6 +219,12 @@ func validateUnpersistedMetadata(extras metadataExtras, profile profilePolicy) e
 	opAlg := profile.opAlg()
 	if err := validateSignedResponseAlg(authorizationSignedResponseSurface(), opAlg, extras.AuthorizationSignedResponseAlg); err != nil {
 		return err
+	}
+	// Every response to the client carries this member, so an update may send
+	// it back whatever the features are.
+	if extras.AuthorizationSignedResponseAlg != "" && profile.stored == nil &&
+		profile.discovery != nil && len(profile.discovery.AuthorizationSigningAlgValuesSupported) == 0 {
+		return errNotServed("authorization_signed_response_alg", "authorization_signing_alg_values_supported")
 	}
 	if extras.DPoPBoundAccessTokens {
 		return errInvalidClientMetadata(

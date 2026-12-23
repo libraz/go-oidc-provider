@@ -105,14 +105,14 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, endpointsupport.ErrInvalidRequest, err.Error())
 		return
 	}
-	if err := validateUnpersistedMetadata(extras, deps.profilePolicy()); err != nil {
+	policy := deps.updatePolicy(existing, &metadata)
+	if err := validateUnpersistedMetadata(extras, policy); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
-	policy := deps.updatePolicy(existing, &metadata)
 	canonical, err := validatePolicy(
 		metadata,
-		deps.AllowedGrantTypes,
+		withStored(deps.AllowedGrantTypes, existing.GrantTypes),
 		deps.AllowedResponseTypes,
 		ratAllowedScopes(rat), // immutable IAT ceiling; empty legacy RAT means unrestricted.
 		deps.Scopes,

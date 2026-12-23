@@ -116,6 +116,10 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
+	if err := validateGrantOffer(metadata.GrantTypes, deps.AllowedGrantTypes); err != nil {
+		writeMetadataValidationError(ctx, w, deps, err, "")
+		return
+	}
 	iatScopes := iatAllowedScopes(ver)
 	// Creation is the only point that grants scope the client did not
 	// name: the IAT allowlist, or the open-registration default, decides
