@@ -28,11 +28,11 @@ const defaultSessionTTL = 5 * time.Minute
 var ErrInvalidConfig = errors.New("passkey: invalid configuration")
 
 // Config carries the Relying Party identity bound into every
-// registration and assertion ceremony. The struct mirrors the small
-// subset of [webauthn.Config] the library actually exposes today;
-// fields that v1.0 deliberately fixes (AttestationPreference,
-// AuthenticatorSelection, EncodeUserIDAsString) are NOT surfaced. See
-// the package godoc for the rationale.
+// registration and assertion ceremony, plus the policy fields below. It
+// covers a small subset of [webauthn.Config]; AuthenticatorSelection and
+// EncodeUserIDAsString are fixed and not surfaced. An embedder does not set
+// AttestationPreference directly: [ConfigFrom] derives it from the
+// AAGUIDAllowlist of op.PrimaryPasskey.
 type Config struct {
 	// RPID is the Relying Party Identifier — typically the OP's
 	// effective domain (for example "id.example.com" but never a URL
@@ -258,8 +258,7 @@ type Verifier struct {
 
 // New constructs a [Verifier] from cfg. It validates the required
 // fields, builds the underlying [webauthn.WebAuthn], and wires the
-// fixed-policy choices (AttestationPreference = none, defaulted
-// AuthenticatorSelection) the package documents.
+// attestation and user-verification preferences of cfg.
 //
 // The function returns [ErrInvalidConfig] (wrapped via [fmt.Errorf]
 // with %w) when RPID or RPDisplayName is empty or RPOrigins is empty.

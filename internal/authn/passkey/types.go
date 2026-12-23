@@ -34,10 +34,8 @@ type Credential struct {
 
 	// AttestationType is the attestation format string returned by
 	// the authenticator (for example "none", "packed", "fido-u2f").
-	// In v1.0 the registration ceremony forces AttestationPreference
-	// = "none" so the value is almost always "none"; the field is
-	// retained verbatim so a future v1.x that enables direct
-	// attestation can read back values written today.
+	// It is almost always "none" unless [Config.AttestationPreference]
+	// is "direct".
 	AttestationType string
 
 	// Transports lists the [protocol.AuthenticatorTransport] hints
