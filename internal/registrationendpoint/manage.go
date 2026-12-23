@@ -81,6 +81,10 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	if err := validateManageUpdateRequest(existing, clientID, extras); err != nil {
+		if _, ok := asValidationError(err); ok {
+			writeMetadataValidationError(ctx, w, deps, err, clientID)
+			return
+		}
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, endpointsupport.ErrInvalidRequest, err.Error())
 		return
 	}
@@ -326,7 +330,7 @@ func validateManageUpdateRequest(existing *store.Client, clientID string, extras
 		return errors.New("request MUST NOT include the client_id_issued_at field")
 	}
 	if extras.ClientID != "" && extras.ClientID != clientID {
-		return errors.New("client_id is immutable")
+		return errInvalidClientMetadata("client_id is immutable")
 	}
 	if len(extras.ClientSecret) != 0 {
 		if err := validateManageClientSecret(existing, extras.ClientSecret); err != nil {

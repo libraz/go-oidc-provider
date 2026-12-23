@@ -569,7 +569,7 @@ func TestManage_Update_AllowsOptionalPropertiesToBeDeletedByOmission(t *testing.
 }
 
 // TestManage_Update_RejectsClientIDOverride confirms attempting to
-// change client_id via the body is a 400 invalid_request.
+// change client_id via the body is a 400 invalid_client_metadata.
 func TestManage_Update_RejectsClientIDOverride(t *testing.T) {
 	t.Parallel()
 
@@ -584,8 +584,8 @@ func TestManage_Update_RejectsClientIDOverride(t *testing.T) {
 		t.Fatalf("status=%d want 400 body=%s", resp.StatusCode, raw)
 	}
 	got := decodeBody(t, resp)
-	if got["error"] != "invalid_request" {
-		t.Errorf("error=%v want invalid_request", got["error"])
+	if got["error"] != "invalid_client_metadata" {
+		t.Errorf("error=%v want invalid_client_metadata", got["error"])
 	}
 }
 

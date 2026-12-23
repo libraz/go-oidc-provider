@@ -113,8 +113,8 @@ func TestValidateManageUpdateRequest_ClientIDMismatchRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if err.Error() != "client_id is immutable" {
-		t.Fatalf("error=%q want client_id is immutable", err.Error())
+	if ve, ok := asValidationError(err); !ok || ve.code != codeInvalidClientMetadata {
+		t.Fatalf("error=%v want invalid_client_metadata", err)
 	}
 }
 
