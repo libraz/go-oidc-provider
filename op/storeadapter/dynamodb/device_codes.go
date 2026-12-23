@@ -160,6 +160,7 @@ func (s *deviceCodeStore) findLive(ctx context.Context, pk string) (*store.Devic
 	// attributes are what the record reports.
 	rec.UserCodeStrikes = counter8(found, attrUserCodeStrikes)
 	rec.PollViolations = counter8(found, attrPollViolations)
+	overlayPoll(found, &rec.LastPolledAt, &rec.Interval)
 	if s.parent.isExpired(rec.ExpiresAt) {
 		return nil, nil, store.ErrNotFound
 	}
@@ -167,27 +168,46 @@ func (s *deviceCodeStore) findLive(ctx context.Context, pk string) (*store.Devic
 }
 
 func (s *deviceCodeStore) Approve(ctx context.Context, deviceCode, subject string, authTime time.Time) error {
-	return s.approve(ctx, digestKey(deviceCode), subject, authTime)
+	return s.ApproveWithAuthContext(ctx, deviceCode, subject, "", nil, authTime)
 }
 
 func (s *deviceCodeStore) ApproveByUserCode(ctx context.Context, userCode, subject string, authTime time.Time) error {
+	return s.ApproveByUserCodeWithAuthContext(ctx, userCode, subject, "", nil, authTime)
+}
+
+// ApproveWithAuthContext implements [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveWithAuthContext(
+	ctx context.Context, deviceCode, subject, acr string, amr []string, authTime time.Time,
+) error {
+	return s.approve(ctx, digestKey(deviceCode), subject, acr, amr, authTime)
+}
+
+// ApproveByUserCodeWithAuthContext implements
+// [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveByUserCodeWithAuthContext(
+	ctx context.Context, userCode, subject, acr string, amr []string, authTime time.Time,
+) error {
 	pk, err := s.resolveUserCode(ctx, userCode)
 	if err != nil {
 		return err
 	}
-	return s.approve(ctx, pk, subject, authTime)
+	return s.approve(ctx, pk, subject, acr, amr, authTime)
 }
 
 // approve moves a pending record to approved. The status guard is what
 // stops a second approval, a denial that raced it, or an approval of an
 // already-consumed record.
-func (s *deviceCodeStore) approve(ctx context.Context, pk, subject string, authTime time.Time) error {
+func (s *deviceCodeStore) approve(
+	ctx context.Context, pk, subject, acr string, amr []string, authTime time.Time,
+) error {
 	return s.transition(ctx, pk, func(rec *store.DeviceCode) error {
 		if rec.Status != store.DeviceCodeStatusPending {
 			return store.ErrConflict
 		}
 		rec.Status = store.DeviceCodeStatusApproved
 		rec.Subject = subject
+		rec.ACR = acr
+		rec.AMR = amr
 		rec.AuthTime = authTime
 		return nil
 	}, int64(store.DeviceCodeStatusPending))
@@ -263,10 +283,15 @@ func (s *deviceCodeStore) RecordPoll(
 	when time.Time,
 	nextInterval time.Duration,
 ) error {
-	return s.transition(ctx, digestKey(deviceCode), func(rec *store.DeviceCode) error {
-		recordPoll(&rec.LastPolledAt, &rec.Interval, when, nextInterval)
-		return nil
-	})
+	pk := digestKey(deviceCode)
+	return s.parent.recordPoll(ctx, "deviceCodes.RecordPoll", s.parent.names.deviceCodes, pk, when, nextInterval,
+		func() (int64, time.Duration, error) {
+			rec, _, err := s.findLive(ctx, pk)
+			if err != nil {
+				return 0, 0, err
+			}
+			return int64(rec.Status), rec.Interval, nil
+		})
 }
 
 func (s *deviceCodeStore) IncrementUserCodeStrike(ctx context.Context, deviceCode string) (uint8, error) {
@@ -332,13 +357,12 @@ func (s *deviceCodeStore) Consume(ctx context.Context, deviceCode string) (*stor
 // decision was made against is still the state in the table.
 //
 // expectStatuses lists the statuses the record must still carry for the
-// write to land, or is empty when the transition does not depend on
-// one. The guard has to be enforced by the conditional write itself
-// rather than by mutate's own check against the stale read it was
-// handed: a status that changes between this method's read and its
-// write — Consume claiming a record Revoke is simultaneously denying,
-// for instance — must fail the write, not silently overwrite the
-// concurrent winner's outcome.
+// write to land. The guard has to be enforced by the conditional write
+// itself rather than by mutate's own check against the stale read it was
+// handed: a status that changes between this method's read and its write —
+// Consume claiming a record Revoke is simultaneously denying, for
+// instance — must fail the write, not silently overwrite the concurrent
+// winner's outcome.
 //
 // The write is an update rather than a replacement so it leaves the
 // brute-force counters alone: they are incremented in place by callers
@@ -364,17 +388,13 @@ func (s *deviceCodeStore) transition(
 
 	in := updateFromItem(s.parent.names.deviceCodes, entry, attrUserCodeStrikes, attrPollViolations)
 	in.ExpressionAttributeNames["#pk"] = attrPK
-	if len(expectStatuses) > 0 {
-		in.ExpressionAttributeNames["#status"] = attrStatus
-		names := make([]string, len(expectStatuses))
-		for i, st := range expectStatuses {
-			names[i] = ":expected" + strconv.Itoa(i)
-			in.ExpressionAttributeValues[names[i]] = avN(st)
-		}
-		in.ConditionExpression = aws.String("attribute_exists(#pk) AND #status IN (" + strings.Join(names, ", ") + ")")
-	} else {
-		in.ConditionExpression = aws.String("attribute_exists(#pk)")
+	in.ExpressionAttributeNames["#status"] = attrStatus
+	names := make([]string, len(expectStatuses))
+	for i, st := range expectStatuses {
+		names[i] = ":expected" + strconv.Itoa(i)
+		in.ExpressionAttributeValues[names[i]] = avN(st)
 	}
+	in.ConditionExpression = aws.String("attribute_exists(#pk) AND #status IN (" + strings.Join(names, ", ") + ")")
 
 	if _, err := s.parent.api.UpdateItem(ctx, in); err != nil {
 		if isConditionalCheckFailed(err) {
@@ -418,4 +438,4 @@ func deviceCodeItemFrom(code *store.DeviceCode, pk, userCode string) (item, erro
 	return entry, nil
 }
 
-var _ store.DeviceCodeStore = (*deviceCodeStore)(nil)
+var _ store.DeviceCodeStoreAuthContext = (*deviceCodeStore)(nil)

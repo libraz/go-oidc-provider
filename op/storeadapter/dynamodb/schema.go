@@ -65,6 +65,8 @@ const (
 	attrMaxUses         = "max_uses"
 	attrUserCodeStrikes = "user_code_strikes"
 	attrPollViolations  = "poll_violations"
+	attrLastPolledAt    = "last_polled_at"
+	attrPollInterval    = "poll_interval"
 	attrReservedFor     = "reserved_for"
 	attrTOTPSecret      = "totp_secret"
 	attrTOTPConfirmedAt = "totp_confirmed_at"
@@ -436,7 +438,9 @@ func (s *Store) TableDefinitions() []TableDefinition {
 // The call is safe to repeat. An existing table keeps its data and its
 // TTL configuration; only secondary indexes it is missing are added, so
 // a table provisioned by an older version of the adapter converges on
-// the index set the substores query today.
+// the index set the substores query today. TTL is enabled only on a table
+// the call itself created, so after a call that failed part-way, enable it
+// on the tables that call had already created.
 func (s *Store) CreateTables(ctx context.Context) error {
 	for _, def := range s.TableDefinitions() {
 		if err := s.createTable(ctx, def); err != nil {
@@ -572,21 +576,28 @@ func (s *Store) indexStatus(ctx context.Context, table, index string) (types.Ind
 // sub-module with no access to the OP's clock abstraction, and the
 // caller's context still cuts the wait short.
 func (s *Store) waitForIndex(ctx context.Context, table, index string) error {
+	var (
+		status types.IndexStatus
+		waited time.Duration
+	)
 	for range indexPollAttempts {
-		status, err := s.indexStatus(ctx, table, index)
+		current, err := s.indexStatus(ctx, table, index)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w (index %s last seen %q after %s)", err, index, status, waited)
 		}
+		status = current
 		if status == types.IndexStatusActive {
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("oidcdynamo: wait for index %s on table %s: %w", index, table, ctx.Err())
+			return fmt.Errorf("oidcdynamo: index %s on table %s is %q after %s: %w",
+				index, table, status, waited, ctx.Err())
 		case <-time.After(indexPollInterval):
+			waited += indexPollInterval
 		}
 	}
-	return fmt.Errorf("oidcdynamo: index %s on table %s did not become active", index, table)
+	return fmt.Errorf("oidcdynamo: index %s on table %s is %q after %s", index, table, status, waited)
 }
 
 func (s *Store) waitForTable(ctx context.Context, name string) error {

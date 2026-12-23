@@ -64,6 +64,7 @@ func (s *cibaRequestStore) findLive(ctx context.Context, pk string) (*store.CIBA
 	// carried by the document may lag the projected attribute; the
 	// attribute is what the record reports.
 	rec.PollViolations = counter8(found, attrPollViolations)
+	overlayPoll(found, &rec.LastPolledAt, &rec.Interval)
 	if s.parent.isExpired(rec.ExpiresAt) {
 		return nil, store.ErrNotFound
 	}
@@ -75,6 +76,13 @@ func (s *cibaRequestStore) Approve(
 	authReqID, subject, acr string,
 	authTime time.Time,
 ) error {
+	return s.ApproveWithAuthContext(ctx, authReqID, subject, acr, nil, authTime)
+}
+
+// ApproveWithAuthContext implements [store.CIBARequestStoreAuthContext].
+func (s *cibaRequestStore) ApproveWithAuthContext(
+	ctx context.Context, authReqID, subject, acr string, amr []string, authTime time.Time,
+) error {
 	return s.transition(ctx, digestKey(authReqID), func(rec *store.CIBARequest) error {
 		if rec.Status != store.CIBARequestStatusPending {
 			return store.ErrConflict
@@ -82,6 +90,7 @@ func (s *cibaRequestStore) Approve(
 		rec.Status = store.CIBARequestStatusApproved
 		rec.Subject = subject
 		rec.ACR = acr
+		rec.AMR = amr
 		rec.AuthTime = authTime
 		return nil
 	}, int64(store.CIBARequestStatusPending), subject)
@@ -104,10 +113,15 @@ func (s *cibaRequestStore) RecordPoll(
 	when time.Time,
 	nextInterval time.Duration,
 ) error {
-	return s.transition(ctx, digestKey(authReqID), func(rec *store.CIBARequest) error {
-		recordPoll(&rec.LastPolledAt, &rec.Interval, when, nextInterval)
-		return nil
-	}, -1)
+	pk := digestKey(authReqID)
+	return s.parent.recordPoll(ctx, "cibaRequests.RecordPoll", s.parent.names.cibaRequests, pk, when, nextInterval,
+		func() (int64, time.Duration, error) {
+			rec, err := s.findLive(ctx, pk)
+			if err != nil {
+				return 0, 0, err
+			}
+			return int64(rec.Status), rec.Interval, nil
+		})
 }
 
 // IncrementPollViolation records one poll that arrived too early. The
@@ -189,13 +203,9 @@ func (s *cibaRequestStore) transition(
 
 	in := updateFromItem(s.parent.names.cibaRequests, entry, attrPollViolations)
 	in.ExpressionAttributeNames["#pk"] = attrPK
-	if expectStatus >= 0 {
-		in.ConditionExpression = aws.String("attribute_exists(#pk) AND #status = :expected")
-		in.ExpressionAttributeNames["#status"] = attrStatus
-		in.ExpressionAttributeValues[":expected"] = avN(expectStatus)
-	} else {
-		in.ConditionExpression = aws.String("attribute_exists(#pk)")
-	}
+	in.ConditionExpression = aws.String("attribute_exists(#pk) AND #status = :expected")
+	in.ExpressionAttributeNames["#status"] = attrStatus
+	in.ExpressionAttributeValues[":expected"] = avN(expectStatus)
 	if len(expectedSubject) > 0 {
 		in.ExpressionAttributeNames["#subject"] = attrSubject
 		// cibaItem omits an empty subject, so a missing projection means
@@ -251,4 +261,4 @@ func cibaItem(req *store.CIBARequest, pk string) (item, error) {
 	return entry, nil
 }
 
-var _ store.CIBARequestStore = (*cibaRequestStore)(nil)
+var _ store.CIBARequestStoreAuthContext = (*cibaRequestStore)(nil)

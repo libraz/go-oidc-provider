@@ -35,7 +35,7 @@ type jtiStore struct {
 func (s *jtiStore) Mark(ctx context.Context, jti string, expiresAt time.Time) error {
 	i := newItem(patterns.Digest(jti)).expires(expiresAt)
 
-	placed, err := s.parent.putIfKeyFreeAtExpiry(ctx, s.parent.names.jtis, i)
+	placed, err := s.parent.putIfKeyFree(ctx, s.parent.names.jtis, i)
 	if err != nil {
 		return wrapErr("jtis.Mark", err)
 	}
@@ -56,17 +56,7 @@ func (s *jtiStore) Has(ctx context.Context, jti string) (bool, error) {
 	if err != nil {
 		return false, wrapErr("jtis.Has", err)
 	}
-	return !s.jtiExpired(found), nil
-}
-
-// jtiExpired applies the inclusive expiry bound [store.ConsumedJTIStore]
-// pins for replay markers: a marker is expired from its expiresAt
-// onwards. The substore does not reuse the store-wide [Store.expired]
-// helper, which keeps a record live at its own expiry instant, because
-// Mark and Has must agree on the boundary or a caller can observe a jti
-// as consumed and still consume it again.
-func (s *jtiStore) jtiExpired(found item) bool {
-	return patterns.IsExpiredInclusive(readTime(found, attrExpiresAt), s.parent.now())
+	return !s.parent.expired(found), nil
 }
 
 var _ store.ConsumedJTIStore = (*jtiStore)(nil)

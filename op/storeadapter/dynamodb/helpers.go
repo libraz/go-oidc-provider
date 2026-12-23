@@ -11,12 +11,11 @@ import (
 // stream consumer, or a backup yields values that cannot be redeemed.
 func digestKey(raw string) string { return patterns.Digest(raw) }
 
-// isExpired reports whether t has passed. The zero time means "no
-// expiry". The boundary is strict-less-than, matching the shared
-// [patterns.IsExpiredStrict] the other adapters use, so the three
-// backends agree on the exact instant a record dies.
+// isExpired reports whether t has been reached, the liveness check
+// [patterns.IsExpiredInclusive] shares between the adapters. The zero time
+// means "no expiry".
 func (s *Store) isExpired(t time.Time) bool {
-	return patterns.IsExpiredStrict(t, s.now())
+	return patterns.IsExpiredInclusive(t, s.now())
 }
 
 // optionalTime reads an attribute that models a *time.Time: zero means

@@ -155,7 +155,7 @@ func (s *Store) overwrite(ctx context.Context, table string, i item) error {
 // states that as one condition: nothing is stored under the key, or what
 // is stored has already expired. A record with no expiry at all holds
 // its key indefinitely.
-const freeKeyCondition = "attribute_not_exists(#pk) OR (" + hasExpiryCondition + " AND #expires < :now)"
+const freeKeyCondition = "attribute_not_exists(#pk) OR (" + hasExpiryCondition + " AND #expires <= :now)"
 
 // hasExpiryCondition holds for an item that carries an expiry (a zero
 // expiry means the item never expires); liveExpiryCondition holds for an
@@ -163,7 +163,7 @@ const freeKeyCondition = "attribute_not_exists(#pk) OR (" + hasExpiryCondition +
 // aliases from [expiryNames] and [Store.expiryValues].
 const (
 	hasExpiryCondition  = "#expires <> :never"
-	liveExpiryCondition = "(#expires = :never OR #expires >= :now)"
+	liveExpiryCondition = "(#expires = :never OR #expires > :now)"
 )
 
 // absentKeyCondition and presentKeyCondition guard a write on whether the
@@ -173,15 +173,6 @@ const (
 	absentKeyCondition  = "attribute_not_exists(" + attrPK + ")"
 	presentKeyCondition = "attribute_exists(" + attrPK + ")"
 )
-
-// freeKeyAtExpiryCondition is [freeKeyCondition] under the inclusive
-// expiry bound [store.ConsumedJTIStore] pins for replay markers: a
-// record is free from its own expiry instant onwards rather than after
-// it. The two bounds differ only at that instant, and a substore whose
-// reads report a marker as expired there has to let a write take the
-// key there too — otherwise a caller is told the jti is free and is
-// still refused as a replay.
-const freeKeyAtExpiryCondition = "attribute_not_exists(#pk) OR (" + hasExpiryCondition + " AND #expires <= :now)"
 
 // expiryNames returns the #pk and #expires aliases, plus extra.
 func expiryNames(extra map[string]string) map[string]string {
@@ -198,26 +189,14 @@ func (s *Store) expiryValues(extra map[string]types.AttributeValue) map[string]t
 }
 
 // putIfKeyFree writes an item onto a key nothing live holds, reporting
-// whether the write landed. See [freeKeyCondition].
+// whether the write landed. See [freeKeyCondition]. Judging the stored
+// record and replacing it are one conditional write, so no competing caller
+// comes between them.
 func (s *Store) putIfKeyFree(ctx context.Context, table string, i item) (bool, error) {
-	return s.putUnderFreeKey(ctx, table, i, freeKeyCondition)
-}
-
-// putIfKeyFreeAtExpiry is [Store.putIfKeyFree] under the inclusive
-// expiry bound. See [freeKeyAtExpiryCondition].
-func (s *Store) putIfKeyFreeAtExpiry(ctx context.Context, table string, i item) (bool, error) {
-	return s.putUnderFreeKey(ctx, table, i, freeKeyAtExpiryCondition)
-}
-
-// putUnderFreeKey is the single write behind the free-key guards:
-// taking a key from a record that no longer holds it is one conditional
-// write, so the judgement and the write cannot be separated by a
-// competing caller.
-func (s *Store) putUnderFreeKey(ctx context.Context, table string, i item, condition string) (bool, error) {
 	_, err := s.api.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName:                 aws.String(table),
 		Item:                      i,
-		ConditionExpression:       aws.String(condition),
+		ConditionExpression:       aws.String(freeKeyCondition),
 		ExpressionAttributeNames:  expiryNames(nil),
 		ExpressionAttributeValues: s.expiryValues(nil),
 	})
@@ -408,7 +387,11 @@ func consumeApproved[T any, S comparable](
 	}
 	if err := claim(); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			if cur, ferr := find(); ferr == nil && statusOf(cur) == consumed {
+			cur, err := find()
+			if err != nil {
+				return nil, err
+			}
+			if statusOf(cur) == consumed {
 				return nil, store.ErrAlreadyConsumed
 			}
 		}
@@ -417,16 +400,66 @@ func consumeApproved[T any, S comparable](
 	return rec, nil
 }
 
-// recordPoll stamps a poll on a record's last-polled time and raises its
-// interval to nextInterval. The interval only escalates: accepting a
-// smaller value would let a client that polled too fast re-arm the gate
-// it tripped by passing the original interval back.
-func recordPoll(lastPolledAt **time.Time, interval *time.Duration, when time.Time, nextInterval time.Duration) {
-	polled := when
-	*lastPolledAt = &polled
-	if nextInterval > *interval {
-		*interval = nextInterval
+// overlayPoll sets a record's poll observations from their projected
+// attributes. A poll writes only those, so the copy in the document lags
+// them; an item no poll has touched carries neither.
+func overlayPoll(found item, lastPolledAt **time.Time, interval *time.Duration) {
+	if _, polled := found[attrLastPolledAt]; !polled {
+		return
 	}
+	when := readTime(found, attrLastPolledAt)
+	*lastPolledAt = &when
+	*interval = time.Duration(readN(found, attrPollInterval))
+}
+
+// recordPollAttempts bounds how often a poll observation re-reads a record
+// whose status or interval changed before the observation was written.
+const recordPollAttempts = 16
+
+// recordPoll stamps a poll on the record's poll attributes and nothing
+// else, so it cannot undo a transition that lands beside it. read returns
+// the record's current status and interval.
+//
+// The interval only escalates: accepting a smaller value would let a client
+// that polled too fast re-arm the gate it tripped.
+func (s *Store) recordPoll(
+	ctx context.Context,
+	op, table, pk string,
+	when time.Time,
+	nextInterval time.Duration,
+	read func() (status int64, interval time.Duration, err error),
+) error {
+	for range recordPollAttempts {
+		status, interval, err := read()
+		if err != nil {
+			return err
+		}
+		_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:        aws.String(table),
+			Key:              key(pk),
+			UpdateExpression: aws.String("SET #polled = :when, #interval = :interval"),
+			ConditionExpression: aws.String("attribute_exists(#pk) AND #status = :status" +
+				" AND (attribute_not_exists(#interval) OR #interval <= :interval)"),
+			ExpressionAttributeNames: map[string]string{
+				"#pk":       attrPK,
+				"#status":   attrStatus,
+				"#polled":   attrLastPolledAt,
+				"#interval": attrPollInterval,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":status":   avN(status),
+				":when":     avTime(when),
+				":interval": avN(int64(max(interval, nextInterval))),
+			},
+		})
+		if err == nil {
+			return nil
+		}
+		if !isConditionalCheckFailed(err) {
+			return wrapErr(op, err)
+		}
+	}
+	return store.ErrConflict
 }
 
 // deleteKey removes one item and reports whether it existed. ALL_OLD
