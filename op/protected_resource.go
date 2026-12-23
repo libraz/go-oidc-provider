@@ -38,10 +38,13 @@ type ProtectedResource struct {
 	// RFC 9728 §2 forbids "none"; [New] rejects it and an empty value.
 	ResourceSigningAlgValuesSupported []string
 
-	// JWKSURI is the resource's JWK Set URL, when it publishes one.
+	// JWKSURI is the resource's JWK Set URL, when it publishes one. It must
+	// be an absolute https URL without userinfo or fragment (RFC 9728 §2).
 	JWKSURI string
 
-	// ResourceDocumentation is a human-readable documentation URL.
+	// ResourceDocumentation is a human-readable documentation URL: absolute,
+	// http or https, without userinfo. In both URLs, percent-encode what a URI
+	// cannot carry and write an international host name in its xn-- form.
 	ResourceDocumentation string
 
 	// IntrospectionClients lists the client_ids that authenticate at
@@ -84,6 +87,8 @@ type ProtectedResource struct {
 //   - The resource's path MUST NOT contain an empty or dot segment: the
 //     HTTP router redirects such a request path away from the document.
 //     A trailing slash is accepted.
+//   - JWKSURI and ResourceDocumentation, when present, MUST be URLs as
+//     described on those fields.
 //   - Duplicate Resource values (after canonicalisation) are rejected;
 //     the cross-call check runs in [New] so repeated calls and a single
 //     variadic call are equivalent.
@@ -117,7 +122,29 @@ func checkProtectedResource(at string, r ProtectedResource) error {
 		return newConfigurationError(at+": resource "+strconv.Quote(r.Resource)+
 			" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
 	}
+	if err := checkResourceURLs(at, r); err != nil {
+		return err
+	}
 	return checkResourceLists(at, r)
+}
+
+// checkResourceURLs refuses a URL the resource's metadata may not publish.
+func checkResourceURLs(at string, r ProtectedResource) error {
+	for _, member := range []struct {
+		name, raw string
+		rules     publishedURLRules
+	}{
+		{"JWKSURI", r.JWKSURI, publishedURLRules{}},
+		{"ResourceDocumentation", r.ResourceDocumentation, publishedURLRules{anyHTTP: true, fragment: true}},
+	} {
+		if member.raw == "" {
+			continue
+		}
+		if problem := publishedURLProblem(member.raw, member.rules); problem != "" {
+			return newConfigurationError(at+"."+member.name+" "+problem, nil)
+		}
+	}
+	return nil
 }
 
 // checkResourceLists refuses a value the resource's metadata may not list.

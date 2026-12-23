@@ -2,8 +2,6 @@ package op
 
 import (
 	"maps"
-	"net"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -267,6 +265,11 @@ type DiscoveryMetadata struct {
 // The option may be supplied at most once; a duplicate call returns
 // a configuration error so an embedder notices the conflict.
 //
+// Each URL, and each [DiscoveryMetadata.MTLSEndpointAliases] value, must be an
+// absolute https URL, or http on a loopback host, without userinfo or fragment,
+// that a URI can carry as written: percent-encode other characters and write
+// an international host name in its xn-- form.
+//
 // Spec: RFC 8414 §2.
 //
 // Stable since v1.0.
@@ -287,6 +290,7 @@ func WithDiscoveryMetadata(meta DiscoveryMetadata) Option {
 }
 
 func validateDiscoveryMetadataURLs(meta DiscoveryMetadata) error {
+	rules := publishedURLRules{loopbackHTTP: true}
 	for field, raw := range map[string]string{
 		"service_documentation": meta.ServiceDocumentation,
 		"op_policy_uri":         meta.OPPolicyURI,
@@ -295,8 +299,8 @@ func validateDiscoveryMetadataURLs(meta DiscoveryMetadata) error {
 		if raw == "" {
 			continue
 		}
-		if !isDiscoveryHTTPSURL(raw) {
-			return newConfigurationError("WithDiscoveryMetadata: "+field+" must be an absolute https URL (http is allowed only for loopback development hosts)", nil)
+		if problem := publishedURLProblem(raw, rules); problem != "" {
+			return newConfigurationError("WithDiscoveryMetadata: "+field+" "+problem, nil)
 		}
 	}
 	for key, raw := range meta.MTLSEndpointAliases {
@@ -306,8 +310,8 @@ func validateDiscoveryMetadataURLs(meta DiscoveryMetadata) error {
 		if !isDocumentedMTLSEndpointAlias(key) {
 			return newConfigurationError("WithDiscoveryMetadata: mtls_endpoint_aliases contains unsupported endpoint key "+key, nil)
 		}
-		if !isDiscoveryHTTPSURL(raw) {
-			return newConfigurationError("WithDiscoveryMetadata: mtls_endpoint_aliases["+key+"] must be an absolute https URL (http is allowed only for loopback development hosts)", nil)
+		if problem := publishedURLProblem(raw, rules); problem != "" {
+			return newConfigurationError("WithDiscoveryMetadata: mtls_endpoint_aliases["+key+"] "+problem, nil)
 		}
 	}
 	return nil
@@ -322,27 +326,6 @@ func isDocumentedMTLSEndpointAlias(key string) bool {
 	default:
 		return false
 	}
-}
-
-func isDiscoveryHTTPSURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return false
-	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if u.Scheme != "http" {
-		return false
-	}
-	host := u.Hostname()
-	if host == "localhost" {
-		return true
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		return true
-	}
-	return false
 }
 
 // validateDiscoveryMetadataExtra rejects empty Extra keys and any key

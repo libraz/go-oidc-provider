@@ -2,7 +2,6 @@ package op
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 	"time"
 
@@ -24,9 +23,9 @@ type DeviceCodeGrant struct {
 	// prefix or under a separate hostname (e.g. a marketing landing
 	// page that proxies to the OP).
 	//
-	// A non-empty value MUST be an absolute URL with a non-empty
-	// authority; relative paths are rejected so the device-side wire
-	// shape cannot drift from the spec's "complete URI" requirement.
+	// A non-empty value MUST be an absolute http or https URL without
+	// userinfo. Percent-encode what a URI cannot carry and write an
+	// international host name in its xn-- form.
 	// The value is not checked for reachability; embedders SHOULD
 	// ensure their verification page is served at the supplied URL
 	// before activating the grant.
@@ -126,12 +125,8 @@ func deviceVerificationURI(raw string) (string, error) {
 	if uri == "" {
 		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI must not be blank", nil)
 	}
-	u, err := url.Parse(uri)
-	if err != nil {
-		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI is unparseable", err)
-	}
-	if !u.IsAbs() || u.Host == "" {
-		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI must be an absolute URI with a host", nil)
+	if problem := publishedURLProblem(uri, publishedURLRules{anyHTTP: true, fragment: true}); problem != "" {
+		return "", newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.VerificationURI "+problem, nil)
 	}
 	return uri, nil
 }
