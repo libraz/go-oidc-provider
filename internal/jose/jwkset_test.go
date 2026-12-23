@@ -285,9 +285,54 @@ func TestParseJWKSet_RejectsSecretBesideUsableKey(t *testing.T) {
 	for name, member := range map[string]string{
 		"unknown key type": `{"kty":"XYZZY","d":"AA","k":"AA"}`,
 		"null member":      strings.Replace(ecSigJWK, `{`, `{"d":null,`, 1),
+		"empty name":       `{"kty":"XYZZY","":"AA"}`,
+		"other case":       strings.Replace(ecSigJWK, `{`, `{"D":"AA","K":"AA","Kty":"oct",`, 1),
 	} {
 		if _, err := jose.ParseJWKSet([]byte(`{"keys":[` + ecSigJWK + `,` + member + `]}`)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// TestParseJWKSet_RejectsRSAPrivateMemberWithoutD pins that each private RSA
+// member is refused on its own; the JOSE layer reads such a key as public.
+func TestParseJWKSet_RejectsRSAPrivateMemberWithoutD(t *testing.T) {
+	t.Parallel()
+
+	for _, member := range []string{
+		`"p":"AQAB"`, `"q":"AQAB"`, `"dp":"AQAB"`, `"dq":"AQAB"`, `"qi":"AQAB"`, `"oth":[{"r":"AQAB"}]`,
+	} {
+		key := strings.Replace(zeroExponentRSAJWK, `"e":"AA"`, `"e":"AQAB",`+member, 1)
+		if keys, err := jose.ParseJWKSet([]byte(`{"keys":[` + key + `]}`)); !errors.Is(err, jose.ErrUnsupportedKeyShape) {
+			t.Errorf("%s: ParseJWKSet = %+v, %v, want ErrUnsupportedKeyShape", member, keys, err)
+		}
+	}
+}
+
+// TestJWKSet_MemberNamesAreExact pins that a member whose name differs only
+// in case is another member (RFC 7517 section 4), for the check for secrets
+// and for the decoder alike.
+func TestJWKSet_MemberNamesAreExact(t *testing.T) {
+	t.Parallel()
+
+	for name, set := range map[string]string{
+		"twin after":  `{"keys":[` + ecSigJWK + `,` + octJWK + `],"Keys":[]}`,
+		"twin before": `{"KEYS":[],"keys":[` + ecSigJWK + `,` + octJWK + `]}`,
+	} {
+		if keys, err := jose.ParseJWKSet([]byte(set)); !errors.Is(err, jose.ErrUnsupportedKeyShape) {
+			t.Errorf("%s: ParseJWKSet = %+v, %v, want ErrUnsupportedKeyShape", name, keys, err)
+		}
+		if keys, err := jose.ParseFetchedJWKSet([]byte(set)); err != nil || len(keys) != 1 {
+			t.Errorf("%s: ParseFetchedJWKSet = %+v, %v, want the key in \"keys\"", name, keys, err)
+		}
+	}
+
+	if keys, err := jose.ParseJWKSet([]byte(`{"Keys":[` + ecSigJWK + `,` + octJWK + `]}`)); err != nil || len(keys) != 0 {
+		t.Errorf("set without \"keys\" = %+v, %v, want no key", keys, err)
+	}
+
+	withOps := strings.Replace(ecSigJWK, `{`, `{"Key_Ops":["sign"],`, 1)
+	if keys, err := jose.ParseJWKSet([]byte(`{"keys":[` + withOps + `]}`)); err != nil || len(keys) != 1 {
+		t.Errorf("key with \"Key_Ops\" = %+v, %v, want the key without a restriction", keys, err)
 	}
 }

@@ -70,14 +70,12 @@ func DecodeJWKSet(raw []byte) (*josev4.JSONWebKeySet, int, error) {
 // decodeJWKSet is [DecodeJWKSet] that also reports the first key it dropped
 // for its "use" and "key_ops", nil when there is none.
 func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restricted *KeyRestrictionError, err error) {
-	var envelope struct {
-		Keys []json.RawMessage `json:"keys"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	members, err := jwkSetMembers(raw)
+	if err != nil {
 		return nil, 0, nil, err
 	}
-	set = &josev4.JSONWebKeySet{Keys: make([]josev4.JSONWebKey, 0, len(envelope.Keys))}
-	for _, member := range envelope.Keys {
+	set = &josev4.JSONWebKeySet{Keys: make([]josev4.JSONWebKey, 0, len(members))}
+	for _, member := range members {
 		key, err := decodeJWK(member)
 		if err != nil {
 			var restriction *KeyRestrictionError
@@ -88,10 +86,29 @@ func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restrict
 		}
 		set.Keys = append(set.Keys, key)
 	}
-	if len(set.Keys) == 0 && len(envelope.Keys) > 0 {
-		return nil, len(envelope.Keys), restricted, ErrNoUsableJWK
+	if len(set.Keys) == 0 && len(members) > 0 {
+		return nil, len(members), restricted, ErrNoUsableJWK
 	}
-	return set, len(envelope.Keys), restricted, nil
+	return set, len(members), restricted, nil
+}
+
+// jwkSetMembers returns the elements of the set's "keys" member. It reads a
+// map, because encoding/json matches struct fields without regard to case
+// and JWK member names are case-sensitive (RFC 7517 §4).
+func jwkSetMembers(raw []byte) ([]json.RawMessage, error) {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, err
+	}
+	keys, ok := envelope["keys"]
+	if !ok {
+		return nil, nil
+	}
+	var members []json.RawMessage
+	if err := json.Unmarshal(keys, &members); err != nil {
+		return nil, err
+	}
+	return members, nil
 }
 
 // decodeJWK decodes one member of a key set, with a public key's "key_ops"
@@ -129,16 +146,20 @@ func decodeJWK(member []byte) (josev4.JSONWebKey, error) {
 // empty array is an encryption key and never a signature-verification key,
 // because Web Crypto exports ECDH public keys that way.
 func declaredUse(key josev4.JSONWebKey, member []byte) (use string, ok bool) {
-	var declared struct {
-		KeyOps *[]string `json:"key_ops"`
-	}
+	var declared map[string]json.RawMessage // exact names, see jwkSetMembers
 	if err := json.Unmarshal(member, &declared); err != nil {
 		return "", false
 	}
-	if declared.KeyOps == nil || (key.Use != "" && key.Use != "sig" && key.Use != "enc") {
+	var keyOps *[]string
+	if raw, present := declared["key_ops"]; present {
+		if err := json.Unmarshal(raw, &keyOps); err != nil {
+			return "", false
+		}
+	}
+	if keyOps == nil || (key.Use != "" && key.Use != "sig" && key.Use != "enc") {
 		return key.Use, true
 	}
-	use, ok = keyOpsUse(key.Key, *declared.KeyOps)
+	use, ok = keyOpsUse(key.Key, *keyOps)
 	if !ok || (key.Use != "" && key.Use != use) {
 		return "", false
 	}
@@ -206,22 +227,28 @@ func ParseFetchedJWKSet(raw []byte) ([]JWK, error) {
 
 // declaresSecretKey reports whether a member of the set carries secret key
 // material (RFC 7518 §6). It reads the members themselves, because the JOSE
-// layer drops a symmetric or malformed private key like an unknown one.
+// layer drops a symmetric or malformed private key like an unknown one, and
+// reads an RSA key with primes but no "d" as a public key.
 func declaresSecretKey(raw []byte) bool {
-	var envelope struct {
-		Keys []json.RawMessage `json:"keys"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	members, err := jwkSetMembers(raw)
+	if err != nil {
 		return false // The decoder reports a malformed document.
 	}
-	secretMember := map[string]string{"EC": "d", "RSA": "d", "OKP": "d", "AKP": "priv"}
-	return slices.ContainsFunc(envelope.Keys, func(raw json.RawMessage) bool {
+	secret := map[string][]string{
+		"EC":  {"d"},
+		"RSA": {"d", "p", "q", "dp", "dq", "qi", "oth"},
+		"OKP": {"d"},
+		"AKP": {"priv"},
+	}
+	return slices.ContainsFunc(members, func(raw json.RawMessage) bool {
 		var member map[string]any
 		if err := json.Unmarshal(raw, &member); err != nil {
 			return false // Not an object, so not a key.
 		}
 		kty, _ := member["kty"].(string)
-		return kty == "oct" || member[secretMember[kty]] != nil
+		return kty == "oct" || slices.ContainsFunc(secret[kty], func(name string) bool {
+			return member[name] != nil
+		})
 	})
 }
 
