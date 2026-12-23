@@ -78,6 +78,17 @@ func (i item) doc(v any) (item, error) {
 	return i, nil
 }
 
+// swapDoc attaches the JSON-encoded record of a kind whose writes compare the
+// stored document, see [marshalSwapDoc].
+func (i item) swapDoc(v any) (item, error) {
+	encoded, err := marshalSwapDoc(v)
+	if err != nil {
+		return nil, err
+	}
+	i[attrDoc] = encoded
+	return i, nil
+}
+
 func key(pk string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{attrPK: avS(pk)}
 }

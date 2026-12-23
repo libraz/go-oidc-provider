@@ -144,10 +144,26 @@ func nanosToTime(n int64) time.Time {
 }
 
 // marshalDoc encodes a record as the JSON document stored under
-// [attrDoc].
+// [attrDoc]. HTML escaping is off: it turns one byte of a request's "<" into
+// six, which can push a record over DynamoDB's item limit of 400 KB.
 //
 //nolint:ireturn // types.AttributeValue is the SDK's own sum type.
 func marshalDoc(v any) (types.AttributeValue, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDocument, err)
+	}
+	return &types.AttributeValueMemberB{Value: bytes.TrimSuffix(buf.Bytes(), []byte("\n"))}, nil
+}
+
+// marshalSwapDoc is [marshalDoc] for the MFA records, whose writes compare
+// the stored bytes with a fresh encoding of the record they read. It escapes
+// HTML because every release that shares the table has to write the same bytes.
+//
+//nolint:ireturn // types.AttributeValue is the SDK's own sum type.
+func marshalSwapDoc(v any) (types.AttributeValue, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidDocument, err)

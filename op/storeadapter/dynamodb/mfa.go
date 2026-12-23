@@ -103,7 +103,7 @@ func (s *totpStore) CompareAndSwap(ctx context.Context, previous, next *store.TO
 	if err != nil {
 		return err
 	}
-	expectedDoc, err := marshalDoc(previous)
+	expectedDoc, err := marshalSwapDoc(previous)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (s *totpStore) Accept(ctx context.Context, r *store.TOTPRecord) error {
 	if err != nil {
 		return err
 	}
-	expectedDoc, err := marshalDoc(current)
+	expectedDoc, err := marshalSwapDoc(current)
 	if err != nil {
 		return err
 	}
@@ -204,7 +204,7 @@ func (s *totpStore) Delete(ctx context.Context, subject string) error {
 }
 
 func totpItem(r *store.TOTPRecord) (item, error) {
-	entry, err := newItem(r.Subject).doc(r)
+	entry, err := newItem(r.Subject).swapDoc(r)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +298,7 @@ func (s *emailOTPStore) CompareAndSwap(ctx context.Context, previous, next *stor
 	if err != nil {
 		return err
 	}
-	expectedDoc, err := marshalDoc(previous)
+	expectedDoc, err := marshalSwapDoc(previous)
 	if err != nil {
 		return err
 	}
@@ -389,7 +389,7 @@ func (s *emailOTPStore) Consume(ctx context.Context, r *store.EmailOTPRecord) er
 	if err != nil {
 		return err
 	}
-	expectedDoc, err := marshalDoc(current)
+	expectedDoc, err := marshalSwapDoc(current)
 	if err != nil {
 		return err
 	}
@@ -415,7 +415,7 @@ func (s *emailOTPStore) Delete(ctx context.Context, subject string) error {
 }
 
 func emailOTPItem(r *store.EmailOTPRecord) (item, error) {
-	entry, err := newItem(r.Subject).doc(r)
+	entry, err := newItem(r.Subject).swapDoc(r)
 	if err != nil {
 		return nil, err
 	}
@@ -943,7 +943,7 @@ func (s *passkeyStore) tryAssertionSwap(
 	if err != nil {
 		return nil, err
 	}
-	expected, err := marshalDoc(current)
+	expected, err := marshalSwapDoc(current)
 	if err != nil {
 		return nil, err
 	}
@@ -1006,7 +1006,7 @@ func (s *passkeyStore) links(entry item) []item {
 }
 
 func passkeyItem(r *store.PasskeyRecord) (item, error) {
-	entry, err := newItem(credentialKey(r.CredentialID)).doc(r)
+	entry, err := newItem(credentialKey(r.CredentialID)).swapDoc(r)
 	if err != nil {
 		return nil, err
 	}
