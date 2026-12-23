@@ -217,6 +217,36 @@ type jweProtectedHeader struct {
 	Crit []string `json:"crit,omitempty"`
 }
 
+// parseJWEProtectedHeader decodes the members this package acts on by exact
+// name. encoding/json matches struct fields case-insensitively while JOSE
+// member names are case-sensitive (RFC 7515 §5.3), so decoding into the
+// struct directly would let an "Enc" member mask the "enc" go-jose decrypts
+// with.
+func parseJWEProtectedHeader(raw []byte) (jweProtectedHeader, error) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return jweProtectedHeader{}, err
+	}
+	var hdr jweProtectedHeader
+	for name, dst := range map[string]any{
+		"alg":  &hdr.Alg,
+		"enc":  &hdr.Enc,
+		"kid":  &hdr.Kid,
+		"cty":  &hdr.Cty,
+		"zip":  &hdr.Zip,
+		"crit": &hdr.Crit,
+	} {
+		value, ok := members[name]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(value, dst); err != nil {
+			return jweProtectedHeader{}, err
+		}
+	}
+	return hdr, nil
+}
+
 // Decrypt parses, validates, and decrypts a compact-serialised JWE.
 //
 // Validation order:
@@ -260,8 +290,8 @@ func Decrypt(raw string, resolver EncryptionKeyResolver) (DecryptedJWE, error) {
 	if err != nil {
 		return DecryptedJWE{}, fmt.Errorf("%w: protected header base64", ErrJWEMalformed)
 	}
-	var hdr jweProtectedHeader
-	if err := json.Unmarshal(headerBytes, &hdr); err != nil {
+	hdr, err := parseJWEProtectedHeader(headerBytes)
+	if err != nil {
 		return DecryptedJWE{}, fmt.Errorf("%w: protected header json", ErrJWEMalformed)
 	}
 	if len(hdr.Crit) > 0 {
