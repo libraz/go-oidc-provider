@@ -944,6 +944,12 @@ func TestScenario_IDJAG_014_PolicyOutcomesMapToErrors(t *testing.T) {
 			"decision without client_id", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) { return &op.IDJAGDecision{}, nil },
 			http.StatusInternalServerError, "server_error",
 		},
+		{
+			"scope entry with a space", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
+				return &op.IDJAGDecision{ClientID: ijgRASClient, Scope: []string{"chat.read chat.write"}}, nil
+			},
+			http.StatusInternalServerError, "server_error",
+		},
 		{"resource granted that was not requested", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
 			return &op.IDJAGDecision{ClientID: ijgRASClient, Resource: []string{ijgRASAPI}}, nil
 		}, http.StatusInternalServerError, "server_error"},

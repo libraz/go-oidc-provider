@@ -547,6 +547,12 @@ func TestIDJAG_PolicyOutcomeMapping(t *testing.T) {
 		{name: "empty client_id", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
 			return &IDJAGDecision{Scope: []string{"chat.read"}}, nil
 		}},
+		{name: "scope entry with a space", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: idjagRASID, Scope: []string{"chat.read chat.write"}}, nil
+		}},
+		{name: "empty scope entry", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: idjagRASID, Scope: []string{"", "chat.read"}}, nil
+		}},
 		{
 			name: "resource not requested", want: "server_error", resource: []string{"https://ras.example/api"},
 			decide: func(IDJAGRequest) (*IDJAGDecision, error) {

@@ -173,6 +173,8 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	switch {
 	case decision.ClientID == "":
 		reason = "empty_client_id"
+	case !oidcscope.AllTokens(decision.Scope):
+		reason = "scope_unusable"
 	case !resourceSubset(decision.Resource, in.resource):
 		reason = "resource_not_requested"
 	}
