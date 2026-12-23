@@ -364,30 +364,52 @@ On MySQL the file also changes existing columns. No row changes value:
 These collation changes make more values distinct, never fewer, so no existing
 rows can collide.
 
-On MySQL 8.4 most statements copy their table: reads continue, and writes to
-that table wait until its copy ends. The time grows with the size of the table
-and its indexes. Plan by the size of these:
+On MySQL most statements copy their table: reads continue, and writes to that
+table wait until its copy ends. The time grows with the size of the table and
+its indexes. MySQL 8.0.20 and 8.4 run every statement the same way. Plan by
+these tables:
 
-| Table | Size follows | Expired rows |
-|---|---|---|
-| `oidc_grants` | users times clients they approved | none, a grant has no expiry |
-| `oidc_sessions` | sessions of the last session lifetime | can be deleted first |
-| `oidc_refresh_tokens` | refresh rotations, until their chains expire | can be deleted first |
-| `oidc_users` | users the adapter stores | none |
-| `oidc_grant_revocations` | revoked grants of the last token lifetime | can be deleted first |
-| `oidc_authorization_codes` | codes issued since the last sweep | can be deleted first |
-| `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request |
-| `oidc_ssf_streams`, `oidc_ssf_events` | receivers, and undelivered events | can be deleted first (events) |
+| Table | Size follows | Expired rows | What waits during the copy |
+|---|---|---|---|
+| `oidc_grants` | users times clients they approved | none, a grant has no expiry | authorizations after a login or a consent, and grant revocation |
+| `oidc_sessions` | sessions of the last session lifetime | can be deleted first | logins, logouts and authorizations in an existing session |
+| `oidc_refresh_tokens` | refresh rotations, until their chains expire | can be deleted first | refreshes, code redemptions that issue a refresh token, and revocation |
+| `oidc_users` | users the adapter stores | none | your own writes to it, and the rehash of a legacy password at login |
+| `oidc_grant_revocations` | revoked grants of the last token lifetime | can be deleted first | revocation of a grant or of its access tokens |
+| `oidc_authorization_codes` | codes issued since the last sweep | can be deleted first | the end of every authorization, and code redemption |
+| `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request | starting, approving and polling such a request |
+| `oidc_ssf_streams`, `oidc_ssf_events` | receivers, and undelivered events | can be deleted first (events) | stream changes, and queueing, delivery and acknowledgement of events |
 
-Delete expired rows beforehand with `Store.GC`, which takes only rows no
-request can use any more, or with `DeleteExpired` of the SSF event store. Do
-not delete grants to save time: a deleted grant takes the user's consent with
-it. While grants or sessions are copied, logins and consents wait.
+This query lists the sizes, which MySQL estimates (change the pattern if you
+renamed the tables):
+
+```sql
+SELECT table_name, table_rows,
+       ROUND((data_length + index_length) / 1048576) AS mib
+FROM information_schema.tables
+WHERE table_schema = DATABASE() AND table_name LIKE 'oidc\_%'
+ORDER BY mib DESC;
+```
+
+- A copy needs free disk space for a second copy of the table with its indexes.
+  The tables are copied one after the other, so the largest decides.
+- A replica runs each statement after the primary has finished it, and falls
+  behind by about the time the copy took. Take that into account if you read
+  from a replica or may fail over to one.
+- Delete expired rows beforehand with `Store.GC`, which takes only rows no
+  request can use any more, or with `DeleteExpired` of the SSF event store. Do
+  not delete grants to save time: a deleted grant takes the user's consent with
+  it.
 
 The statement for the opaque access tokens runs in place and lets writes
 through, and the new columns on the clients, refresh tokens and opaque access
 tokens are added instantly. Run the file in a quiet period, and make sure no
 long transaction is open. SQLite and PostgreSQL only add columns.
+
+Without the file, `op.New`, `Store.Migrate` and `Store.ValidateSchema` refuse
+the schema. A column that was not changed is reported like this:
+`oidcsql: column id of oidc_grants has collation utf8mb4_0900_ai_ci, not
+utf8mb4_0900_bin; apply migration 000007_v1.6.0`.
 
 If the MySQL file stops part-way, `amr` on `oidc_device_codes` shows that
 statement 1 is done and `amr` on `oidc_ciba_requests` that statement 2 is;
