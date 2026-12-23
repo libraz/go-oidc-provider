@@ -193,11 +193,15 @@ func resumeInteractionCompletion(
 		renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, "authorization completion intent is invalid", "")
 		return
 	}
+	req := state.Library.ToRequest()
 	if err := refreshCompletionSession(w, r, deps, intent); err != nil {
+		if errors.Is(err, errSessionAuthnUnavailable) {
+			failTerminalAuthorization(w, r, deps, rec, req, err)
+			return
+		}
 		renderServerError(w, r, deps, "could not refresh session", err)
 		return
 	}
-	req := state.Library.ToRequest()
 	code, _, err := ensureDurableCompletion(r.Context(), deps, req, intent)
 	if err != nil {
 		if errors.Is(err, errGrantNotOwned) {
@@ -252,6 +256,10 @@ func resumeInteractionCompletion(
 // then lets Establish(Switch) issue its payload, with the updated expiry
 // carried into the cookie Max-Age cap below. Issue/add-account/rotate create a
 // fresh record and therefore do not touch the pre-interaction session.
+//
+// Reuse and switch are served by an existing session. When that session has
+// ended, or the browser has moved to another one, the result is
+// [errSessionAuthnUnavailable] rather than a code for the earlier account.
 func refreshCompletionSession(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -260,8 +268,14 @@ func refreshCompletionSession(
 ) error {
 	switch sessions.EstablishMode(intent.Session.Mode) {
 	case sessions.EstablishReuse:
-		_, err := resolveSession(w, r, deps)
-		return err
+		active, err := resolveSession(w, r, deps)
+		if err != nil {
+			return completionSessionError(err)
+		}
+		if active == nil || active.Session.ID != intent.Session.SessionID {
+			return errSessionAuthnUnavailable
+		}
+		return nil
 	case sessions.EstablishIssue, sessions.EstablishRotate, sessions.EstablishAddAccount:
 		return nil
 	case sessions.EstablishSwitch:
@@ -275,7 +289,7 @@ func refreshCompletionSession(
 		}
 		touch, err := deps.Sessions.TouchAndReissue(r.Context(), active)
 		if err != nil {
-			return err
+			return completionSessionError(err)
 		}
 		intent.Session.ExpiresAt = touch.ExpiresAt
 		intent.Session.UpdatedAt = touch.UpdatedAt
@@ -283,6 +297,16 @@ func refreshCompletionSession(
 	default:
 		return fmt.Errorf("authorizeendpoint: unsupported completion establishment mode %q", intent.Session.Mode)
 	}
+}
+
+// completionSessionError classifies a failed session read: an ended session
+// or an unusable cookie means the backing session is gone, anything else is
+// a store fault worth a retry.
+func completionSessionError(err error) error {
+	if errors.Is(err, sessions.ErrCurrentSessionExpired) || errors.Is(err, sessions.ErrCookieInvalid) {
+		return errSessionAuthnUnavailable
+	}
+	return err
 }
 
 func deleteCompletionAnchor(
