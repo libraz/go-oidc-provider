@@ -1,11 +1,14 @@
 package jose
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
 
 	josev4 "github.com/go-jose/go-jose/v4"
+
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 // TypJWT is the "typ" (and nested-JWT "cty") JOSE header value for a
@@ -104,6 +107,12 @@ func ParseSigned(raw string) (*josev4.JSONWebSignature, Algorithm, error) {
 	jws, err := josev4.ParseSignedCompact(raw, allowed)
 	if err != nil {
 		return nil, AlgUnspecified, fmt.Errorf("%w: %w", ErrMalformed, err)
+	}
+	// The kid is looked up, and go-jose decoded it with replacement characters.
+	encoded, _, _ := strings.Cut(raw, ".")
+	header, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || !jsontext.IsUnicode(header) {
+		return nil, AlgUnspecified, fmt.Errorf("%w: a header string is not Unicode", ErrMalformed)
 	}
 	if len(jws.Signatures) != 1 {
 		return nil, AlgUnspecified, ErrMalformed

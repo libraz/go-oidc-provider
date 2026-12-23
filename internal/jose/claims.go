@@ -8,7 +8,8 @@ import (
 	"io"
 	"math"
 	"time"
-	"unicode/utf8"
+
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 // Bounds on a payload [DecodeClaims] accepts.
@@ -44,8 +45,8 @@ func DecodeClaims(payload []byte) (Claims, error) {
 	if len(payload) > MaxClaimsSize {
 		return nil, fmt.Errorf("%w: %d bytes exceed the %d allowed", ErrClaimsMalformed, len(payload), MaxClaimsSize)
 	}
-	if !utf8.Valid(payload) {
-		return nil, fmt.Errorf("%w: invalid UTF-8", ErrClaimsMalformed)
+	if !jsontext.IsUnicode(payload) {
+		return nil, fmt.Errorf("%w: a string is not Unicode", ErrClaimsMalformed)
 	}
 	if deeperThan(payload, MaxClaimsDepth) {
 		return nil, fmt.Errorf("%w: nested deeper than %d", ErrClaimsMalformed, MaxClaimsDepth)

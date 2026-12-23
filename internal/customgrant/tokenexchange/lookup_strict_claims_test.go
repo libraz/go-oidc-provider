@@ -4,6 +4,7 @@ package tokenexchange
 import (
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,10 +73,21 @@ func TestLookup_ReadsClaimsByExactNameOnce(t *testing.T) {
 		{name: "repeated cnf member", extra: `,"cnf":{"jkt":"a","jkt":"b"}`, malformed: true},
 		{name: "repeated act member", extra: `,"act":{"sub":"svc-1","sub":"svc-2"}`, malformed: true},
 		{name: "repeated nested act member", extra: `,"act":{"sub":"s","act":{"sub":"a","sub":"b"}}`, malformed: true},
+		{name: "lone surrogate in act sub", extra: `,"act":{"sub":"s\udfff"}`, malformed: true},
 		{name: "act is not an object", extra: `,"act":"svc-1"`, malformed: true},
 		{name: "nested act is not an object", extra: `,"act":{"sub":"s","act":"svc-1"}`, malformed: true},
 	}
 	for typ, urn := range map[string]string{"JWT": TokenTypeIDToken, "at+jwt": TokenTypeAccessToken} {
+		for _, sub := range []string{`user\ud800`, "user\xff"} {
+			raw := sign(t, typ, "{"+strings.Replace(base, "user-123", sub, 1)+"}")
+			lookup := func() (lookupResult, error) { return h.lookupJWT(t.Context(), raw, urn) }
+			if urn == TokenTypeIDToken {
+				lookup = func() (lookupResult, error) { return h.lookupIDToken(t.Context(), raw) }
+			}
+			if got, err := lookup(); err == nil || got.reason != "malformed" {
+				t.Errorf("%s with sub %q: reason=%q err=%v, want malformed", typ, sub, got.reason, err)
+			}
+		}
 		for _, tc := range cases {
 			t.Run(typ+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()

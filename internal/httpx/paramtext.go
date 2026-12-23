@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 // WellFormedParameter reports whether value holds only characters the request
@@ -24,7 +26,7 @@ func WellFormedParameter(name, value string) bool {
 		"subject_token", "actor_token", "token":
 		return true
 	case "claims", "authorization_details":
-		return utf8.ValidString(value) && !jsonHoldsNUL(value)
+		return jsontext.IsUnicode([]byte(value)) && !jsonHoldsNUL(value)
 	default:
 		return utf8.ValidString(value) && !strings.ContainsFunc(value, isASCIIControl)
 	}

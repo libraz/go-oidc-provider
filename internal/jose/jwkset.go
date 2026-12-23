@@ -11,6 +11,8 @@ import (
 	"strconv"
 
 	josev4 "github.com/go-jose/go-jose/v4"
+
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 // ErrNoUsableJWK reports that a JWK Set was syntactically well-formed and
@@ -96,6 +98,9 @@ func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restrict
 // map, because encoding/json matches struct fields without regard to case
 // and JWK member names are case-sensitive (RFC 7517 §4).
 func jwkSetMembers(raw []byte) ([]json.RawMessage, error) {
+	if !jsontext.IsUnicode(raw) {
+		return nil, errors.New("jose: a string of the JWK Set is not Unicode")
+	}
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return nil, err
