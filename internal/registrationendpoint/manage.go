@@ -92,6 +92,8 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
+	policy := deps.profilePolicy()
+	policy.sectorKept = keepsPairwiseSector(existing, metadata)
 	canonical, err := validatePolicy(
 		metadata,
 		deps.AllowedGrantTypes,
@@ -102,7 +104,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		deps.AllowLocalhostLoopback,
 		deps.AllowInsecureBackchannelLogoutForDev,
 		deps.JWEPolicy,
-		deps.profilePolicy(),
+		policy,
 	)
 	if err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)

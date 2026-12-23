@@ -96,8 +96,9 @@ rows:
     behaviour: |
       A redirect_uri that is not https proves no control of the host
       it names. When any redirect_uri uses a private-use or loopback
-      scheme and sector_identifier_uri is absent, registration and
-      update of a pairwise client are refused.
+      scheme and sector_identifier_uri is absent, registration of a
+      pairwise client is refused, and so is an update unless it leaves
+      redirect_uris, subject_type and sector_identifier_uri as stored.
     status: active
 
   - id: PW-20

@@ -44,6 +44,9 @@ type profilePolicy struct {
 	// requestObjectEncryptionAlgs lists what the OP can decrypt; nil leaves
 	// the JWE policy alone in force.
 	requestObjectEncryptionAlgs []string
+	// sectorKept marks an update that leaves the stored pairwise sector's
+	// basis alone, so [validatePairwiseMetadata] does not judge it again.
+	sectorKept bool
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -139,7 +142,12 @@ func validatePolicy(
 			return validateIntrospectionResponseEncryption(canonical.IntrospectionEncryptedResponseAlg, canonical.IntrospectionEncryptedResponseEnc, jwePolicy)
 		},
 		func() error { return validateJWKSConfiguration(canonical, jwePolicy) },
-		func() error { return validatePairwiseMetadata(canonical) },
+		func() error {
+			if profile.sectorKept {
+				return nil
+			}
+			return validatePairwiseMetadata(canonical)
+		},
 		func() error { return validateDefaultMaxAge(canonical.DefaultMaxAge) },
 		func() error {
 			return validatePostLogoutRedirectURIs(canonical.PostLogoutRedirectURIs, canonical.ApplicationType, allowLocalhostLoopback)
@@ -1120,6 +1128,22 @@ func validatePairwiseMetadata(m ClientMetadata) error {
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when there is no redirect_uri")
 	}
 	return nil
+}
+
+// keepsPairwiseSector reports whether an update carries the members the
+// pairwise sector rests on as stored, redirect_uris in any order. A client
+// admitted before a rule existed can then still rotate its keys.
+func keepsPairwiseSector(existing *store.Client, m ClientMetadata) bool {
+	return m.SubjectType == existing.SubjectType &&
+		m.SectorIdentifierURI == existing.SectorIdentifierURI &&
+		sameStringSet(m.RedirectURIs, existing.RedirectURIs)
+}
+
+func sameStringSet(a, b []string) bool {
+	within := func(xs, ys []string) bool {
+		return !slices.ContainsFunc(xs, func(x string) bool { return !slices.Contains(ys, x) })
+	}
+	return within(a, b) && within(b, a)
 }
 
 // validateSubjectUnchanged refuses an update that would give the client's
