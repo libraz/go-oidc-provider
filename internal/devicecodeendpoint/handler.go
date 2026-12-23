@@ -272,12 +272,13 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !gate.VerifyClientGrantType(r.Context(), w, client) {
 		return
 	}
-	scope, ok := parseScope(w, r.PostForm, client, deps.Scopes)
+	scope, ok := parseScope(r.Context(), w, deps, r.PostForm, client)
 	if !ok {
 		return
 	}
 	resource, ok := endpointsupport.ParseSingleResource(w, r.PostForm, client, "device-authorization endpoint")
 	if !ok {
+		emitRejected(r.Context(), deps, client.ID, "resource not acceptable", "resource_rejected")
 		return
 	}
 	persist(r.Context(), w, deps, persistInput{
@@ -324,30 +325,44 @@ func (d *Deps) initiationGate() endpointsupport.InitiationGate {
 // it against the client's registered Scopes, and returns the
 // allow-listed subset. An empty request scope falls back to the
 // client's full registered set.
-func parseScope(w http.ResponseWriter, form url.Values, client *store.Client, scopes *scoperegistry.Registry) ([]string, bool) {
+func parseScope(ctx context.Context, w http.ResponseWriter, deps Deps, form url.Values, client *store.Client) ([]string, bool) {
 	raw := strings.TrimSpace(form.Get("scope"))
 	if raw == "" {
-		return filterScopeAllowedClients(w, slices.Clone(client.Scopes), client.ID, scopes)
+		return filterScopeAllowedClients(ctx, w, deps, slices.Clone(client.Scopes), client.ID)
 	}
 	// strings.Fields (any Unicode whitespace) is a deliberate superset of
 	// the RFC 6749 §3.3 0x20 separator; spec-conformant inputs tokenise
 	// identically to the wire-facing 0x20-only internal/oidcscope path.
 	requested := strings.Fields(raw)
 	if !oidcscope.Subset(requested, client.Scopes) {
+		emitRejected(ctx, deps, client.ID, "scope not registered for client", "scope_not_registered")
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"requested scope is not permitted for this client")
 		return nil, false
 	}
-	return filterScopeAllowedClients(w, slices.Clone(requested), client.ID, scopes)
+	return filterScopeAllowedClients(ctx, w, deps, slices.Clone(requested), client.ID)
 }
 
-func filterScopeAllowedClients(w http.ResponseWriter, scope []string, clientID string, scopes *scoperegistry.Registry) ([]string, bool) {
-	if !scopes.AllowsAll(scope, clientID) {
+func filterScopeAllowedClients(ctx context.Context, w http.ResponseWriter, deps Deps, scope []string, clientID string) ([]string, bool) {
+	if !deps.Scopes.AllowsAll(scope, clientID) {
+		emitRejected(ctx, deps, clientID, "scope restricted to a different client", "scope_restricted")
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"scope is restricted to a different client")
 		return nil, false
 	}
 	return scope, true
+}
+
+// emitRejected records a /device_authorization parameter rejection on the
+// audit stream; reason is a stable code string.
+func emitRejected(ctx context.Context, deps Deps, clientID, detail, reason string) {
+	deps.auditEmitter().Emit(ctx, audit.Event{
+		Name:     devicecode.AuditAuthorizationRejected,
+		Level:    audit.LevelWarn,
+		Message:  "device-authorization rejected: " + detail,
+		ClientID: clientID,
+		Extras:   map[string]any{"reason": reason},
+	})
 }
 
 // persistInput bundles the parameters [persist] consumes. The
