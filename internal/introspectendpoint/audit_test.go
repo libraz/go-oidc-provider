@@ -129,3 +129,48 @@ func TestAudit_IntrospectionError_BadSecretEmitsEvent(t *testing.T) {
 		t.Errorf("extras.reason=%v want invalid_client_credentials", got)
 	}
 }
+
+// TestAudit_IntrospectionError_PublicClientReason pins that refusing a
+// public client is recorded as a client-credential rejection: the reason
+// "server_error" is what a storage outage emits, and an operator acting
+// on it would look in the wrong place.
+func TestAudit_IntrospectionError_PublicClientReason(t *testing.T) {
+	t.Parallel()
+
+	const clientID = "rp-introspect-public"
+	capture := newAuditCapture()
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		op.WithFeature(feature.Introspect),
+		op.WithAuditLogger(capture.logger()),
+	))
+	tk.RegisterClient(t, testkit.ClientFixture{
+		ID: clientID, PublicClient: true, TokenEndpointAuthMethod: "none",
+	})
+	form := url.Values{"token": {"any-value"}, "client_id": {clientID}}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
+		tk.Server.URL+"/oidc/introspect", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status=%d want 401", resp.StatusCode)
+	}
+
+	events := capture.findEvents(t, string(audit.IntrospectionError))
+	if len(events) != 1 {
+		t.Fatalf("got %d introspection.error events, want 1; capture=%s", len(events), capture.buf.String())
+	}
+	extras, _ := events[0]["extras"].(map[string]any)
+	if got := extras["reason"]; got != "invalid_client_credentials" {
+		t.Errorf("extras.reason=%v want invalid_client_credentials", got)
+	}
+	if got := events[0]["client_id"]; got != clientID {
+		t.Errorf("client_id=%v want %q", got, clientID)
+	}
+}

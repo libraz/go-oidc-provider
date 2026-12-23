@@ -358,3 +358,24 @@ func AuthenticateClientAudited(
 	return AuthenticateClient(ctx, w, r, opts,
 		AuditAuthnFailure(ctx, opts.Audit, EventClientAuthnFailure, failureMessage))
 }
+
+// RequireConfidentialClient refuses an authenticated public client, which
+// proved nothing beyond knowing a client_id. It hands the rejection to
+// onFailure as [clientauth.ErrCredentialsInvalid], writes invalid_client
+// with description and returns false.
+func RequireConfidentialClient(
+	w http.ResponseWriter,
+	client *store.Client,
+	creds *clientauth.Credentials,
+	description string,
+	onFailure func(creds *clientauth.Credentials, err error),
+) bool {
+	if client != nil && !clientauth.IsPublicClient(client) {
+		return true
+	}
+	if onFailure != nil {
+		onFailure(creds, clientauth.ErrCredentialsInvalid)
+	}
+	WriteInvalidClient(w, false, description)
+	return false
+}

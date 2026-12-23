@@ -180,7 +180,9 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, endpointsupport.ErrInvalidRequest, "malformed request")
 		return nil, nil, false
 	}
-	client, _, ok := endpointsupport.AuthenticateClient(r.Context(), w, r,
+	auditFailure := endpointsupport.AuditAuthnFailure(r.Context(), deps.audit(),
+		endpointsupport.EventClientAuthnFailure, "grant management client authentication failed")
+	client, creds, ok := endpointsupport.AuthenticateClient(r.Context(), w, r,
 		endpointsupport.AuthenticateOpts{
 			Clients:             deps.Clients,
 			SecretVerifier:      deps.SecretVerifier,
@@ -189,20 +191,14 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now(),
 			Audit:               deps.audit(),
-		}, nil)
+		}, auditFailure)
 	if !ok {
 		return nil, nil, false
 	}
-	if clientauth.IsPublicClient(client) {
-		// A public client proves nothing at authentication time: it
-		// presents a client_id and no secret. That would leave the
-		// grant_id in the request path as the endpoint's only
-		// credential, and a path segment is not one — it reaches proxy
-		// logs, browser history and Referer headers. Anyone who read
-		// one there could enumerate what a user consented to and revoke
-		// it. The endpoint therefore serves confidential clients only.
-		endpointsupport.WriteOAuthError(w, http.StatusUnauthorized, endpointsupport.ErrInvalidClient,
-			"grant management requires a confidential client")
+	// A public client would leave the grant_id in the request path as the
+	// only credential, and a path segment reaches proxy logs and history.
+	if !endpointsupport.RequireConfidentialClient(w, client, creds,
+		"grant management requires a confidential client", auditFailure) {
 		return nil, nil, false
 	}
 	grantID := strings.TrimSpace(r.PathValue("grant_id"))

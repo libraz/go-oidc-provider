@@ -2,7 +2,6 @@ package introspectendpoint
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -235,19 +234,14 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 	if !endpointsupport.ParseFormRequest(w, r, endpointsupport.TokenLookupSingleValuedParams) {
 		return
 	}
-	client, _, ok := authenticate(r.Context(), w, r, deps)
+	client, creds, ok := authenticate(r.Context(), w, r, deps)
 	if !ok {
 		return
 	}
-	if !isConfidentialIntrospectionClient(client) {
-		err := errors.New("introspection requires a confidential client")
-		clientID := ""
-		if client != nil {
-			clientID = client.ID
-		}
-		endpointsupport.EmitAuthnFailure(r.Context(), deps.auditEmitter(), auditIntrospectionError,
-			"introspection client authentication rejected", clientID, err)
-		endpointsupport.WriteOAuthError(w, http.StatusUnauthorized, endpointsupport.ErrInvalidClient, err.Error())
+	if !endpointsupport.RequireConfidentialClient(w, client, creds,
+		"introspection requires a confidential client",
+		endpointsupport.AuditAuthnFailure(r.Context(), deps.auditEmitter(), auditIntrospectionError,
+			"introspection client authentication rejected")) {
 		return
 	}
 	token := r.PostForm.Get("token")
@@ -262,10 +256,6 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 		return
 	}
 	writeResponse(w, resp)
-}
-
-func isConfidentialIntrospectionClient(client *store.Client) bool {
-	return client != nil && !clientauth.IsPublicClient(client)
 }
 
 // authenticate resolves the client credentials carried by the request,
