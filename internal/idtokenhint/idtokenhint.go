@@ -64,11 +64,11 @@ var (
 // array of strings, and the two endpoints interrogate the value
 // differently: use [Contains] or [First] rather than decoding it again.
 type Claims struct {
-	Issuer   string          `json:"iss"`
-	Subject  string          `json:"sub"`
-	Audience json.RawMessage `json:"aud"`
-	AZP      string          `json:"azp"`
-	IssuedAt int64           `json:"iat"`
+	Issuer   string
+	Subject  string
+	Audience json.RawMessage
+	AZP      string
+	IssuedAt int64 // seconds; 0 when absent
 }
 
 // Verify parses raw, verifies its signature against set, and asserts
@@ -111,12 +111,33 @@ func Verify(ctx context.Context, set *keys.Set, issuer, raw string) (Claims, err
 	if err != nil {
 		return Claims{}, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
-	var claims Claims
-	if err := json.Unmarshal(payload, &claims); err != nil {
+	claims, err := decodeClaims(payload)
+	if err != nil {
 		return Claims{}, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	if issuer != "" && claims.Issuer != issuer {
 		return Claims{}, ErrIssuer
+	}
+	return claims, nil
+}
+
+func decodeClaims(payload []byte) (Claims, error) {
+	raw, err := jose.DecodeClaims(payload)
+	if err != nil {
+		return Claims{}, err
+	}
+	claims := Claims{Audience: raw["aud"]}
+	for name, dst := range map[string]*string{"iss": &claims.Issuer, "sub": &claims.Subject, "azp": &claims.AZP} {
+		if *dst, _, err = raw.String(name); err != nil {
+			return Claims{}, err
+		}
+	}
+	issuedAt, present, err := raw.Time("iat")
+	if err != nil {
+		return Claims{}, err
+	}
+	if present {
+		claims.IssuedAt = issuedAt.Unix()
 	}
 	return claims, nil
 }
