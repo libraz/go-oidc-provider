@@ -56,3 +56,21 @@ func TestUpdatePasswordHash_UnknownSubject(t *testing.T) {
 		t.Fatalf("err = %v, want store.ErrNotFound", err)
 	}
 }
+
+func TestPutUserWithPassword_ReplacesTheOldCredential(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := inmem.New()
+	st.PutUserWithPassword(ctx, &store.User{Subject: "sub-1"}, "alice", []byte("h"))
+	st.PutUserWithPassword(ctx, &store.User{Subject: "sub-1"}, "alice2", nil)
+
+	if _, err := st.UserPasswords().FindByUsername(ctx, "alice"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("FindByUsername of the replaced username = %v, want store.ErrNotFound", err)
+	}
+	if got, err := st.UserPasswords().FindByUsername(ctx, "alice2"); err != nil || got.Subject != "sub-1" {
+		t.Errorf("FindByUsername of the new username = %v, %v", got, err)
+	}
+	if _, err := st.UserPasswords().ReadPasswordHash(ctx, "sub-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("ReadPasswordHash after clearing it = %v, want store.ErrNotFound", err)
+	}
+}

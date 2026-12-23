@@ -2,6 +2,7 @@ package inmem
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -86,6 +87,8 @@ func (s *userStore) putWithPassword(u *store.User, username string, hash []byte)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[u.Subject] = cloneUser(u)
+	maps.DeleteFunc(s.usernames, func(_, subject string) bool { return subject == u.Subject })
+	delete(s.hashes, u.Subject)
 	if username != "" {
 		s.usernames[username] = u.Subject
 	}
