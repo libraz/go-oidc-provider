@@ -31,22 +31,9 @@ func (s *Store) ReconcileStaticClients(ctx context.Context, clients []*store.Cli
 }
 
 func (s *Store) reconcileStaticClientsOnce(ctx context.Context, clients []*store.Client) error {
-	itx, err := s.beginInternalTx(ctx, "clients.ReconcileStaticClients.BeginTx")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = itx.Rollback()
-	}()
-
-	registry := newClientStore(s, itx.tx)
-	if err := reconcileStaticClientsInTx(ctx, registry, clients); err != nil {
-		return err
-	}
-	if err := itx.Commit(); err != nil {
-		return wrapErr("clients.ReconcileStaticClients.Commit", err)
-	}
-	return nil
+	return s.inInternalTx(ctx, "clients.ReconcileStaticClients", func(tx *internalTx) error {
+		return reconcileStaticClientsInTx(ctx, newClientStore(s, tx.tx), clients)
+	})
 }
 
 func reconcileStaticClientsInTx(ctx context.Context, registry *clientStore, clients []*store.Client) error {

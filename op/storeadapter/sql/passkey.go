@@ -135,31 +135,26 @@ func (s *passkeyStore) UpdateAssertion(
 	credentialID []byte,
 	update store.PasskeyAssertionUpdate,
 ) (*store.PasskeyRecord, error) {
-	tx, err := s.parent.beginInternalTx(ctx, "passkeys.UpdateAssertion.BeginTx")
+	var next store.PasskeyRecord
+	err := s.parent.inInternalTx(ctx, "passkeys.UpdateAssertion", func(tx *internalTx) error {
+		row := tx.QueryRowContext(ctx, s.parent.queries.passkeyGetForUpdate, nonNilBytes(credentialID))
+		current, err := scanPasskey(row)
+		if err != nil {
+			return err
+		}
+		next = applyAssertion(*current, update)
+		_, err = tx.ExecContext(ctx, s.parent.queries.passkeyUpdate,
+			int64(next.SignCount),
+			boolToInt64(next.UserPresent),
+			boolToInt64(next.UserVerified),
+			boolToInt64(next.BackupState),
+			boolToInt64(next.CloneWarning),
+			nonNilBytes(credentialID),
+		)
+		return wrapErr("passkeys.UpdateAssertion", err)
+	})
 	if err != nil {
 		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	row := tx.QueryRowContext(ctx, s.parent.queries.passkeyGetForUpdate, nonNilBytes(credentialID))
-	current, err := scanPasskey(row)
-	if err != nil {
-		return nil, err
-	}
-
-	next := applyAssertion(*current, update)
-	if _, err := tx.ExecContext(ctx, s.parent.queries.passkeyUpdate,
-		int64(next.SignCount),
-		boolToInt64(next.UserPresent),
-		boolToInt64(next.UserVerified),
-		boolToInt64(next.BackupState),
-		boolToInt64(next.CloneWarning),
-		nonNilBytes(credentialID),
-	); err != nil {
-		return nil, wrapErr("passkeys.UpdateAssertion", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, wrapErr("passkeys.UpdateAssertion.Commit", err)
 	}
 	return &next, nil
 }

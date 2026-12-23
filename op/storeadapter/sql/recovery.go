@@ -62,26 +62,19 @@ func (s *recoveryStore) Put(ctx context.Context, b *store.RecoveryBatch) error {
 	if b.Subject == "" {
 		return errors.New("oidcsql: recovery batch missing Subject")
 	}
-	tx, err := s.parent.beginInternalTx(ctx, "recoveryCodes.Put.BeginTx")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx, s.parent.queries.recoveryDeleteAll, b.Subject); err != nil {
-		return wrapErr("recoveryCodes.Put.clear", err)
-	}
 	generated := timeToInt64(b.GeneratedAt)
-	for i, code := range b.Codes {
-		if _, err := tx.ExecContext(ctx, s.parent.queries.recoveryInsert,
-			b.Subject, i, code.Hash, timeToInt64(code.ConsumedAt), generated); err != nil {
-			return wrapErr("recoveryCodes.Put.insert", err)
+	return s.parent.inInternalTx(ctx, "recoveryCodes.Put", func(tx *internalTx) error {
+		if _, err := tx.ExecContext(ctx, s.parent.queries.recoveryDeleteAll, b.Subject); err != nil {
+			return wrapErr("recoveryCodes.Put.clear", err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return wrapErr("recoveryCodes.Put.Commit", err)
-	}
-	return nil
+		for i, code := range b.Codes {
+			if _, err := tx.ExecContext(ctx, s.parent.queries.recoveryInsert,
+				b.Subject, i, code.Hash, timeToInt64(code.ConsumedAt), generated); err != nil {
+				return wrapErr("recoveryCodes.Put.insert", err)
+			}
+		}
+		return nil
+	})
 }
 
 func (s *recoveryStore) Consume(ctx context.Context, b *store.RecoveryBatch, index int) error {

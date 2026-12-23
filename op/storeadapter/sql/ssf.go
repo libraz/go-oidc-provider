@@ -102,30 +102,27 @@ func (s *ssfStreamStore) replace(ctx context.Context, previous, st *store.SSFStr
 		return errors.New("oidcsql: nil SSF stream")
 	}
 	q := s.parent.queries
-	tx, err := s.parent.beginInternalTx(ctx, "ssf_streams.Update.BeginTx")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := s.writeRow(ctx, tx, previous, st); err != nil {
-		return err
-	}
-	ordinary := string(store.SSFEventKindEvent)
-	if st.Status == store.SSFStreamDisabled {
-		if _, err := tx.ExecContext(ctx, q.ssfEventPurgeKind, st.ID, ordinary); err != nil {
-			return wrapErr("ssf_streams.Update.drop", err)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, q.ssfEventRetag,
-		string(st.Delivery.Method), ordinary, boolToInt64(st.Status == store.SSFStreamPaused), st.ID); err != nil {
-		return wrapErr("ssf_streams.Update.retag", err)
-	}
-	if notice != nil {
-		if err := s.parent.ssfEventsImpl.insertReplacing(ctx, tx, notice); err != nil {
+	return s.parent.inInternalTx(ctx, "ssf_streams.Update", func(tx *internalTx) error {
+		if err := s.writeRow(ctx, tx, previous, st); err != nil {
 			return err
 		}
-	}
-	return wrapErr("ssf_streams.Update.Commit", tx.Commit())
+		ordinary := string(store.SSFEventKindEvent)
+		if st.Status == store.SSFStreamDisabled {
+			if _, err := tx.ExecContext(ctx, q.ssfEventPurgeKind, st.ID, ordinary); err != nil {
+				return wrapErr("ssf_streams.Update.drop", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, q.ssfEventRetag,
+			string(st.Delivery.Method), ordinary, boolToInt64(st.Status == store.SSFStreamPaused), st.ID); err != nil {
+			return wrapErr("ssf_streams.Update.retag", err)
+		}
+		if notice != nil {
+			if err := s.parent.ssfEventsImpl.insertReplacing(ctx, tx, notice); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // writeRow rewrites the stream's row, for a non-nil previous only while it
@@ -168,18 +165,13 @@ func (s *ssfStreamStore) writeRow(ctx context.Context, tx *internalTx, previous,
 }
 
 func (s *ssfStreamStore) Delete(ctx context.Context, id string) error {
-	tx, err := s.parent.beginInternalTx(ctx, "ssf_streams.Delete.BeginTx")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := execDeleteOne(ctx, tx, "ssf_streams.Delete", s.parent.queries.ssfStreamDelete, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, s.parent.queries.ssfEventPurgeStream, id); err != nil {
+	return s.parent.inInternalTx(ctx, "ssf_streams.Delete", func(tx *internalTx) error {
+		if err := execDeleteOne(ctx, tx, "ssf_streams.Delete", s.parent.queries.ssfStreamDelete, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, s.parent.queries.ssfEventPurgeStream, id)
 		return wrapErr("ssf_streams.Delete.events", err)
-	}
-	return wrapErr("ssf_streams.Delete.Commit", tx.Commit())
+	})
 }
 
 // ssfEventStore is the SQL-backed [store.SSFEventStore].
@@ -199,24 +191,18 @@ func (s *ssfEventStore) Enqueue(ctx context.Context, ev *store.SSFEvent) error {
 	if ev == nil {
 		return errors.New("oidcsql: nil SSF event")
 	}
-	tx, err := s.parent.beginInternalTx(ctx, "ssf_events.Enqueue.BeginTx")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var status, method string
-	err = tx.QueryRowContext(ctx, s.parent.queries.ssfStreamLockState, ev.StreamID).Scan(&status, &method)
-	switch {
-	case errors.Is(err, databasesql.ErrNoRows):
-	case err != nil:
-		return wrapErr("ssf_events.Enqueue.stream", err)
-	case !ssfEventMatchesStream(ev, store.SSFStreamStatus(status), store.SSFDeliveryMethod(method)):
-		return store.ErrConflict
-	}
-	if err := s.insertReplacing(ctx, tx, ev); err != nil {
-		return err
-	}
-	return wrapErr("ssf_events.Enqueue.Commit", tx.Commit())
+	return s.parent.inInternalTx(ctx, "ssf_events.Enqueue", func(tx *internalTx) error {
+		var status, method string
+		err := tx.QueryRowContext(ctx, s.parent.queries.ssfStreamLockState, ev.StreamID).Scan(&status, &method)
+		switch {
+		case errors.Is(err, databasesql.ErrNoRows):
+		case err != nil:
+			return wrapErr("ssf_events.Enqueue.stream", err)
+		case !ssfEventMatchesStream(ev, store.SSFStreamStatus(status), store.SSFDeliveryMethod(method)):
+			return store.ErrConflict
+		}
+		return s.insertReplacing(ctx, tx, ev)
+	})
 }
 
 // insertReplacing inserts ev and, for a control event, deletes the

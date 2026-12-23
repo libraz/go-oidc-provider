@@ -105,9 +105,10 @@ func TestTransactionGateHasNoBypass(t *testing.T) {
 		}
 		if name != "tx.go" {
 			ast.Inspect(file, func(n ast.Node) bool {
-				if callsMethod(n, "BeginTx") {
+				if callsMethod(n, "BeginTx") || callsMethod(n, "beginInternalTx") {
 					pos := fset.Position(n.Pos())
-					t.Errorf("%s:%d: opens a transaction outside tx.go — route it through Store.beginInternalTx so it takes the transaction gate",
+					t.Errorf("%s:%d: opens a transaction outside tx.go — route it through Store.inInternalTx, "+
+						"which takes the transaction gate and re-runs a transaction the engine aborted for a lock conflict",
 						pos.Filename, pos.Line)
 				}
 				return true
