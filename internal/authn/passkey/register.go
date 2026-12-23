@@ -219,7 +219,8 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 }
 
 // parseRegistration parses a registration response within its size bound
-// and refuses one whose keys are out of bounds before any is verified with.
+// and refuses one whose credential ID or keys are out of bounds before any
+// key is verified with.
 func parseRegistration(response []byte) (*protocol.ParsedCredentialCreationData, error) {
 	if len(response) > registrationMaxBytes {
 		return nil, fmt.Errorf("%w: response exceeds %d bytes", ErrInvalidResponse, registrationMaxBytes)
@@ -229,6 +230,9 @@ func parseRegistration(response []byte) (*protocol.ParsedCredentialCreationData,
 		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
 	att := parsed.Response.AttestationObject
+	if n := len(att.AuthData.AttData.CredentialID); n > maxCredentialIDBytes {
+		return nil, fmt.Errorf("%w: credential ID of %d bytes exceeds %d", ErrAttestationInvalid, n, maxCredentialIDBytes)
+	}
 	if err := checkCredentialKey(att.AuthData.AttData.CredentialPublicKey); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
 	}

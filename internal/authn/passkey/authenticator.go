@@ -279,6 +279,9 @@ func (a *Authenticator) beginDiscoverable() (interaction.Step, error) {
 // verified one aborts; a store fault stays unclassified.
 func (a *Authenticator) continueDiscoverable(ctx context.Context, authTime time.Time, session *Session, response []byte) (interaction.Step, error) {
 	lookup := func(id []byte) (string, Credential, error) {
+		if len(id) > maxLookupIDBytes {
+			return "", Credential{}, ErrCredentialNotRegistered
+		}
 		rec, err := a.store.Get(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return "", Credential{}, ErrCredentialNotRegistered

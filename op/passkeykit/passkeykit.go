@@ -229,6 +229,9 @@ func (r *Registrar) Begin(ctx context.Context, user User) (*CreationOptions, *Se
 // [ErrAttestationInvalid], [ErrCredentialAlreadyExists], or a store
 // failure. The returned record is nil on every one of them, and the
 // caller MUST NOT persist anything.
+//
+// A credential ID over 512 bytes is refused with [ErrAttestationInvalid]:
+// that is the longest one every shipped store holds.
 func (r *Registrar) Finish(ctx context.Context, session *Session, user User, response []byte) (*store.PasskeyRecord, error) {
 	if session == nil {
 		return nil, ErrSessionRequired

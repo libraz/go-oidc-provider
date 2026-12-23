@@ -84,7 +84,12 @@ func publicKeyCredential(t *testing.T, id []byte, response map[string][]byte) []
 // credential whose COSE key is coseKey.
 func createWithKey(t *testing.T, challenge, coseKey []byte) []byte {
 	t.Helper()
-	id := []byte("credential-with-given-key")
+	return createWithID(t, challenge, coseKey, []byte("credential-with-given-key"))
+}
+
+// createWithID is [createWithKey] for the credential ID id.
+func createWithID(t *testing.T, challenge, coseKey, id []byte) []byte {
+	t.Helper()
 	authData := append(authenticatorData(roundTripRPID, 0x45, 0), make([]byte, 16)...)
 	authData = binary.BigEndian.AppendUint16(authData, uint16(len(id))) //nolint:gosec // short constant.
 	authData = append(append(authData, id...), coseKey...)
@@ -141,6 +146,24 @@ func TestFinishRegistration_BoundsCredentialKey(t *testing.T) {
 				t.Errorf("err = %v, want ErrAttestationInvalid", err)
 			}
 		})
+	}
+}
+
+// TestFinishRegistration_BoundsCredentialID pins that a credential ID the
+// shipped stores cannot hold is refused by the ceremony, not by the store.
+func TestFinishRegistration_BoundsCredentialID(t *testing.T) {
+	t.Parallel()
+
+	for length, ok := range map[int]bool{16: true, 512: true, 513: false, 1023: false} {
+		_, err := finishWith(t, newTestVerifier(t, time.Now()), func(challenge []byte) []byte {
+			return createWithID(t, challenge, rsaCOSEKey(t, modulus(2048)), bytes.Repeat([]byte{7}, length))
+		})
+		if ok && err != nil {
+			t.Errorf("%d bytes: err = %v, want the ID accepted", length, err)
+		}
+		if !ok && !errors.Is(err, passkey.ErrAttestationInvalid) {
+			t.Errorf("%d bytes: err = %v, want ErrAttestationInvalid", length, err)
+		}
 	}
 }
 

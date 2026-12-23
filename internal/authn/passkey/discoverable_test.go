@@ -1,7 +1,9 @@
 package passkey_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -32,6 +34,12 @@ type discFixture struct {
 // keeps UV at "preferred" so the discoverable path has to impose UV itself.
 func newDiscFixture(t *testing.T, allowDiscoverable bool) *discFixture {
 	t.Helper()
+	return newDiscFixtureOn(t, allowDiscoverable, inmem.New().Passkeys())
+}
+
+// newDiscFixtureOn is [newDiscFixture] over the store st.
+func newDiscFixtureOn(t *testing.T, allowDiscoverable bool, st store.PasskeyStore) *discFixture {
+	t.Helper()
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	v, err := passkey.New(passkey.Config{
 		RPID:              discRPID,
@@ -44,7 +52,6 @@ func newDiscFixture(t *testing.T, allowDiscoverable bool) *discFixture {
 		t.Fatalf("New: %v", err)
 	}
 	v.Clock = timex.ClockFunc(func() time.Time { return now })
-	st := inmem.New().Passkeys()
 	a, err := passkey.NewAuthenticator(v, st)
 	if err != nil {
 		t.Fatalf("NewAuthenticator: %v", err)
@@ -169,6 +176,39 @@ func TestDiscoverable_UnknownCredentialReprompts(t *testing.T) {
 	other := passkeytest.New(t, discRPID)
 	step, err := discoverableAttempt(t, key, discSubject, true, other.Record(discSubject))
 	requireRetry(t, step, err)
+}
+
+// keyLimitStore fails a lookup the way DynamoDB does when the hex form of
+// the ID exceeds the 2048-byte partition key limit.
+type keyLimitStore struct{ store.PasskeyStore }
+
+func (s keyLimitStore) Get(ctx context.Context, id []byte) (*store.PasskeyRecord, error) {
+	if len(id) > 1024 {
+		return nil, errors.New("key size exceeds the limit")
+	}
+	return s.PasskeyStore.Get(ctx, id)
+}
+
+// An ID longer than WebAuthn allows is an unknown credential, not a fault of
+// the store.
+func TestDiscoverable_OversizedCredentialIDReprompts(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{1023, 1024, 1025, 4096} {
+		f := newDiscFixtureOn(t, true, keyLimitStore{inmem.New().Passkeys()})
+		data, scratch := f.begin(t, "")
+		var resp map[string]any
+		if err := json.Unmarshal(passkeytest.New(t, discRPID).Assert(t, data.Challenge, discOrigin, []byte(discSubject), true), &resp); err != nil {
+			t.Fatal(err)
+		}
+		id := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, n))
+		resp["id"], resp["rawId"] = id, id
+		raw, err := json.Marshal(resp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step, err := f.submit(t, "", scratch, raw)
+		requireRetry(t, step, err)
+	}
 }
 
 func TestDiscoverable_UserHandleMismatchReprompts(t *testing.T) {

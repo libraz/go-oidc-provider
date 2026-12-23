@@ -16,6 +16,14 @@ import (
 // carries a certificate chain, so it is larger than an assertion.
 const registrationMaxBytes = 32 * 1024
 
+// maxCredentialIDBytes is the longest credential ID a registration may mint:
+// the VARBINARY(512) the sql store adapter keys its MySQL table by.
+const maxCredentialIDBytes = 512
+
+// maxLookupIDBytes is the WebAuthn limit on a credential ID. A longer one is
+// registered nowhere, and its DynamoDB key would exceed the size limit.
+const maxLookupIDBytes = 1023
+
 // RSA modulus bounds. Verification time grows with the modulus, and the
 // key comes from the client. The upper bound is the one JWKS keys meet.
 const (
