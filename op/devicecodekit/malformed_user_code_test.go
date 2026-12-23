@@ -2,6 +2,7 @@ package devicecodekit_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func TestDecisionHelpers_MalformedUserCodeIsUnknown(t *testing.T) {
 	}
 
 	deps := &devicecodekit.Deps{DeviceCodes: inmem.New().DeviceCodes()}
-	for _, subject := range []string{"", "user-1 ", "\u00A0user-1"} {
+	for _, subject := range []string{"", "user-1 ", "\u00A0user-1", "user\x00-1", "user\xff-1", strings.Repeat("s", 256)} {
 		if err := devicecodekit.ApproveUserCode(t.Context(), deps, "ABCD", subject, time.Time{}); !errors.Is(err, devicecodekit.ErrInvalidArgument) {
 			t.Errorf("subject %q: err=%v want ErrInvalidArgument", subject, err)
 		}

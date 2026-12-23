@@ -769,7 +769,8 @@ func PendingRequest(ctx context.Context, deps *Deps, userCode string) (*store.De
 //
 // A zero authTime asserts none; one further ahead of [Deps.Clock] than the
 // library's 30-second clock leeway returns [ErrInvalidArgument], as does a
-// subject that is empty or has white space at either end. A malformed,
+// subject that is empty, has white space at either end, is longer than 255
+// characters, or has a NUL byte or invalid UTF-8. A malformed,
 // unknown or expired userCode is [ErrUnknownDeviceCode], one that is no longer
 // pending [ErrAlreadyDecided]. A page that
 // also knows the acr or amr calls [ApproveUserCodeWithAuthContext].
@@ -813,7 +814,7 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
 	}
-	if subject == "" || identifier.HasOuterSpace(subject) {
+	if subject == "" || !identifier.Acceptable(subject) {
 		return ErrInvalidArgument
 	}
 	if auth.AuthTime.After(deps.now().Add(tokens.DefaultLeeway)) {

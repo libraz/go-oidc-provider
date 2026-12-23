@@ -282,13 +282,13 @@ func TestNewEnrolment_RejectsEmptySubject(t *testing.T) {
 	}
 }
 
-// TestNewEnrolment_RejectsSubjectOuterSpace pins that nobody is enrolled
+// TestNewEnrolment_RejectsUnusableSubject pins that nobody is enrolled
 // under a subject no sign-in accepts.
-func TestNewEnrolment_RejectsSubjectOuterSpace(t *testing.T) {
+func TestNewEnrolment_RejectsUnusableSubject(t *testing.T) {
 	t.Parallel()
 
 	codec := newCodec(t)
-	for _, subject := range []string{"sub-1 ", " sub-1", "sub-1\u00A0", " "} {
+	for _, subject := range []string{"sub-1 ", " sub-1", "sub-1\u00A0", " ", "sub\x00-1", "sub\xff-1", strings.Repeat("s", 256)} {
 		if _, err := totpkit.NewEnrolment(codec, subject, "Example", "alice@example.com"); !errors.Is(err, totpkit.ErrInvalidSubject) {
 			t.Errorf("subject %q: err = %v, want ErrInvalidSubject", subject, err)
 		}

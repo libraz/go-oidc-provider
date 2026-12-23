@@ -226,7 +226,7 @@ func (m *Manager) resolvePayload(ctx context.Context, payload Payload) (*Active,
 // honoured reports whether sess still signs its subject in at now. One stored
 // for a subject no sign-in accepts any more counts as expired.
 func honoured(sess *store.Session, now time.Time) bool {
-	return !timex.Expired(sess.ExpiresAt, now) && !identifier.HasOuterSpace(sess.Subject)
+	return !timex.Expired(sess.ExpiresAt, now) && identifier.Acceptable(sess.Subject)
 }
 
 // liveSessions returns the rows that are [honoured], dropping nil ones. It

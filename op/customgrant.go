@@ -304,7 +304,8 @@ type CustomGrantResponse struct {
 	// handler acting for a user states the subject once and both
 	// tokens carry it.
 	//
-	// A value that begins or ends with white space fails the request with
+	// A value that begins or ends with white space, is longer than 255
+	// characters, or has a NUL byte or invalid UTF-8 fails the request with
 	// server_error.
 	Subject Subject
 
@@ -373,8 +374,8 @@ type BoundAccessToken struct {
 	// request carried into dispatch. With all three empty the OP
 	// returns server_error rather than sign a token missing a REQUIRED
 	// claim, so a handler whose grant has an end user MUST state it on
-	// one of the two Subject fields. A value that begins or ends with
-	// white space fails the request with server_error.
+	// one of the two Subject fields. The same values are
+	// refused as on [CustomGrantResponse.Subject].
 	Subject Subject
 
 	// Audience is the "aud" claim. When empty, the OP uses

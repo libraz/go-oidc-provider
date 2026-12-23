@@ -283,11 +283,11 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 			map[string]any{"reason": reasonStoreError, "is_subject": true})
 		return nil, serverError()
 	}
-	if identifier.HasOuterSpace(grant.Subject) {
+	if !identifier.Acceptable(grant.Subject) {
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: the subject_token's grant names an unusable subject",
 			customgrant.ClientIDOf(client), "",
-			map[string]any{"reason": reasonSubjectOuterSpace, "is_subject": true})
+			map[string]any{"reason": reasonSubjectUnusable, "is_subject": true})
 		return nil, invalidGrant("token failed verification")
 	}
 	return grant, nil

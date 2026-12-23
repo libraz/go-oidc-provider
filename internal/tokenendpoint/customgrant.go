@@ -526,7 +526,7 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 			"response audience exceeds the client's registered resources")
 	case errors.Is(err, customgrant.ErrEmptyAccessToken),
 		errors.Is(err, customgrant.ErrUnusableTTL),
-		errors.Is(err, customgrant.ErrSubjectOuterSpace),
+		errors.Is(err, customgrant.ErrSubjectUnusable),
 		errors.Is(err, customgrant.ErrPanic),
 		errors.Is(err, customgrant.ErrConflictingAccessTokenForms),
 		errors.Is(err, customgrant.ErrEmptyBoundSubject):

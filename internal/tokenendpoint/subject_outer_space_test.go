@@ -11,10 +11,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// TestPolledGrants_SubjectOuterSpace approves through the store, as an
+// TestPolledGrants_UnusableSubject approves through the store, as an
 // embedder does, naming a subject with white space at the end. The redemption
 // is refused like one that names nobody, and spends nothing.
-func TestPolledGrants_SubjectOuterSpace(t *testing.T) {
+func TestPolledGrants_UnusableSubject(t *testing.T) {
 	t.Parallel()
 
 	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
@@ -50,9 +50,9 @@ func TestPolledGrants_SubjectOuterSpace(t *testing.T) {
 	})
 }
 
-// TestCustomGrant_SubjectOuterSpace pins the wire answer to a handler that
+// TestCustomGrant_UnusableSubject pins the wire answer to a handler that
 // returns such a subject: the handler's defect, not the client's grant.
-func TestCustomGrant_SubjectOuterSpace(t *testing.T) {
+func TestCustomGrant_UnusableSubject(t *testing.T) {
 	t.Parallel()
 
 	const grantURN = "urn:example:grant-type:padded-subject"

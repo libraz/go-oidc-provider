@@ -86,9 +86,9 @@ var (
 	// server_error.
 	ErrEmptyBoundSubject = errors.New("custom_grant: BoundAccessToken has no subject and none can be derived from the response or request")
 
-	// ErrSubjectOuterSpace signals the handler returned a subject that
-	// begins or ends with white space. Maps to server_error.
-	ErrSubjectOuterSpace = errors.New("custom_grant: response subject begins or ends with white space")
+	// ErrSubjectUnusable signals the handler returned a subject that
+	// [identifier.Acceptable] refuses. Maps to server_error.
+	ErrSubjectUnusable = errors.New("custom_grant: response subject begins or ends with white space, is longer than 255 characters, or has a NUL byte or invalid UTF-8")
 
 	// ErrUnusableTTL signals the handler returned a lifetime that is
 	// negative, or positive but under the one second expires_in can
@@ -419,9 +419,9 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	if err := d.validateBoundAccessToken(client, resp); err != nil {
 		return err
 	}
-	if identifier.HasOuterSpace(resp.Subject) || identifier.HasOuterSpace(resp.GrantSubject) ||
-		(resp.BoundAccessToken != nil && identifier.HasOuterSpace(resp.BoundAccessToken.Subject)) {
-		return ErrSubjectOuterSpace
+	if !identifier.Acceptable(resp.Subject) || !identifier.Acceptable(resp.GrantSubject) ||
+		(resp.BoundAccessToken != nil && !identifier.Acceptable(resp.BoundAccessToken.Subject)) {
+		return ErrSubjectUnusable
 	}
 	if !resp.IssuesAccessToken() {
 		return nil

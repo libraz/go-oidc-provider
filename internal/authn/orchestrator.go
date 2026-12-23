@@ -25,9 +25,9 @@ var errScopeNotRequested = fmt.Errorf("authn: interaction approved a scope that 
 // does not report.
 var errSubjectInactive = fmt.Errorf("authn: subject is not an active user: %w", ErrFactorAbort)
 
-// errSubjectOuterSpace refuses a factor result whose subject begins or ends
-// with white space.
-var errSubjectOuterSpace = fmt.Errorf("authn: factor result subject begins or ends with white space: %w", ErrFactorAbort)
+// errSubjectUnusable refuses a factor result whose subject
+// [identifier.Acceptable] does not take.
+var errSubjectUnusable = fmt.Errorf("authn: factor result subject begins or ends with white space, is longer than 255 characters, or has a NUL byte or invalid UTF-8: %w", ErrFactorAbort)
 
 // captchaMaxFailures bounds how many rejected tokens a single attempt
 // may submit to a captcha step before the orchestrator abandons the
@@ -463,8 +463,8 @@ func guardFactorResult(st State, auth Authenticator, result interaction.Result, 
 			return err
 		}
 	}
-	if identifier.HasOuterSpace(result.Subject) {
-		return errSubjectOuterSpace
+	if !identifier.Acceptable(result.Subject) {
+		return errSubjectUnusable
 	}
 	return guardSubjectBinding(st, result)
 }

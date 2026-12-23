@@ -3,6 +3,7 @@ package authn_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,10 +126,10 @@ func TestFactorResult_AuthTimeBounds(t *testing.T) {
 	}
 }
 
-// TestFactorResult_SubjectOuterSpace pins that no factor may name a subject
-// with white space at either end: a store that pads on comparison would find
-// another user's rows under it.
-func TestFactorResult_SubjectOuterSpace(t *testing.T) {
+// TestFactorResult_UnusableSubject pins that no factor may name a subject
+// with white space at either end, since a store that pads on comparison would
+// find another user's rows under it, or one no shipped store can hold.
+func TestFactorResult_UnusableSubject(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		results  []interaction.Result
@@ -138,6 +139,10 @@ func TestFactorResult_SubjectOuterSpace(t *testing.T) {
 		"trailing space":      {results: []interaction.Result{{Subject: "user-1 "}}, refused: true},
 		"leading space":       {results: []interaction.Result{{Subject: " user-1"}}, refused: true},
 		"no-break space":      {results: []interaction.Result{{Subject: "user-1\u00A0"}}, refused: true},
+		"too long":            {results: []interaction.Result{{Subject: strings.Repeat("s", 256)}}, refused: true},
+		"NUL":                 {results: []interaction.Result{{Subject: "user\x00-1"}}, refused: true},
+		"invalid UTF-8":       {results: []interaction.Result{{Subject: "user\xff-1"}}, refused: true},
+		"longest":             {results: []interaction.Result{{Subject: strings.Repeat("s", 255)}}, recorded: 1},
 		"inner space":         {results: []interaction.Result{{Subject: "user 1"}}, recorded: 1},
 		"on a second factor":  {results: []interaction.Result{{Subject: "user-1"}, {Subject: "user-1 "}}, refused: true, recorded: 1},
 		"second factor names": {results: []interaction.Result{{Subject: "user-1"}, {Subject: "user-1"}}, recorded: 2},

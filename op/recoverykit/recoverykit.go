@@ -47,10 +47,10 @@ import (
 
 var (
 	// ErrSubjectRequired is returned by every call that mints a batch when
-	// the subject is empty, or begins or ends with a Unicode White_Space
-	// character: no sign-in accepts such a subject, and a store that pads
-	// on comparison reads it as the one without the space.
-	ErrSubjectRequired = errors.New("recoverykit: subject is required and must not begin or end with white space")
+	// the subject is empty, begins or ends with a Unicode White_Space
+	// character, is longer than 255 characters, or has a NUL byte or invalid
+	// UTF-8: no sign-in accepts such a subject.
+	ErrSubjectRequired = errors.New("recoverykit: subject is required, at most 255 characters of valid UTF-8 without a NUL byte, and must not begin or end with white space")
 
 	// ErrStoreRequired is returned by [Replace] and [Kit.Replace] when the
 	// recovery store is nil, including a typed nil.
@@ -160,7 +160,7 @@ func (k Kit) Replace(ctx context.Context, recoveryStore store.RecoveryStore, sub
 }
 
 func validSubject(subject string) bool {
-	return subject != "" && !identifier.HasOuterSpace(subject)
+	return subject != "" && identifier.Acceptable(subject)
 }
 
 // verifier builds the internal generator bound to the Kit's clock. A nil

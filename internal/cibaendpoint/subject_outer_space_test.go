@@ -12,14 +12,17 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/cibaendpoint"
 )
 
-// TestServe_ResolvedSubjectOuterSpace pins that a hint resolved to a subject
-// with white space at either end is refused like an empty one.
-func TestServe_ResolvedSubjectOuterSpace(t *testing.T) {
+// TestServe_ResolvedUnusableSubject pins that a hint resolved to a subject
+// with white space at either end, or to one no shipped store can hold, is
+// refused like an empty one.
+func TestServe_ResolvedUnusableSubject(t *testing.T) {
 	t.Parallel()
 
 	for subject, want := range map[string]int{
 		"user-123": http.StatusOK, "user 123": http.StatusOK,
 		"user-123 ": http.StatusBadRequest, " user-123": http.StatusBadRequest, "": http.StatusBadRequest,
+		strings.Repeat("s", 255): http.StatusOK, strings.Repeat("s", 256): http.StatusBadRequest,
+		"user\x00-123": http.StatusBadRequest, "user\xff-123": http.StatusBadRequest,
 	} {
 		t.Run(subject, func(t *testing.T) {
 			t.Parallel()

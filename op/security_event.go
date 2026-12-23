@@ -273,9 +273,9 @@ func errSecurityEvent(description string) *Error {
 //
 // Without [WithSharedSignals] the call is a silent no-op returning nil,
 // so a deployment that forgot the option sees no error here. The event
-// is still checked first: a nil event, a Subject that is empty or has
-// leading or trailing white space, or a value outside its enumeration is a configuration_error [*Error] whether or
-// not the transmitter is on.
+// is still checked first: a nil event, a Subject [Provider.RevokeSubject] would
+// refuse, or a value outside its enumeration is a configuration_error
+// [*Error] whether or not the transmitter is on.
 //
 // A store failure is a server_error [*Error]. Each receiver is attempted
 // even when another fails, and every failure is also audited as

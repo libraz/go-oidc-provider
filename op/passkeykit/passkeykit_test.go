@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -610,9 +611,9 @@ func TestCallShapeGuards(t *testing.T) {
 	}
 }
 
-// TestSubjectOuterSpace pins that nobody is registered under a subject no
+// TestUnusableSubject pins that nobody is registered under a subject no
 // sign-in accepts.
-func TestSubjectOuterSpace(t *testing.T) {
+func TestUnusableSubject(t *testing.T) {
 	t.Parallel()
 	reg, _ := newRegistrar(t)
 	ctx := context.Background()
@@ -620,7 +621,7 @@ func TestSubjectOuterSpace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
-	for _, subject := range []string{testSubject + " ", " " + testSubject, testSubject + "\u00A0"} {
+	for _, subject := range []string{testSubject + " ", " " + testSubject, testSubject + "\u00A0", testSubject + "\x00", testSubject + "\xff", strings.Repeat("s", 256)} {
 		user := testUser()
 		user.Subject = subject
 		if _, _, err := reg.Begin(ctx, user); !errors.Is(err, passkeykit.ErrSubjectRequired) {

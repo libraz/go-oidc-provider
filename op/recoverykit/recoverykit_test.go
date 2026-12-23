@@ -178,14 +178,14 @@ func TestRequiredArguments(t *testing.T) {
 	}
 }
 
-// TestSubjectOuterSpace pins that no batch is minted for a subject no
+// TestUnusableSubject pins that no batch is minted for a subject no
 // sign-in accepts, and that Replace leaves the stored batch alone.
-func TestSubjectOuterSpace(t *testing.T) {
+func TestUnusableSubject(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	codes := inmem.New().RecoveryCodes()
 
-	for _, subject := range []string{"", "sub-1 ", " sub-1", "sub-1\u00A0"} {
+	for _, subject := range []string{"", "sub-1 ", " sub-1", "sub-1\u00A0", "sub\x00-1", "sub\xff-1", strings.Repeat("s", 256)} {
 		if _, err := recoverykit.Generate(ctx, subject); !errors.Is(err, recoverykit.ErrSubjectRequired) {
 			t.Errorf("Generate(%q): err = %v, want ErrSubjectRequired", subject, err)
 		}

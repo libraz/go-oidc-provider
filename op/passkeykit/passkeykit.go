@@ -62,12 +62,12 @@ var (
 	// storeless mode.
 	ErrStoreRequired = errors.New("passkeykit: PrimaryPasskey.Store is required")
 
-	// ErrSubjectRequired is returned when [User.Subject] is empty, or
-	// begins or ends with a Unicode White_Space character. The subject is
-	// the WebAuthn user handle and the owner of the stored record; an empty
-	// one would register a credential to nobody, and no sign-in accepts one
-	// with outer white space.
-	ErrSubjectRequired = errors.New("passkeykit: user subject is required and must not begin or end with white space")
+	// ErrSubjectRequired is returned when [User.Subject] is empty, begins
+	// or ends with a Unicode White_Space character, is longer than 255
+	// characters, or has a NUL byte or invalid UTF-8. The subject is the
+	// WebAuthn user handle and the owner of the stored record; an empty one
+	// would register a credential to nobody, and no sign-in accepts the others.
+	ErrSubjectRequired = errors.New("passkeykit: user subject is required, at most 255 characters of valid UTF-8 without a NUL byte, and must not begin or end with white space")
 
 	// ErrSessionRequired is returned by [Registrar.Finish] /
 	// [Registrar.Register] when the session argument is nil.
@@ -91,7 +91,8 @@ type User struct {
 	// owner recorded on [store.PasskeyRecord.Subject]. It is also the
 	// WebAuthn user handle, so it is visible to the authenticator and
 	// MUST be an opaque identifier the embedder assigns, never a
-	// user-typed address. Required, without white space at either end.
+	// user-typed address. Required, see
+	// [ErrSubjectRequired].
 	Subject string
 
 	// Name is the account label the user agent shows while choosing
@@ -198,7 +199,7 @@ func New(step op.PrimaryPasskey) (*Registrar, error) {
 // already holds declines the ceremony at the device level rather than
 // producing a duplicate the finish call would have to reject.
 func (r *Registrar) Begin(ctx context.Context, user User) (*CreationOptions, *Session, error) {
-	if user.Subject == "" || identifier.HasOuterSpace(user.Subject) {
+	if user.Subject == "" || !identifier.Acceptable(user.Subject) {
 		return nil, nil, ErrSubjectRequired
 	}
 	existing, err := r.existingCredentials(ctx, user.Subject)
@@ -232,7 +233,7 @@ func (r *Registrar) Finish(ctx context.Context, session *Session, user User, res
 	if session == nil {
 		return nil, ErrSessionRequired
 	}
-	if user.Subject == "" || identifier.HasOuterSpace(user.Subject) {
+	if user.Subject == "" || !identifier.Acceptable(user.Subject) {
 		return nil, ErrSubjectRequired
 	}
 	// The session names the user handle the challenge was minted for.

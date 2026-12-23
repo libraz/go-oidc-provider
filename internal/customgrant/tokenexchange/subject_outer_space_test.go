@@ -3,6 +3,7 @@ package tokenexchange
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,10 +11,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// A token issued for a subject with outer white space is refused as a bad
+// A token issued for a subject the OP does not accept is refused as a bad
 // token, not as a fault of the server, whether its own subject or only the
-// grant behind it has the white space.
-func TestHandle_StoredSubjectOuterSpace(t *testing.T) {
+// one of the grant behind it is unusable.
+func TestHandle_StoredUnusableSubject(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(1_700_000_000, 0).UTC()
@@ -28,6 +29,10 @@ func TestHandle_StoredSubjectOuterSpace(t *testing.T) {
 		"leading space":                {subject: " user-1", wantCode: "invalid_grant"},
 		"trailing space":               {subject: "user-1 ", wantCode: "invalid_grant"},
 		"no-break space":               {subject: "user-1\u00A0", wantCode: "invalid_grant"},
+		"longest":                      {subject: strings.Repeat("s", 255)},
+		"too long":                     {subject: strings.Repeat("s", 256), wantCode: "invalid_grant"},
+		"NUL":                          {subject: "user\x00-1", wantCode: "invalid_grant"},
+		"invalid UTF-8":                {subject: "user\xff-1", projected: true, wantCode: "invalid_grant"},
 		"only the grant has the space": {subject: "user-1 ", projected: true, wantCode: "invalid_grant"},
 	}
 	for name, tc := range cases {

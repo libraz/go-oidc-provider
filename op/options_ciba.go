@@ -80,8 +80,9 @@ const (
 //
 // Implementations MUST:
 //
-//   - return a non-empty subject without white space at either end on
-//     success; anything else surfaces as login_required;
+//   - return a non-empty subject on success, without white space at
+//     either end, a NUL byte or invalid UTF-8, and of at most 255
+//     characters; anything else surfaces as login_required;
 //   - return [ErrUnknownCIBAUser] when the hint does not resolve to
 //     a known end-user (the handler maps this to the unknown_user_id
 //     wire code);

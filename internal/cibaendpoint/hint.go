@@ -201,7 +201,7 @@ func resolveHint(
 			"end-user authentication is required to resolve the hint")
 		return "", false
 	}
-	if subject == "" || identifier.HasOuterSpace(subject) {
+	if subject == "" || !identifier.Acceptable(subject) {
 		emitRejected(ctx, deps, clientID, "resolver returned an unusable subject", "hint_resolution_failed")
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errLoginRequired,
 			"end-user authentication is required to resolve the hint")

@@ -53,8 +53,8 @@ func (h *Handler) lookupToken(ctx context.Context, raw, urn string) (lookupResul
 	if err == nil && timex.Expired(result.view.ExpiresAt, h.now()) {
 		return lookupResult{reason: reasonExpired}, fmt.Errorf("%w: expired", errTokenInvalid)
 	}
-	if err == nil && identifier.HasOuterSpace(result.view.Subject) {
-		return lookupResult{reason: reasonSubjectOuterSpace}, fmt.Errorf("%w: subject has outer white space", errTokenInvalid)
+	if err == nil && !identifier.Acceptable(result.view.Subject) {
+		return lookupResult{reason: reasonSubjectUnusable}, fmt.Errorf("%w: unusable subject", errTokenInvalid)
 	}
 	return result, err
 }

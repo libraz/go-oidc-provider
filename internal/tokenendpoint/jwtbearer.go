@@ -270,7 +270,7 @@ func resolveJWTBearerSubject(
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errAccessDenied,
 			"assertion subject has no account")
 		return "", false
-	case err != nil, subject == "", identifier.HasOuterSpace(subject):
+	case err != nil, subject == "", !identifier.Acceptable(subject):
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonResolverFault)
 		endpointsupport.WriteServerError(w)
 		return "", false

@@ -19,10 +19,11 @@ import (
 // A record that is already gone counts as deleted.
 //
 // The call is idempotent: a subject that holds no grants returns nil.
-// A subject that is empty or has leading or trailing white space is a
+// A subject that is empty, has leading or trailing white space, is longer
+// than 255 characters, or has a NUL byte or invalid UTF-8 is a
 // configuration_error [*Error], as is a store without a grant substore: a
-// store may compare "alice " and "alice" as equal. Store failures are wrapped in a server_error
-// [*Error]; every grant is attempted and their failures are joined, so
+// store may compare "alice " and "alice" as equal, and no shipped store holds
+// the others. Store failures are wrapped in a server_error [*Error]; every grant is attempted and their failures are joined, so
 // one unreachable grant does not leave the others live, and the call
 // can be retried.
 //
@@ -99,11 +100,15 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 }
 
 // checkSubjectArgument refuses a caller-supplied subject that is empty or
-// that a store may not tell apart from another user's. what names the
-// argument in the error.
+// not [identifier.Acceptable]: one no shipped store holds, or that a store
+// may not tell apart from another user's. what names the argument in the
+// error.
 func checkSubjectArgument(what, subject string) error {
 	if subject == "" {
 		return newConfigurationError(what+" must not be empty", nil)
+	}
+	if !identifier.Storable(subject) {
+		return newConfigurationError(what+" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
 	}
 	if identifier.HasOuterSpace(subject) {
 		return newConfigurationError(what+" must not have leading or trailing white space", nil)

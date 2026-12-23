@@ -54,15 +54,14 @@ var (
 	ErrInvalidAccount = errors.New("totpkit: account must not be empty")
 
 	// ErrInvalidSubject is returned by [NewEnrolment] when the
-	// subject argument is empty, or begins or ends with a Unicode
-	// White_Space character: no sign-in accepts such a subject, and a
-	// store that pads on comparison reads it as the one without the
-	// space. The subject is bound into the
-	// AES-256-GCM tag as additional authenticated data; an empty AAD
+	// subject argument is empty, begins or ends with a Unicode White_Space
+	// character, is longer than 255 characters, or has a NUL byte or
+	// invalid UTF-8: no sign-in accepts such a subject. The subject is
+	// bound into the AES-256-GCM tag as additional authenticated data; an empty AAD
 	// would let a row exfiltrated from one user's enrolment row
 	// decrypt under any other user. The package refuses to construct
 	// such a record.
-	ErrInvalidSubject = errors.New("totpkit: subject must not be empty or begin or end with white space")
+	ErrInvalidSubject = errors.New("totpkit: subject is required, at most 255 characters of valid UTF-8 without a NUL byte, and must not begin or end with white space")
 
 	// ErrCodeRejected is returned by [Confirm] when the submitted
 	// code does not match the pending secret within the standard
@@ -177,15 +176,16 @@ type Pending struct {
 //   - [ErrCodecRequired] when codec is nil.
 //   - [ErrInvalidIssuer] / [ErrInvalidAccount] when the corresponding
 //     argument is empty after trimming.
-//   - [ErrInvalidSubject] when subject is empty, or begins or ends with
-//     white space.
+//   - [ErrInvalidSubject] when subject is empty, begins or ends with white
+//     space, is longer than 255 characters, or has a NUL byte or invalid
+//     UTF-8.
 //   - Any I/O error surfaced by [crypto/rand]; the package never
 //     calls [math/rand].
 func NewEnrolment(codec *Codec, subject, issuer, account string) (*Pending, error) {
 	if codec == nil {
 		return nil, ErrCodecRequired
 	}
-	if subject == "" || identifier.HasOuterSpace(subject) {
+	if subject == "" || !identifier.Acceptable(subject) {
 		return nil, ErrInvalidSubject
 	}
 	if strings.TrimSpace(issuer) == "" {
