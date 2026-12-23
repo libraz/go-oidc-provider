@@ -225,7 +225,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 	if err != nil {
 		return nil, err
 	}
-	mountPAREndpoint(mux, cfg, auditEmitter, scopes, jarVerifiers.Authorize, assertionVerifiers.PAR, certificateVerifier, dpopVerifier, strictCORS)
+	mountPAREndpoint(mux, cfg, auditEmitter, scopes, keySet, jarVerifiers.Authorize, assertionVerifiers.PAR, certificateVerifier, dpopVerifier, strictCORS)
 	mountIntrospectionEndpoint(mux, cfg, auditEmitter, scopes, keySet, encResolver, assertionVerifiers.Introspect, certificateVerifier, subjectProjector, strictCORS)
 	mountRevocationEndpoint(mux, cfg, auditEmitter, keySet, assertionVerifiers.Revoke, certificateVerifier, strictCORS)
 	mountGrantManagementEndpoint(mux, cfg, auditEmitter, assertionVerifiers.Revoke, certificateVerifier, strictCORS)
@@ -446,6 +446,7 @@ func mountPAREndpoint(
 	cfg *config,
 	auditEmitter audit.Emitter,
 	scopes *scoperegistry.Registry,
+	keySet *keys.Set,
 	jarVerifier *jar.Verifier,
 	assertionVerifier clientauth.AssertionVerifier,
 	certificateVerifier clientauth.CertificateVerifier,
@@ -463,7 +464,7 @@ func mountPAREndpoint(
 			PARs:                       cfg.store.PushedAuthRequests(),
 			Scopes:                     scopes,
 			RequestPolicy:              authorizeRequestPolicy(cfg),
-			ExtensionPolicy:            authorizeExtensionPolicy(cfg),
+			ExtensionPolicy:            authorizeExtensionPolicy(cfg, keySet),
 			Clock:                      cfg.clock,
 			TTL:                        cfg.parLifetime, // zero defers to parendpoint.DefaultTTL (60s).
 			JAR:                        jarVerifier,
@@ -629,7 +630,7 @@ func mountAuthorizeHandlers(
 		Grants:                   cfg.store.Grants(),
 		Transactions:             transactionalStore(cfg.store),
 		RequestPolicy:            authorizeRequestPolicy(cfg),
-		ExtensionPolicy:          authorizeExtensionPolicy(cfg),
+		ExtensionPolicy:          authorizeExtensionPolicy(cfg, keySet),
 		Interactions:             cfg.store.Interactions(),
 		PARs:                     authorizePARStore(cfg),
 		JARM:                     jarmSigner,
@@ -653,6 +654,7 @@ func mountAuthorizeHandlers(
 		CompletionKey:            deriveCompletionKey(cfg.cookieKeys[0]),
 		RequirePAR:               cfg.requirePAR(),
 		Issuer:                   cfg.issuer,
+		SubjectProjector:         subjectProjectorFor(cfg),
 		AllowPrivateNetworkJAR:   cfg.allowPrivateNetworkJAR,
 		ClaimsParameterEnabled:   cfg.claimsParameterSupported(),
 		ACRValuesSupported:       cfg.acrValuesSupportedCopy(),

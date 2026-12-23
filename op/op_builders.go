@@ -370,9 +370,11 @@ func (c *config) promptCreateEnabled() bool {
 
 // authorizeExtensionPolicy renders the gates that run once a request has
 // validated — the JARM response_mode rules, RFC 9396
-// authorization_details, the Grant Management draft parameters, and the
-// RFC 9449 §10.1 "dpop_jkt" commitment — for the same two endpoints and
-// for the same reason as [authorizeRequestPolicy].
+// authorization_details, the Grant Management draft parameters, the
+// RFC 9449 §10.1 "dpop_jkt" commitment, and the End-User the request
+// names — for the same two endpoints and for the same reason as
+// [authorizeRequestPolicy]. keySet verifies an id_token_hint and is the
+// set /end_session verifies its hint against.
 //
 // DPoPEnabled and JARMEnabled are read from the feature flags, not from
 // the constructed verifier / signer. The answers agree by construction
@@ -380,7 +382,7 @@ func (c *config) promptCreateEnabled() bool {
 // their flag is off), but neither endpoint holds both objects —
 // /authorize never verifies a DPoP proof and /par never signs a
 // response — so the flag is the only form of the question both can ask.
-func authorizeExtensionPolicy(cfg *config) authorize.ExtensionPolicy {
+func authorizeExtensionPolicy(cfg *config, keySet *keys.Set) authorize.ExtensionPolicy {
 	return authorize.ExtensionPolicy{
 		AuthorizationDetailTypes:      authorizationDetailRegistry(cfg),
 		GrantManagementEnabled:        cfg.grantManagementEnabled,
@@ -389,6 +391,8 @@ func authorizeExtensionPolicy(cfg *config) authorize.ExtensionPolicy {
 		DPoPEnabled:                   featureEnabled(cfg.features, feature.DPoP),
 		JARMEnabled:                   featureEnabled(cfg.features, feature.JARM),
 		JARMResponseModeRequired:      cfg.requireJARMResponseMode(),
+		IDTokenHintKeys:               keySet,
+		Issuer:                        cfg.issuer,
 	}
 }
 
