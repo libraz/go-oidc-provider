@@ -39,6 +39,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
+	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -121,7 +122,8 @@ var (
 	ErrAlreadyDecided = errors.New("devicecodekit: device_code is no longer pending")
 
 	// ErrInvalidArgument is returned when a caller passes an empty
-	// device_code or user_code, or a nil [Deps]. The error is
+	// device_code or user_code, an authentication time in the future, or a
+	// nil [Deps]. The error is
 	// programmer-facing rather than user-facing; callers that bubble
 	// it past the boundary should treat it as a 500 in their HTTP
 	// layer.
@@ -147,6 +149,14 @@ var (
 	// wire the missing backend and retry before reporting that the
 	// credential cascade completed.
 	ErrMissingRevocationBackend = errors.New("devicecodekit: missing JWT revocation backend")
+
+	// ErrAuthContextUnsupported is returned by
+	// [ApproveUserCodeWithAuthContext], before anything is written, when the
+	// caller asserts an ACR or AMR and [Deps.DeviceCodes] does not implement
+	// [store.DeviceCodeStoreAuthContext], so it could not record them.
+	//
+	// Stable since v1.6.
+	ErrAuthContextUnsupported = errors.New("devicecodekit: device-code store cannot record an authentication context")
 )
 
 // Deps bundles the runtime dependencies the helpers need. The
@@ -229,7 +239,8 @@ type Deps struct {
 	// the provider default of five minutes.
 	AccessTokenTTL time.Duration
 
-	// Clock supplies the wall-clock instant written to grant tombstones.
+	// Clock supplies the wall-clock instant written to grant tombstones and
+	// the one an asserted authentication time is checked against.
 	// A nil value uses the library system clock.
 	Clock Clock
 
@@ -721,18 +732,70 @@ func VerifyUserCodeWithAttemptKey(ctx context.Context, deps *Deps, attemptKey, s
 //   - apply its own authentication policy, including any MFA or step-up the
 //     requesting client or scopes call for, before calling. The device grant
 //     issues tokens on this approval alone and enforces no acr.
+//
+// A zero authTime asserts none; one further ahead of [Deps.Clock] than the
+// library's 30-second clock leeway returns [ErrInvalidArgument]. A page that
+// also knows the acr or amr calls [ApproveUserCodeWithAuthContext].
 func ApproveUserCode(ctx context.Context, deps *Deps, userCode, subject string, authTime time.Time) error {
+	return ApproveUserCodeWithAuthContext(ctx, deps, userCode, subject, AuthContext{AuthTime: authTime})
+}
+
+// AuthContext is how the approving user authenticated, as the embedder's
+// own session records it. The issued tokens carry each member that is set as
+// acr, amr and auth_time; an empty one asserts nothing and its claim is
+// omitted, so set only what the session proves. The members are independent:
+// ACR or AMR may be asserted without AuthTime.
+//
+// Stable since v1.6.
+type AuthContext struct {
+	// ACR is the Authentication Context Class Reference the authentication
+	// satisfied. The kit does not check it against the values the provider
+	// advertises.
+	ACR string
+
+	// AMR lists the Authentication Method References (RFC 8176).
+	AMR []string
+
+	// AuthTime is when the user authenticated, not when they approved. While
+	// it is zero, a client with [store.Client.RequireAuthTime] is refused an
+	// ID token.
+	AuthTime time.Time
+}
+
+// ApproveUserCodeWithAuthContext is [ApproveUserCode] that also records how
+// the user authenticated. The obligations listed there apply, and every
+// member of auth MUST come from the authenticated session, never from the
+// submitted form.
+//
+// Asserting an ACR or AMR needs a [Deps.DeviceCodes] that implements
+// [store.DeviceCodeStoreAuthContext]; without it the call returns
+// [ErrAuthContextUnsupported] rather than dropping them.
+//
+// Stable since v1.6.
+func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, subject string, auth AuthContext) error {
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
 	}
 	if userCode == "" || subject == "" {
 		return ErrInvalidArgument
 	}
+	if auth.AuthTime.After(deps.now().Add(tokens.DefaultLeeway)) {
+		return ErrInvalidArgument
+	}
 	canonical, err := devicecode.NormaliseUserCode(userCode)
 	if err != nil {
 		return ErrInvalidArgument
 	}
-	if err := deps.DeviceCodes.ApproveByUserCode(ctx, canonical, subject, authTime); err != nil {
+	if auth.ACR == "" && len(auth.AMR) == 0 {
+		err = deps.DeviceCodes.ApproveByUserCode(ctx, canonical, subject, auth.AuthTime)
+	} else {
+		extended, ok := deps.DeviceCodes.(store.DeviceCodeStoreAuthContext)
+		if !ok {
+			return ErrAuthContextUnsupported
+		}
+		err = extended.ApproveByUserCodeWithAuthContext(ctx, canonical, subject, auth.ACR, auth.AMR, auth.AuthTime)
+	}
+	if err != nil {
 		return mapStoreErr(err)
 	}
 	// Emitted only after the substore has accepted the transition, so
