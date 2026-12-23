@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -72,7 +73,7 @@ func verifyIAT(
 		endpointsupport.WriteServerError(w)
 		return iatVerification{}, false
 	}
-	if !deps.now().Before(rec.ExpiresAt) {
+	if timex.Expired(rec.ExpiresAt, deps.now()) {
 		deps.audit().Emit(ctx, audit.Event{
 			Name:    auditDCRIATExpired,
 			Level:   audit.LevelInfo,

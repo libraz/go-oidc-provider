@@ -428,6 +428,7 @@ func projectOpaqueBearer(view *tokens.OpaqueAccessTokenView) *tokens.AccessToken
 		ClientID:     rec.ClientID,
 		GrantID:      rec.GrantID,
 		Scope:        append([]string(nil), rec.Scope...),
+		ExpiresAt:    rec.ExpiresAt.Unix(),
 		Confirmation: view.Confirmation(),
 		// The record keeps the whole claims request; only its userinfo
 		// member is carried.
@@ -435,9 +436,6 @@ func projectOpaqueBearer(view *tokens.OpaqueAccessTokenView) *tokens.AccessToken
 	}
 	if rec.Audience != "" {
 		claims.Audience = []string{rec.Audience}
-	}
-	if !rec.ExpiresAt.IsZero() {
-		claims.ExpiresAt = rec.ExpiresAt.Unix()
 	}
 	return claims
 }

@@ -678,18 +678,21 @@ func TestRegister_Errors_4xx(t *testing.T) {
 }
 
 // TestRegister_ExpiredIAT_Rejected requires an IAT to be expired at its
-// expiry instant, and to admit a registration until then.
+// expiry instant, to admit a registration until then, and to refuse a
+// record that carries no expiry.
 func TestRegister_ExpiredIAT_Rejected(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, op.DynamicRegistration{IATTTL: time.Hour, IATUses: 1})
 	for i, tc := range []struct {
-		left time.Duration
-		want int
+		name    string
+		expires time.Time
+		want    int
 	}{
-		{-time.Minute, http.StatusUnauthorized},
-		{0, http.StatusUnauthorized},
-		{time.Nanosecond, http.StatusCreated},
+		{"past", f.clock.now.Add(-time.Minute), http.StatusUnauthorized},
+		{"expiry instant", f.clock.now, http.StatusUnauthorized},
+		{"one nanosecond left", f.clock.now.Add(time.Nanosecond), http.StatusCreated},
+		{"no expiry", time.Time{}, http.StatusUnauthorized},
 	} {
 		// The public API cannot mint an expired token, so the record is
 		// written to the store.
@@ -698,17 +701,17 @@ func TestRegister_ExpiredIAT_Rejected(t *testing.T) {
 			ID:          fmt.Sprintf("iat-%d", i),
 			HashedValue: hashIAT(secret),
 			MaxUses:     1,
-			ExpiresAt:   f.clock.now.Add(tc.left),
+			ExpiresAt:   tc.expires,
 			CreatedAt:   f.clock.now.Add(-2 * time.Hour),
 		})
 		resp := f.post(t, minimalMetadata(), secret)
 		got := decodeBody(t, resp)
 		resp.Body.Close()
 		if resp.StatusCode != tc.want {
-			t.Errorf("%v before expiry: status=%d want %d", tc.left, resp.StatusCode, tc.want)
+			t.Errorf("%s: status=%d want %d", tc.name, resp.StatusCode, tc.want)
 		}
 		if tc.want == http.StatusUnauthorized && got["error"] != "invalid_token" {
-			t.Errorf("%v before expiry: error=%v want invalid_token", tc.left, got["error"])
+			t.Errorf("%s: error=%v want invalid_token", tc.name, got["error"])
 		}
 	}
 }

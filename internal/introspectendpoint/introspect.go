@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -272,7 +273,7 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 		return response{}, false
 	}
 	now := deps.now().UTC()
-	if !rec.ExpiresAt.After(now) {
+	if timex.Expired(rec.ExpiresAt, now) {
 		return response{}, false
 	}
 	if rec.ClientID != authenticatedClientID {
@@ -421,12 +422,10 @@ func projectOpaqueAccessToken(view *tokens.OpaqueAccessTokenView, issuer string)
 		Sub:       view.Subject,
 		Iss:       issuer,
 		ACR:       rec.ACR,
+		Exp:       rec.ExpiresAt.Unix(),
 	}
 	if !rec.IssuedAt.IsZero() {
 		out.Iat = rec.IssuedAt.Unix()
-	}
-	if !rec.ExpiresAt.IsZero() {
-		out.Exp = rec.ExpiresAt.Unix()
 	}
 	if !rec.AuthTime.IsZero() {
 		out.AuthTime = rec.AuthTime.Unix()

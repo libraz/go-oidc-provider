@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -177,10 +178,10 @@ func verifyClientSecret(opts VerifyOpts, presented string, client *store.Client)
 // still accepted at now. A hash without an expiry, or a zero now, fails
 // closed; the expiry instant itself is already outside the window.
 func previousSecretActive(client *store.Client, now time.Time) bool {
-	if client.PreviousSecretHash == "" || client.PreviousSecretExpiresAt.IsZero() || now.IsZero() {
+	if client.PreviousSecretHash == "" || now.IsZero() {
 		return false
 	}
-	return now.Before(client.PreviousSecretExpiresAt)
+	return !timex.Expired(client.PreviousSecretExpiresAt, now)
 }
 
 // methodAllowedForClient reports whether the registered client may use
