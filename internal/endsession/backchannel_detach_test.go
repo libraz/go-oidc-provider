@@ -280,24 +280,22 @@ func TestHandler_GroupLogoutNotifiesEachRPOncePerSubject(t *testing.T) {
 	})
 	h := newDetachHarness(t, deliver)
 
-	// Two user-1 sessions plus a user-2 session share one chooser group,
-	// which is what a shared device produces. The order matters: an
-	// add-account whose login repeats the subject the cookie currently
-	// points at is planned as a reuse of that session, so user-2 has to
-	// take the cookie in between before user-1 can join the same group a
-	// second time.
+	// Signing in keeps one session per account in a chooser group, so the
+	// second user-1 row is written straight to the store: logout still has
+	// to handle a group that holds one.
 	cookieValue, firstID := h.issueSession(t)
 	cookieValue = establishAddAccount(t, h.sessionMgr, cookieValue, sessions.Login{
 		Subject:  "user-2",
 		AuthTime: h.clock.now,
 	}, h.clock.now).Cookie
-	secondUser1 := establishAddAccount(t, h.sessionMgr, cookieValue, sessions.Login{
-		Subject:  "user-1",
-		AuthTime: h.clock.now,
-	}, h.clock.now)
-	cookieValue = secondUser1.Cookie
-	if secondUser1.SessionID == firstID {
-		t.Fatalf("the group holds one user-1 session, not two: %q", secondUser1.SessionID)
+	duplicate, err := h.store.Sessions().Find(context.Background(), firstID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	second := *duplicate
+	second.ID = nextStableID("session")
+	if err := h.store.Sessions().Save(context.Background(), &second); err != nil {
+		t.Fatalf("Save: %v", err)
 	}
 	assertGroupSubjects(t, h.harness, cookieValue, map[string]int{"user-1": 2, "user-2": 1})
 
