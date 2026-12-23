@@ -45,9 +45,9 @@ func TestSerializeClaims(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: SerializeClaims: %v", tc.name, err)
 		}
-		sig, err := josev4.ParseSigned(raw, []josev4.SignatureAlgorithm{josev4.ES256})
+		sig, err := josev4.ParseSignedCompact(raw, []josev4.SignatureAlgorithm{josev4.ES256})
 		if err != nil {
-			t.Fatalf("%s: ParseSigned: %v", tc.name, err)
+			t.Fatalf("%s: ParseSignedCompact: %v", tc.name, err)
 		}
 		payload, err := sig.Verify(&key.PublicKey)
 		if err != nil {

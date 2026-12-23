@@ -1,4 +1,4 @@
-package remotecache
+package remotecache_test
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/remotecache"
 )
 
 // TestCache_LoaderDeadlineIsNegativeCached pins that an upstream which never
@@ -15,7 +17,7 @@ import (
 func TestCache_LoaderDeadlineIsNegativeCached(t *testing.T) {
 	t.Parallel()
 
-	cache := New[string](Config{NegativeTTL: time.Hour})
+	cache := remotecache.New[string](remotecache.Config{NegativeTTL: time.Hour})
 	var calls atomic.Int32
 	loader := func(context.Context, string, bool) (string, error) {
 		calls.Add(1)

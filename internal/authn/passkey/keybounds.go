@@ -65,7 +65,8 @@ func checkRSAModulus(n *big.Int) error {
 // an out-of-bounds RSA key; the attestation signature is verified with the
 // leaf's. A certificate that does not parse is left to the format verifier.
 func checkAttestationKeys(att protocol.AttestationObject) error {
-	statements := []map[string]any{att.AttStatement}
+	statements := make([]map[string]any, 0, 1+len(att.SubStatements))
+	statements = append(statements, att.AttStatement)
 	for _, sub := range att.SubStatements {
 		statements = append(statements, sub.AttStatement)
 	}

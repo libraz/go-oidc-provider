@@ -156,20 +156,11 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 		return nil, err
 	}
 
-	if len(response) > registrationMaxBytes {
-		return nil, fmt.Errorf("%w: response exceeds %d bytes", ErrInvalidResponse, registrationMaxBytes)
-	}
-	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
+	parsed, err := parseRegistration(response)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+		return nil, err
 	}
 	att := parsed.Response.AttestationObject
-	if err := checkCredentialKey(att.AuthData.AttData.CredentialPublicKey); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
-	}
-	if err := checkAttestationKeys(att); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
-	}
 
 	user := newWebauthnUser(subject, name, displayName, existing)
 	sd := decodeSession(*session)
@@ -225,6 +216,26 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 	out := fromWebauthnCredential(*wc)
 	out.CreatedAt = v.clock().Now().UTC()
 	return &out, nil
+}
+
+// parseRegistration parses a registration response within its size bound
+// and refuses one whose keys are out of bounds before any is verified with.
+func parseRegistration(response []byte) (*protocol.ParsedCredentialCreationData, error) {
+	if len(response) > registrationMaxBytes {
+		return nil, fmt.Errorf("%w: response exceeds %d bytes", ErrInvalidResponse, registrationMaxBytes)
+	}
+	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+	}
+	att := parsed.Response.AttestationObject
+	if err := checkCredentialKey(att.AuthData.AttData.CredentialPublicKey); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
+	}
+	if err := checkAttestationKeys(att); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAttestationInvalid, err)
+	}
+	return parsed, nil
 }
 
 // ensureCredentialUnclaimed refuses a registration whose credential ID

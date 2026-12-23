@@ -217,7 +217,7 @@ func (a *Authenticator) loadBatch(ctx context.Context, subject string) (*store.R
 //     decremented by the failure just recorded.
 //   - On [OutcomeAllConsumed] / [OutcomeNoCodes]: the matching error
 //     is returned so the orchestrator stops the chain.
-func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (interaction.Step, error) { //nolint:gocognit,cyclop // Recovery-code verification branches mirror the factor state machine.
+func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (interaction.Step, error) { //nolint:gocognit // Recovery-code verification branches mirror the factor state machine.
 	if in.Subject == "" {
 		return interaction.Step{}, ErrSubjectRequired
 	}

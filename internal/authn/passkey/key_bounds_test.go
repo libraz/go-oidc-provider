@@ -43,7 +43,7 @@ func mustCBOR(t *testing.T, v any) []byte {
 // modulus returns an odd number of exactly bits bits. Nothing is signed
 // with it, so it need not be a product of primes.
 func modulus(bits int) *big.Int {
-	n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1)) //nolint:gosec // small positive test constant.
+	n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
 	return n.Add(n, big.NewInt(1))
 }
 
@@ -199,7 +199,7 @@ func TestLogin_BoundsStoredKey(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			key, err := rsa.GenerateKey(rand.Reader, tc.bits) //nolint:gosec // an undersized key is the case under test.
+			key, err := rsa.GenerateKey(rand.Reader, tc.bits)
 			if err != nil {
 				t.Fatalf("GenerateKey: %v", err)
 			}

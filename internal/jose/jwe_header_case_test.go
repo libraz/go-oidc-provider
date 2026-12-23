@@ -80,7 +80,7 @@ func sealA128GCM(t *testing.T, pub *rsa.PublicKey, header, plaintext string) str
 	}
 	b64 := base64.RawURLEncoding.EncodeToString
 	protected := b64([]byte(header))
-	sealed := gcm.Seal(nil, iv, []byte(plaintext), []byte(protected))
+	sealed := gcm.Seal(nil, iv, []byte(plaintext), []byte(protected)) //nolint:gosec // iv is filled from crypto/rand above.
 	body, tag := sealed[:len(plaintext)], sealed[len(plaintext):]
 	return strings.Join([]string{protected, b64(wrapped), b64(iv), b64(body), b64(tag)}, ".")
 }

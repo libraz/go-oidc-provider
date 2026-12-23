@@ -73,7 +73,13 @@ func selfVerify(logger *slog.Logger) error {
 		return fmt.Errorf("approve: %w", err)
 	}
 
-	tok, err := postTokenOnce(ctx, srv.URL+tokenPath, authz.DeviceCode)
+	return redeemOnce(ctx, srv.URL+tokenPath, authz.DeviceCode)
+}
+
+// redeemOnce exchanges the approved code and requires the id_token to report
+// the page's two-factor login.
+func redeemOnce(ctx context.Context, endpoint, deviceCode string) error {
+	tok, err := postTokenOnce(ctx, endpoint, deviceCode)
 	if err != nil {
 		return fmt.Errorf("token: %w", err)
 	}

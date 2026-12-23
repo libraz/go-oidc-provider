@@ -53,7 +53,8 @@ func TestClassifyAddr_PublicNeighbours(t *testing.T) {
 func TestClassifyAddr_MetadataSurvivesOptIn(t *testing.T) {
 	t.Parallel()
 
-	ips := []string{"::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::1"}
+	ips := make([]string, 0, 4+len(cloudMetadataIPs))
+	ips = append(ips, "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::1")
 	for _, addr := range cloudMetadataIPs {
 		ips = append(ips, addr.String())
 	}
