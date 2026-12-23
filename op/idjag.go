@@ -28,7 +28,9 @@ import (
 //     authorization server the policy issues for (invalid_target);
 //   - [ErrIDJAGDenied], or a nil decision with a nil error, to refuse
 //     (access_denied);
-//   - any other error to answer server_error.
+//   - any other error to report a fault, which answers server_error. That
+//     includes an [*Error]: its code and description are not preserved, so
+//     a denial needs one of the sentinels above.
 //
 // Implementations are called from the request goroutine; they MUST be
 // safe for concurrent use.

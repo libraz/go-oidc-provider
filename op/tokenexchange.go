@@ -46,9 +46,13 @@ type TokenExchangePolicy interface {
 	//     the named overrides (any zero-value field falls through
 	//     to the provider default).
 	//   - A non-nil error of type [*Error] denies the exchange and
-	//     is preserved verbatim in the wire response.
+	//     is preserved verbatim in the wire response. A policy that
+	//     could not decide, because a backend failed, returns one with
+	//     the code server_error or temporarily_unavailable: the client
+	//     gets a 500 and audit.EndpointServerError is raised.
 	//   - A non-nil error of any other type collapses to
-	//     invalid_grant on the wire; the original cause is logged
+	//     invalid_grant on the wire, so the client takes a failed
+	//     backend for a denial; the original cause is logged
 	//     server-side only.
 	//
 	// The callback runs in the request goroutine. Implementations
