@@ -1196,3 +1196,61 @@ func TestScenario_REF_022_PredicateFalseReusesRefreshToken(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: REF-022 (see catalog out_of_scope_reason)")
 }
+
+// TestScenario_REF_023_RefreshExpiresAtItsExpiryInstant pins the exclusive
+// bound: a refresh token is redeemable strictly before the end of its lifetime
+// and refused at that very instant.
+//
+// Spec: RFC 6749 §6 / §5.2.
+func TestScenario_REF_023_RefreshExpiresAtItsExpiryInstant(t *testing.T) {
+	t.Parallel()
+	const (
+		clientID = "rp-ref-023"
+		callback = "https://rp.testkit.invalid/callback"
+		lifetime = 2 * time.Minute
+	)
+	const clientSecret = "rp-ref-023-secret" //nolint:gosec // test fixture: not a real credential.
+	hash, err := op.HashClientSecret(clientSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		want int
+	}{
+		{"just before", lifetime - time.Nanosecond, http.StatusOK},
+		{"at expiry", lifetime, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock := newAdvanceableClock(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
+			tk := testkit.NewProvider(t, testkit.WithClock(clock), testkit.WithOptions(op.WithRefreshTokenTTL(lifetime)))
+			tk.RegisterClient(t, testkit.ClientFixture{
+				ID: clientID, SecretHash: hash, RedirectURIs: []string{callback},
+				Scopes:                  []string{"openid", "profile", "email", "offline_access"},
+				TokenEndpointAuthMethod: "client_secret_basic",
+				GrantTypes:              []string{"authorization_code", "refresh_token"},
+			})
+			pkce := scenariokit.NewPKCEPair("")
+			flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+				ClientID: clientID, RedirectURI: callback, Scope: "openid offline_access", PKCE: pkce,
+			})
+			first := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+				Code: flow.Code, RedirectURI: callback, Verifier: pkce.Verifier,
+				ClientID: clientID, ClientSecret: clientSecret,
+			})
+			if first.RefreshToken == "" {
+				t.Fatalf("no refresh_token: status=%d body=%v", first.StatusCode, first.Raw)
+			}
+			clock.Advance(tc.age)
+			got := postRefreshToken(t, tk, first.RefreshToken, clientID, clientSecret)
+			if got.StatusCode != tc.want {
+				t.Fatalf("status=%d body=%v want %d", got.StatusCode, got.Raw, tc.want)
+			}
+			if tc.want != http.StatusOK && got.Raw["error"] != "invalid_grant" {
+				t.Errorf("error=%v want invalid_grant", got.Raw["error"])
+			}
+		})
+	}
+}

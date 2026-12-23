@@ -1161,3 +1161,55 @@ func TestScenario_AC_029_DownstreamExceptionReturnsServerError(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: AC-029 (see catalog out_of_scope_reason)")
 }
+
+// TestScenario_AC_030_CodeExpiresAtItsExpiryInstant pins the exclusive bound:
+// a code is redeemable strictly before the end of its lifetime and refused at
+// that very instant.
+//
+// Spec: RFC 6749 §4.1.2.
+func TestScenario_AC_030_CodeExpiresAtItsExpiryInstant(t *testing.T) {
+	t.Parallel()
+	const (
+		clientID = "rp-ac-030"
+		callback = "https://rp.testkit.invalid/callback"
+		lifetime = 60 * time.Second
+	)
+	const clientSecret = "rp-ac-030-secret" //nolint:gosec // test fixture: not a real credential.
+	hash, err := op.HashClientSecret(clientSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		want int
+	}{
+		{"just before", lifetime - time.Nanosecond, http.StatusOK},
+		{"at expiry", lifetime, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock := newAdvanceableClock(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
+			tk := testkit.NewProvider(t, testkit.WithClock(clock))
+			tk.RegisterClient(t, testkit.ClientFixture{
+				ID: clientID, SecretHash: hash, RedirectURIs: []string{callback},
+				Scopes: []string{"openid", "profile", "email"}, TokenEndpointAuthMethod: "client_secret_basic",
+			})
+			pkce := scenariokit.NewPKCEPair("")
+			flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+				ClientID: clientID, RedirectURI: callback, PKCE: pkce,
+			})
+			clock.Advance(tc.age)
+			tok := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+				Code: flow.Code, RedirectURI: callback, Verifier: pkce.Verifier,
+				ClientID: clientID, ClientSecret: clientSecret,
+			})
+			if tok.StatusCode != tc.want {
+				t.Fatalf("status=%d body=%v want %d", tok.StatusCode, tok.Raw, tc.want)
+			}
+			if tc.want != http.StatusOK && tok.Raw["error"] != "invalid_grant" {
+				t.Errorf("error=%v want invalid_grant", tok.Raw["error"])
+			}
+		})
+	}
+}

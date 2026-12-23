@@ -893,3 +893,54 @@ func refreshScenarioToken(t *testing.T, tk *testkit.Provider, refreshToken, clie
 	out.IDToken, _ = raw["id_token"].(string)
 	return out
 }
+
+// TestScenario_RI_073_EncodedReservedPathKeptDistinct pins that an encoded
+// reserved character in a resource path is not the character itself: the
+// registered /a/b does not admit /a%2Fb, while an encoded unreserved character
+// names the same resource.
+//
+// Spec: RFC 8707 §2 / RFC 3986 §2.2, §6.2.2.
+func TestScenario_RI_073_EncodedReservedPathKeptDistinct(t *testing.T) {
+	t.Parallel()
+	const clientID = "rp-ri-073"
+	const clientSecret = "rp-ri-073-secret" //nolint:gosec // test fixture: not a real credential.
+	hash, err := op.HashClientSecret(clientSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	tk := testkit.NewProvider(t, testkit.WithOptions(scenariokit.WithClientCredentials()))
+	tk.RegisterClient(t, testkit.ClientFixture{
+		ID: clientID, SecretHash: hash, Scopes: []string{"api"},
+		Resources:               []string{"https://api.example.com/a/b"},
+		TokenEndpointAuthMethod: "client_secret_basic",
+		GrantTypes:              []string{"client_credentials"},
+	})
+	for _, tc := range []struct {
+		name, resource string
+		want           int
+	}{
+		{"registered spelling", "https://api.example.com/a/b", http.StatusOK},
+		{"encoded unreserved", "https://api.example.com/%61/b", http.StatusOK},
+		{"encoded slash", "https://api.example.com/a%2Fb", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status, body := postCustomGrant(t, tk, url.Values{
+				"grant_type": {"client_credentials"}, "resource": {tc.resource},
+			}, clientID, clientSecret)
+			if status != tc.want {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.want)
+			}
+			if status != http.StatusOK {
+				if body["error"] != "invalid_target" {
+					t.Errorf("error=%v want invalid_target", body["error"])
+				}
+				return
+			}
+			at, _ := body["access_token"].(string)
+			if got := scenariokit.DecodeJWSClaims(t, at)["aud"]; got != "https://api.example.com/a/b" {
+				t.Errorf("aud=%v want the registered resource", got)
+			}
+		})
+	}
+}

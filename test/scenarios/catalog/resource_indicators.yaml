@@ -380,3 +380,14 @@ rows:
       storage tampering.
     status: out-of-scope
     out_of_scope_reason: "RI-071 covers aud-contains-issuer enforcement at /userinfo (internal/userinfo/handler.go enforceAudience). The 'non-string aud values (object, false, number)' axis this row layers on top is structurally unreachable on the v1.0 wire: store-side records are typed (store.OpaqueAccessToken.Audience is string; tokens.AccessTokenClaims.Audience is []string) and the JWT decoder (internal/tokens/verify.go decodeAudience) only accepts string and []string per RFC 7519 §4.1.3. A wire-level 'non-string aud' submission already fails at access-token decode with ErrAccessTokenMalformed before any audience policy runs. The defence-in-depth this row asks for has no production code path that could regress without first introducing a typed-bypass bug in the substore, which the contract harness catches at the Save/Find boundary."
+
+  - id: RI-073
+    severity: P0
+    spec: RFC 8707 §2 / RFC 3986 §2.2
+    behaviour: |
+      Resource paths are compared in escaped form: an encoded reserved
+      character is not the character itself, so a client registered for /a/b
+      is answered 400 invalid_target for /a%2Fb, while an encoded unreserved
+      character names the same resource and is issued in the registered
+      spelling.
+    status: active

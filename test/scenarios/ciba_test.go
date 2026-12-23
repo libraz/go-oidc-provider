@@ -35,6 +35,7 @@ import (
 	"github.com/libraz/go-oidc-provider/op/profile"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/testkit"
+	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
 // cibaURNGrant is the wire form of the CIBA grant_type. The constant is
@@ -1750,17 +1751,52 @@ func TestScenario_CIBA_048_BackchannelRejectsMultiResource(t *testing.T) {
 	expectCIBAError(t, body, "invalid_target")
 }
 
-// TestScenario_CIBA_049_IDTokenStampsACRWithoutAMR marks where the
-// scenario-level acr/amr test would go. Driving a redemption end to end
-// needs an approve hook the public surface does not expose, so the row
-// names its own coverage in `covered_by` and the gate resolves that
-// name. The prose that used to sit here named a test that had since
-// been renamed, and nothing noticed.
+// TestScenario_CIBA_049_IDTokenStampsApprovalAuthContext pins that the ID
+// token of a CIBA redemption reports the acr and amr the approval recorded,
+// never the acr_values the client asked for.
 //
 // Spec: OIDC Core §2, CIBA Core §7.1.
-func TestScenario_CIBA_049_IDTokenStampsACRWithoutAMR(t *testing.T) {
+func TestScenario_CIBA_049_IDTokenStampsApprovalAuthContext(t *testing.T) {
 	t.Parallel()
-	t.Skip("covered outside the suite; see the ciba catalog row's covered_by")
+	const requested, reached = "urn:example:loa:3", "urn:example:loa:2"
+	for _, tc := range []struct {
+		name string
+		acr  string
+		amr  []string
+	}{
+		{"asserted", reached, []string{"hwk", "user"}},
+		{"not asserted", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newCIBAProvider(t, []string{"openid"},
+				op.WithACRValuesSupported(requested, reached),
+				op.WithACRPolicy(op.ACRLevels{requested: op.AAL1, reached: op.AAL1}))
+			scenariokit.SeedSubject(t, p.tk, cibaDefaultSubject)
+			status, body, _ := p.bcAuthorizeForm(t, url.Values{
+				"scope": {"openid"}, "login_hint": {cibaKnownLoginHint}, "acr_values": {requested},
+			})
+			authReqID, _ := body["auth_req_id"].(string)
+			if status != http.StatusOK || authReqID == "" {
+				t.Fatalf("/bc-authorize status=%d body=%v", status, body)
+			}
+			requests, ok := p.tk.Store.CIBARequests().(store.CIBARequestStoreAuthContext)
+			if !ok {
+				t.Fatal("the reference store does not record an authentication context")
+			}
+			if err := requests.ApproveWithAuthContext(t.Context(), authReqID, cibaDefaultSubject, tc.acr, tc.amr, time.Time{}); err != nil {
+				t.Fatalf("ApproveWithAuthContext: %v", err)
+			}
+			status, body = postCustomGrant(t, p.tk, url.Values{
+				"grant_type": {cibaURNGrant}, "auth_req_id": {authReqID},
+			}, p.client.ID, cibaClientSecret)
+			if status != http.StatusOK {
+				t.Fatalf("/token status=%d body=%v want 200", status, body)
+			}
+			idToken, _ := body["id_token"].(string)
+			assertAuthContextClaims(t, scenariokit.DecodeJWSClaims(t, idToken), tc.acr, tc.amr, time.Time{})
+		})
+	}
 }
 
 // Compile-time guard: ensure the OOS sentinel sentinel is reachable

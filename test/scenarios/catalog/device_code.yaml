@@ -496,9 +496,10 @@ rows:
     spec: RFC 8628 §6.1
     behaviour: |
       User-friendly user_code entry (whitespace stripped, lower-case
-      upper-cased) MUST normalise prior to lookup.
-    status: out-of-scope
-    out_of_scope_reason: "Normalisation IS implemented (internal/devicecode.NormaliseUserCode handles whitespace strip, separator strip, lower→upper, Crockford visual-confusion folding 0/O and 1/I/L). v1.0's normaliser is consumed by the embedder's /device page before calling FindByUserCode, and pure-function tests for the normaliser already live in internal/devicecode/usercode_test.go. A scenario row that re-tests the same pure helper through an HTTP surface this OP does not own would duplicate that coverage."
+      upper-cased) MUST normalise prior to lookup. The verification
+      page passes the code as typed to op/devicecodekit, which finds
+      and approves the same pending request.
+    status: active
 
   # ---------------------------------------------------------------
   # /device/:uid resume / interaction-session paths
@@ -781,4 +782,23 @@ rows:
       invalid_target rather than silently truncated to the first
       entry. Multi-aud support is deferred to a later wave; the
       handler refuses input the issuer side cannot honour in full.
+    status: active
+
+  - id: DEV-104
+    severity: P1
+    spec: OIDC Core §2 / RFC 8176
+    behaviour: |
+      The id_token issued from a device_code redemption MUST carry the acr,
+      amr and auth_time recorded when the user approved the user_code, and
+      MUST omit each one the approval did not assert.
+    status: active
+
+  - id: DEV-105
+    severity: P1
+    spec: RFC 8628 §3.5 / §5.2
+    behaviour: |
+      The poll that locks a device_code for polling too fast MUST emit one
+      device_code.poll_abuse.lockout audit event carrying strikes and
+      max_strikes. Polls below the limit, and polls of the already denied
+      record, emit none.
     status: active

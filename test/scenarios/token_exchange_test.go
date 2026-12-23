@@ -24,10 +24,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	josev4 "github.com/go-jose/go-jose/v4"
 
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -1220,4 +1223,82 @@ func itoa(n int) string {
 func thumbprint(b []byte) string {
 	h := sha256.Sum256(b)
 	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+// signSubjectPayload signs payload with the provider's key as an access token
+// and registers jti, so only the payload itself can fail the exchange.
+func (p *txProvider) signSubjectPayload(t *testing.T, jti string, payload []byte) string {
+	t.Helper()
+	claims := p.defaultSubjectClaims(jti)
+	p.mintSubjectToken(t, claims)
+	signer, err := josev4.NewSigner(josev4.SigningKey{
+		Algorithm: josev4.ES256,
+		Key:       josev4.JSONWebKey{Key: p.tk.SigningKey.Signer, KeyID: p.tk.SigningKey.KeyID},
+	}, (&josev4.SignerOptions{}).WithType("at+jwt"))
+	if err != nil {
+		t.Fatalf("NewSigner: %v", err)
+	}
+	obj, err := signer.Sign(payload)
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	out, err := obj.CompactSerialize()
+	if err != nil {
+		t.Fatalf("CompactSerialize: %v", err)
+	}
+	return out
+}
+
+// TestScenario_TX_029_SubjectTokenClaimsReadStrictly pins the reading of a
+// subject_token the provider signed: nbf is honoured with the clock leeway, a
+// repeated member is refused, and a claim in another letter case is not the
+// registered one.
+//
+// Spec: RFC 7519 §4, §4.1.5 / RFC 8693 §2.1.
+func TestScenario_TX_029_SubjectTokenClaimsReadStrictly(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		member  func() string
+		want    int
+		subject string
+	}{
+		{"unchanged", func() string { return "" }, http.StatusOK, "user-tx-1"},
+		{"nbf ahead of the clock", func() string { return `,"nbf":` + strconv.FormatInt(txClockNow().Add(10*time.Minute).Unix(), 10) }, http.StatusBadRequest, ""},
+		{"nbf in the past", func() string { return `,"nbf":` + strconv.FormatInt(txClockNow().Add(-time.Minute).Unix(), 10) }, http.StatusOK, "user-tx-1"},
+		{"repeated member", func() string { return `,"sub":"user-tx-2"` }, http.StatusBadRequest, ""},
+		{"another letter case", func() string { return `,"SUB":"user-tx-2"` }, http.StatusOK, "user-tx-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newTXProvider(t, txAllowAllPolicy{})
+			jti := "tx-029-" + strings.ReplaceAll(tc.name, " ", "-")
+			now := txClockNow()
+			raw, err := json.Marshal(map[string]any{
+				"iss": p.tk.Issuer, "sub": "user-tx-1", "aud": txOriginAud, "client_id": p.subject.ID,
+				"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "jti": jti, "scope": "read",
+			})
+			if err != nil {
+				t.Fatalf("marshal claims: %v", err)
+			}
+			payload := append(raw[:len(raw)-1], []byte(tc.member()+"}")...)
+			status, body := p.postTokenExchange(t, url.Values{
+				"subject_token":      {p.signSubjectPayload(t, jti, payload)},
+				"subject_token_type": {txTokenTypeAT},
+			})
+			if status != tc.want {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.want)
+			}
+			if status != http.StatusOK {
+				if body["error"] != "invalid_grant" {
+					t.Errorf("error=%v want invalid_grant", body["error"])
+				}
+				return
+			}
+			at, _ := body["access_token"].(string)
+			if got := scenariokit.DecodeJWSClaims(t, at)["sub"]; got != tc.subject {
+				t.Errorf("sub=%v want %s", got, tc.subject)
+			}
+		})
+	}
 }

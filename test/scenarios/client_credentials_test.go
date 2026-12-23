@@ -194,3 +194,117 @@ func TestScenario_CC_004_EntitiesOmitAccountAndGrant(t *testing.T) {
 	t.Parallel()
 	t.Skip("out-of-scope: CC-004 (see catalog out_of_scope_reason)")
 }
+
+// ccProvider registers one confidential client_credentials client with scopes
+// on a provider that audits into the returned sink.
+func ccProvider(t *testing.T, clientID, secret string, scopes []string) (*testkit.Provider, *jbgAuditSink) {
+	t.Helper()
+	hash, err := op.HashClientSecret(secret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	sink := &jbgAuditSink{}
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		scenariokit.WithClientCredentials(), op.WithAuditLogger(jbgAuditLogger(sink))))
+	tk.RegisterClient(t, testkit.ClientFixture{
+		ID: clientID, SecretHash: hash, Scopes: scopes,
+		TokenEndpointAuthMethod: "client_secret_basic",
+		GrantTypes:              []string{"client_credentials"},
+	})
+	return tk, sink
+}
+
+// TestScenario_CC_005_OutcomeAudited pins that each authenticated
+// client_credentials request emits exactly one outcome event, and that a
+// refusal names the check that failed.
+//
+// Spec: RFC 6749 §4.4.
+func TestScenario_CC_005_OutcomeAudited(t *testing.T) {
+	t.Parallel()
+	const clientID = "rp-cc-005"
+	const clientSecret = "rp-cc-005-secret" //nolint:gosec // test fixture: not a real credential.
+	for _, tc := range []struct {
+		name   string
+		form   url.Values
+		status int
+		event  string
+		reason any
+	}{
+		{"granted", url.Values{"scope": {"api"}}, http.StatusOK, "client_credentials.granted", nil},
+		{"scope", url.Values{"scope": {"forbidden"}}, http.StatusBadRequest, "client_credentials.rejected", "scope"},
+		{"resource", url.Values{"resource": {"https://api.example.com"}}, http.StatusBadRequest, "client_credentials.rejected", "resource"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tk, sink := ccProvider(t, clientID, clientSecret, []string{"api"})
+			tc.form.Set("grant_type", "client_credentials")
+			if status, body := postCustomGrant(t, tk, tc.form, clientID, clientSecret); status != tc.status {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.status)
+			}
+			granted, rejected := sink.records("client_credentials.granted"), sink.records("client_credentials.rejected")
+			if len(granted)+len(rejected) != 1 {
+				t.Fatalf("granted=%v rejected=%v want one outcome event", granted, rejected)
+			}
+			recs := sink.records(tc.event)
+			if len(recs) != 1 {
+				t.Fatalf("%s not emitted: granted=%v rejected=%v", tc.event, granted, rejected)
+			}
+			if recs[0]["client_id"] != clientID {
+				t.Errorf("client_id=%v want %s", recs[0]["client_id"], clientID)
+			}
+			extras, _ := recs[0]["extras"].(map[string]any)
+			if extras["reason"] != tc.reason {
+				t.Errorf("reason=%v want %v", extras["reason"], tc.reason)
+			}
+		})
+	}
+}
+
+// TestScenario_CC_006_OfflineAccessIgnored pins that offline_access is dropped
+// from a client_credentials token, requested or taken from the registration,
+// while a client not registered for it is still refused.
+//
+// Spec: OIDC Core §11 / RFC 6749 §4.4.3, §3.3.
+func TestScenario_CC_006_OfflineAccessIgnored(t *testing.T) {
+	t.Parallel()
+	const clientID = "rp-cc-006"
+	const clientSecret = "rp-cc-006-secret" //nolint:gosec // test fixture: not a real credential.
+	registered := []string{"api", "offline_access"}
+	for _, tc := range []struct {
+		name       string
+		registered []string
+		requested  string
+		status     int
+	}{
+		{"requested with another scope", registered, "api offline_access", http.StatusOK},
+		{"requested alone", registered, "offline_access", http.StatusOK},
+		{"scope omitted", registered, "", http.StatusOK},
+		{"not registered", []string{"api"}, "offline_access", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tk, _ := ccProvider(t, clientID, clientSecret, tc.registered)
+			form := url.Values{"grant_type": {"client_credentials"}}
+			if tc.requested != "" {
+				form.Set("scope", tc.requested)
+			}
+			status, body := postCustomGrant(t, tk, form, clientID, clientSecret)
+			if status != tc.status {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.status)
+			}
+			if status != http.StatusOK {
+				if body["error"] != "invalid_scope" {
+					t.Errorf("error=%v want invalid_scope", body["error"])
+				}
+				return
+			}
+			if body["scope"] != "api" {
+				t.Errorf("response scope=%v want api", body["scope"])
+			}
+			at, _ := body["access_token"].(string)
+			if got := scenariokit.DecodeJWSClaims(t, at)["scope"]; got != "api" {
+				t.Errorf("token scope=%v want api", got)
+			}
+		})
+	}
+}

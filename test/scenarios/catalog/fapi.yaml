@@ -202,6 +202,7 @@ rows:
       does not rotate: the response carries a new access token and no
       refresh_token, the presented refresh token stays redeemable until
       it expires, and revoking its grant ends it with 400 invalid_grant.
+    status: active
 
   - id: FAPI-030
     severity: P0

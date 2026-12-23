@@ -123,3 +123,12 @@ rows:
       silently dropped. The built-in token-exchange handler rides the
       same path.
     status: active
+
+  - id: CG-011
+    severity: P1
+    spec: RFC 6749 §5.1
+    behaviour: |
+      A handler that returns a negative access-token lifetime, or a positive
+      one below the single second expires_in can carry, MUST be answered
+      with 500 server_error and no token. Zero selects the default lifetime.
+    status: active

@@ -86,3 +86,14 @@ rows:
       Discovery advertises authorization_details_types_supported listing
       the accepted type identifiers when any are registered.
     status: active
+
+  - id: RAR-031
+    severity: P1
+    spec: RFC 9396 §5 / RFC 8259 §4
+    behaviour: |
+      An authorization_details element in which any object, at any depth,
+      names a member twice is rejected with invalid_authorization_details,
+      also when one of the names is spelled with a JSON escape. Taking
+      either value would let two readers of one request see different
+      authorizations.
+    status: active

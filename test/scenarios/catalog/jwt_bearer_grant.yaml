@@ -276,3 +276,25 @@ rows:
       ResolveSubject is not called. The same assertion addressed to this
       server is accepted.
     status: active
+
+  - id: JBG-019
+    severity: P0
+    spec: RFC 7519 §4 / RFC 8725 §2.4
+    behaviour: |
+      Assertion claims are read by their exact names. An assertion that
+      repeats a member, also one spelled with a JSON escape, or that names
+      its issuer only as ISS is 400 invalid_grant, and ResolveSubject is not
+      called.
+    status: active
+
+  - id: JBG-020
+    severity: P1
+    spec: OIDC Core §11 / RFC 7521 §4.1
+    behaviour: |
+      offline_access is ignored on the jwt-bearer grant, which issues no
+      refresh token: it is dropped from the granted scope whether requested
+      or taken from the registered default, and a request naming only
+      offline_access behaves as one that omits scope. A client not
+      registered for offline_access is still answered 400 invalid_scope when
+      it requests it.
+    status: active

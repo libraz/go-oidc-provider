@@ -300,3 +300,13 @@ rows:
       request omits scope, the subject_token's scope is narrowed to the
       client's registered scopes instead of being rejected.
     status: active
+
+  - id: TX-029
+    severity: P0
+    spec: RFC 7519 §4, §4.1.5 / RFC 8693 §2.1
+    behaviour: |
+      A subject_token this OP signed is still refused with 400 invalid_grant
+      when its nbf lies ahead of the clock by more than the leeway or when
+      it repeats a member. A claim in another letter case (SUB) is not the
+      registered claim and does not change the exchanged subject.
+    status: active

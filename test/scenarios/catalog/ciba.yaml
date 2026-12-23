@@ -527,22 +527,12 @@ rows:
     severity: P1
     spec: OIDC Core §2 / CIBA Core §7.1
     behaviour: |
-      The id_token issued from a CIBA poll redemption MUST stamp
-      acr from the first entry of the persisted ACRValues slice
-      when non-empty, and MUST NOT synthesise amr by copying the
-      same slice. acr names the authentication context class and
-      amr names the authentication methods used; the two are not
-      synonymous, and the v1.0 CIBARequest substore does not
-      retain a real authentication-method signal. The previous
-      "amr := acr_values" plumbing was a wire-shape mismatch and
-      let the OP misrepresent the methods the authentication device
-      actually satisfied.
+      The id_token issued from a CIBA poll redemption MUST carry the
+      acr and amr the approval recorded, and omit either claim the
+      approval did not assert. The acr_values of the request name what
+      the client asked for, not what the user satisfied, so they MUST
+      NOT be stamped as acr or copied into amr.
     status: active
-    covered_by: internal/tokenendpoint.TestHandleCIBA_IDTokenStampsApprovedACRWithoutAMR
-    notes: |
-      Driving a CIBA redemption end to end needs an approve hook the
-      public surface does not expose, so the assertion sits at the
-      token endpoint where the approved record can be seated directly.
 
   - id: CIBA-050
     severity: P0

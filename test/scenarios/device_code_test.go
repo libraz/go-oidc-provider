@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -908,10 +909,33 @@ func TestScenario_DEV_074_PostDeviceConfirmPersistsSidViaClaims(t *testing.T) {
 	t.Skip("out-of-scope: DEV-074 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_DEV_075_UserCodeNormalizesWhitespaceAndCase is OOS — see catalog out_of_scope_reason.
+// TestScenario_DEV_075_UserCodeNormalizesWhitespaceAndCase pins that the
+// verification page may pass the user_code as the user typed it: lower case,
+// spaced and without the separator, it names the same pending request, and
+// approving it that way completes the device's poll.
+//
+// Spec: RFC 8628 §6.1.
 func TestScenario_DEV_075_UserCodeNormalizesWhitespaceAndCase(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: DEV-075 (see catalog out_of_scope_reason)")
+	p := newDevProvider(t, []string{"openid"})
+	scenariokit.SeedSubject(t, p.tk, devDefaultSubject)
+	deviceCode, userCode := p.issueUserCode(t)
+
+	typed := "  " + strings.ToLower(strings.ReplaceAll(userCode, "-", " ")) + " "
+	deps := &devicecodekit.Deps{DeviceCodes: p.tk.Store.DeviceCodes()}
+	rec, err := devicecodekit.PendingRequest(t.Context(), deps, typed)
+	if err != nil {
+		t.Fatalf("PendingRequest(%q) for %q: %v", typed, userCode, err)
+	}
+	if rec.ClientID != p.client.ID {
+		t.Errorf("ClientID=%q want %q", rec.ClientID, p.client.ID)
+	}
+	if err := devicecodekit.ApproveUserCode(t.Context(), deps, typed, devDefaultSubject, time.Time{}); err != nil {
+		t.Fatalf("ApproveUserCode(%q): %v", typed, err)
+	}
+	if status, body := p.redeem(t, deviceCode); status != http.StatusOK {
+		t.Fatalf("status=%d body=%v want 200", status, body)
+	}
 }
 
 // TestScenario_DEV_080_ResumeWithoutCookieReportsSessionNotFound is OOS — see catalog out_of_scope_reason.
@@ -1756,5 +1780,119 @@ func TestScenario_DEV_101_RevokeEmitsAuditAndTransitions(t *testing.T) {
 		if err := devicecodekit.Revoke(ctx, deps, code, devicecodekit.DenyReasonUserRevokedDevice); err != nil {
 			t.Errorf("second Revoke: %v", err)
 		}
+	}
+}
+
+// issueUserCode starts a device authorization for openid and returns both
+// codes of the response.
+func (p *devProvider) issueUserCode(t *testing.T) (deviceCode, userCode string) {
+	t.Helper()
+	status, body, _ := p.deviceAuthForm(t, url.Values{"scope": {"openid"}})
+	deviceCode, _ = body["device_code"].(string)
+	userCode, _ = body["user_code"].(string)
+	if status != http.StatusOK || deviceCode == "" || userCode == "" {
+		t.Fatalf("/device_authorization status=%d body=%v", status, body)
+	}
+	return deviceCode, userCode
+}
+
+// redeem polls /token once for deviceCode.
+func (p *devProvider) redeem(t *testing.T, deviceCode string) (int, map[string]any) {
+	t.Helper()
+	return p.tokenForm(t, url.Values{"grant_type": {devURNDeviceCode}, "device_code": {deviceCode}})
+}
+
+// assertAuthContextClaims checks the acr, amr and auth_time of a set of token
+// claims. An empty acr, a nil amr or a zero authTime means the claim is absent.
+func assertAuthContextClaims(t *testing.T, claims map[string]any, acr string, amr []string, authTime time.Time) {
+	t.Helper()
+	want := map[string]any{}
+	if acr != "" {
+		want["acr"] = acr
+	}
+	if len(amr) > 0 {
+		list := make([]any, len(amr))
+		for i, m := range amr {
+			list[i] = m
+		}
+		want["amr"] = list
+	}
+	if !authTime.IsZero() {
+		want["auth_time"] = float64(authTime.Unix())
+	}
+	for _, name := range []string{"acr", "amr", "auth_time"} {
+		if got := claims[name]; !reflect.DeepEqual(got, want[name]) {
+			t.Errorf("%s=%v want %v", name, got, want[name])
+		}
+	}
+}
+
+// TestScenario_DEV_104_ApprovalAuthContextStamped pins that the ID token of a
+// device redemption reports how the approving user authenticated, and omits
+// what the approval did not assert.
+//
+// Spec: OIDC Core §2 / RFC 8176.
+func TestScenario_DEV_104_ApprovalAuthContextStamped(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		auth devicecodekit.AuthContext
+	}{
+		{"asserted", devicecodekit.AuthContext{ACR: "urn:example:loa:2", AMR: []string{"pwd", "otp"}, AuthTime: now.Add(-time.Minute)}},
+		{"not asserted", devicecodekit.AuthContext{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock := newAdvanceableClock(now)
+			p := newDevProviderWithResources(t, []string{"openid"}, nil, testkit.WithClock(clock))
+			scenariokit.SeedSubject(t, p.tk, devDefaultSubject)
+			deviceCode, userCode := p.issueUserCode(t)
+			deps := &devicecodekit.Deps{DeviceCodes: p.tk.Store.DeviceCodes(), Clock: clock}
+			if err := devicecodekit.ApproveUserCodeWithAuthContext(t.Context(), deps, userCode, devDefaultSubject, tc.auth); err != nil {
+				t.Fatalf("ApproveUserCodeWithAuthContext: %v", err)
+			}
+			status, body := p.redeem(t, deviceCode)
+			if status != http.StatusOK {
+				t.Fatalf("status=%d body=%v want 200", status, body)
+			}
+			idToken, _ := body["id_token"].(string)
+			assertAuthContextClaims(t, scenariokit.DecodeJWSClaims(t, idToken), tc.auth.ACR, tc.auth.AMR, tc.auth.AuthTime)
+		})
+	}
+}
+
+// TestScenario_DEV_105_PollAbuseLockoutAudited pins that the poll which locks
+// a device code for polling too fast emits one lockout event, and that polls
+// before and after it emit none.
+//
+// Spec: RFC 8628 §3.5 / §5.2.
+func TestScenario_DEV_105_PollAbuseLockoutAudited(t *testing.T) {
+	t.Parallel()
+	sink := &jbgAuditSink{}
+	p := newDevProviderWithResources(t, []string{"openid"}, nil,
+		testkit.WithClock(newAdvanceableClock(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))),
+		testkit.WithOptions(op.WithAuditLogger(jbgAuditLogger(sink))))
+	deviceCode := p.issueDeviceCode(t, "openid")
+
+	const event = "device_code.poll_abuse.lockout"
+	for i := range int(devicecode.MaxPollViolations) {
+		p.redeem(t, deviceCode)
+		if n := len(sink.records(event)); n != 0 {
+			t.Fatalf("poll #%d emitted %d lockout event(s) below the limit", i+1, n)
+		}
+	}
+	p.redeem(t, deviceCode)
+	_, body := p.redeem(t, deviceCode)
+	expectError(t, body, "access_denied")
+
+	recs := sink.records(event)
+	if len(recs) != 1 {
+		t.Fatalf("%s emitted %d time(s), want 1", event, len(recs))
+	}
+	extras, _ := recs[0]["extras"].(map[string]any)
+	limit := float64(devicecode.MaxPollViolations)
+	if extras["strikes"] != limit || extras["max_strikes"] != limit {
+		t.Errorf("extras=%v want strikes and max_strikes %v", extras, limit)
 	}
 }

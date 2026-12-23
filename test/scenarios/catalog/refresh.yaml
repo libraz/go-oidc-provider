@@ -247,3 +247,11 @@ rows:
       refresh_token, and the ID Token nonce is preserved.
     status: out-of-scope
     out_of_scope_reason: "v1.0 does not expose a runtime per-request rotateRefreshToken predicate option; the library always rotates refresh tokens. The 'predicate returns false → reuse refresh_token' shape is incompatible with v1.0's structural rotation policy."
+
+  - id: REF-023
+    severity: P1
+    spec: RFC 6749 §6 / §5.2
+    behaviour: |
+      A refresh token is redeemable strictly before the end of its lifetime;
+      at that very instant the token endpoint answers 400 invalid_grant.
+    status: active

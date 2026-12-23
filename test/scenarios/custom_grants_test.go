@@ -549,3 +549,46 @@ func TestCustomGrant_IDTokenPassthrough(t *testing.T) {
 		t.Errorf("id_token=%v want %q (verbatim passthrough)", got, preset)
 	}
 }
+
+// TestScenario_CG_011_SubSecondLifetimeRefused pins that a handler lifetime
+// the response could only report as expires_in 0 is a server error, not an
+// already expired token; zero still selects the default lifetime.
+//
+// Spec: RFC 6749 §5.1.
+func TestScenario_CG_011_SubSecondLifetimeRefused(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ttl  time.Duration
+		want int
+	}{
+		{"negative", -time.Second, http.StatusInternalServerError},
+		{"below one second", time.Second - time.Nanosecond, http.StatusInternalServerError},
+		{"one second", time.Second, http.StatusOK},
+		{"not stated", 0, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			handler := &recordingCustomGrant{
+				name: "urn:example:grant-type:lifetime",
+				response: op.CustomGrantResponse{
+					BoundAccessToken: &op.BoundAccessToken{Subject: "user-cg", TTL: tc.ttl},
+				},
+			}
+			tk, rp := newCGProvider(t, handler, []string{"read"}, nil)
+			status, body := postCustomGrant(t, tk, url.Values{"grant_type": {handler.name}}, rp.ID, cgClientSecret)
+			if status != tc.want {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.want)
+			}
+			if status == http.StatusOK {
+				if in, _ := body["expires_in"].(float64); in < 1 {
+					t.Errorf("expires_in=%v want at least 1", body["expires_in"])
+				}
+				return
+			}
+			if _, issued := body["access_token"]; issued || body["error"] != "server_error" {
+				t.Errorf("body=%v want server_error and no token", body)
+			}
+		})
+	}
+}

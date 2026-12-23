@@ -10,6 +10,9 @@ package scenarios_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -547,16 +550,103 @@ func TestScenario_ATO_008_PerAudienceMapSelectsFormat(t *testing.T) {
 	}
 }
 
-// TestScenario_ATO_009_DPoPOpaqueATKeyMismatchAtUserinfo is OOS — see catalog out_of_scope_reason.
+// TestScenario_ATO_009_DPoPOpaqueATKeyMismatchAtUserinfo pins that an opaque
+// access token bound to one DPoP key is refused at /userinfo when the proof is
+// signed by another, and served when it is signed by the bound one.
+//
+// Spec: RFC 9449 §7.1.
 func TestScenario_ATO_009_DPoPOpaqueATKeyMismatchAtUserinfo(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: ATO-009 (see catalog out_of_scope_reason)")
+
+	f := newDPoPFixture(t, op.WithAccessTokenFormat(op.AccessTokenFormatOpaque))
+	scenariokit.SeedSubject(t, f.tk, scenariokit.DefaultSubject)
+	bound := newDPoPKey(t)
+	code, verifier := f.runFlow(t)
+	resp := f.postToken(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {f.redirect},
+		"code_verifier": {verifier},
+	}, makeDPoPProof(t, bound, dpopProofOpts{htu: f.tokenHTU(), jti: "ato-009-token"}))
+	defer func() { _ = resp.Body.Close() }()
+	body := scenariokit.DecodeJSON(t, resp)
+	at, _ := body["access_token"].(string)
+	if resp.StatusCode != http.StatusOK || body["token_type"] != "DPoP" {
+		t.Fatalf("/token status=%d body=%v, want 200 with token_type DPoP", resp.StatusCode, body)
+	}
+	assertOpaqueShape(t, at)
+
+	sum := sha256.Sum256([]byte(at))
+	userinfo := func(key dpopKey, jti string) (int, string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.tk.Server.URL+"/oidc/userinfo", http.NoBody)
+		if err != nil {
+			t.Fatalf("build userinfo request: %v", err)
+		}
+		req.Header.Set("Authorization", "DPoP "+at)
+		req.Header.Set("DPoP", makeDPoPProof(t, key, dpopProofOpts{
+			method: http.MethodGet,
+			htu:    f.tk.Issuer + "/oidc/userinfo",
+			jti:    jti,
+			ath:    base64.RawURLEncoding.EncodeToString(sum[:]),
+		}))
+		resp, err := f.tk.HTTPClient(nil).Do(req)
+		if err != nil {
+			t.Fatalf("GET /userinfo: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode, resp.Header.Get("WWW-Authenticate")
+	}
+
+	status, challenge := userinfo(newDPoPKey(t), "ato-009-other")
+	if status != http.StatusUnauthorized {
+		t.Errorf("other key: status=%d want 401", status)
+	}
+	if !strings.HasPrefix(challenge, "DPoP ") || !strings.Contains(challenge, `error="invalid_token"`) {
+		t.Errorf("other key: WWW-Authenticate=%q want a DPoP invalid_token challenge", challenge)
+	}
+	if status, challenge = userinfo(bound, "ato-009-bound"); status != http.StatusOK {
+		t.Errorf("bound key: status=%d challenge=%q want 200", status, challenge)
+	}
 }
 
-// TestScenario_ATO_010_MTLSOpaqueATCertMismatchAtUserinfo is OOS — see catalog out_of_scope_reason.
+// TestScenario_ATO_010_MTLSOpaqueATCertMismatchAtUserinfo pins that an opaque
+// access token bound to a client certificate is refused at /userinfo without
+// that certificate, whether none or another one is presented.
+//
+// Spec: RFC 8705 §3.
 func TestScenario_ATO_010_MTLSOpaqueATCertMismatchAtUserinfo(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: ATO-010 (see catalog out_of_scope_reason)")
+
+	f := newMTLSConfidentialFixture(t, op.WithAccessTokenFormat(op.AccessTokenFormatOpaque))
+	cert := mtlsCert(t)
+	at := mtlsIssueAuthCodeAccessToken(t, f, cert)
+	assertOpaqueShape(t, at)
+
+	for _, tc := range []struct {
+		name      string
+		presented *x509.Certificate
+		want      int
+	}{
+		{"no certificate", nil, http.StatusUnauthorized},
+		{"another certificate", mtlsCert(t), http.StatusUnauthorized},
+		{"bound certificate", cert, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resp := mtlsServeWithCert(t, f.tk, http.MethodGet, mtlsUserInfoURL(f.tk), nil, tc.presented, func(r *http.Request) {
+				r.Header.Set("Authorization", "Bearer "+at)
+			})
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status=%d want %d", resp.StatusCode, tc.want)
+			}
+			challenge := resp.Header.Get("WWW-Authenticate")
+			if tc.want == http.StatusUnauthorized &&
+				(!strings.HasPrefix(challenge, "Bearer ") || !strings.Contains(challenge, `error="invalid_token"`)) {
+				t.Errorf("WWW-Authenticate=%q want a Bearer invalid_token challenge", challenge)
+			}
+		})
+	}
 }
 
 // TestScenario_ATO_011_FormatConfusionWireBytesNoDot pins the opaque

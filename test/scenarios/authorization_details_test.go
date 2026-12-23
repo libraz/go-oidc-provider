@@ -433,3 +433,25 @@ func rarJARClaims(issuer string) map[string]any {
 		"code_challenge_method": "S256",
 	}
 }
+
+// TestScenario_RAR_031_RepeatedMemberRejected pins that an element naming a
+// member twice is refused, so no two readers of the request can see different
+// values for it.
+//
+// Spec: RFC 9396 §5 / RFC 8259 §4.
+func TestScenario_RAR_031_RepeatedMemberRejected(t *testing.T) {
+	t.Parallel()
+	for name, details := range map[string]string{
+		"top level": `[{"type":"payment_initiation","actions":["read"],"actions":["initiate"]}]`,
+		"nested":    `[{"type":"payment_initiation","actions":["initiate"],"amount":{"value":"1","value":"1000"}}]`,
+		"escaped":   `[{"type":"payment_initiation","actions":["read"],"\u0061ctions":["initiate"]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			flow, _ := rarAuthorize(t, rarProvider(t), details)
+			if flow.Code != "" || flow.Error != "invalid_authorization_details" {
+				t.Fatalf("flow=%+v want invalid_authorization_details and no code", flow)
+			}
+		})
+	}
+}

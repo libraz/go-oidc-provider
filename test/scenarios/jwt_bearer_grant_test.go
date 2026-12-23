@@ -112,6 +112,7 @@ func jbgAuditLogger(sink *jbgAuditSink) *slog.Logger {
 type jbgConfig struct {
 	disabled  bool // omit WithJWTBearerGrant
 	plainOnly bool // trust only the plain-profile issuer
+	offline   bool // register the resource-bearing clients for offline_access
 }
 
 // jbgFixture is a provider that trusts one local signing key as an
@@ -167,6 +168,9 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 		t.Fatalf("HashClientSecret: %v", err)
 	}
 	scopes := []string{"openid", "read", "write"}
+	if cfg.offline {
+		scopes = append(scopes, "offline_access")
+	}
 	resources := []string{jbgAPI, jbgOther}
 	f.tk.RegisterClient(t, testkit.ClientFixture{
 		ID: jbgBasic, SecretHash: hash, TokenEndpointAuthMethod: "client_secret_basic",
@@ -261,6 +265,17 @@ func (f *jbgFixture) sign(t *testing.T, claims map[string]any, typ string) strin
 
 func jbgSign(t *testing.T, kp *pkjwtKeypair, claims map[string]any, typ, kid string) string {
 	t.Helper()
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("marshal claims: %v", err)
+	}
+	return jbgSignPayload(t, kp, payload, typ, kid)
+}
+
+// jbgSignPayload signs payload as it stands, so a test can present a claims
+// set no marshaller would write.
+func jbgSignPayload(t *testing.T, kp *pkjwtKeypair, payload []byte, typ, kid string) string {
+	t.Helper()
 	opts := &josev4.SignerOptions{}
 	if typ != "" {
 		opts = opts.WithType(josev4.ContentType(typ))
@@ -271,10 +286,6 @@ func jbgSign(t *testing.T, kp *pkjwtKeypair, claims map[string]any, typ, kid str
 	}, opts)
 	if err != nil {
 		t.Fatalf("NewSigner: %v", err)
-	}
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		t.Fatalf("marshal claims: %v", err)
 	}
 	obj, err := signer.Sign(payload)
 	if err != nil {
@@ -1171,4 +1182,86 @@ func assertJBGCombosCoverAllPairs(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestScenario_JBG_019_ClaimsReadByExactName pins that an assertion names each
+// claim once and in its registered spelling: a repeated member, also one
+// spelled with an escape, and an issuer given only as ISS are refused before
+// the subject is resolved.
+//
+// Spec: RFC 7519 §4 / RFC 8725 §2.4.
+func TestScenario_JBG_019_ClaimsReadByExactName(t *testing.T) {
+	t.Parallel()
+	appendMember := func(member string) func(t *testing.T, claims map[string]any) []byte {
+		return func(t *testing.T, claims map[string]any) []byte {
+			t.Helper()
+			raw, err := json.Marshal(claims)
+			if err != nil {
+				t.Fatalf("marshal claims: %v", err)
+			}
+			return append(raw[:len(raw)-1], []byte(","+member+"}")...)
+		}
+	}
+	for name, payload := range map[string]func(*testing.T, map[string]any) []byte{
+		"repeated member":         appendMember(`"sub":"broken"`),
+		"repeated escaped member": appendMember(`"\u0073ub":"broken"`),
+		"issuer in another case": func(t *testing.T, claims map[string]any) []byte {
+			t.Helper()
+			claims["ISS"] = claims["iss"]
+			delete(claims, "iss")
+			raw, err := json.Marshal(claims)
+			if err != nil {
+				t.Fatalf("marshal claims: %v", err)
+			}
+			return raw
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newJBGFixture(t, jbgConfig{})
+			assertion := jbgSignPayload(t, f.issuer, payload(t, f.plainClaims("alice")), "", jbgKID)
+			resp := f.post(t, jbgReq{assertion: assertion})
+			if resp.status != http.StatusBadRequest || resp.errCode() != "invalid_grant" {
+				t.Fatalf("status=%d body=%v want 400 invalid_grant", resp.status, resp.body)
+			}
+			if n := f.resolveCalls(); n != 0 {
+				t.Errorf("ResolveSubject called %d time(s), want 0", n)
+			}
+		})
+	}
+}
+
+// TestScenario_JBG_020_OfflineAccessIgnored pins that offline_access is
+// dropped from a jwt-bearer token, requested or taken from the registration,
+// while a client not registered for it is still refused.
+//
+// Spec: OIDC Core §11 / RFC 7521 §4.1.
+func TestScenario_JBG_020_OfflineAccessIgnored(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		scope url.Values
+		want  string
+	}{
+		{"requested with another scope", url.Values{"scope": {"read offline_access"}}, "read"},
+		{"requested alone", url.Values{"scope": {"offline_access"}}, "read write"},
+		{"scope omitted", nil, "read write"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJBGFixture(t, jbgConfig{offline: true})
+			resp := f.post(t, jbgReq{assertion: f.sign(t, f.plainClaims("alice"), ""), extra: tc.scope})
+			claims := f.expectOK(t, resp)
+			if resp.body["scope"] != tc.want || claims["scope"] != tc.want {
+				t.Errorf("response scope=%v token scope=%v want %q", resp.body["scope"], claims["scope"], tc.want)
+			}
+		})
+	}
+	t.Run("not registered", func(t *testing.T) {
+		t.Parallel()
+		f := newJBGFixture(t, jbgConfig{})
+		f.expectError(t, f.post(t, jbgReq{
+			assertion: f.sign(t, f.plainClaims("alice"), ""), extra: url.Values{"scope": {"offline_access"}},
+		}), http.StatusBadRequest, "invalid_scope", "scope")
+	})
 }
