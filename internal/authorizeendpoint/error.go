@@ -225,13 +225,13 @@ func mergeRedirectParams(redirectURI string, params url.Values) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	q := u.Query()
+	present := make(url.Values, len(params))
 	for name := range params {
 		if v := params.Get(name); v != "" {
-			q.Set(name, v)
+			present.Set(name, v)
 		}
 	}
-	u.RawQuery = q.Encode()
+	u.RawQuery = httpx.AppendQuery(u.RawQuery, present)
 	return u.String(), nil
 }
 

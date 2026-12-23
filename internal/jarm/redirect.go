@@ -3,6 +3,8 @@ package jarm
 import (
 	"fmt"
 	"net/url"
+
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
 // BuildRedirect composes the redirect target the authorize endpoint
@@ -42,9 +44,7 @@ func mergeQueryJWT(redirectURI, jwtToken string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidRedirect, err)
 	}
-	q := u.Query()
-	q.Set("response", jwtToken)
-	u.RawQuery = q.Encode()
+	u.RawQuery = httpx.AppendQuery(u.RawQuery, url.Values{"response": {jwtToken}})
 	return u.String(), nil
 }
 
