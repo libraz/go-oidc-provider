@@ -139,7 +139,7 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	return s.inner.UnmarshalJSON(data)
 }
 
-// ExpiresAt reports the instant after which the finish call rejects
+// ExpiresAt reports the instant from which the finish call rejects
 // this session with [ErrChallengeExpired]. Embedders size the cookie or
 // server-side row that carries the session from this value so the two
 // lifetimes cannot disagree.

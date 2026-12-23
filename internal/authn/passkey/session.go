@@ -44,7 +44,7 @@ type Session struct {
 	// always nil for registration sessions.
 	AllowedCredentialIDs [][]byte `json:"allowed_credential_ids,omitempty"`
 
-	// Expires is the absolute wall-clock instant after which the
+	// Expires is the absolute wall-clock instant from which the
 	// session is treated as stale. The verifier checks it against
 	// its [timex.Clock] reading and rejects expired sessions with
 	// [ErrChallengeExpired]. Always serialised in UTC so the JSON
