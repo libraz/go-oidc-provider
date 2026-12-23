@@ -479,7 +479,7 @@ func (d *Deps) auditEmitter() audit.Emitter {
 func (d *Deps) attemptLimiter() AttemptLimiter {
 	d.limiterMu.Lock()
 	defer d.limiterMu.Unlock()
-	if d.AttemptLimiter != nil {
+	if !nilcheck.IsNil(d.AttemptLimiter) {
 		return d.AttemptLimiter
 	}
 	if d.limiter == nil {
@@ -1097,7 +1097,7 @@ func revokeGrantCredentials(
 }
 
 func deleteGrantRecord(ctx context.Context, deps *Deps, grantID string, result *revokeResult) error {
-	if deps.Grants == nil {
+	if nilcheck.IsNil(deps.Grants) {
 		return nil
 	}
 	result.grantRecordAttempted = true
@@ -1118,7 +1118,7 @@ func revokeJWTGrantCredentials(
 	case store.RevocationStrategyNone:
 		return nil
 	case store.RevocationStrategyJTIRegistry:
-		if deps.AccessTokens == nil {
+		if nilcheck.IsNil(deps.AccessTokens) {
 			return fmt.Errorf("%w: JTIRegistry requires AccessTokens", ErrMissingRevocationBackend)
 		}
 		return revokeJWTRegistryCredentials(ctx, deps.AccessTokens, grantID, result)
@@ -1153,8 +1153,8 @@ func revokeJWTTombstoneCredentials(
 	grantID, reason string,
 	result *revokeResult,
 ) error {
-	if deps.GrantRevocations == nil {
-		if deps.AccessTokens == nil {
+	if nilcheck.IsNil(deps.GrantRevocations) {
+		if nilcheck.IsNil(deps.AccessTokens) {
 			return fmt.Errorf(
 				"%w: GrantTombstone requires GrantRevocations or the AccessTokens migration fallback",
 				ErrMissingRevocationBackend,
@@ -1187,7 +1187,7 @@ func revokeOpaqueGrantCredentials(
 	grantID string,
 	result *revokeResult,
 ) error {
-	if deps.OpaqueAccessTokens == nil {
+	if nilcheck.IsNil(deps.OpaqueAccessTokens) {
 		return nil
 	}
 	result.opaqueAttempted = true
@@ -1205,7 +1205,7 @@ func revokeRefreshGrantCredentials(
 	grantID string,
 	result *revokeResult,
 ) error {
-	if deps.RefreshTokens == nil {
+	if nilcheck.IsNil(deps.RefreshTokens) {
 		return nil
 	}
 	result.refreshAttempted = true
