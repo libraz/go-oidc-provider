@@ -97,7 +97,7 @@ func TestDynamoDB_SSFVerificationState(t *testing.T) {
 		{"escaped quote", `\"`, http.StatusNoContent},
 		{"escaped tab", `\t`, http.StatusNoContent},
 		{"escaped control", `\u0001`, http.StatusNoContent},
-		{"lone surrogate", `\ud800`, http.StatusNoContent},
+		{"lone surrogate", `\ud800`, http.StatusBadRequest},
 		{"invalid UTF-8", "\xff", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
