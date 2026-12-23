@@ -44,7 +44,7 @@ func Verify(ctx context.Context, codec *Codec, st store.TOTPStore, subject, code
 		return ErrStoreRequired
 	}
 	v := &totp.Verifier{Codec: codec, Clock: timex.ClockFunc(func() time.Time { return now })}
-	_, err := totp.VerifyAndRecord(ctx, st, v, subject, code)
+	_, err := totp.VerifyAndRecord(ctx, st, v, subject, code, nil)
 	switch {
 	case err == nil:
 		return nil

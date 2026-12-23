@@ -152,7 +152,7 @@ func TestVerify(t *testing.T) {
 		f := newVerifyFixture(t)
 		code := totp.Code(f.secret, f.now)
 		login := &totp.Verifier{Codec: f.codec, Clock: timex.ClockFunc(func() time.Time { return f.now })}
-		if _, err := totp.VerifyAndRecord(ctx, f.st, login, verifySubject, code); err != nil {
+		if _, err := totp.VerifyAndRecord(ctx, f.st, login, verifySubject, code, nil); err != nil {
 			t.Fatalf("login-path verify: %v", err)
 		}
 		err := totpkit.Verify(ctx, f.codec, f.st, verifySubject, code, f.now)

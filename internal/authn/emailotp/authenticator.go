@@ -587,6 +587,7 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 		return interaction.Step{}, err
 	}
 	defer attempt.Cancel(ctx)
+	var wrong bool
 	for retries := 0; ; retries++ {
 		if retries == authn.MaxPersistRetries {
 			// Every write lost to a concurrent guess, so the record holds
@@ -601,6 +602,9 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 			return interaction.Step{}, err
 		}
 		if rec == nil {
+			if wrong {
+				attempt.Fail(ctx)
+			}
 			return interaction.Step{}, ErrExpired
 		}
 		previous := cloneRecord(rec)
@@ -610,10 +614,14 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 			return interaction.Step{}, perr
 		}
 		if retry {
+			wrong = true
 			continue
 		}
 		switch {
 		case verr == nil:
+			if lerr := attempt.Verdict(ctx, lockoutErrs); lerr != nil {
+				return interaction.Step{}, lerr
+			}
 			// Single-use semantics: the verifier has stamped ConsumedAt
 			// on the record and Consume persists it atomically. A lost
 			// Consume re-verifies against the winning write: a concurrent
@@ -626,7 +634,7 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 				}
 				return interaction.Step{}, fmt.Errorf("emailotp: consume record: %w", perr)
 			}
-			if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
+			if rerr := attempt.Spent(ctx, lockoutErrs); rerr != nil {
 				return interaction.Step{}, rerr
 			}
 			return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil
@@ -646,11 +654,22 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 			return a.retryVerifyStep(ctx, in.Subject, rec.ExpiresAt), ErrRetry
 		case errors.Is(verr, ErrConsumed):
 			// The SPA sees a generic expiry; the orchestrator records a
-			// rejected credential. No brute-force counter moves.
+			// rejected credential. Only a code an earlier pass judged
+			// wrong is counted.
+			if wrong {
+				attempt.Fail(ctx)
+			}
 			return interaction.Step{}, errReplayed
 		default:
-			// Locked / expired / reset-required flow through verbatim
-			// so the orchestrator can dispatch.
+			// Locked / expired / reset-required flow through so the
+			// orchestrator can dispatch. A reset-required is a wrong guess,
+			// as is a code an earlier pass judged wrong.
+			if wrong || errors.Is(verr, ErrResetRequired) {
+				attempt.Fail(ctx)
+			}
+			if wrong && errors.Is(verr, ErrLocked) {
+				verr = errLockEngaged
+			}
 			return interaction.Step{}, verr
 		}
 	}

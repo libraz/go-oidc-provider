@@ -69,8 +69,33 @@ func (a *Attempt) Wrong(ctx context.Context, fe FactorErrors) error {
 	return nil
 }
 
-// Accept maps [Attempt.Succeed] onto the factor's sentinels: a success is
-// refused with Locked when another attempt engaged the lock meanwhile.
+// Verdict returns Locked when another attempt has engaged the lock since a
+// was admitted. A factor asks once the credential checked out and before
+// spending it, so a refused credential stays usable. The refused attempt
+// stays counted, as one [Attempt.Accept] refuses does.
+func (a *Attempt) Verdict(ctx context.Context, fe FactorErrors) error {
+	if a == nil || a.engaged() {
+		return nil
+	}
+	err := a.counter.GuardBegin(ctx, a.subject)
+	a.settled = errors.Is(err, ErrLocked)
+	return fe.refusal("verdict", err)
+}
+
+// Spent settles a after [Attempt.Verdict] passed and the credential was
+// spent: the count is cleared. A lock engaged since the verdict stays in
+// force without undoing the success.
+func (a *Attempt) Spent(ctx context.Context, fe FactorErrors) error {
+	err := a.Succeed(ctx)
+	if errors.Is(err, ErrLocked) {
+		return nil
+	}
+	return fe.refusal("reset", err)
+}
+
+// Accept maps [Attempt.Succeed] onto the factor's sentinels, for a factor
+// whose check cannot be told apart from spending the credential: a success
+// is refused with Locked when another attempt engaged the lock meanwhile.
 func (a *Attempt) Accept(ctx context.Context, fe FactorErrors) error {
 	return fe.refusal("reset", a.Succeed(ctx))
 }

@@ -241,6 +241,9 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 	res, verr := a.verifier.Verify(ctx, batch, code)
 	switch {
 	case verr == nil:
+		if lerr := attempt.Verdict(ctx, lockoutErrs); lerr != nil {
+			return interaction.Step{}, lerr
+		}
 		if perr := a.store.Consume(ctx, res.Batch, res.Index); perr != nil {
 			if errors.Is(perr, store.ErrAlreadyConsumed) {
 				// A concurrent request already consumed this slot (a
@@ -253,7 +256,7 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 			}
 			return interaction.Step{}, fmt.Errorf("recovery: consume batch: %w", perr)
 		}
-		if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
+		if rerr := attempt.Spent(ctx, lockoutErrs); rerr != nil {
 			return interaction.Step{}, rerr
 		}
 		return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil

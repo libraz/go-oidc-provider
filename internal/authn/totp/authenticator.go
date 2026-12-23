@@ -192,10 +192,12 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 		return interaction.Step{}, err
 	}
 	defer attempt.Cancel(ctx)
-	_, verr := VerifyAndRecord(ctx, a.store, a.verifier, in.Subject, code)
+	_, verr := VerifyAndRecord(ctx, a.store, a.verifier, in.Subject, code, func() error {
+		return attempt.Verdict(ctx, lockoutErrs)
+	})
 	switch {
 	case verr == nil:
-		if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
+		if rerr := attempt.Spent(ctx, lockoutErrs); rerr != nil {
 			return interaction.Step{}, rerr
 		}
 		return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil
@@ -221,12 +223,13 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 		// AttemptsRemaining the SPA sees on the retry is therefore the
 		// same value a.prompt would have shown here.
 		return interaction.Step{}, ErrRetry
+	case errors.Is(verr, authn.ErrCredentialRejected):
+		// A wrong guess that ended in the record's own lock or reset.
+		attempt.Fail(ctx)
+		return interaction.Step{}, verr
 	default:
-		// ErrLocked / ErrResetRequired / not-enrolled / store faults flow
-		// through verbatim so the orchestrator can dispatch. The
-		// cross-factor counter is intentionally NOT incremented for these
-		// branches: they represent state, not a guess against the
-		// credential.
+		// ErrLocked / not-enrolled / store faults are state, not a guess
+		// against the credential, so the shared counter does not move.
 		return interaction.Step{}, verr
 	}
 }

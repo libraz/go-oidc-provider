@@ -16,13 +16,19 @@ import (
 // finite set of concurrent guesses increments the counter once per request
 // and a concurrent acceptance of the same code surfaces as a replay.
 //
+// admit, when set, is asked whether a correct code may be accepted, before
+// the code is spent; its error is returned as is.
+//
 // The verifier's sentinel ([ErrWrongCode], [ErrReplayed], [ErrLocked],
 // [ErrResetRequired], [ErrNotConfirmed]) is returned unwrapped with the
-// [Result] it came with. A missing record is [authn.ErrFactorNotEnrolled]
-// and an exhausted retry budget is [ErrRetry]. Store faults are wrapped, and
-// a record of another subject is refused before the code is checked. The
-// cross-factor lockout is the caller's concern.
-func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string) (*Result, error) {
+// [Result] it came with, except that an [ErrLocked] met after an earlier
+// pass had judged the code wrong also wraps [authn.ErrCredentialRejected]. A
+// missing record is [authn.ErrFactorNotEnrolled] and an exhausted retry
+// budget is [ErrRetry]. Store faults are wrapped, and a record of another
+// subject is refused before the code is checked. The cross-factor lockout is
+// the caller's concern.
+func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (*Result, error) {
+	var wrong bool
 	for range authn.MaxPersistRetries {
 		rec, err := loadRecord(ctx, st, subject)
 		if err != nil {
@@ -34,12 +40,21 @@ func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subje
 
 		previous := cloneRecord(rec)
 		res, verr := v.Verify(ctx, rec, code)
+		if verr == nil && admit != nil {
+			if err := admit(); err != nil {
+				return nil, err
+			}
+		}
 		retry, perr := persistOutcome(ctx, st, previous, res, verr)
 		if perr != nil {
 			return nil, perr
 		}
 		if retry {
+			wrong = wrong || verr != nil
 			continue
+		}
+		if wrong && errors.Is(verr, ErrLocked) {
+			return res, errLockEngaged
 		}
 		return res, verr
 	}

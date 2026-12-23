@@ -32,10 +32,10 @@ var stepLockoutErrs = lockout.FactorErrors{
 // Continue run, a Continue that reports [ErrFactorRetry] counts one
 // failure (a retry carrying a re-prompt included), and a Continue that
 // completes resets the count, or is refused with [ErrFactorLocked] when a
-// lock engaged while it ran. The optional [EnrollmentProber] and
-// [UserVerificationReporter] of auth stay visible on the result, and a
-// [StepResumer] is reached through the same gate. A nil c returns auth
-// unchanged.
+// lock engaged while it ran, even if auth has spent the credential by
+// then. The optional [EnrollmentProber] and [UserVerificationReporter] of
+// auth stay visible on the result, and a [StepResumer] is reached through
+// the same gate. A nil c returns auth unchanged.
 func WithLockoutCounter(auth Authenticator, c *lockout.Counter) Authenticator { //nolint:ireturn,nolintlint // the wrapper's shape depends on which optional interfaces auth implements.
 	if c == nil {
 		return auth
