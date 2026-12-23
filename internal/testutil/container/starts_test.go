@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,7 +51,8 @@ func TestAdapterContainersGoThroughRequire(t *testing.T) {
 
 // checkStarts counts the container starts of file and describes each one
 // whose error is not the argument of a Require in the next statement, each
-// direct skip, and each import that hides where a call goes.
+// import that hides where a call goes, and each direct skip. A skip counts in
+// every file, since a test can use a container another file starts.
 func checkStarts(fset *token.FileSet, file *ast.File) (starts int, problems []string) {
 	report := func(n ast.Node, what string) {
 		problems = append(problems, fset.Position(n.Pos()).String()+": "+what)
@@ -72,10 +74,6 @@ func checkStarts(fset *token.FileSet, file *ast.File) (starts int, problems []st
 			engines[local] = true
 		}
 	}
-	if len(engines) == 0 {
-		return 0, problems
-	}
-
 	required := map[*ast.SelectorExpr]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		for _, start := range requiredStarts(n, engines, requires) {
@@ -87,8 +85,8 @@ func checkStarts(fset *token.FileSet, file *ast.File) (starts int, problems []st
 		sel, ok := n.(*ast.SelectorExpr)
 		switch {
 		case !ok:
-		case strings.HasPrefix(sel.Sel.Name, "Skip") && !strings.HasPrefix(sel.Sel.Name, "Skipped"):
-			report(sel, sel.Sel.Name+" in a file that starts containers; Require decides")
+		case slices.Contains([]string{"Skip", "Skipf", "SkipNow"}, sel.Sel.Name):
+			report(sel, "direct "+sel.Sel.Name+"; container.Require decides whether to skip")
 		case isStart(sel, engines):
 			starts++
 			if !required[sel] {
@@ -194,6 +192,8 @@ func TestCheckStarts(t *testing.T) {
 		{"SkipAfterRequire", `redismod "` + redis + `"`, "\tctr, err := redismod.Run(ctx, image)\n" + ok + "\tt.SkipNow()\n", false},
 		{"RequireOfAnotherError", `redismod "` + redis + `"`, "\tctr, startErr := redismod.Run(ctx, image)\n" + ok, false},
 		{"FunctionValue", `redismod "` + redis + `"`, "\tstart := redismod.Run\n\tctr, err := start(ctx, image)\n" + ok, false},
+		{"SkipWithoutStart", `"os"`, "\tif os.Getenv(\"X\") == \"\" {\n\t\tt.Skip(\"x\")\n\t}\n", false},
+		{"NoContainer", `"go/parser"`, "\t_ = parser.SkipObjectResolution\n", true},
 		{"DotImport", `. "` + redis + `"`, "\tctr, err := Run(ctx, image)\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
