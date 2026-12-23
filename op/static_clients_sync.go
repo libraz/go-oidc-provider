@@ -133,6 +133,9 @@ func classifyStaticClient(
 	plaintexts map[string]staticSeedSecrets,
 ) (StaticClientSyncAction, error) {
 	existing, err := registry.GetClient(ctx, desired.ID)
+	if blocked := seedBlockedError(err); blocked != nil {
+		return "", newConfigurationError("SyncStaticClients: client "+desired.ID, blocked)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return StaticClientInserted, nil
 	}

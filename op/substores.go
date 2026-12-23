@@ -29,7 +29,11 @@ type substoreView struct{ inner store.Store }
 var _ store.Store = substoreView{}
 
 func (s substoreView) Clients() store.ClientStore {
-	return absentIfNil(s.inner.Clients())
+	clients := absentIfNil(s.inner.Clients())
+	if clients == nil {
+		return nil
+	}
+	return exactClientStore{clients}
 }
 
 func (s substoreView) AuthorizationCodes() store.AuthorizationCodeStore {

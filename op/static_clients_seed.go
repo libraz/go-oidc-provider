@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -45,6 +46,9 @@ func normalizeStaticClientSeed(
 	desired store.Client,
 ) (*store.Client, error) {
 	existing, err := reconciler.GetClient(ctx, desired.ID)
+	if blocked := seedBlockedError(err); blocked != nil {
+		return nil, newConfigurationError("WithStaticClients: client "+desired.ID, blocked)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return &desired, nil
 	}
@@ -118,22 +122,27 @@ type clientRegistryProvider interface {
 // serve Dynamic Client Registration instead of failing op.New with an
 // error that reads like a store defect.
 func resolveClientRegistry(s store.Store) (store.ClientRegistry, bool) {
-	if registry, ok := s.(store.ClientRegistry); ok {
-		return registry, true
+	registry, ok := s.(store.ClientRegistry)
+	if !ok {
+		provider, has := s.(clientRegistryProvider)
+		if !has {
+			return nil, false
+		}
+		registry, ok = provider.ClientRegistry()
 	}
-	if provider, ok := s.(clientRegistryProvider); ok {
-		return provider.ClientRegistry()
+	if !ok || nilcheck.IsNil(registry) {
+		return nil, false
 	}
-	return nil, false
+	return exactRegistry(registry), true
 }
 
 func resolveStaticClientReconciler(s store.Store) (store.StaticClientReconciler, error) {
 	if reconciler, ok := s.(store.StaticClientReconciler); ok {
-		return reconciler, nil
+		return exactClientReconciler{reconciler}, nil
 	}
 	if provider, ok := s.(staticClientReconcilerProvider); ok {
 		if reconciler, has := provider.StaticClientReconciler(); has {
-			return reconciler, nil
+			return exactClientReconciler{reconciler}, nil
 		}
 	}
 	return nil, newConfigurationError("WithStaticClients requires a Store that implements "+

@@ -402,7 +402,9 @@ type Client struct {
 type ClientStore interface {
 	// GetClient returns the client identified by id. It MUST return
 	// [ErrNotFound] when no such client exists; any other non-nil error
-	// indicates a transport or backend fault.
+	// indicates a transport or backend fault. IDs match byte for byte: the
+	// OP treats a record whose ID differs from id, in case or trailing
+	// spaces included, as no client.
 	GetClient(ctx context.Context, id string) (*Client, error)
 }
 

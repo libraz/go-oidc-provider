@@ -97,7 +97,7 @@ func TestCIMD_ClientStoreAccessor(t *testing.T) {
 	if off.clients != nil {
 		t.Fatal("decorator built without WithClientIDMetadataDocuments")
 	}
-	if off.clientStore() != st.Clients() {
+	if off.clientStore() != (exactClientStore{st.Clients()}) {
 		t.Fatal("accessor must fall back to the configured store")
 	}
 
