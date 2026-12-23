@@ -52,8 +52,8 @@ func TestVerify_RejectsRequestObjectSignedWithEncryptionKey(t *testing.T) {
 	keys, signed := encAndSigKeyset(t, now)
 	v := newTestVerifier(t, now, keys)
 	_, err := v.Verify(context.Background(), signed["kid-enc"], testClientID, newClient())
-	if !errors.Is(err, jar.ErrNoMatchingJWK) {
-		t.Fatalf("err=%v want ErrNoMatchingJWK", err)
+	if !errors.Is(err, jar.ErrSigInvalid) {
+		t.Fatalf("err=%v want ErrSigInvalid", err)
 	}
 }
 
@@ -73,9 +73,9 @@ func TestVerify_AcceptsRequestObjectSignedWithSigningKey(t *testing.T) {
 }
 
 // TestVerify_RejectsKIDLessObjectAgainstLoneEncryptionKey covers the
-// branch that selects a key without a kid header: a keyset whose single
-// member is an encryption key offers no verification key at all, so the
-// selection must miss rather than fall back to the only member present.
+// object without a kid header: a keyset whose single member is an
+// encryption key offers no verification key at all, so the object is
+// refused rather than verified with the only member present.
 func TestVerify_RejectsKIDLessObjectAgainstLoneEncryptionKey(t *testing.T) {
 	t.Parallel()
 
@@ -89,7 +89,7 @@ func TestVerify_RejectsKIDLessObjectAgainstLoneEncryptionKey(t *testing.T) {
 		Key: &priv.PublicKey, Algorithm: string(josev4.ES256), Use: "enc",
 	}}}
 	v := newTestVerifier(t, now, keys)
-	if _, err := v.Verify(context.Background(), raw, testClientID, newClient()); !errors.Is(err, jar.ErrNoMatchingJWK) {
-		t.Fatalf("err=%v want ErrNoMatchingJWK", err)
+	if _, err := v.Verify(context.Background(), raw, testClientID, newClient()); !errors.Is(err, jar.ErrSigInvalid) {
+		t.Fatalf("err=%v want ErrSigInvalid", err)
 	}
 }

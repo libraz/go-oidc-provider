@@ -31,8 +31,8 @@ func TestVerify_HoldsKeyToItsDeclaredAlg(t *testing.T) {
 		signed   josev4.SignatureAlgorithm
 		want     error
 	}{
-		{"declared PS256, signed RS256", josev4.PS256, josev4.RS256, jar.ErrNoMatchingJWK},
-		{"declared RS256, signed PS256", josev4.RS256, josev4.PS256, jar.ErrNoMatchingJWK},
+		{"declared PS256, signed RS256", josev4.PS256, josev4.RS256, jar.ErrSigInvalid},
+		{"declared RS256, signed PS256", josev4.RS256, josev4.PS256, jar.ErrSigInvalid},
 		{"declared PS256, signed PS256", josev4.PS256, josev4.PS256, nil},
 		{"undeclared, signed RS256", "", josev4.RS256, nil},
 	} {

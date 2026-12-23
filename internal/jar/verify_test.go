@@ -218,8 +218,8 @@ func TestVerify_JWKSRotationRecovery_SkippedWhenKIDPresent(t *testing.T) {
 		t.Fatalf("NewVerifier: %v", err)
 	}
 	client := &store.Client{ID: testClientID, JWKsURI: "https://rp.example.com/jwks"}
-	if _, err := v.Verify(context.Background(), raw, testClientID, client); !errors.Is(err, jar.ErrNoMatchingJWK) {
-		t.Fatalf("err=%v want ErrNoMatchingJWK", err)
+	if _, err := v.Verify(context.Background(), raw, testClientID, client); !errors.Is(err, jar.ErrSigInvalid) {
+		t.Fatalf("err=%v want ErrSigInvalid", err)
 	}
 	if res.freshCalls != 0 {
 		t.Errorf("freshCalls=%d want 0 (kid present in the cached set)", res.freshCalls)

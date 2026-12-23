@@ -29,9 +29,9 @@ var (
 	ErrAlgNotAllowed = errors.New("jar: alg not allowed")
 
 	// ErrSigInvalid signals that the JWS signature did not verify
-	// against any key in the resolved client keyset. The class is
-	// deliberately collapsed with "no key matched the kid header" so
-	// an attacker cannot probe sub-causes through error timing.
+	// against any candidate key in the resolved client keyset, including
+	// when every key there is unusable for it (RFC 7517 "use" / "alg",
+	// key shape).
 	ErrSigInvalid = errors.New("jar: signature invalid")
 
 	// ErrIssMismatch signals that the request object's "iss" claim is
@@ -83,8 +83,7 @@ var (
 	ErrKeySourceUnavailable = errors.New("jar: client key source unavailable")
 
 	// ErrNoMatchingJWK signals that the verifier found no key in the
-	// client's keyset matching the JWS "kid" header (or could not
-	// pick a default key when the header was absent).
+	// client's keyset bearing the JWS "kid" header, or an empty keyset.
 	ErrNoMatchingJWK = errors.New("jar: no matching jwk")
 
 	// ErrJWKSConfigured signals that the client carries neither an

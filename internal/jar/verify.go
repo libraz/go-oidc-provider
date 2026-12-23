@@ -402,12 +402,11 @@ func (v *Verifier) verifyForUse(ctx context.Context, raw, expectedClientID strin
 	return parsed, nil
 }
 
-// verifySignature resolves the client's keyset, selects the key named by
-// the parsed header, holds it to the OP's key-shape floor, and verifies
-// the JWS signature, returning the verified payload bytes. It runs after
-// the alg-allowlist and client alg-pin checks in [Verifier.verifyForUse]
-// so the error precedence (alg rejection before key resolution) is
-// preserved.
+// verifySignature resolves the client's keyset and verifies the JWS against
+// it, returning the verified payload bytes. Which keys are tried, and how
+// many, is [rpjwks.VerifySignature]'s rule. It runs after the alg-allowlist
+// and client alg-pin checks in [Verifier.verifyForUse] so an alg rejection
+// precedes key resolution.
 func (v *Verifier) verifySignature(ctx context.Context, parsed *Object, client *store.Client) ([]byte, error) {
 	keys, err := v.resolver.Resolve(ctx, client)
 	if err != nil {
@@ -416,65 +415,54 @@ func (v *Verifier) verifySignature(ctx context.Context, parsed *Object, client *
 	if keys == nil || len(keys.Keys) == 0 {
 		return nil, ErrNoMatchingJWK
 	}
-	jwk, err := pickKey(keys, parsed)
-	if err != nil {
-		jwk, err = v.pickFromRefreshedKeys(ctx, parsed, client, keys, err)
-		if err != nil {
-			return nil, err
+	payload, err := rpjwks.VerifySignature(parsed.jws, keys)
+	if err == nil {
+		return payload, nil
+	}
+	fresh, ok, refreshErr := v.refreshedKeys(ctx, parsed, client, keys)
+	if refreshErr != nil {
+		return nil, refreshErr
+	}
+	if ok {
+		keys = fresh
+		payload, err = rpjwks.VerifySignature(parsed.jws, keys)
+		if err == nil {
+			return payload, nil
 		}
 	}
-	// Defence-in-depth: hold the client-supplied verification key to the
-	// same RFC 7518 §3.3 / RFC 8725 §3.2 floor the OP applies to its own
-	// keys (RSA >= 2048 bits, curve pinned to the declared alg). A
-	// sub-floor or curve-mismatched client key is rejected as an invalid
-	// signature rather than being handed to go-jose with a laxer check.
-	if err := jose.AssertAlgKeyShape(parsed.Algorithm.String(), jwk.Key); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSigInvalid, err)
+	if parsed.KeyID != "" && rpjwks.KIDAbsent(parsed.jws, keys) {
+		return nil, ErrNoMatchingJWK
 	}
-	payload, err := parsed.jws.Verify(jwk.Key)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSigInvalid, err)
-	}
-	return payload, nil
+	return nil, fmt.Errorf("%w: %w", ErrSigInvalid, err)
 }
 
-// pickFromRefreshedKeys performs the key-rotation-recovery retry when the
-// initial key selection missed. The rotation rule itself lives in
-// [rpjwks.RefreshOnKIDMiss]; a miss it does not accept, a resolver without a
-// cache-bypassing refetch, or a refreshed set still lacking the key returns
-// the original miss unchanged so the wire response and error precedence are
-// preserved. The forced refetch is throttled per URL by the fetcher
-// ([rpjwks.ForcedRefreshInterval]), so a bogus kid cannot be used to hammer
-// the RP's jwks_uri endpoint.
-func (v *Verifier) pickFromRefreshedKeys(
+// refreshedKeys refetches the client's keyset when key rotation could explain
+// a failed verification, the rule [rpjwks.RefreshOnKIDMiss] owns. ok=false
+// means the failure stands: the rule refused, the resolver cannot bypass its
+// cache, or the refetch failed on the client's side. The fetcher throttles
+// forced refetches per URL ([rpjwks.ForcedRefreshInterval]), so a bogus kid
+// cannot be used to hammer the RP's jwks_uri endpoint.
+func (v *Verifier) refreshedKeys(
 	ctx context.Context,
 	parsed *Object,
 	client *store.Client,
 	tried *josev4.JSONWebKeySet,
-	miss error,
-) (*josev4.JSONWebKey, error) {
+) (*josev4.JSONWebKeySet, bool, error) {
 	// An inline-JWKs client cannot rotate out of band, so skip the refetch.
-	if !errors.Is(miss, ErrNoMatchingJWK) || client.JWKsURI == "" || len(client.JWKs) != 0 {
-		return nil, miss
+	if client.JWKsURI == "" || len(client.JWKs) != 0 {
+		return nil, false, nil
 	}
 	resolver, ok := v.resolver.(freshJWKSResolver)
 	if !ok {
-		return nil, miss
+		return nil, false, nil
 	}
 	fresh, ok, err := rpjwks.RefreshOnKIDMiss(ctx, parsed.jws, tried, func(ctx context.Context) (*josev4.JSONWebKeySet, error) {
 		return resolver.ResolveFresh(ctx, client)
 	})
 	if err != nil && rpjwks.IsKeySourceUnavailable(err) {
-		return nil, classifyKeyResolution(err)
+		return nil, false, classifyKeyResolution(err)
 	}
-	if err != nil || !ok {
-		return nil, miss
-	}
-	jwk, err := pickKey(fresh, parsed)
-	if err != nil {
-		return nil, miss
-	}
-	return jwk, nil
+	return fresh, ok && err == nil, nil
 }
 
 // maybeDecrypt detects a JWE-shaped raw (5-segment compact form per
@@ -656,47 +644,6 @@ func jtiExpiry(claims map[string]any, now time.Time, maxAge, skew, maxLifetime t
 		retainUntil = ceiling
 	}
 	return retainUntil.Add(skew), true
-}
-
-// pickKey selects the verifying JWK from keys. When the request
-// object's "kid" header is present the function requires an exact
-// match; when the header is absent the function only succeeds when the
-// keyset carries exactly one key, because choosing arbitrarily would
-// hide an OP-side key-rotation bug.
-//
-// Either branch additionally requires the selected key to be usable for
-// signatures ([rpjwks.SigningUsable]) made with the object's algorithm
-// ([rpjwks.AlgUsable]).
-func pickKey(keys *josev4.JSONWebKeySet, obj *Object) (*josev4.JSONWebKey, error) {
-	usable := func(k josev4.JSONWebKey) bool {
-		return rpjwks.SigningUsable(k.Use) && rpjwks.AlgUsable(k.Algorithm, obj.Algorithm.String())
-	}
-	if obj.KeyID != "" {
-		// Keys of different types may share a kid (RFC 7517 §4.5), so the
-		// one the alg needs wins. Failing that the first usable key is
-		// returned, for the caller to refuse by its shape.
-		var first *josev4.JSONWebKey
-		for _, k := range keys.Key(obj.KeyID) {
-			if !usable(k) {
-				continue
-			}
-			if jose.AssertAlgKeyShape(obj.Algorithm.String(), k.Key) == nil {
-				return &k, nil
-			}
-			if first == nil {
-				first = &k
-			}
-		}
-		if first != nil {
-			return first, nil
-		}
-		return nil, ErrNoMatchingJWK
-	}
-	if len(keys.Keys) == 1 && usable(keys.Keys[0]) {
-		k := keys.Keys[0]
-		return &k, nil
-	}
-	return nil, ErrNoMatchingJWK
 }
 
 // validateClaims runs the RFC 9101 §6.1 / FAPI 2.0 Message Signing

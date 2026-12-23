@@ -753,7 +753,7 @@ func TestScenario_JAR_021_SignatureVerificationFails(t *testing.T) {
 
 	f := newJARFixture(t)
 	// Sign with a different ES256 keypair under the same kid the
-	// fixture published. The verifier's pickKey resolves the entry,
+	// fixture published. The kid resolves to that entry,
 	// but JWS.Verify against the public side fails — the
 	// ErrSigInvalid sentinel maps to invalid_request_object.
 	otherPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
