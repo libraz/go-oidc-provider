@@ -696,7 +696,7 @@ func TestPrivateKeyJWTVerifier_OverlongExpRejected(t *testing.T) {
 		"aud": tokenAud,
 		"jti": "long-exp",
 		"iat": now.Unix(),
-		"exp": now.Add(5*time.Minute + time.Second).Unix(),
+		"exp": now.Add(clientauth.MaxAssertionLifetime + clientauth.DefaultAssertionLeeway + time.Second).Unix(),
 	})
 	jtis := &recordingJTIStore{}
 	v := &clientauth.PrivateKeyJWTVerifier{

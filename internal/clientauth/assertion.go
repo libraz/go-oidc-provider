@@ -31,17 +31,16 @@ type AssertionVerifier interface {
 	Verify(ctx context.Context, clientID, assertion string) error
 }
 
-// AssertionClaims is the subset of standard JWT claims the verifier
-// inspects. The shape is exposed so embedders implementing their own
-// AssertionVerifier can reuse the parser.
-type AssertionClaims struct {
-	Issuer    string   `json:"iss"`
-	Subject   string   `json:"sub"`
-	Audience  []string `json:"-"`
-	JTI       string   `json:"jti"`
-	IssuedAt  int64    `json:"iat"`
-	NotBefore int64    `json:"nbf"`
-	ExpiresAt int64    `json:"exp"`
+// assertionClaims is the subset of standard JWT claims the verifier
+// inspects. An absent time claim is the zero time.
+type assertionClaims struct {
+	issuer    string
+	subject   string
+	audience  []string
+	jti       string
+	issuedAt  time.Time
+	notBefore time.Time
+	expiresAt time.Time
 }
 
 // JWKSResolver returns the JWKS registered for a client. Embedders wire
@@ -59,7 +58,8 @@ type assertionSigningAlgResolver interface {
 }
 
 // MaxAssertionLifetime bounds how far in the future a client assertion's
-// exp may sit. The jwt-bearer grant verifier shares it.
+// exp may sit, before the skew tolerance is added. The jwt-bearer grant
+// verifier shares it.
 const MaxAssertionLifetime = 5 * time.Minute
 
 // DefaultAssertionLeeway is the skew tolerance applied to the time
@@ -135,14 +135,13 @@ func (v *PrivateKeyJWTVerifier) Verify(ctx context.Context, clientID, assertion 
 		leeway = DefaultAssertionLeeway
 	}
 
-	jws, _, err := jose.ParseSigned(assertion)
+	jws, err := v.parseAdmitted(ctx, clientID, assertion)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrAssertionMalformed, err)
-	}
-	if !v.policyAllowsAlg(jws) {
-		return ErrCredentialsInvalid
-	}
-	if err := checkAssertionAlgPin(ctx, v.Resolver, clientID, jws); err != nil {
+		if !keySourceUnavailable(err) {
+			// The unknown-client path burns one verify; a rejection that
+			// skips it would answer faster and reveal the registration.
+			burnJWTVerify()
+		}
 		return err
 	}
 	payload, err := resolveAndVerify(ctx, v.Resolver, clientID, jws)
@@ -157,18 +156,35 @@ func (v *PrivateKeyJWTVerifier) Verify(ctx context.Context, clientID, assertion 
 	if err := validateAssertionClaims(claims, clientID, v.acceptedAudiences(audIsString), now, leeway); err != nil {
 		return err
 	}
-	replayKey, err := assertionReplayKey(clientID, claims.JTI)
+	replayKey, err := assertionReplayKey(clientID, claims.jti)
 	if err != nil {
 		return err
 	}
-	expiresAt := assertionJTIExpiry(claims, now, leeway)
-	if err := v.JTIStore.Mark(ctx, replayKey, expiresAt); err != nil {
+	// The assertion stays acceptable until leeway past exp, so the replay
+	// record has to live that long.
+	if err := v.JTIStore.Mark(ctx, replayKey, claims.expiresAt.Add(leeway)); err != nil {
 		if errors.Is(err, store.ErrAlreadyConsumed) {
 			return ErrAssertionReplayed
 		}
 		return fmt.Errorf("authn: jti store: %w", err)
 	}
 	return nil
+}
+
+// parseAdmitted parses the assertion and applies the alg rules that do not
+// need the client's keys: the OP policy and the client's registered pin.
+func (v *PrivateKeyJWTVerifier) parseAdmitted(ctx context.Context, clientID, assertion string) (*josev4.JSONWebSignature, error) {
+	jws, _, err := jose.ParseSigned(assertion)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAssertionMalformed, err)
+	}
+	if !v.policyAllowsAlg(jws) {
+		return nil, ErrCredentialsInvalid
+	}
+	if err := checkAssertionAlgPin(ctx, v.Resolver, clientID, jws); err != nil {
+		return nil, err
+	}
+	return jws, nil
 }
 
 // acceptedAudiences returns the "aud" values the assertion may match.
@@ -321,72 +337,66 @@ func checkAssertionAlgPin(ctx context.Context, resolver JWKSResolver, clientID s
 	return nil
 }
 
-// decodeAssertionClaims unmarshals the JWS payload onto AssertionClaims,
+// decodeAssertionClaims unmarshals the JWS payload onto assertionClaims,
 // reconciling the "aud" claim's polymorphic shape. audIsString reports
 // whether "aud" was encoded as a single JSON string rather than an array.
-func decodeAssertionClaims(payload []byte) (claims AssertionClaims, audIsString bool, err error) {
+func decodeAssertionClaims(payload []byte) (claims assertionClaims, audIsString bool, err error) {
 	var raw struct {
 		Iss string          `json:"iss"`
 		Sub string          `json:"sub"`
 		Aud json.RawMessage `json:"aud"`
 		Jti string          `json:"jti"`
-		Iat int64           `json:"iat"`
-		Nbf int64           `json:"nbf"`
-		Exp int64           `json:"exp"`
+		Iat json.RawMessage `json:"iat"`
+		Nbf json.RawMessage `json:"nbf"`
+		Exp json.RawMessage `json:"exp"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
-		return AssertionClaims{}, false, err
+		return assertionClaims{}, false, err
 	}
-	aud, err := jose.DecodeAudience(raw.Aud)
-	if err != nil {
-		return AssertionClaims{}, false, err
+	claims = assertionClaims{issuer: raw.Iss, subject: raw.Sub, jti: raw.Jti}
+	if claims.audience, err = jose.DecodeAudience(raw.Aud); err != nil {
+		return assertionClaims{}, false, err
+	}
+	for _, date := range []struct {
+		name string
+		raw  json.RawMessage
+		dst  *time.Time
+	}{
+		{"iat", raw.Iat, &claims.issuedAt},
+		{"nbf", raw.Nbf, &claims.notBefore},
+		{"exp", raw.Exp, &claims.expiresAt},
+	} {
+		if *date.dst, _, err = ParseNumericDate(date.raw); err != nil {
+			return assertionClaims{}, false, fmt.Errorf("%s: %w", date.name, err)
+		}
 	}
 	var single string
 	audIsString = json.Unmarshal(raw.Aud, &single) == nil
-	return AssertionClaims{
-		Issuer:    raw.Iss,
-		Subject:   raw.Sub,
-		Audience:  aud,
-		JTI:       raw.Jti,
-		IssuedAt:  raw.Iat,
-		NotBefore: raw.Nbf,
-		ExpiresAt: raw.Exp,
-	}, audIsString, nil
+	return claims, audIsString, nil
 }
 
 // validateAssertionClaims enforces the standard claim invariants
 // required by OIDC Core §9: iss == sub == clientID, aud contains one
-// of the accepted audience values, exp is in the future, iat is not in
-// the future (within leeway), nbf if present is past. The jti is
-// checked by [assertionReplayKey].
-func validateAssertionClaims(claims AssertionClaims, clientID string, acceptedAud []string, now time.Time, leeway time.Duration) error {
-	if claims.Issuer != clientID || claims.Subject != clientID {
+// of the accepted audience values, exp is in the future but no further
+// than [MaxAssertionLifetime], and iat / nbf, if present, are not in the
+// future. Every time comparison tolerates leeway. The jti is checked by
+// [assertionReplayKey].
+func validateAssertionClaims(claims assertionClaims, clientID string, acceptedAud []string, now time.Time, leeway time.Duration) error {
+	if claims.issuer != clientID || claims.subject != clientID {
 		return ErrAssertionMalformed
 	}
-	if !audienceMatchesAny(claims.Audience, acceptedAud) {
+	if !audienceMatchesAny(claims.audience, acceptedAud) {
 		return ErrAssertionMalformed
 	}
-	if claims.ExpiresAt == 0 {
+	if claims.expiresAt.IsZero() || !now.Add(-leeway).Before(claims.expiresAt) {
 		return ErrAssertionMalformed
 	}
-	exp := time.Unix(claims.ExpiresAt, 0).UTC()
-	if !now.Add(-leeway).Before(exp) {
+	if claims.expiresAt.After(now.Add(MaxAssertionLifetime + leeway)) {
 		return ErrAssertionMalformed
 	}
-	if exp.After(now.Add(MaxAssertionLifetime)) {
+	latest := now.Add(leeway)
+	if claims.issuedAt.After(latest) || claims.notBefore.After(latest) {
 		return ErrAssertionMalformed
-	}
-	if claims.IssuedAt != 0 {
-		iat := time.Unix(claims.IssuedAt, 0).UTC()
-		if iat.After(now.Add(leeway)) {
-			return ErrAssertionMalformed
-		}
-	}
-	if claims.NotBefore != 0 {
-		nbf := time.Unix(claims.NotBefore, 0).UTC()
-		if nbf.After(now.Add(leeway)) {
-			return ErrAssertionMalformed
-		}
 	}
 	return nil
 }
@@ -411,15 +421,6 @@ func assertionReplayKey(clientID, jti string) (string, error) {
 		return "", ErrAssertionMalformed
 	}
 	return ReplayKey("clientassertion:", clientID, jti), nil
-}
-
-func assertionJTIExpiry(claims AssertionClaims, now time.Time, leeway time.Duration) time.Time {
-	expiresAt := time.Unix(claims.ExpiresAt, 0).UTC().Add(leeway)
-	maxRetain := now.Add(MaxAssertionLifetime + leeway)
-	if expiresAt.After(maxRetain) {
-		return maxRetain
-	}
-	return expiresAt
 }
 
 // audienceMatchesAny reports whether any of expected appears in aud.
