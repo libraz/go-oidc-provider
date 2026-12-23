@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 )
 
 // WellKnownPrefix is the fixed path segment RFC 9728 §3 reserves for
@@ -52,7 +53,7 @@ type Input struct {
 // document the handler marshals.
 func Build(in Input) Document {
 	return Document{
-		Resource:                          in.Resource,
+		Resource:                          canonicalResource(in.Resource),
 		AuthorizationServers:              []string{in.Issuer},
 		JWKSURI:                           in.JWKSURI,
 		ScopesSupported:                   cloneNonEmpty(in.ScopesSupported),
@@ -60,6 +61,17 @@ func Build(in Input) Document {
 		ResourceSigningAlgValuesSupported: cloneNonEmpty(in.ResourceSigningAlgValuesSupported),
 		ResourceDocumentation:             in.ResourceDocumentation,
 	}
+}
+
+// canonicalResource returns the identifier the OP stamps into "aud" for
+// resource, so a client can match the token against the document. The
+// option layer has already refused a value with no canonical form.
+func canonicalResource(resource string) string {
+	canonical, err := resourceindicator.Canonicalize(resource)
+	if err != nil {
+		return resource
+	}
+	return canonical
 }
 
 // WellKnownPath returns the request path at which the document for
