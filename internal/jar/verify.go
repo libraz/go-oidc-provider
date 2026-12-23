@@ -899,8 +899,8 @@ func assertNbf(obj *Object, now time.Time, skew, maxLifetime time.Duration, requ
 }
 
 // assertIat enforces a non-future "iat" within the configured skew, and
-// rejects request objects whose "iat" lies more than maxAge in the
-// past. An absent "iat" is permitted unless requireIAT is set: RFC
+// rejects request objects whose "iat" lies maxAge or more in the past:
+// the replay marker of one marked skew early lapses at that instant. An absent "iat" is permitted unless requireIAT is set: RFC
 // 9101 marks the claim optional, but FAPI-CIBA Profile §5.2.2
 // promotes it to MUST so the OP-level wiring opts in for CIBA
 // deployments.
@@ -916,7 +916,7 @@ func assertIat(obj *Object, now time.Time, skew, maxAge time.Duration, requireIA
 	if t.After(now.Add(skew)) {
 		return ErrNotYetValid
 	}
-	if now.Sub(t) > maxAge {
+	if now.Sub(t) >= maxAge {
 		return ErrExpired
 	}
 	return nil
