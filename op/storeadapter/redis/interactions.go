@@ -46,9 +46,18 @@ if decoded["id"] ~= ARGV[1] or raw ~= ARGV[2] then return 0 end
 
 // compareAndSwapInteractionLua replaces the stored interaction when its
 // id and raw state still match (ARGV[1], ARGV[2]). It returns -1 for an
-// absent key, 0 for a mismatch and 1 on success.
+// absent key, 0 for a mismatch and 1 on success. ARGV[4] is the TTL in
+// milliseconds, 0 for none; a negative one deletes the key, since the
+// replacement has already expired.
 const compareAndSwapInteractionLua = matchInteractionLua + `
-redis.call("SET", KEYS[1], ARGV[3], "PX", ARGV[4])
+local ttl = tonumber(ARGV[4])
+if ttl < 0 then
+	redis.call("DEL", KEYS[1])
+elseif ttl == 0 then
+	redis.call("SET", KEYS[1], ARGV[3])
+else
+	redis.call("SET", KEYS[1], ARGV[3], "PX", ARGV[4])
+end
 return 1
 `
 
@@ -93,8 +102,8 @@ func (s *interactionStore) Save(ctx context.Context, i *store.Interaction) error
 	if err := s.parent.checkPayloadSize("interaction", payload); err != nil {
 		return err
 	}
-	ttl := i.ExpiresAt.Sub(s.parent.clock.Now())
-	if ttl <= 0 {
+	ttl := s.ttl(i)
+	if ttl < 0 {
 		// Past-dated Save: the record is not worth storing, since every
 		// read path filters it out anyway — but the write still replaces
 		// whatever the id held. Dropping it silently would leave the
@@ -110,6 +119,18 @@ func (s *interactionStore) Save(ctx context.Context, i *store.Interaction) error
 		return fmt.Errorf("oidcredis: SET interaction: %w", err)
 	}
 	return nil
+}
+
+// ttl returns how long i stays live: 0 when it never expires, as a zero
+// ExpiresAt states, and a negative value when it already has expired.
+func (s *interactionStore) ttl(i *store.Interaction) time.Duration {
+	if i.ExpiresAt.IsZero() {
+		return 0
+	}
+	if ttl := i.ExpiresAt.Sub(s.parent.clock.Now()); ttl > 0 {
+		return ttl
+	}
+	return -1
 }
 
 func (s *interactionStore) CompareAndSwap(
@@ -129,11 +150,10 @@ func (s *interactionStore) CompareAndSwap(
 	if err := s.parent.checkPayloadSize("interaction", replacement); err != nil {
 		return err
 	}
-	ttl := next.ExpiresAt.Sub(s.parent.clock.Now())
-	if ttl <= 0 {
-		return store.ErrNotFound
+	ttlMilliseconds := int64(-1)
+	if ttl := s.ttl(next); ttl >= 0 {
+		ttlMilliseconds = ceilMillis(ttl)
 	}
-	ttlMilliseconds := ceilMillis(ttl)
 	result, err := s.casScript.Run(
 		ctx,
 		s.parent.client,
