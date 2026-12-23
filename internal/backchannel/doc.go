@@ -24,10 +24,11 @@
 //     parallel, and emits audit records.
 //
 // The package is best-effort by design: a failed delivery does not
-// roll back the OP-side session termination. The 1.0 spec does not
-// require synchronous delivery, and the embedder can plug in a queue-
-// backed [Deliverer] later when retry semantics are desired.
-// For v1.0 the OP makes one synchronous attempt per
-// RP and surfaces success / failure through audit events
-// (`logout.back_channel.delivered`, `logout.back_channel.failed`).
+// roll back the OP-side session termination. [Coordinator.NotifyDetached]
+// runs the fan-out outside the request that ended the session, under a
+// time budget and a cap on concurrent fan-outs, and
+// [Coordinator.Drain] waits for the ones in flight. Each RP gets one
+// attempt, reported through audit events (`logout.back_channel.delivered`,
+// `logout.back_channel.failed`); a [Deliverer] that needs retries queues
+// them itself.
 package backchannel

@@ -23,7 +23,5 @@
 //
 // Message catalogues are simple JSON files: the leaves are strings
 // with `{var}` placeholders that [Bundle.Get] substitutes from the
-// supplied data map. v1.0 deliberately avoids ICU MessageFormat —
-// plural / gender support lands once the surface area justifies the
-// dependency.
+// supplied data map. There is no plural or gender selection.
 package i18n

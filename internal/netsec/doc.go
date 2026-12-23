@@ -1,15 +1,12 @@
 // Package netsec hosts the SSRF deny-list and the hardened
 // [*http.Client] every outbound RP-controlled fetcher in the OP shares.
 //
-// The library reaches RP-controlled URLs from three independent paths:
-//
-//   - JWKS / JAR request_uri fetcher in internal/jar.
-//   - sector_identifier_uri fetcher in internal/sector.
-//   - back-channel logout deliverer in internal/backchannel.
-//
-// All three converge here so the deny-list cannot drift between
-// fetchers and so a single audit can locate every outbound socket the
-// OP opens against an attacker-influenced URL.
+// The library reaches RP-controlled URLs for a client's jwks_uri, a JAR
+// request_uri, a sector_identifier_uri, a client ID metadata document,
+// back-channel logout delivery and Shared Signals push delivery. Every
+// path converges here, through internal/securefetch, so the deny-list
+// cannot drift between fetchers and a single audit can locate every
+// outbound socket the OP opens against an attacker-influenced URL.
 //
 // # Threat model
 //
@@ -57,9 +54,9 @@
 // caller hook ([Options.CheckRedirect]) is layered on this check and
 // can only add a veto.
 //
-// # Body cap
+// # Response caps
 //
-// The package does not cap response body size — that responsibility
-// stays with the fetcher because the right limit varies by document
-// type. Callers wrap the response body in [io.LimitReader].
+// [NewHTTPClient] reads at most 64 KiB of response headers, or less when
+// the caller's transport sets a smaller limit. It does not cap the body:
+// the right limit varies by document type, so the fetcher sets it.
 package netsec

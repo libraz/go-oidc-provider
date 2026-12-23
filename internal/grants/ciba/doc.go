@@ -41,7 +41,7 @@
 //     persisted.
 //
 //   - Poll mode only: the OP implements only poll delivery
-//     mode. Push and ping delivery modes are deferred; the grant's
+//     mode. Push and ping delivery are not supported; the grant's
 //     token-endpoint contract assumes the consuming device discovers
 //     state via repeated /token polls subject to the slow_down
 //     ladder.

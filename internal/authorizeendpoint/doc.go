@@ -8,7 +8,7 @@
 // §4.1 / OpenID Connect Core 1.0 §3.1.2 plus the OP's own SPA
 // interaction surface (the /interaction/{uid} JSON API and the
 // multi-account cookie layout). Only the Code
-// flow is implemented in v1.0; Implicit and Hybrid response_types are
+// flow is implemented; Implicit and Hybrid response_types are
 // rejected at parse time.
 // # CSRF / Origin policy
 // State-changing /interaction/{uid} requests must carry an Origin (or

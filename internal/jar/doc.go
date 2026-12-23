@@ -11,10 +11,11 @@
 //     optional "nbf" / "iat" inside a window).
 //
 //   - [Merge], which folds a verified request object's claims onto the
-//     wire-level [url.Values] per RFC 9101 §6.1: the request object
-//     overrides the wire parameters, "request" / "request_uri" inside
-//     the JWT are forbidden, and "client_id" MUST agree with the wire
-//     value.
+//     wire-level [url.Values] under a [MergeMode]: [MergeObjectOnly]
+//     (RFC 9101 §6.3) uses the request object's parameters alone, and
+//     [MergeOverlay] (OIDC Core 1.0 §6.3.3) lets them override the wire
+//     values. In both, "request" / "request_uri" inside the JWT are
+//     forbidden and "client_id" MUST agree with the wire value.
 //
 //   - [Fetcher], the default JWKSResolver's key source. It binds the
 //     OP-wide relying-party JWKS fetcher (internal/rpjwks) to this
@@ -22,12 +23,10 @@
 //     member caps, the strict content-type check, the SSRF deny-list
 //     (loopback / link-local / RFC 1918), and ETag-driven revalidation
 //     are the same ones the token endpoint and the outbound-encryption
-//     path apply. The deny-list is not configurable per package: a
-//     client-supplied JWKS URL is attacker-controlled input, so
-//     private-network reachability is refused rather than offered as a
-//     setting that a deployment could relax by accident. A client whose
-//     keyset lives on an internal host must be registered with an
-//     inline "jwks" instead of a "jwks_uri".
+//     path apply. The deny-list refuses private networks because a
+//     client-supplied JWKS URL is attacker-controlled input; only
+//     [op.WithAllowPrivateNetwork] with [op.OutboundJWKS] lifts it. A
+//     client registered with an inline "jwks" needs no fetch.
 //
 // The package is consumed from the /authorize handler (request /
 // request_uri) and the /par handler (request only). Callers obtain a

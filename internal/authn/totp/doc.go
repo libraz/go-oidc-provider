@@ -6,10 +6,7 @@
 // # Scope
 // The package is **self-contained**: orchestrator wiring, HTTP handlers,
 // and the [op.WithMFAEncryptionKeys] option live elsewhere. Callers compose
-// the building blocks here into an authenticator chain. The package does
-// not import any other internal authn code: the existing
-// internal/authn package handles
-// **client** authentication at the token endpoint and is unrelated.
+// the building blocks here into an authenticator chain.
 // # Algorithm
 // The implementation follows RFC 6238 with the interop defaults: SHA-1
 // HMAC, 30-second time step, 6-digit decimal codes, T0 = Unix epoch.
@@ -31,10 +28,8 @@
 // internal/cookie.Codec but with a
 // distinct lifecycle: TOTP secrets persist for the lifetime of the
 // enrolment, so the rotation history MUST be retained until every record
-// has been re-encrypted under the current key. Storing a TOTP secret
-// without encryption is a deployment-time bug; the
-// [op.WithMFAEncryptionKeys] option will refuse to construct a [Provider]
-// in production mode without a key.
+// has been re-encrypted under the current key. [op.New] refuses a TOTP step
+// that has no key, neither its own nor one from [op.WithMFAEncryptionKeys].
 // The Additional Authenticated Data (AAD) is the subject ID, so a record
 // stolen from one user's row cannot be replayed under a different
 // subject — the GCM tag fails to authenticate.

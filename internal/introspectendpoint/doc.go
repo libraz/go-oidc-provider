@@ -19,9 +19,9 @@
 //   - JWT-shaped (three base64 segments separated by "."): treated as a
 //     JWT-formatted access token (RFC 9068). Verified through
 //     internal/tokens.AccessTokenVerifier (issuer + signature + exp +
-//     iat). On success its claims are projected onto the response;
-//     audience is intentionally NOT validated, mirroring the same choice
-//     made by internal/userinfo (the resource server owns the audience
+//     iat, and nbf when present). On success its claims are projected onto
+//     the response; audience is intentionally NOT validated, mirroring
+//     the same choice made by internal/userinfo (the resource server owns the audience
 //     policy).
 //   - Otherwise: opaque. Looked up first in [Deps.OpaqueAccessTokens],
 //     which holds the access tokens an OP configured for

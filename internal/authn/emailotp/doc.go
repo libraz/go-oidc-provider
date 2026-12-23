@@ -15,7 +15,7 @@
 //     brute-force counter decremented (wrong code).
 //
 // # Subject pre-binding
-// Email OTP is a second factor in v1.0: the orchestrator pre-binds
+// Email OTP is a second factor: the orchestrator pre-binds
 // [op.ContinueInput.Subject] from the previous factor's
 // [interaction.Result], and the authenticator looks up the bound
 // email claim through [store.UserStore]. The user-typed email field

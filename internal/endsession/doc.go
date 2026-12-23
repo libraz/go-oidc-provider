@@ -50,9 +50,26 @@
 //     id_token_hint, no client_id).
 //   - logout_scope that is empty, unknown, duplicated, or not "current".
 //
+// A GET whose query does not decode is a 400 as well, and a query or a
+// state value over its size cap is a 414.
+//
 // The error response is a small static text/html body with a strict
 // Content-Security-Policy header. The OP never redirects to an
 // unvetted URI on the error path.
+//
+// # Requests without the session cookie
+// The session cookie is SameSite=Lax, so a browser leaves it out of a
+// cross-site POST and of a load inside a frame. Its absence there does not
+// prove that no session exists, and such a request is never answered as a
+// completed sign-out:
+//
+//   - A cross-site or framed POST answers 303 to the same endpoint with the
+//     same parameters. The browser follows with a GET that carries the
+//     cookie. When the parameters do not fit a query, id_token_hint is
+//     dropped and the GET asks the user to confirm.
+//   - A framed GET, or a cross-site one that is not a top-level navigation,
+//     answers 400.
+//
 // # User-visible policy choices
 // The implementation makes five choices that diverge from a purely
 // permissive reading of the spec; each is intentional and documented

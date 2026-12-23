@@ -31,11 +31,12 @@
 // # SSRF posture
 //
 // Remote JWKS fetches go through the shared SSRF deny-list: the URL
-// must use http or https, and the hostname (or every resolved
+// must use https, and the hostname (or every resolved
 // address) must be outside the loopback / link-local / RFC 1918 / ULA
 // / cloud-metadata ranges unless the resolver was constructed with
-// [Config.AllowPrivateNetwork]. The gate fires both before the
-// request is constructed and at dial time so a DNS-rebinding attacker
+// [Config.AllowPrivateNetwork], which admits plain http and those
+// ranges except cloud metadata. The gate fires both before the request is
+// constructed and at dial time so a DNS-rebinding attacker
 // cannot widen the surface.
 //
 // # Algorithm policy

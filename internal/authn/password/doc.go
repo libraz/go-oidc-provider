@@ -18,6 +18,11 @@
 // alexedwards/argon2id, …) emit this format directly, so embedders
 // can store hashes from existing user-management plumbing.
 //
+// Hashes in another format (bcrypt, …) verify through the schemes in
+// op.PrimaryPassword.LegacySchemes. A login that verifies against one is
+// re-encoded as argon2id when the store implements
+// [github.com/libraz/go-oidc-provider/op/store.UserPasswordHashUpdater].
+//
 // What this package does NOT do:
 //
 //   - Enrolment: registering or rotating a user's password is the
@@ -29,7 +34,4 @@
 //     same error as a wrong one, and a successful login does not reset
 //     the counter. Session-level retry rules (RuleAfterFailedAttempts)
 //     are independent of it.
-//   - Hash migration: bcrypt → argon2id rehash on successful login is
-//     a future surface; embedders with legacy formats wrap their own
-//     [authn.Authenticator] in op.ExternalStep until then.
 package password

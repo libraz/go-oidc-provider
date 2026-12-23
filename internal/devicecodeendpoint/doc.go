@@ -9,7 +9,7 @@
 //
 // The package is the issuance side of the device flow. The
 // verification ceremony (the user-facing /device page) is owned by
-// the embedder via [op.interaction.Driver]; the token-endpoint
+// the embedder, with helpers in op/devicecodekit; the token-endpoint
 // poll side is implemented in
 // internal/grants/devicecode
 // alongside internal/devicecode's

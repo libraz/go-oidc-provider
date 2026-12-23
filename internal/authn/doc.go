@@ -1,7 +1,7 @@
 // Package authn is the user-authenticator orchestration layer of
-// go-oidc-provider. It owns the type vocabulary the eventual chain
-// runner uses to record per-step authentications and the aggregation
-// that turns those records into the (acr, amr) pair persisted onto
+// go-oidc-provider. [Orchestrator] runs the configured authenticators and
+// interactions one step at a time, records each successful factor, and
+// aggregates those records into the (acr, amr) pair persisted onto
 // [op/store.Session].
 //
 // This package is distinct from internal/clientauth: clientauth verifies
@@ -10,22 +10,15 @@
 // types; mixing them would let a client authentication method bleed
 // into the id_token's amr claim.
 //
-// # v1.0 surface
+// # Building blocks
 //
-// v1.0 ships the claim-aggregation primitives only:
-//
+//   - [Orchestrator.Tick] advances one attempt: it returns the prompt to
+//     render next or the terminal result.
 //   - [Factor] is one successful authentication step (its method, the
 //     assurance level it asserts, and whether the authenticator
 //     verified the user).
 //   - [Aggregate] folds a slice of factors into a single (acr, amr,
-//     [op.AAL]) triple. The result is what the orchestrator will
-//     write onto the session record.
-//
-// The chain runner that executes per-step authenticators through the
-// [op/interaction.Driver] boundary is wired in a follow-up task; this
-// package intentionally exposes no [op.Authenticator] interface yet,
-// because doing so before the runner exists would freeze the contract
-// against an unproven design.
+//     [op.AAL]) triple, which is what is written onto the session record.
 //
 // # Subpackages
 //
@@ -37,7 +30,12 @@
 //     codes.
 //   - internal/authn/passkey — WebAuthn Level 3 registration and
 //     assertion.
+//   - internal/authn/password — argon2id and legacy password hashes.
+//   - internal/authn/emailotp — emailed one-time codes.
+//   - internal/authn/lockout — the failure counter the factors share.
+//   - internal/authn/consent and internal/authn/chooser — the built-in
+//     interactions, which prove no factor.
 //
-// Each subpackage emits its own per-method record (a [Factor]) when a
-// step succeeds; the orchestrator aggregates them through [Aggregate].
+// Each factor subpackage emits its own per-method record (a [Factor]) when
+// a step succeeds; the orchestrator aggregates them through [Aggregate].
 package authn

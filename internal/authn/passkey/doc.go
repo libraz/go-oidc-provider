@@ -7,13 +7,9 @@
 // library's [webauthn.Credential] to the project's flat
 // [github.com/libraz/go-oidc-provider/op/store.PasskeyRecord].
 // # Scope
-// The package is **self-contained**: orchestrator wiring, HTTP
-// handlers, cookie ferrying, and the future [op.WithPasskeyConfig] option
-// live elsewhere. Callers compose the building blocks here into a
-// passkey authenticator branch. The package does not import any other
-// internal authn code: the existing
-// internal/authn package handles
-// **client** authentication at the token endpoint and is unrelated.
+// The package is **self-contained**: orchestrator wiring, HTTP handlers and
+// cookie ferrying live elsewhere. Callers compose the building blocks here
+// into a passkey authenticator branch.
 // # Attestation policy
 // The default conveyance is "none" ([protocol.PreferNoAttestation]),
 // which is the right posture for a deployment that accepts any
@@ -44,13 +40,12 @@
 // embedder that wants MDS-driven policy resolves the metadata
 // out-of-band and supplies the resulting AAGUIDs and root certificates.
 // # Authenticator selection
-// v1.0 also uses the library defaults for [protocol.AuthenticatorSelection]:
-// no AuthenticatorAttachment filter (platform and cross-platform are
-// both acceptable), ResidentKey is not required, UserVerification is
-// "preferred". The choices favour the broadest possible authenticator
-// reach for first-time embedders. v1.x will expose a constructor option
-// for embedders who need a stricter policy (e.g. enterprise deployments
-// that mandate cross-platform security keys).
+// Registration sets no AuthenticatorAttachment filter (platform and
+// cross-platform are both acceptable) and asks for a discoverable
+// credential as "preferred", not "required": the broadest authenticator
+// reach. [Config.UserVerification] sets the user-verification requirement
+// of both ceremonies and defaults to "preferred"; a discoverable login
+// always requires it.
 // # SessionData lifetime
 // Every ceremony emits a [Session] the caller MUST stash on the user's
 // browser (typically inside the interaction-state cookie, encrypted via
@@ -59,8 +54,9 @@
 // allow-list of credential IDs (assertion only), and an absolute
 // [Session.Expires] timestamp. The default TTL is five minutes —
 // matching the library default — and can be tightened via
-// [Config.SessionTTL]. The Verifier rejects a session whose Expires
-// stamp is before its [timex.Clock] reading with [ErrChallengeExpired].
+// [Config.SessionTTL]. The Verifier rejects a session once its
+// [timex.Clock] reading reaches the Expires stamp, with
+// [ErrChallengeExpired].
 // # PasskeyStore vs. SessionData
 // [github.com/libraz/go-oidc-provider/op/store.PasskeyRecord] is the
 // **persistent** view of a registered authenticator: credential ID,

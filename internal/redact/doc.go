@@ -14,6 +14,6 @@
 // The redactor intentionally errs toward over-masking: false
 // positives (a benign field accidentally named "code") merely lose
 // observability, while a false negative could expose a token to log
-// pipelines that v1.0 cannot recall. New keys go through the
+// pipelines, where it cannot be recalled. New keys go through the
 // sensitive-key catalogue so the audit boundary stays auditable.
 package redact

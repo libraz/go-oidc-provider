@@ -14,9 +14,9 @@
 //   - JWT-shaped (three base64 segments separated by "."): treated as a
 //     JWT-formatted access token (RFC 9068). Verified through
 //     internal/tokens.AccessTokenVerifier (issuer + signature + exp +
-//     iat). On a successful verify the handler matches the token's
-//     "client_id" against the authenticated client; on a match the
-//     revocation is recorded for that token alone, in the shape
+//     iat, and nbf when present). On a successful verify the handler
+//     matches the token's "client_id" against the authenticated client;
+//     on a match the revocation is recorded for that token alone, in the shape
 //     [store.AccessTokenRevocationStrategy] selects: a per-JTI denylist
 //     row under the default grant-tombstone strategy, a registry row
 //     under the JTI-registry strategy, nothing under None. The grant
@@ -51,7 +51,7 @@
 // the spec recommends that the AS only honour revocation from the
 // client to which the token was issued, but does not define the
 // observable behaviour when a different client presents the token.
-// v1.0 adopts the most conservative posture: cross-client revocation
+// This endpoint adopts the most conservative posture: cross-client revocation
 // is silently ignored. The unauthenticated revoker sees the same HTTP
 // 200 with an empty body as a legitimate one — RFC 7009 §2.2 forbids
 // leaking the failure mode through the status code, and treating the
@@ -66,8 +66,8 @@
 // the token, and under the None strategy it is not recorded at all. A resource server that validates the signature offline and
 // never introspects therefore keeps honouring the token for the
 // remainder of its lifetime, so access-token TTL still bounds the
-// worst-case revocation lag for that deployment shape. The library's
-// defaults (5–10 minutes) are well within the FAPI 2.0 guidance.
+// worst-case revocation lag for that deployment shape. The default
+// lifetime of five minutes is well within the FAPI 2.0 guidance.
 //
 // Refresh-token revocation, by contrast, is durable: the entire
 // rotation chain is consumed before the handler returns 200, and any

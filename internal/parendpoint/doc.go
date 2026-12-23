@@ -13,7 +13,7 @@
 //
 // The package is a thin orchestration over four collaborators:
 //
-//   - internal/authn for client authentication (RFC 9126 §2.1 mandates
+//   - internal/clientauth for client authentication (RFC 9126 §2.1 mandates
 //     it, even for public clients);
 //   - internal/authorize for parsing and validating the request (the
 //     same checks /authorize runs);
@@ -31,7 +31,7 @@
 //	{"error": "invalid_request", "error_description": "..."}
 //
 // Cache-Control: no-store is stamped on every response (success + error). The
-// handler maps the sentinels exposed by internal/authn and
+// handler maps the sentinels exposed by internal/clientauth and
 // internal/authorize onto the wire codes without leaking which sub-case
 // triggered the rejection.
 //

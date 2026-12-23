@@ -8,11 +8,7 @@
 // The package is **self-contained**: orchestrator wiring, HTTP
 // handlers, and any user-facing display logic live elsewhere. Callers
 // compose the building blocks here into a fall-back authenticator
-// branch. The package does not import any other internal authn code:
-// the existing internal/authn
-// package handles **client** authentication at the token endpoint and
-// is unrelated; the argon2id helpers here intentionally duplicate the
-// minimal subset needed rather than depending on that package.
+// branch. Hashing goes through internal/argon2id.
 // # Display-once invariant
 // Plaintext codes leave the package exactly once, on the
 // [GenerationResult] returned from [Verifier.Generate]. Thereafter only
@@ -49,7 +45,7 @@
 // crypto/rand.
 // Codes are hashed with argon2id at the OWASP-2024 parameter set
 // (m=64MiB, t=3, p=1, salt=16, key=32). The parameters are intentionally
-// not configurable in v1.0: tuning them per-deployment would silently
+// not configurable: tuning them per-deployment would silently
 // weaken the defence and complicate verifier compatibility across
 // rotation. The encoding is the modular-crypt `$argon2id$...$salt$hash`
 // form so an embedder running custom diagnostics can recognise it.
