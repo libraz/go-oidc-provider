@@ -105,7 +105,7 @@ func TestSPABundleReadsDriverPromptKeys(t *testing.T) {
 		{
 			name:     "passkey",
 			renderer: "requestAssertion",
-			required: []string{"challenge", "allow_credentials", "id", "type", "transports"},
+			required: []string{"challenge", "allow_credentials", "id", "type", "transports", "rp_id", "user_verification"},
 			prompt: interaction.Prompt{
 				Type: "auth.passkey",
 				Data: interaction.PasskeyPromptData{
@@ -113,6 +113,8 @@ func TestSPABundleReadsDriverPromptKeys(t *testing.T) {
 					AllowCredentials: []interaction.PasskeyCredentialDescriptor{
 						{ID: []byte("cred"), Type: "public-key", Transports: []string{"usb"}},
 					},
+					RPID:             "example.com",
+					UserVerification: "required",
 				},
 			},
 		},

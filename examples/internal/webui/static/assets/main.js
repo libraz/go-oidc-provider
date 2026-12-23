@@ -187,11 +187,11 @@ async function requestAssertion(data) {
       id: b64ToBytes(c.id),
       transports: c.transports?.length ? c.transports : undefined,
     })),
-    userVerification: "preferred",
-    // rpId is deliberately absent: it defaults to the effective domain
-    // of the page, which is the OP's own origin — the same value the
-    // credential was registered under. Naming it here would add a
-    // second place for it to be wrong.
+    // Both come from the ceremony the OP started: the RP ID can be a
+    // parent domain of this page, and an unmet verification requirement
+    // would only surface as a rejected login.
+    rpId: data.rp_id,
+    userVerification: data.user_verification ?? "preferred",
   };
 
   const credential = await navigator.credentials.get({ publicKey });

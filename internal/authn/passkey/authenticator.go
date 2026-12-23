@@ -82,10 +82,9 @@ type Authenticator struct {
 // counter preserved) so the embedder can correlate the credential
 // against its account-management UI.
 //
-// The hook is best-effort: a non-nil error is logged through the
-// orchestrator's audit pipeline but does not change the response the
-// SPA observes — [ErrCloneDetected] still bubbles up through
-// Continue. Implementations MUST be safe for concurrent use.
+// The hook is best-effort: a non-nil error is discarded and
+// [ErrCloneDetected] still surfaces through Continue, so implementations
+// log their own failures. Implementations MUST be safe for concurrent use.
 type CloneDetectionHandler interface {
 	HandleCloneDetected(ctx context.Context, subject string, cred *Credential) error
 }
@@ -206,7 +205,7 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 		return interaction.Step{}, fmt.Errorf("passkey: encode session: %w", err)
 	}
 	return interaction.Step{
-		Prompt:  a.prompt(*session, creds),
+		Prompt:  a.prompt(*session, a.verifier.assertableCredentials(creds)),
 		Scratch: scratch,
 	}, nil
 }
@@ -227,7 +226,8 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 //   - On [ErrCloneDetected]: the updated credential record is persisted
 //     (so the audit trail is intact) and the error carries
 //     [authn.ErrFactorAbort] — terminal for this attempt, and the
-//     orchestrator owns the policy decision.
+//     orchestrator owns the policy decision — and
+//     [authn.ErrCredentialRejected], so it is recorded as a failure.
 //   - On a store or configuration fault: the error flows through
 //     unclassified so the HTTP layer surfaces it as a server error and
 //     the failure counters stay clean.
@@ -274,9 +274,9 @@ func (a *Authenticator) beginDiscoverable() (interaction.Step, error) {
 }
 
 // continueDiscoverable verifies a discoverable assertion and binds the
-// subject from the asserted credential's record. Every rejection reaches
-// the orchestrator as the same [authn.ErrFactorRetry]; a store fault
-// stays unclassified.
+// subject from the asserted credential's record. A failed assertion is the
+// same [authn.ErrFactorRetry] whatever failed; a disallowed AAGUID on a
+// verified one aborts; a store fault stays unclassified.
 func (a *Authenticator) continueDiscoverable(ctx context.Context, authTime time.Time, session *Session, response []byte) (interaction.Step, error) {
 	lookup := func(id []byte) (string, Credential, error) {
 		rec, err := a.store.Get(ctx, id)
@@ -289,6 +289,10 @@ func (a *Authenticator) continueDiscoverable(ctx context.Context, authTime time.
 		return rec.Subject, CredentialFromRecord(*rec), nil
 	}
 	subject, cred, ferr := a.verifier.finishDiscoverableLogin(session, lookup, response)
+	// This path re-checks the AAGUID only after the signature has verified.
+	if errors.Is(ferr, ErrAAGUIDDisallowed) {
+		ferr = fmt.Errorf("%w: %w", ferr, authn.ErrCredentialRejected)
+	}
 	step, err := a.continueResult(ctx, subject, authTime, cred, ferr)
 	return step, classifyContinueError(err)
 }
@@ -324,6 +328,9 @@ func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, err
 //     response field its own prompt declared required, cannot have come
 //     from the prompt as rendered.
 //
+// A clone warning follows a verified assertion, so it also carries
+// [authn.ErrCredentialRejected] and is recorded as a failure.
+//
 // Anything else — a store failure, an unusable configuration, a corrupt
 // scratch payload — is returned unchanged. Those never evaluated a
 // credential, and filing them as credential failures would make an outage
@@ -338,8 +345,9 @@ func classifyContinueError(err error) error {
 		errors.Is(err, ErrInvalidResponse),
 		errors.Is(err, ErrChallengeExpired):
 		return fmt.Errorf("%w: %w", err, authn.ErrFactorRetry)
-	case errors.Is(err, ErrCloneDetected),
-		errors.Is(err, ErrAAGUIDDisallowed),
+	case errors.Is(err, ErrCloneDetected):
+		return fmt.Errorf("%w: %w: %w", err, authn.ErrFactorAbort, authn.ErrCredentialRejected)
+	case errors.Is(err, ErrAAGUIDDisallowed),
 		errors.Is(err, ErrSessionMissing),
 		errors.Is(err, ErrResponseMissing):
 		return fmt.Errorf("%w: %w", err, authn.ErrFactorAbort)
@@ -479,9 +487,10 @@ func (a *Authenticator) persistCredential(ctx context.Context, c *Credential) (*
 // the SPA. Challenge bytes ride [Session.Challenge] (base64url-decoded);
 // the allow-list is projected from the credential records so the SPA
 // can hand it to navigator.credentials.get without re-reading the
-// store. The session is NOT embedded here — it travels separately
+// store. The RP ID and verification requirement are the ones the
+// assertion is checked against. The session is NOT embedded here — it travels separately
 // through [interaction.Step.Scratch].
-func (*Authenticator) prompt(session Session, creds []Credential) *interaction.Prompt {
+func (a *Authenticator) prompt(session Session, creds []Credential) *interaction.Prompt {
 	descriptors := make([]interaction.PasskeyCredentialDescriptor, 0, len(creds))
 	for _, c := range creds {
 		descriptors = append(descriptors, interaction.PasskeyCredentialDescriptor{
@@ -496,6 +505,8 @@ func (*Authenticator) prompt(session Session, creds []Credential) *interaction.P
 		Data: interaction.PasskeyPromptData{
 			Challenge:        challenge,
 			AllowCredentials: descriptors,
+			RPID:             a.verifier.wa.Config.RPID,
+			UserVerification: session.UserVerification,
 		},
 		Inputs: []interaction.FieldSpec{{
 			Name:     ResponseFieldName,
