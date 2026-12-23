@@ -3,6 +3,8 @@ package registrationendpoint
 import (
 	"net/url"
 	"strings"
+
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
 // validateRedirectURIs enforces the RFC 6749 §3.1.2 baseline plus the
@@ -81,10 +83,10 @@ func validateNativeCustomScheme(scheme string) error {
 	}
 	switch scheme {
 	case "ftp", "file", "data", "javascript", "ws", "wss":
-		return errInvalidRedirectURI("redirect_uri scheme " + scheme + " is not permitted for native clients")
+		return errInvalidRedirectURI("redirect_uri scheme " + httpx.EchoValue(scheme) + " is not permitted for native clients")
 	}
 	if !strings.Contains(scheme, ".") {
-		return errInvalidRedirectURI("native client custom URI scheme " + scheme + " SHOULD use reverse-DNS form (e.g. com.example.app); register a scheme containing a dot per RFC 8252 §7.1")
+		return errInvalidRedirectURI("native client custom URI scheme " + httpx.EchoValue(scheme) + " SHOULD use reverse-DNS form (e.g. com.example.app); register a scheme containing a dot per RFC 8252 section 7.1")
 	}
 	return nil
 }
@@ -101,7 +103,7 @@ func validateWebRedirectURIScheme(u *url.URL, hasImplicit, allowLocalhostLoopbac
 			return err
 		}
 		if hasImplicit && isLoopbackRedirectHost(u.Hostname(), true) {
-			return errInvalidRedirectURI("web client with implicit response_types must not use a loopback host as redirect_uri per OIDC Registration §2")
+			return errInvalidRedirectURI("web client with implicit response_types must not use a loopback host as redirect_uri per OIDC Registration section 2")
 		}
 		return nil
 	case "http":
@@ -147,7 +149,7 @@ func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLo
 	}
 	u, problem := parseMetadataURI(raw, redirectURIRules(applicationType, publicClient))
 	if problem != "" {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
+		return errInvalidClientMetadata("post_logout_redirect_uris entry " + httpx.EchoValue(raw) + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
 	}
 	if applicationType == applicationTypeNative {
 		return validateNativePostLogoutScheme(u, allowLocalhostLoopback)
@@ -168,7 +170,7 @@ func validateNativePostLogoutScheme(u *url.URL, allowLocalhostLoopback bool) err
 		return requireLoopbackHTTP(u, allowLocalhostLoopback, nativePostLogoutLoopback)
 	default:
 		if err := validateNativeCustomScheme(u.Scheme); err != nil {
-			return errInvalidClientMetadata("post_logout_redirect_uris " + u.String() + ": " + err.Error() + " (loopback http hosts: 127.0.0.1, [::1], localhost)")
+			return errInvalidClientMetadata("post_logout_redirect_uris " + httpx.EchoValue(u.String()) + ": " + err.Error() + " (loopback http hosts: 127.0.0.1, [::1], localhost)")
 		}
 		return nil
 	}
@@ -207,23 +209,23 @@ type loopbackHTTPMessages struct {
 var (
 	nativeRedirectLoopback = loopbackHTTPMessages{
 		newErr:        errInvalidRedirectURI,
-		withLocalhost: "native client redirect_uri http scheme requires a loopback host (127.0.0.1, [::1], or localhost) per RFC 8252 §7.3",
-		ipOnly:        "native client redirect_uri http scheme requires a loopback IP literal (127.0.0.1, [::1]) per RFC 8252 §7.3 + §8.3; pass op.WithAllowLocalhostRedirectURIs() to also admit the textual \"localhost\" host",
+		withLocalhost: "native client redirect_uri http scheme requires a loopback host (127.0.0.1, [::1], or localhost) per RFC 8252 section 7.3",
+		ipOnly:        "native client redirect_uri http scheme requires a loopback IP literal (127.0.0.1, [::1]) per RFC 8252 sections 7.3 and 8.3; pass op.WithAllowLocalhostRedirectURIs() to also admit the textual localhost host",
 	}
 	webRedirectLoopback = loopbackHTTPMessages{
 		newErr:        errInvalidRedirectURI,
-		withLocalhost: "redirect_uri http scheme is permitted only for loopback hosts (127.0.0.1, [::1], or localhost) per RFC 8252 §7.3",
-		ipOnly:        "redirect_uri http scheme is permitted only for loopback IP literals (127.0.0.1, [::1]) per RFC 8252 §7.3 + §8.3; pass op.WithAllowLocalhostRedirectURIs() to also admit the textual \"localhost\" host",
+		withLocalhost: "redirect_uri http scheme is permitted only for loopback hosts (127.0.0.1, [::1], or localhost) per RFC 8252 section 7.3",
+		ipOnly:        "redirect_uri http scheme is permitted only for loopback IP literals (127.0.0.1, [::1]) per RFC 8252 sections 7.3 and 8.3; pass op.WithAllowLocalhostRedirectURIs() to also admit the textual localhost host",
 	}
 	nativePostLogoutLoopback = loopbackHTTPMessages{
 		newErr:        errInvalidClientMetadata,
-		withLocalhost: "post_logout_redirect_uris http scheme for native clients requires a loopback host (127.0.0.1, [::1], or localhost) per RFC 8252 §7.3",
-		ipOnly:        "post_logout_redirect_uris http scheme for native clients requires a loopback IP literal (127.0.0.1, [::1]); pass op.WithAllowLocalhostRedirectURIs() to also admit the textual \"localhost\" host",
+		withLocalhost: "post_logout_redirect_uris http scheme for native clients requires a loopback host (127.0.0.1, [::1], or localhost) per RFC 8252 section 7.3",
+		ipOnly:        "post_logout_redirect_uris http scheme for native clients requires a loopback IP literal (127.0.0.1, [::1]); pass op.WithAllowLocalhostRedirectURIs() to also admit the textual localhost host",
 	}
 	webPostLogoutLoopback = loopbackHTTPMessages{
 		newErr:        errInvalidClientMetadata,
-		withLocalhost: "post_logout_redirect_uris http scheme is permitted only for loopback hosts (127.0.0.1, [::1], or localhost) per RFC 8252 §7.3",
-		ipOnly:        "post_logout_redirect_uris http scheme is permitted only for loopback IP literals (127.0.0.1, [::1]); pass op.WithAllowLocalhostRedirectURIs() to also admit the textual \"localhost\" host",
+		withLocalhost: "post_logout_redirect_uris http scheme is permitted only for loopback hosts (127.0.0.1, [::1], or localhost) per RFC 8252 section 7.3",
+		ipOnly:        "post_logout_redirect_uris http scheme is permitted only for loopback IP literals (127.0.0.1, [::1]); pass op.WithAllowLocalhostRedirectURIs() to also admit the textual localhost host",
 	}
 )
 

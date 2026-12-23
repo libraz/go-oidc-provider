@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -149,7 +150,7 @@ func applyMetadataDocumentRules(m *ClientMetadata, opts MetadataDocumentOptions)
 	method := clientauth.Method(m.TokenEndpointAuthMethod)
 	if !metadataDocumentAuthMethod(method) ||
 		(len(opts.AllowedClientAuthMethods) > 0 && !slices.Contains(opts.AllowedClientAuthMethods, method)) {
-		return errInvalidClientMetadata("token_endpoint_auth_method " + m.TokenEndpointAuthMethod + " is not allowed for a client metadata document")
+		return errInvalidClientMetadata("token_endpoint_auth_method " + httpx.EchoValue(m.TokenEndpointAuthMethod) + " is not allowed for a client metadata document")
 	}
 	grants, err := metadataDocumentGrants(m.GrantTypes, opts.AllowedGrantTypes)
 	if err != nil {
@@ -165,7 +166,7 @@ func applyMetadataDocumentRules(m *ClientMetadata, opts MetadataDocumentOptions)
 	}
 	for _, rt := range m.ResponseTypes {
 		if rt != "code" {
-			return errInvalidClientMetadata("response_type " + rt + " is not allowed for a client metadata document")
+			return errInvalidClientMetadata("response_type " + httpx.EchoValue(rt) + " is not allowed for a client metadata document")
 		}
 	}
 	if m.ApplicationType == "" {

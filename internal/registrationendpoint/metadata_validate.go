@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
@@ -309,14 +310,14 @@ func validateSignedResponseAlg(surface signedResponseAlgSurface, opAlg, alg stri
 		if surface.unsigned {
 			return nil
 		}
-		return errInvalidClientMetadata(surface.field + " " + alg + " is not supported: " + surface.refusal)
+		return errInvalidClientMetadata(surface.field + " " + httpx.EchoValue(alg) + " is not supported: " + surface.refusal)
 	case opAlg:
 		if surface.signed {
 			return nil
 		}
-		return errInvalidClientMetadata(surface.field + " " + alg + " is not supported: " + surface.refusal)
+		return errInvalidClientMetadata(surface.field + " " + httpx.EchoValue(alg) + " is not supported: " + surface.refusal)
 	default:
-		return errInvalidClientMetadata(surface.field + " " + alg + " is not supported (the OP signs with " + opAlg + ")")
+		return errInvalidClientMetadata(surface.field + " " + httpx.EchoValue(alg) + " is not supported (the OP signs with " + opAlg + ")")
 	}
 }
 
@@ -448,7 +449,7 @@ func validateResponseTypes(requested, allowed []string) error {
 func validateAllowed(field string, requested, allowed []string) error {
 	for _, v := range requested {
 		if !slices.Contains(allowed, v) {
-			return errInvalidClientMetadata(field + " " + v + " is not allowed")
+			return errInvalidClientMetadata(field + " " + httpx.EchoValue(v) + " is not allowed")
 		}
 	}
 	return nil
@@ -471,10 +472,10 @@ func validateGrantResponseTypeConsistency(grantTypes, responseTypes []string) er
 		hasCode, hasToken, hasIDToken := responseTypeTokens(rt)
 
 		if hasCode && !hasGrant("authorization_code") {
-			return errInvalidClientMetadata("response_type " + rt + " requires grant_type authorization_code")
+			return errInvalidClientMetadata("response_type " + httpx.EchoValue(rt) + " requires grant_type authorization_code")
 		}
 		if (hasToken || hasIDToken) && !hasGrant("implicit") {
-			return errInvalidClientMetadata("response_type " + rt + " requires grant_type implicit")
+			return errInvalidClientMetadata("response_type " + httpx.EchoValue(rt) + " requires grant_type implicit")
 		}
 	}
 	return nil
@@ -494,7 +495,7 @@ func validateAuthMethod(m string, profile profilePolicy) error {
 		return validateProfileAuthMethod(m, profile)
 	case string(clientauth.MethodTLSClientAuth), string(clientauth.MethodSelfSignedTLSClientAuth):
 		if !profile.mtlsClientAuth {
-			msg := "token_endpoint_auth_method " + m + " is not supported"
+			msg := "token_endpoint_auth_method " + httpx.EchoValue(m) + " is not supported"
 			if profile.static {
 				msg += ": mTLS client authentication requires WithFeature(feature.MTLS); " +
 					"seed the client as op.TLSClientAuthClient or op.SelfSignedTLSClientAuthClient"
@@ -505,7 +506,7 @@ func validateAuthMethod(m string, profile profilePolicy) error {
 	case "client_secret_jwt":
 		return errInvalidClientMetadata("token_endpoint_auth_method client_secret_jwt is not supported")
 	default:
-		return errInvalidClientMetadata("token_endpoint_auth_method " + m + " is not supported")
+		return errInvalidClientMetadata("token_endpoint_auth_method " + httpx.EchoValue(m) + " is not supported")
 	}
 }
 
@@ -515,7 +516,7 @@ func validateProfileAuthMethod(m string, profile profilePolicy) error {
 	if len(profile.authMethods) == 0 || slices.Contains(profile.authMethods, clientauth.Method(m)) {
 		return nil
 	}
-	msg := "token_endpoint_auth_method " + m + " is not allowed by active profile"
+	msg := "token_endpoint_auth_method " + httpx.EchoValue(m) + " is not allowed by active profile"
 	if profile.static {
 		if profile.profileName != "" {
 			msg += " " + profile.profileName
@@ -601,10 +602,10 @@ func validateSigningAlg(field, alg string, allowed []internaljose.Algorithm) err
 		return nil
 	}
 	if _, ok := internaljose.ParseAlgorithm(alg); !ok {
-		return errInvalidClientMetadata(field + " " + alg + " is not supported")
+		return errInvalidClientMetadata(field + " " + httpx.EchoValue(alg) + " is not supported")
 	}
 	if !signingAlgAllowed(alg, allowed) {
-		return errInvalidClientMetadata(field + " " + alg + " is not allowed by active profile")
+		return errInvalidClientMetadata(field + " " + httpx.EchoValue(alg) + " is not allowed by active profile")
 	}
 	return nil
 }
@@ -622,7 +623,7 @@ func validateSubjectType(t string, pairwiseEnabled bool) error {
 		}
 		return nil
 	default:
-		return errInvalidClientMetadata("subject_type " + t + " is not supported")
+		return errInvalidClientMetadata("subject_type " + httpx.EchoValue(t) + " is not supported")
 	}
 }
 
@@ -640,10 +641,10 @@ func validateRequestedScopes(scope string, iatAllowed []string, scopes *scopereg
 			return errInvalidClientMetadata("scope outside IAT allowlist")
 		}
 		if scopes != nil && !scopes.IsRegistered(s) {
-			return errInvalidClientMetadata("scope " + s + " is not registered")
+			return errInvalidClientMetadata("scope " + httpx.EchoValue(s) + " is not registered")
 		}
 		if scopes != nil && !scopes.Allows(s, "") {
-			return errInvalidClientMetadata("scope " + s + " is restricted to specific clients")
+			return errInvalidClientMetadata("scope " + httpx.EchoValue(s) + " is restricted to specific clients")
 		}
 	}
 	return nil
@@ -938,7 +939,7 @@ func validateInlineJWKS(raw json.RawMessage, parse func([]byte) ([]internaljose.
 	if err != nil {
 		var restricted *internaljose.KeyRestrictionError
 		if errors.As(err, &restricted) {
-			return errInvalidClientMetadata("jwks key use and key_ops permit no operation the OP performs with a public key; kid " + restricted.KeyID)
+			return errInvalidClientMetadata("jwks key use and key_ops permit no operation the OP performs with a public key; kid " + httpx.EchoValue(restricted.KeyID))
 		}
 		if errors.Is(err, internaljose.ErrNoUsableJWK) {
 			return errInvalidClientMetadata("jwks must contain at least one supported key")
@@ -1056,7 +1057,7 @@ func validateRequestObjectEncryption(alg, enc string, policy internaljose.JWEPol
 		return err
 	}
 	if alg != "" && decryptable != nil && !slices.Contains(decryptable, alg) {
-		return errInvalidClientMetadata("request_object_encryption_alg " + alg + " is not supported: the OP holds no key to decrypt it with")
+		return errInvalidClientMetadata("request_object_encryption_alg " + httpx.EchoValue(alg) + " is not supported: the OP holds no key to decrypt it with")
 	}
 	return nil
 }
@@ -1125,16 +1126,16 @@ func validateIntrospectionResponseEncryption(alg, enc string, policy internaljos
 func validateJWEAlgEncPair(algField, encField, alg, enc string, policy internaljose.JWEPolicy) error {
 	if (alg == "") != (enc == "") {
 		return errInvalidClientMetadata(algField + " and " + encField +
-			" must be set together (RFC 7591 / OIDC Core §6.1)")
+			" must be set together (RFC 7591 / OIDC Core section 6.1)")
 	}
 	if alg != "" {
 		if _, ok := internaljose.ParseJWEAlgPolicy(alg, policy); !ok {
-			return errInvalidClientMetadata(algField + " " + alg + " is not supported")
+			return errInvalidClientMetadata(algField + " " + httpx.EchoValue(alg) + " is not supported")
 		}
 	}
 	if enc != "" {
 		if _, ok := internaljose.ParseJWEEncPolicy(enc, policy); !ok {
-			return errInvalidClientMetadata(encField + " " + enc + " is not supported")
+			return errInvalidClientMetadata(encField + " " + httpx.EchoValue(enc) + " is not supported")
 		}
 	}
 	return nil

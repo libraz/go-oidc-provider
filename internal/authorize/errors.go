@@ -286,7 +286,7 @@ var (
 	// description names the four admissible values because the RP's only
 	// remedy is to pick one. Maps to unsupported_response_mode.
 	ErrJARMResponseModeRequired = newErr("unsupported_response_mode",
-		`response_mode is required by the active profile (use "jwt", "query.jwt", "fragment.jwt", or "form_post.jwt")`)
+		"response_mode is required by the active profile (use jwt, query.jwt, fragment.jwt, or form_post.jwt)")
 
 	// ErrDPoPJKTUnsupported indicates the request committed to a DPoP key
 	// via RFC 9449 §10.1 "dpop_jkt" while the OP cannot honour the

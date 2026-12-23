@@ -68,6 +68,7 @@ func logServerError(r *http.Request, deps resolved, desc string, err error) {
 
 // renderServerError logs err and answers 500 server_error with desc.
 func renderServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
+	desc = httpx.StripControls(desc)
 	logServerError(r, deps, desc, err)
 	renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, desc, "")
 }
