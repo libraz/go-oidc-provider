@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -161,17 +162,20 @@ func TestServerErrorEvent_Registration(t *testing.T) {
 }
 
 // TestServerErrorEvent_TokenExchangeRegistry fails the lookup behind a
-// subject_token. The token was not judged, so the client is not told that it
-// is unusable.
+// subject_token or an actor_token. The token was not judged, so the client is
+// not told that it is unusable.
 func TestServerErrorEvent_TokenExchangeRegistry(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name, call string
 		format     op.AccessTokenFormat
+		actor      bool
 	}{
-		{"jwt", "closure.read", op.AccessTokenFormatJWT},
-		{"opaque", "opaque.find", op.AccessTokenFormatOpaque},
+		{"jwt", "closure.read", op.AccessTokenFormatJWT, false},
+		{"opaque", "opaque.find", op.AccessTokenFormatOpaque, false},
+		{"jwt actor", "closure.read", op.AccessTokenFormatJWT, true},
+		{"opaque actor", "opaque.find", op.AccessTokenFormatOpaque, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -180,13 +184,18 @@ func TestServerErrorEvent_TokenExchangeRegistry(t *testing.T) {
 				op.WithTokenExchangeGrant(op.TokenExchangeGrant{Policy: txDecisionPolicy{decision: &op.TokenExchangeDecision{}}}),
 				op.WithAccessTokenFormat(tc.format),
 			)
-			form := f.exchangeForm(t)
-			f.faults.arm(tc.call, errors.New(storeFaultText))
+			form, readable := f.exchangeForm(t), 0
+			if tc.actor {
+				form.Set("actor_token", form.Get("subject_token"))
+				form.Set("actor_token_type", txTokenTypeAT)
+				readable = 1 // the subject_token is judged first
+			}
+			f.faults.armAfter(readable, tc.call, errors.New(storeFaultText))
 			resp := f.post(t, "/token", form, nil)
 			defer resp.Body.Close()
 			requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", "custom_grant", f.client.ID, true)
-			requireOwnEvent(t, f.events, audit.TokenExchangeSubjectTokenRegistryError, "")
+			requireOwnEvent(t, f.events, audit.TokenExchangeSubjectTokenRegistryError, "is_subject="+strconv.FormatBool(!tc.actor))
 		})
 	}
 }
