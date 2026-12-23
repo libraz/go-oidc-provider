@@ -121,6 +121,10 @@ func TestAcceptBearer_ChallengeNamesThePresentedScheme(t *testing.T) {
 	t.Parallel()
 	f := newBearerFixture(t)
 	raw := f.jwt(t, func(c *tokens.AccessTokenClaims) { c.ExpiresAt = f.now.Add(-time.Hour).Unix() })
+	_, err := endpointsupport.AcceptBearer(bearerRequest(t, "DPoP "+raw), f.deps)
+	requireBearerRejection(t, err, endpointsupport.BearerSchemeBearer, "The access token expired") // DPoP is off.
+
+	withDPoP(t, f)
 	for _, scheme := range []string{endpointsupport.BearerSchemeBearer, endpointsupport.BearerSchemeDPoP} {
 		_, err := endpointsupport.AcceptBearer(bearerRequest(t, scheme+" "+raw), f.deps)
 		if got := requireBearerRejection(t, err, scheme, "The access token expired"); !strings.HasPrefix(got, scheme+" ") {

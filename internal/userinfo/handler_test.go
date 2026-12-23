@@ -793,10 +793,9 @@ func TestHandler_OpaqueAccessToken_NotFound(t *testing.T) {
 }
 
 // TestHandler_OpaqueAccessToken_DPoPMismatch returns 401 invalid_token
-// with the DPoP scheme when the record carries a DPoPJKT but the
-// caller did not present a DPoP proof. The cnf-mismatch path mirrors
-// the JWT branch; the difference is that the bound thumbprint comes
-// from the persistent record rather than a JWT claim.
+// when the record carries a DPoPJKT but the caller did not present a DPoP
+// proof. The fixture has no DPoP verifier, so the challenge names Bearer. The
+// bound thumbprint comes from the persistent record rather than a JWT claim.
 func TestHandler_OpaqueAccessToken_DPoPMismatch(t *testing.T) {
 	t.Parallel()
 
@@ -819,8 +818,8 @@ func TestHandler_OpaqueAccessToken_DPoPMismatch(t *testing.T) {
 		t.Fatalf("status=%d want 401", resp.StatusCode)
 	}
 	got := resp.Header.Get("WWW-Authenticate")
-	if !strings.HasPrefix(got, "DPoP ") {
-		t.Errorf("WWW-Authenticate=%q want DPoP-scheme challenge", got)
+	if !strings.HasPrefix(got, "Bearer ") {
+		t.Errorf("WWW-Authenticate=%q want Bearer-scheme challenge", got)
 	}
 	if !strings.Contains(got, `error="invalid_token"`) {
 		t.Errorf("WWW-Authenticate=%q must declare invalid_token", got)

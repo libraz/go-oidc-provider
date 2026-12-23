@@ -332,7 +332,7 @@ func TestAcceptBearer_DPoPBound(t *testing.T) {
 	}
 
 	_, err := endpointsupport.AcceptBearer(present("DPoP", bound, "p0"), f.deps)
-	requireBearerRejection(t, err, endpointsupport.BearerSchemeDPoP, "DPoP verification is not enabled")
+	requireBearerRejection(t, err, endpointsupport.BearerSchemeBearer, "DPoP verification is not enabled")
 
 	verifier, err := dpop.NewVerifier(dpop.VerifierConfig{JTIs: f.st.ConsumedJTIs(), Clock: f.deps.Clock})
 	if err != nil {
@@ -345,7 +345,7 @@ func TestAcceptBearer_DPoPBound(t *testing.T) {
 	}
 	_, err = endpointsupport.AcceptBearer(present("DPoP", other, "p2"), f.deps)
 	got := requireBearerRejection(t, err, endpointsupport.BearerSchemeDPoP, "DPoP proof key does not match the bound thumbprint")
-	if want := `DPoP error="invalid_token", error_description="DPoP proof key does not match the bound thumbprint"`; got != want {
+	if want := `DPoP error="invalid_token", error_description="DPoP proof key does not match the bound thumbprint", algs="ES256 EdDSA PS256"`; got != want {
 		t.Errorf("WWW-Authenticate = %q, want %q", got, want)
 	}
 	_, err = endpointsupport.AcceptBearer(present("Bearer", bound, "p3"), f.deps)

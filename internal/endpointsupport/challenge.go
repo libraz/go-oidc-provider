@@ -1,6 +1,11 @@
 package endpointsupport
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"github.com/libraz/go-oidc-provider/internal/dpop"
+)
 
 // SanitizeChallengeValue scrubs s so it can be safely embedded as the
 // quoted value of an auth-param in a WWW-Authenticate header (RFC 7235
@@ -63,10 +68,17 @@ func SanitizeChallengeValue(s string) string {
 // tokens, on the assumption that the caller built the value from a
 // closed internal constant set.
 //
+// A DPoP challenge ends with the "algs" parameter of RFC 9449 §7.1, the proof
+// algorithms discovery lists and the verifier accepts.
+//
 // params is processed in order; an entry whose value is empty after
 // sanitisation is skipped so the header stays compact and valid for
 // strict parsers that reject empty quoted-string values.
 func BuildBearerChallenge(scheme string, params ...ChallengeParam) string {
+	if scheme == BearerSchemeDPoP {
+		algs := strings.Join(dpop.SupportedProofAlgs(), " ")
+		params = append(slices.Clip(params), ChallengeParam{Name: ChallengeAlgs, Value: algs})
+	}
 	var b strings.Builder
 	b.WriteString(scheme)
 	first := true
@@ -106,4 +118,5 @@ const (
 	ChallengeError            = "error"
 	ChallengeErrorDescription = "error_description"
 	ChallengeScope            = "scope"
+	ChallengeAlgs             = "algs"
 )

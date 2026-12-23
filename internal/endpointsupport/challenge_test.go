@@ -73,7 +73,7 @@ func TestBuildBearerChallenge_DPoPScheme(t *testing.T) {
 	out := endpointsupport.BuildBearerChallenge(endpointsupport.BearerSchemeDPoP,
 		endpointsupport.ChallengeParam{Name: endpointsupport.ChallengeError, Value: "use_dpop_nonce"},
 	)
-	want := `DPoP error="use_dpop_nonce"`
+	want := `DPoP error="use_dpop_nonce", algs="ES256 EdDSA PS256"`
 	if out != want {
 		t.Fatalf("BuildBearerChallenge:\n got=%q\nwant=%q", out, want)
 	}

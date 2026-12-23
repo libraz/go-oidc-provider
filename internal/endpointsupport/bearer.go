@@ -344,7 +344,8 @@ func AcceptBearer(r *http.Request, deps BearerDeps) (*BearerAccess, error) {
 // for JWTs the revocation lookup last so a malformed or mis-bound token
 // costs no registry round-trip.
 //
-// The challenge names the scheme the request used.
+// The challenge names the scheme the request used, and never DPoP when deps has
+// no DPoP verifier.
 func AcceptBearerToken(r *http.Request, raw string, deps BearerDeps) (*BearerAccess, error) {
 	if err := refuseRepeatedAuthorization(r); err != nil {
 		return nil, err
@@ -356,12 +357,24 @@ func AcceptBearerToken(r *http.Request, raw string, deps BearerDeps) (*BearerAcc
 	access, err := accept(r, raw, deps)
 	if err != nil {
 		var be *BearerError
-		if errors.As(err, &be) && presentedScheme(r) == BearerSchemeDPoP {
-			be.Scheme = BearerSchemeDPoP
+		if errors.As(err, &be) {
+			be.Scheme = challengeScheme(be.Scheme, r, deps)
 		}
 		return nil, err
 	}
 	return access, nil
+}
+
+// challengeScheme returns the scheme to challenge r with. A challenge names a
+// scheme the server accepts, so DPoP needs a verifier.
+func challengeScheme(rejected string, r *http.Request, deps BearerDeps) string {
+	switch {
+	case deps.DPoP == nil:
+		return BearerSchemeBearer
+	case presentedScheme(r) == BearerSchemeDPoP:
+		return BearerSchemeDPoP
+	}
+	return rejected
 }
 
 // presentedScheme returns the scheme of the request's access token, "" for
