@@ -1,6 +1,7 @@
 package op
 
 import (
+	"encoding/hex"
 	"net/url"
 	"path"
 	"strconv"
@@ -114,6 +115,20 @@ func validateConfiguredRoutePath(name, value string, allowRoot bool) error {
 func isPathSegmentChar(r rune) bool {
 	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' ||
 		strings.ContainsRune("-._~!$&'()*+,;=:@", r)
+}
+
+// escapePath percent-encodes what p, a URL path, may not carry as written. It
+// keeps the escapes p already has.
+func escapePath(p string) string {
+	var b strings.Builder
+	for i := range len(p) {
+		if ch := p[i]; ch == '/' || ch == '%' || isPathSegmentChar(rune(ch)) {
+			b.WriteByte(ch)
+		} else {
+			b.WriteString("%" + strings.ToUpper(hex.EncodeToString([]byte{ch})))
+		}
+	}
+	return b.String()
 }
 
 // validateRoutablePath checks that net/http routes value to one endpoint.

@@ -322,6 +322,7 @@ func (c *config) emitPartialWiringWarnings() {
 		)
 	}
 	c.warnPlainHTTPIssuer()
+	c.warnUnescapedIssuerPath()
 	c.warnEveryAddressTrusted()
 	c.warnUserStoreMismatch()
 	c.infoMissingStoreCapabilities()
@@ -353,6 +354,29 @@ func (c *config) warnPlainHTTPIssuer() {
 			"option", "WithIssuer",
 		)
 	}
+}
+
+// warnUnescapedIssuerPath reports an issuer whose path is no valid URL path as
+// written. It is served unchanged, because clients and issued tokens hold it.
+func (c *config) warnUnescapedIssuerPath() {
+	_, rest, _ := strings.Cut(c.issuer, "://")
+	slash := strings.IndexByte(rest, '/')
+	if slash < 0 {
+		return
+	}
+	issuerPath := rest[slash:]
+	escaped := escapePath(issuerPath)
+	if escaped == issuerPath {
+		return
+	}
+	c.startupLog().Warn(
+		"the issuer path has characters that a URL has to percent-encode, so the "+
+			"issuer and the endpoint URLs published under it are not valid URIs and "+
+			"a strict client may refuse them; the OP publishes them unchanged. The "+
+			"valid spelling is a different issuer to every client and token",
+		"option", "WithIssuer",
+		"valid_spelling", strings.TrimSuffix(c.issuer, issuerPath)+escaped,
+	)
 }
 
 // warnEveryAddressTrusted reports a [WithTrustedProxies] prefix that
