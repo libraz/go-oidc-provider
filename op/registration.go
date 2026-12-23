@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
@@ -417,8 +417,8 @@ type InitialAccessTokenSpec struct {
 
 	// AllowedScopes constrains the scope values a client registered
 	// via this IAT may request. Empty means the OP applies its global
-	// scope policy without an extra IAT-level filter. A scope that is
-	// not valid UTF-8 or has a NUL byte is rejected.
+	// scope policy without an extra IAT-level filter. An entry that is
+	// not a scope-token of RFC 6749 §3.3 is rejected.
 	AllowedScopes []string
 
 	// Tag is an opaque operator-supplied identifier surfaced in audit
@@ -604,10 +604,10 @@ func defaultRegistrationResponseTypes() []string {
 // Returns [ErrDynamicRegistrationDisabled] when [WithDynamicRegistration]
 // was not configured. Every other failure is an [*Error] callers can
 // branch on with [errors.As], and the code separates the two kinds: a
-// rejected argument (a negative TTL or MaxUses, a Tag or an AllowedScopes
-// entry no shipped store can hold) carries configuration_error, while a
-// failure of the underlying store or of credential generation carries
-// server_error. The split matters because
+// rejected argument (a negative TTL or MaxUses, a Tag no shipped store
+// can hold, an AllowedScopes entry that is no scope-token) carries
+// configuration_error, while a failure of the underlying store or of
+// credential generation carries server_error. The split matters because
 // only the first is worth retrying with different input.
 func (p *Provider) IssueInitialAccessToken(ctx context.Context, spec InitialAccessTokenSpec) (*InitialAccessTokenIssued, error) {
 	if p.cfg.dcr == nil {
@@ -624,9 +624,9 @@ func (p *Provider) IssueInitialAccessToken(ctx context.Context, spec InitialAcce
 			" characters of valid UTF-8 without a NUL byte", nil)
 	}
 	for i, scope := range spec.AllowedScopes {
-		if !identifier.Fits(scope, math.MaxInt) {
+		if !oidcscope.IsToken(scope) {
 			return nil, newConfigurationError("IssueInitialAccessToken: AllowedScopes["+strconv.Itoa(i)+
-				"] must be valid UTF-8 without a NUL byte", nil)
+				"] must be "+oidcscope.TokenRule, nil)
 		}
 	}
 	ttl := spec.TTL

@@ -547,7 +547,7 @@ func TestProvider_IssueInitialAccessToken_BoundsTheTag(t *testing.T) {
 		}
 		assertConfigurationError(t, err, "IssueInitialAccessToken", "Tag must be")
 	}
-	for _, scope := range []string{"a\x00b", "a\xffb"} {
+	for _, scope := range []string{"", "a\x00b", "a\xffb", "a b", `a"b`, `a\b`, "日本"} {
 		_, err := provider.IssueInitialAccessToken(t.Context(), op.InitialAccessTokenSpec{AllowedScopes: []string{"openid", scope}})
 		assertConfigurationError(t, err, "IssueInitialAccessToken", "AllowedScopes[1] must be")
 	}

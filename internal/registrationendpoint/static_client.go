@@ -2,10 +2,12 @@ package registrationendpoint
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -136,6 +138,11 @@ func (e *StaticClientValidationError) Error() string {
 // [*StaticClientValidationError] whose Code is the RFC 7591 §3.2.2
 // token the DCR handler uses for the same failure shape.
 func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) error {
+	for _, s := range c.Scopes {
+		if !oidcscope.IsToken(s) {
+			return staticClientError(errInvalidClientMetadata("scope " + strconv.Quote(s) + " must be " + oidcscope.TokenRule))
+		}
+	}
 	metadata := staticClientToMetadata(c)
 	allowedResponseTypes := opts.AllowedResponseTypes
 	if !grantTypesUseRedirect(metadata.GrantTypes) {

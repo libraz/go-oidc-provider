@@ -67,9 +67,8 @@ type Registry struct {
 // space-delimited %x21 / %x23-5B / %x5D-7E sequences) so an entry
 // like " openid " could never match a real request; surfacing the bug
 // at construction time is preferable to a silent never-matches at
-// admission. The op layer SHOULD validate the same condition before
-// reaching this constructor; the panic is a structural backstop for
-// programmer errors.
+// admission. op.WithScope refuses such a name before it reaches this
+// constructor; the panic is a structural backstop for programmer errors.
 func New(entries []Entry) *Registry {
 	r := &Registry{byName: make(map[string]Entry, len(entries))}
 	for _, e := range entries {
@@ -77,7 +76,7 @@ func New(entries []Entry) *Registry {
 			continue
 		}
 		if strings.TrimSpace(e.Name) != e.Name {
-			//nolint:forbidigo // construction-time programmer error; op/options_validate.go validates upstream and the panic is a structural backstop.
+			//nolint:forbidigo // construction-time programmer error; op.WithScope validates upstream and the panic is a structural backstop.
 			panic(fmt.Errorf("scoperegistry: scope name %q has surrounding whitespace", e.Name))
 		}
 		stored := Entry{

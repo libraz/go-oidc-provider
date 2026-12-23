@@ -81,7 +81,8 @@ const (
 type Scope struct {
 	// Name is the wire identifier (the value RPs send in the scope
 	// parameter). It MUST be non-empty and MUST be unique within the
-	// configured set; duplicates fail [New] at construction.
+	// configured set; duplicates fail [New] at construction, and so does
+	// a name that is not a scope-token of RFC 6749 §3.3.
 	Name string
 
 	// Title is the short, user-facing label for the scope. It is the

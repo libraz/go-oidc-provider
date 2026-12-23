@@ -132,6 +132,22 @@ func Parse(s string) []string {
 	return out
 }
 
+// TokenRule names the characters [IsToken] admits, for error texts.
+const TokenRule = "a scope-token of RFC 6749 section 3.3: printable ASCII without space, double quote and backslash"
+
+// IsToken reports whether name is a scope-token of RFC 6749 §3.3, one or
+// more of %x21 / %x23-5B / %x5D-7E. No request can name any other scope.
+func IsToken(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return r <= ' ' || r > '~' || r == '"' || r == '\\'
+	})
+}
+
+// AllTokens reports whether every entry of scopes satisfies [IsToken].
+func AllTokens(scopes []string) bool {
+	return !slices.ContainsFunc(scopes, func(s string) bool { return !IsToken(s) })
+}
+
 // Join renders scopes as the RFC 6749 §3.3 space-delimited wire form.
 func Join(scopes []string) string {
 	return strings.Join(scopes, " ")

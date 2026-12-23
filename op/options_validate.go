@@ -701,7 +701,7 @@ func (c *config) validateScopes() error {
 			return newConfigurationError("WithScope: duplicate scope "+s.Name, nil)
 		}
 		if isStandardScope(s.Name) && !s.Public {
-			return newConfigurationError("standard OIDC scope "+s.Name+" cannot be registered with Public: false", nil)
+			return newConfigurationError("WithScope: standard OIDC scope "+s.Name+" cannot be registered with Public: false", nil)
 		}
 		c.scopeIndex[s.Name] = s
 	}

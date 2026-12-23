@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -157,7 +158,9 @@ func WithAuthnLockoutStore(s store.AuthnLockoutStore) Option {
 
 // WithScope registers metadata for a single OAuth scope. Calling the
 // option multiple times accumulates entries; duplicate Name values
-// across calls are rejected at [New] construction time.
+// across calls are rejected at [New] construction time. A Name that is not
+// a scope-token of RFC 6749 §3.3 (printable ASCII without space, double
+// quote and backslash) is rejected: no request may carry it.
 // Standard OIDC scopes (openid, profile, email, address, phone,
 // offline_access) are recognised automatically with built-in defaults
 // (Public: true, no UI text). Registering a standard scope through
@@ -173,6 +176,9 @@ func WithScope(s Scope) Option {
 	return optionFunc(func(c *config) error {
 		if s.Name == "" {
 			return newConfigurationError("WithScope: Name must not be empty", nil)
+		}
+		if !oidcscope.IsToken(s.Name) {
+			return newConfigurationError("WithScope: Name "+strconv.Quote(s.Name)+" must be "+oidcscope.TokenRule, nil)
 		}
 		c.scopes = append(c.scopes, s)
 		return nil

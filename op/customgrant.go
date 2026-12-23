@@ -322,7 +322,8 @@ type CustomGrantResponse struct {
 	// Scope is the issued scope set; the wire response folds it
 	// into a space-separated string. The slice is intersected with
 	// the client's allowed scopes by the OP; entries outside that
-	// set yield invalid_scope.
+	// set yield invalid_scope, and an entry that is not a scope-token of
+	// RFC 6749 §3.3 yields server_error.
 	Scope []string
 
 	// Audience is the issued audience set, written into the

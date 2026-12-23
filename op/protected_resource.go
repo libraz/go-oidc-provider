@@ -3,6 +3,7 @@ package op
 import (
 	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/protectedresource"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 )
@@ -22,7 +23,8 @@ type ProtectedResource struct {
 	// determines the well-known path the document is served at.
 	Resource string
 
-	// ScopesSupported lists the OAuth scopes the resource recognises.
+	// ScopesSupported lists the OAuth scopes the resource recognises. An
+	// entry that is not a scope-token of RFC 6749 §3.3 fails [New].
 	ScopesSupported []string
 
 	// BearerMethodsSupported lists the RFC 6750 methods the resource
@@ -99,6 +101,12 @@ func WithProtectedResources(resources ...ProtectedResource) Option {
 			if _, err := protectedresource.MetadataPath(r.Resource); err != nil {
 				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: resource "+strconv.Quote(r.Resource)+
 					" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
+			}
+			for j, scope := range r.ScopesSupported {
+				if !oidcscope.IsToken(scope) {
+					return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"].ScopesSupported["+strconv.Itoa(j)+
+						"]: "+strconv.Quote(scope)+" must be "+oidcscope.TokenRule, nil)
+				}
 			}
 		}
 		c.protectedResources = append(c.protectedResources, resources...)
