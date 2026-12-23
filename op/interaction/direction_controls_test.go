@@ -146,3 +146,21 @@ func TestJSONDriver_KeepsDirectionControls(t *testing.T) {
 		t.Errorf("payee = %+q, want %+q", got.Data.Details, spoofedPayee)
 	}
 }
+
+// TestDisplayText pins the replaced set, the marks that stay, and that HTML is
+// left to the caller.
+func TestDisplayText(t *testing.T) {
+	t.Parallel()
+
+	for in, want := range map[string]string{
+		"\u202Aa\u202Bb\u202Cc\u202Dd\u202E": "\uFFFDa\uFFFDb\uFFFDc\uFFFDd\uFFFD",
+		"\u2066a\u2067b\u2068c\u2069":        "\uFFFDa\uFFFDb\uFFFDc\uFFFD",
+		"\u200Eא\u200F\u061C":                "\u200Eא\u200F\u061C",
+		"<b>&":                               "<b>&",
+		"":                                   "",
+	} {
+		if got := interaction.DisplayText(in); got != want {
+			t.Errorf("DisplayText(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+}

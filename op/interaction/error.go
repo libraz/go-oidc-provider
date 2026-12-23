@@ -49,6 +49,12 @@ import (
 // authorization request into reflected XSS on the OP's own origin,
 // which is where the session cookie lives. A driver that has no use for
 // the value should drop it rather than echo it.
+//
+// # Direction controls
+//
+// Description and State may quote request text that holds Unicode direction
+// controls, which reorder what the user reads. The OP leaves them in; show
+// both through [DisplayText].
 type ErrorPrompt struct {
 	Code        string `json:"error"`
 	Description string `json:"error_description,omitempty"`

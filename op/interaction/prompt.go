@@ -37,7 +37,8 @@ type PasswordPromptData struct {
 	// anybody can write that claim, and echoing login_hint would confirm
 	// which username belongs to the sub.
 	//
-	// It may hold Unicode direction controls; see [ClientView].
+	// It may hold Unicode direction controls; show it through
+	// [DisplayText].
 	UsernameHint string `json:"username_hint"`
 
 	// IDTokenHintSub is the sub the request asks for, through a verified
@@ -202,8 +203,8 @@ func (CaptchaPromptData) isPromptData() {}
 //
 // In prompt data these strings are as the client supplied them and may hold
 // Unicode direction controls (U+202A-U+202E, U+2066-U+2069), which reorder
-// the displayed text. A custom Driver or SPA MUST NOT show them raw.
-// [ConsentTemplateData] carries U+FFFD in their place.
+// the displayed text. A custom Driver MUST show them through [DisplayText],
+// and a SPA MUST apply the same replacement. [ConsentTemplateData] carries U+FFFD in their place.
 type ClientView struct {
 	// ClientID is the registered client_id (RFC 7591 §2).
 	ClientID string `json:"client_id"`
@@ -300,8 +301,9 @@ type ConsentScopePromptData struct {
 	// render it as text. JSON.parse in a browser rounds an integer above
 	// 2^53, so a type should carry such a value as a string. Names and
 	// values may hold Unicode direction controls, as described at
-	// [ClientView]; show those as visible escapes, which JSON.stringify and
-	// html/template do not do.
+	// [ClientView]; show those as visible escapes or apply [DisplayText] to
+	// each name and string, which JSON.stringify and html/template do not
+	// do.
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
