@@ -50,9 +50,8 @@ func (c *config) validateFirstPartyClients() error {
 // at op.New so embedders see it during boot.
 //
 // Scope catalogue checks are intentionally skipped — the embedder
-// authoritatively names the scopes their static clients carry, and
-// the runtime intersection at /authorize already rejects unregistered
-// values.
+// authoritatively names the scopes their static clients carry, and a
+// scope outside the catalogue has no AllowedClients rule to check.
 //
 // The seam between this method and the registration-endpoint package
 // flows through a thin shim function so internal/* never imports op/

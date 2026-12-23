@@ -110,8 +110,10 @@ type PublicClient struct {
 	RedirectURIs []string
 
 	// Scopes lists the scopes the client is registered to request.
-	// The library intersects this list with the request and the
-	// scope catalogue at runtime.
+	// A request may name only scopes of this list. A listed scope that
+	// [WithScope] does not register is granted too, without an
+	// AllowedClients rule. Each entry must be a scope-token of RFC 6749
+	// §3.3.
 	Scopes []string
 
 	// Resources lists the RFC 8707 resource indicators the client is

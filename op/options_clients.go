@@ -6,6 +6,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -17,7 +18,8 @@ import (
 // the option site with the seed's index in the description so the
 // caller can locate the offending entry. An ID that is empty, has
 // leading or trailing whitespace, is longer than 255 characters, or has a NUL
-// byte or invalid UTF-8 is refused there too.
+// byte or invalid UTF-8 is refused there too, as is a scope that is not a
+// scope-token of RFC 6749 §3.3.
 // Repeated calls append to the configured set so embedders MAY layer
 // builders (a base set plus a deployment-specific overlay); duplicate IDs in
 // the aggregate set are rejected by [New]. The configured Store MUST expose
@@ -150,6 +152,12 @@ func projectStaticClientSeed(i int, seed ClientSeed) (store.Client, error) {
 	if !identifier.Storable(rec.ID) {
 		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
 			strconv.Quote(rec.ID)+" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
+	}
+	for j, scope := range rec.Scopes {
+		if !oidcscope.IsToken(scope) {
+			return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"].Scopes["+strconv.Itoa(j)+"]: "+
+				strconv.Quote(scope)+" must be "+oidcscope.TokenRule, nil)
+		}
 	}
 	if identifier.HasOuterSpace(rec.ID) {
 		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+

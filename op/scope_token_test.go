@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
 // TestNew_RefusesScopeThatIsNoToken pins that an option naming a scope no
@@ -17,7 +18,7 @@ func TestNew_RefusesScopeThatIsNoToken(t *testing.T) {
 		"WithScope": func(name string) op.Option {
 			return op.WithScope(op.Scope{Name: name, Public: true})
 		},
-		"WithStaticClients[0]": func(name string) op.Option {
+		"WithStaticClients[0].Scopes[1]": func(name string) op.Option {
 			return op.WithStaticClients(op.PublicClient{
 				ID: "app", RedirectURIs: []string{"https://rp.example.com/cb"}, Scopes: []string{"openid", name},
 			})
@@ -43,6 +44,10 @@ func TestNew_RefusesScopeThatIsNoToken(t *testing.T) {
 			}
 		})
 	}
-	_, err := op.New(append(validBaseOptsWithInmem(t), op.WithScope(op.Scope{Name: "openid"}))...)
+	_, err := op.SyncStaticClients(t.Context(), inmem.New(), op.PublicClient{
+		ID: "app", RedirectURIs: []string{"https://rp.example.com/cb"}, Scopes: []string{"a b"},
+	})
+	assertConfigurationError(t, err, "WithStaticClients[0].Scopes[0]", `"a b"`)
+	_, err = op.New(append(validBaseOptsWithInmem(t), op.WithScope(op.Scope{Name: "openid"}))...)
 	assertConfigurationError(t, err, "WithScope: ", "openid")
 }
