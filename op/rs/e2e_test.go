@@ -26,6 +26,10 @@ import (
 const (
 	opaqueAudience = "https://rs.example.com/opaque"
 
+	// encodedAudience holds an encoded slash, which must not turn into a
+	// path separator anywhere.
+	encodedAudience = "https://rs.example.com/a%2Fb"
+
 	appClientID = "rs-e2e-app"
 	//nolint:gosec // test fixture secret, not a credential.
 	appSecret = "rs-e2e-app-secret"
@@ -85,14 +89,17 @@ func startOP(t *testing.T) *opServer {
 		op.WithFeature(feature.MTLS),
 		op.WithFeature(feature.Introspect),
 		op.WithAccessTokenFormatPerAudience(map[string]store.AccessTokenFormat{opaqueAudience: op.AccessTokenFormatOpaque}),
-		op.WithProtectedResources(op.ProtectedResource{Resource: opaqueAudience, IntrospectionClients: []string{introspectorID}}),
+		op.WithProtectedResources(
+			op.ProtectedResource{Resource: opaqueAudience, IntrospectionClients: []string{introspectorID}},
+			op.ProtectedResource{Resource: encodedAudience},
+		),
 	)
 	if err != nil {
 		t.Fatalf("op.New: %v", err)
 	}
 	provider.Store(p)
 
-	registerClient(t, st, appClientID, appSecret, []string{testAudience, opaqueAudience})
+	registerClient(t, st, appClientID, appSecret, []string{testAudience, opaqueAudience, encodedAudience})
 	registerClient(t, st, introspectorID, introspectorSecret, nil)
 	return &opServer{issuer: srv.URL, srv: srv, clock: clock}
 }
@@ -224,6 +231,40 @@ func TestEndToEnd_RS_JWT(t *testing.T) {
 	// The same token is not accepted by a resource it was not issued for.
 	_, err := o.verifier(t, "https://rs.example.com/elsewhere").Verify(newRequest(t, "Bearer", raw))
 	wantError(t, err, http.StatusUnauthorized, "invalid_token")
+}
+
+// TestEndToEnd_RS_EncodedResource: the metadata URL, the "resource" it
+// publishes and the "aud" of a token issued for it spell the resource the
+// same way.
+func TestEndToEnd_RS_EncodedResource(t *testing.T) {
+	t.Parallel()
+
+	o := startOP(t)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		o.issuer+"/.well-known/oauth-protected-resource/a%2Fb", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := o.srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("metadata request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("metadata status = %d, want 200", resp.StatusCode)
+	}
+	var doc struct {
+		Resource string `json:"resource"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("decode metadata: %v", err)
+	}
+	if doc.Resource != encodedAudience {
+		t.Errorf("resource = %q, want %q", doc.Resource, encodedAudience)
+	}
+
+	raw, _ := o.issue(t, encodedAudience, nil, nil)
+	mustVerify(t, o.verifier(t, doc.Resource), newRequest(t, "Bearer", raw))
 }
 
 // TestEndToEnd_RS_DPoP: a DPoP-bound JWT verifies with a proof from the
