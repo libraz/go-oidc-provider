@@ -178,24 +178,31 @@ func authContextDecidedRecord(t *testing.T, f Factory) {
 				return err
 			},
 		} {
-			if err := a.save(id); err != nil {
-				t.Fatalf("Save %s: %v", id, err)
-			}
-			if err := decide(id); err != nil {
-				t.Fatalf("decide %s: %v", id, err)
-			}
-			if err := a.approve(id, []string{"pwd"}); !errors.Is(err, store.ErrConflict) {
-				t.Errorf("%s on %s: want ErrConflict, got %v", a.name, id, err)
-			}
-			got, err := a.find(id)
-			if err != nil {
-				t.Fatalf("find %s: %v", id, err)
-			}
-			if got.acr != "" || len(got.amr) != 0 {
-				t.Errorf("a refused approval wrote its context onto %s: %+v", id, got)
-			}
+			assertDecidedRefusesApproval(t, a, id, decide)
 		}
 	})
+}
+
+// assertDecidedRefusesApproval saves id, decides it and checks that a later
+// approval conflicts and leaves no context on the record.
+func assertDecidedRefusesApproval(t *testing.T, a approval, id string, decide func(string) error) {
+	t.Helper()
+	if err := a.save(id); err != nil {
+		t.Fatalf("Save %s: %v", id, err)
+	}
+	if err := decide(id); err != nil {
+		t.Fatalf("decide %s: %v", id, err)
+	}
+	if err := a.approve(id, []string{"pwd"}); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("%s on %s: want ErrConflict, got %v", a.name, id, err)
+	}
+	got, err := a.find(id)
+	if err != nil {
+		t.Fatalf("find %s: %v", id, err)
+	}
+	if got.acr != "" || len(got.amr) != 0 {
+		t.Errorf("a refused approval wrote its context onto %s: %+v", id, got)
+	}
 }
 
 func authContextMissingRecord(t *testing.T, f Factory) {

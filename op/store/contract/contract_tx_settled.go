@@ -48,22 +48,26 @@ func txEveryMethodAfterCommit(t *testing.T, f Factory) {
 			continue
 		}
 		handle = handle.Elem()
-		surfaces := []reflect.Type{accessor.Type.Out(0)}
+		assertSurfaceSettled(t, accessor.Name, handle, accessor.Type.Out(0), b.Now())
 		for _, extension := range txHandleExtensions {
 			if handle.Type().Implements(extension) {
-				surfaces = append(surfaces, extension)
+				assertSurfaceSettled(t, accessor.Name, handle, extension, b.Now())
 			}
 		}
-		for _, surface := range surfaces {
-			for m := range surface.NumMethod() {
-				name := surface.Method(m).Name
-				for _, key := range []string{"", "tx-settled-key"} {
-					err := callSettled(ctx, handle.MethodByName(name), key, b.Now())
-					if !errors.Is(err, store.ErrTxRequired) {
-						t.Errorf("%s().%s with key %q through a committed Tx: want an error satisfying store.ErrTxRequired, got %v",
-							accessor.Name, name, key, err)
-					}
-				}
+	}
+}
+
+// assertSurfaceSettled calls every method of surface on handle, which
+// accessor returned from a committed transaction.
+func assertSurfaceSettled(t *testing.T, accessor string, handle reflect.Value, surface reflect.Type, now time.Time) {
+	t.Helper()
+	for m := range surface.NumMethod() {
+		name := surface.Method(m).Name
+		for _, key := range []string{"", "tx-settled-key"} {
+			err := callSettled(context.Background(), handle.MethodByName(name), key, now)
+			if !errors.Is(err, store.ErrTxRequired) {
+				t.Errorf("%s().%s with key %q through a committed Tx: want an error satisfying store.ErrTxRequired, got %v",
+					accessor, name, key, err)
 			}
 		}
 	}
