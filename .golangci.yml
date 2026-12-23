@@ -77,6 +77,11 @@ linters:
           msg: "math/rand is forbidden; use crypto/rand via internal/keys"
         - pattern: ^panic$
           msg: "panic is forbidden in library code; return an error"
+        # The builder encodes with its own copy of encoding/json, which
+        # writes a json.Number as a string.
+        - pattern: ^jwt\.Signed$
+          pkg: ^github\.com/go-jose/go-jose/v4/jwt$
+          msg: "sign claims with jose.SerializeClaims"
     depguard:
       rules:
         main:
@@ -259,6 +264,11 @@ linters:
           - depguard
           - gochecknoglobals
           - gosec
+      # Examples act as relying parties, which cannot import internal/jose.
+      - path: examples/
+        linters:
+          - forbidigo
+        text: jose\.SerializeClaims
       # The example verification harnesses (apiverify / browserverify) are
       # modules made entirely of _test.go files. Each test compiles one
       # example and runs it as a subprocess, and the examples bind fixed
