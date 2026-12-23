@@ -97,15 +97,22 @@ func TestTemplateOverlay_ConsentDataShowsDirectionControls(t *testing.T) {
 	}
 }
 
-// TestHTMLDriver_RequestTextShowsDirectionControls covers the two other lines
-// that repeat a request parameter; the data attribute keeps the true value.
-func TestHTMLDriver_RequestTextShowsDirectionControls(t *testing.T) {
+func TestHTMLDriver_LoginHintShowsDirectionControls(t *testing.T) {
 	t.Parallel()
 
-	assertNoDirectionControls(t, renderToString(t, interaction.Prompt{
+	page := renderToString(t, interaction.Prompt{
 		Type: "auth.password", StateRef: "ref",
 		Data: interaction.PasswordPromptData{UsernameHint: "a\u202Eb"},
-	}))
+	})
+	if !strings.Contains(page, "<p>Hint: a\uFFFDb</p>") {
+		t.Errorf("page does not show the hint: %+q", page)
+	}
+}
+
+// TestHTMLDriver_ErrorPageShowsDirectionControls pins the visible text; the
+// data attribute a script reads keeps the true value.
+func TestHTMLDriver_ErrorPageShowsDirectionControls(t *testing.T) {
+	t.Parallel()
 
 	rec := httptest.NewRecorder()
 	if err := (interaction.HTMLDriver{}).RenderError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/auth", nil),
