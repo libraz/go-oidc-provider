@@ -30,22 +30,11 @@ var ErrJWKSURIUnsupported = errors.New("clientauth: JWKsURI is not configured on
 // [store.ErrNotFound], which the verifier surfaces as a server-side fault.
 var errClientLookup = errors.New("clientauth: client lookup")
 
-// URLFetcher fetches a parsed JWK Set from a remote URL. The
-// production wiring backs this with internal/jar.Fetcher,
-// which adds caching, singleflight, an SSRF deny-list, and a body cap.
-// The interface stays narrow so internal/clientauth does not have
-// to import internal/jar (and so embedders can stub it in tests).
+// URLFetcher hands out the view that loads one client's jwks_uri. It has no
+// fetch of its own, so a load cannot be made without naming the client whose
+// budget it draws on. The production wiring backs it with internal/jar.Fetcher.
 type URLFetcher interface {
-	Fetch(ctx context.Context, url string) (*josev4.JSONWebKeySet, error)
-}
-
-// freshURLFetcher is the optional extension a [URLFetcher] implements to
-// support a cache-bypassing refetch. The production
-// internal/jar.Fetcher satisfies it;
-// a fetcher that only implements [URLFetcher] simply loses key-rotation
-// recovery (the resolver falls back to the cached keyset).
-type freshURLFetcher interface {
-	FetchFresh(ctx context.Context, url string) (*josev4.JSONWebKeySet, error)
+	ForClient(client *store.Client) *rpjwks.Fetcher
 }
 
 // StoreJWKSResolver is a [JWKSResolver] backed by an
@@ -117,7 +106,7 @@ func (r *StoreJWKSResolver) JWKS(ctx context.Context, clientID string) (*josev4.
 		if r.urlFetcher == nil {
 			return nil, ErrJWKSURIUnsupported
 		}
-		keys, err := r.urlFetcher.Fetch(ctx, client.JWKsURI)
+		keys, err := r.urlFetcher.ForClient(client).Fetch(ctx, client.JWKsURI)
 		if err != nil {
 			return nil, fmt.Errorf("clientauth: fetch JWKs: %w", err)
 		}
@@ -143,9 +132,9 @@ func (r *StoreJWKSResolver) JWKS(ctx context.Context, clientID string) (*josev4.
 //
 // Inline-JWKs clients cannot rotate out-of-band, so RefreshJWKS returns
 // their inline keyset unchanged (equivalent to [StoreJWKSResolver.JWKS]).
-// A jwks_uri client whose fetcher does not implement [freshURLFetcher]
-// yields [ErrJWKSURIUnsupported]; the verifier treats that as "no fresh
-// keys available" and leaves the original miss in place.
+// A jwks_uri client on a resolver without a [URLFetcher] yields
+// [ErrJWKSURIUnsupported]; the verifier treats that as "no fresh keys
+// available" and leaves the original miss in place.
 func (r *StoreJWKSResolver) RefreshJWKS(ctx context.Context, clientID string) (*josev4.JSONWebKeySet, error) {
 	client, err := r.lookupClient(ctx, clientID)
 	if err != nil {
@@ -157,11 +146,10 @@ func (r *StoreJWKSResolver) RefreshJWKS(ctx context.Context, clientID string) (*
 	if len(client.JWKs) != 0 {
 		return r.JWKS(ctx, clientID)
 	}
-	fresh, ok := r.urlFetcher.(freshURLFetcher)
-	if !ok {
+	if r.urlFetcher == nil {
 		return nil, ErrJWKSURIUnsupported
 	}
-	keys, err := fresh.FetchFresh(ctx, client.JWKsURI)
+	keys, err := r.urlFetcher.ForClient(client).FetchFresh(ctx, client.JWKsURI)
 	if err != nil {
 		return nil, fmt.Errorf("clientauth: refetch JWKs: %w", err)
 	}

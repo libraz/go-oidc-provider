@@ -7,12 +7,17 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
@@ -92,7 +97,7 @@ func TestStoreJWKSResolver_JWKsURIRejected(t *testing.T) {
 
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
@@ -104,34 +109,46 @@ func TestStoreJWKSResolver_JWKsURIRejected(t *testing.T) {
 	}
 }
 
-// fakeURLFetcher returns a canned response (or canned error) regardless
-// of the URL. The test exercises the resolver's URLFetcher seam without
-// depending on any HTTP machinery.
-type fakeURLFetcher struct {
-	keys *josev4.JSONWebKeySet
-	err  error
+// jwksTransport answers request i with step i, and every later request with
+// the last step: an error fails the round trip, a string is served as JSON.
+type jwksTransport struct {
+	steps []any
+	hits  atomic.Int32
 }
 
-func (f fakeURLFetcher) Fetch(_ context.Context, _ string) (*josev4.JSONWebKeySet, error) {
-	return f.keys, f.err
+func (tr *jwksTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	step := tr.steps[min(int(tr.hits.Add(1)), len(tr.steps))-1]
+	if err, ok := step.(error); ok {
+		return nil, err
+	}
+	body, _ := step.(string)
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}, nil
+}
+
+// urlFetcher is the production fetcher over a [jwksTransport].
+func urlFetcher(steps ...any) (*rpjwks.Fetcher, *jwksTransport) {
+	tr := &jwksTransport{steps: steps}
+	return rpjwks.New(rpjwks.Config{BaseTransport: tr, AllowPrivateNetwork: true}), tr
 }
 
 func TestStoreJWKSResolver_JWKsURIFetched(t *testing.T) {
 	t.Parallel()
 
-	var keys josev4.JSONWebKeySet
-	if err := json.Unmarshal([]byte(sampleJWK), &keys); err != nil {
-		t.Fatalf("seed JWKs: %v", err)
-	}
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
-	r.SetURLFetcher(fakeURLFetcher{keys: &keys})
+	fetcher, _ := urlFetcher(sampleJWK)
+	r.SetURLFetcher(fetcher)
 	got, err := r.JWKS(context.Background(), "url-only")
 	if err != nil {
 		t.Fatalf("JWKS: %v", err)
@@ -146,14 +163,15 @@ func TestStoreJWKSResolver_JWKsURIFetchError(t *testing.T) {
 
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
 	wantErr := errors.New("upstream timeout")
-	r.SetURLFetcher(fakeURLFetcher{err: wantErr})
+	fetcher, _ := urlFetcher(wantErr)
+	r.SetURLFetcher(fetcher)
 	_, err = r.JWKS(context.Background(), "url-only")
 	if !errors.Is(err, wantErr) {
 		t.Errorf("err=%v, want wrapped %v", err, wantErr)
@@ -165,13 +183,14 @@ func TestStoreJWKSResolver_JWKsURIEmptyKeys(t *testing.T) {
 
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
-	r.SetURLFetcher(fakeURLFetcher{keys: &josev4.JSONWebKeySet{}})
+	fetcher, _ := urlFetcher(`{"keys":[]}`)
+	r.SetURLFetcher(fetcher)
 	_, err = r.JWKS(context.Background(), "url-only")
 	if !errors.Is(err, clientauth.ErrJWKSNotConfigured) {
 		t.Errorf("err=%v, want ErrJWKSNotConfigured", err)
@@ -203,55 +222,32 @@ func TestStoreJWKSResolver_NilStoreRejected(t *testing.T) {
 	}
 }
 
-// fakeFreshURLFetcher implements both the plain fetch and the
-// cache-bypassing FetchFresh so the resolver's RefreshJWKS seam can be
-// exercised. Each method returns its own keyset so a test can tell which
-// path ran.
-type fakeFreshURLFetcher struct {
-	cached *josev4.JSONWebKeySet
-	fresh  *josev4.JSONWebKeySet
-	freshN *int
-}
-
-func (f fakeFreshURLFetcher) Fetch(_ context.Context, _ string) (*josev4.JSONWebKeySet, error) {
-	return f.cached, nil
-}
-
-func (f fakeFreshURLFetcher) FetchFresh(_ context.Context, _ string) (*josev4.JSONWebKeySet, error) {
-	*f.freshN++
-	return f.fresh, nil
-}
-
 func TestStoreJWKSResolver_RefreshJWKSRefetchesURI(t *testing.T) {
 	t.Parallel()
 
-	var cached, fresh josev4.JSONWebKeySet
-	if err := json.Unmarshal([]byte(sampleJWK), &cached); err != nil {
-		t.Fatalf("seed cached: %v", err)
-	}
-	if err := json.Unmarshal([]byte(`{"keys":[{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","use":"sig","kid":"k2","alg":"ES256"}]}`), &fresh); err != nil {
-		t.Fatalf("seed fresh: %v", err)
-	}
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
-	freshN := 0
-	r.SetURLFetcher(fakeFreshURLFetcher{cached: &cached, fresh: &fresh, freshN: &freshN})
+	fetcher, tr := urlFetcher(sampleJWK, strings.ReplaceAll(sampleJWK, `"k1"`, `"k2"`))
+	r.SetURLFetcher(fetcher)
 
+	if _, err := r.JWKS(context.Background(), "url-only"); err != nil {
+		t.Fatalf("JWKS: %v", err)
+	}
 	got, err := r.RefreshJWKS(context.Background(), "url-only")
 	if err != nil {
 		t.Fatalf("RefreshJWKS: %v", err)
 	}
 	if len(got.Keys) != 1 || got.Keys[0].KeyID != "k2" {
-		t.Errorf("got Keys=%+v, want the FetchFresh keyset (kid k2)", got.Keys)
+		t.Errorf("got Keys=%+v, want the refetched keyset (kid k2)", got.Keys)
 	}
-	if freshN != 1 {
-		t.Errorf("FetchFresh calls=%d, want 1", freshN)
+	if n := tr.hits.Load(); n != 2 {
+		t.Errorf("fetches=%d, want 2: the refresh was answered from the cache", n)
 	}
 }
 
@@ -275,19 +271,17 @@ func TestStoreJWKSResolver_RefreshJWKSInlineReturnsInline(t *testing.T) {
 	}
 }
 
-func TestStoreJWKSResolver_RefreshJWKSUnsupportedFetcher(t *testing.T) {
+func TestStoreJWKSResolver_RefreshJWKSWithoutFetcher(t *testing.T) {
 	t.Parallel()
 
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{
 		seed: map[string]*store.Client{
-			"url-only": {ID: "url-only", JWKsURI: "https://client.example.com/jwks"},
+			"url-only": {ID: "url-only", JWKsURI: "https://127.0.0.1/jwks"},
 		},
 	})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
-	// fakeURLFetcher implements only Fetch, not FetchFresh.
-	r.SetURLFetcher(fakeURLFetcher{keys: &josev4.JSONWebKeySet{}})
 	_, err = r.RefreshJWKS(context.Background(), "url-only")
 	if !errors.Is(err, clientauth.ErrJWKSURIUnsupported) {
 		t.Errorf("err=%v, want ErrJWKSURIUnsupported", err)

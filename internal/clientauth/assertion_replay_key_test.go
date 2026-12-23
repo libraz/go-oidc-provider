@@ -5,9 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,16 +98,6 @@ func (s failingClientStore) GetClient(context.Context, string) (*store.Client, e
 	return nil, s.err
 }
 
-type overloadedFreshFetcher struct{ cached *josev4.JSONWebKeySet }
-
-func (f overloadedFreshFetcher) Fetch(context.Context, string) (*josev4.JSONWebKeySet, error) {
-	return f.cached, nil
-}
-
-func (f overloadedFreshFetcher) FetchFresh(context.Context, string) (*josev4.JSONWebKeySet, error) {
-	return nil, fmt.Errorf("jar: fetch: %w", &rpjwks.TransientError{Cause: rpjwks.ErrOverloaded})
-}
-
 // Key-resolution failures caused by the OP itself (store outage, URL-load
 // capacity) must reach the wire as server_error, never invalid_client: a
 // capacity refusal as a retryable 503, a store outage as a 500.
@@ -119,22 +107,17 @@ func TestPrivateKeyJWTVerifier_ServerSideKeyFaultIsNotInvalidClient(t *testing.T
 	priv, _ := replayTestKey(t)
 	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	urlClient := map[string]*store.Client{
-		"client-1": {ID: "client-1", JWKsURI: "https://client.example.com/jwks"},
-	}
-	overloaded := fmt.Errorf("jar: fetch: %w", &rpjwks.TransientError{Cause: rpjwks.ErrOverloaded})
-	var staleKeys josev4.JSONWebKeySet
-	if err := json.Unmarshal([]byte(sampleJWK), &staleKeys); err != nil {
-		t.Fatalf("seed JWKs: %v", err)
+		"client-1": {ID: "client-1", JWKsURI: "https://127.0.0.1/jwks"},
 	}
 
 	cases := []struct {
 		name       string
 		clients    store.ClientStore
-		fetcher    clientauth.URLFetcher
+		jwksURI    []any
 		wantStatus int
 	}{
-		{name: "jwks_uri_overloaded", clients: fakeClientStore{seed: urlClient}, fetcher: fakeURLFetcher{err: overloaded}, wantStatus: http.StatusServiceUnavailable},
-		{name: "rotation_refetch_overloaded", clients: fakeClientStore{seed: urlClient}, fetcher: overloadedFreshFetcher{cached: &staleKeys}, wantStatus: http.StatusServiceUnavailable},
+		{name: "jwks_uri_overloaded", clients: fakeClientStore{seed: urlClient}, jwksURI: []any{rpjwks.ErrOverloaded}, wantStatus: http.StatusServiceUnavailable},
+		{name: "rotation_refetch_overloaded", clients: fakeClientStore{seed: urlClient}, jwksURI: []any{sampleJWK, rpjwks.ErrOverloaded}, wantStatus: http.StatusServiceUnavailable},
 		{name: "client_store_outage", clients: failingClientStore{err: errors.New("db: connection refused")}, wantStatus: http.StatusInternalServerError},
 	}
 	for _, tc := range cases {
@@ -144,8 +127,9 @@ func TestPrivateKeyJWTVerifier_ServerSideKeyFaultIsNotInvalidClient(t *testing.T
 			if err != nil {
 				t.Fatalf("NewStoreJWKSResolver: %v", err)
 			}
-			if tc.fetcher != nil {
-				r.SetURLFetcher(tc.fetcher)
+			if tc.jwksURI != nil {
+				fetcher, _ := urlFetcher(tc.jwksURI...)
+				r.SetURLFetcher(fetcher)
 			}
 			v := &clientauth.PrivateKeyJWTVerifier{
 				Resolver: r,
@@ -173,12 +157,13 @@ func TestPrivateKeyJWTVerifier_JWKSFetchFailureStaysInvalidClient(t *testing.T) 
 	priv, _ := replayTestKey(t)
 	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	r, err := clientauth.NewStoreJWKSResolver(fakeClientStore{seed: map[string]*store.Client{
-		"client-1": {ID: "client-1", JWKsURI: "https://client.example.com/jwks"},
+		"client-1": {ID: "client-1", JWKsURI: "https://127.0.0.1/jwks"},
 	}})
 	if err != nil {
 		t.Fatalf("NewStoreJWKSResolver: %v", err)
 	}
-	r.SetURLFetcher(fakeURLFetcher{err: errors.New("upstream returned 404")})
+	fetcher, _ := urlFetcher(errors.New("connection refused"))
+	r.SetURLFetcher(fetcher)
 	v := &clientauth.PrivateKeyJWTVerifier{
 		Resolver: r,
 		JTIStore: &recordingJTIStore{},

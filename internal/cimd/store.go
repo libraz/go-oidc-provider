@@ -24,12 +24,11 @@ import (
 // [store.ErrNotFound].
 var ErrUnavailable = errors.New("cimd: client metadata document resolution unavailable")
 
-// MaxInflight bounds the remote loads unregistered callers can hold at once:
-// half of the process-wide ceiling, so stalled client_id URLs always leave
-// room for registered clients. Every resolver a document's validation fetches
-// through takes the same limit, because gates with one limit share one budget
-// ([remotecache.SharedLoadGate]) and a document holds its slot meanwhile.
-const MaxInflight = remotecache.DefaultMaxInflight / 2
+// MaxInflight is the budget documents share with every URL they name. Every
+// resolver a document's validation fetches through takes the same limit,
+// because gates with one limit share one budget ([remotecache.SharedLoadGate])
+// and a document holds its slot meanwhile.
+const MaxInflight = remotecache.UnregisteredMaxInflight
 
 // Config wires the decorator. Inner and Validate are required.
 type Config struct {
