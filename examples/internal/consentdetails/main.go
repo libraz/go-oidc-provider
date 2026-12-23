@@ -54,6 +54,22 @@ func run() error {
 	}
 	st.PutUserWithPassword(context.Background(), &store.User{Subject: demoSubject}, demoUsername, hash)
 
+	// The static client seeds take no display name, so the store holds this
+	// one. The name carries a direction control the page must not obey.
+	if err := st.RegisterClient(context.Background(), &store.Client{
+		ID:                      clientID,
+		ClientName:              "ACME\u202Eknab",
+		RedirectURIs:            []string{"http://127.0.0.1" + rpAddr + "/me"},
+		GrantTypes:              []string{"authorization_code"},
+		ResponseTypes:           []string{"code"},
+		Scopes:                  []string{"openid", "profile"},
+		TokenEndpointAuthMethod: op.AuthNone.String(),
+		PublicClient:            true,
+		Source:                  store.ClientSourceStatic,
+	}); err != nil {
+		return err
+	}
+
 	provider, err := op.New(
 		op.WithIssuer(issuer),
 		op.WithStore(st),
@@ -65,11 +81,6 @@ func run() error {
 		op.WithAuthorizationDetailTypes(op.AuthorizationDetailType{
 			Type:     "payment_initiation",
 			Validate: func(context.Context, map[string]any, *store.Client) error { return nil },
-		}),
-		op.WithStaticClients(op.PublicClient{
-			ID:           clientID,
-			RedirectURIs: []string{"http://127.0.0.1" + rpAddr + "/me"},
-			Scopes:       []string{"openid", "profile"},
 		}),
 	)
 	if err != nil {

@@ -14,9 +14,9 @@ import (
 
 // Approving the consent page grants every authorization_details element, so
 // the SPA bundle has to show each one (RFC 9396 §3.1). Whether it does, and
-// whether a value that holds markup stays text and one that holds a direction
-// control is shown in its stored order, is decided by the bundle's
-// script in the browser; the JSON prompt alone does not tell.
+// whether a value that holds markup stays text and a value or client name that
+// holds a direction control is shown in its stored order, is decided by the
+// bundle's script in the browser; the JSON prompt alone does not tell.
 func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 	chrome := requireChrome(t)
 	executedBrowserCases.Add(1)
@@ -31,6 +31,8 @@ func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 		reference  = "INV\u202E-2291"
 		shownRef   = `INV\u202E-2291`
 		payee      = "<b id=injected>ACME</b>"
+		// consentdetails registers the name with U+202E in that place.
+		clientLine = "ACME\uFFFDknab is requesting access to:"
 	)
 	authorizeURL := defaultOPIssuer + "/oidc/auth?" + url.Values{
 		"client_id":     {"demo-rp"},
@@ -106,7 +108,7 @@ func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 		t.Fatalf("browser walkthrough: %v", err)
 	}
 
-	for _, want := range []string{"Approving grants all of the following:", shownRef, payee} {
+	for _, want := range []string{clientLine, "Approving grants all of the following:", shownRef, payee} {
 		if !strings.Contains(page.Text, want) {
 			t.Errorf("consent page does not show %q; got:\n%s", want, page.Text)
 		}
