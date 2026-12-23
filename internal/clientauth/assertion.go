@@ -170,12 +170,16 @@ func (v *PrivateKeyJWTVerifier) Verify(ctx context.Context, clientID, assertion 
 	return nil
 }
 
-// parseAdmitted parses the assertion and applies the alg rules that do not
-// need the client's keys: the OP policy and the client's registered pin.
+// parseAdmitted parses the assertion and applies the header rules that do not
+// need the client's keys: typ, the OP's alg policy and the client's
+// registered alg pin.
 func (v *PrivateKeyJWTVerifier) parseAdmitted(ctx context.Context, clientID, assertion string) (*josev4.JSONWebSignature, error) {
 	jws, _, err := jose.ParseSigned(assertion)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssertionMalformed, err)
+	}
+	if typ, present := jws.Signatures[0].Protected.ExtraHeaders[josev4.HeaderType]; present && !assertionTyp(typ) {
+		return nil, fmt.Errorf("%w: typ names another kind of JWT", ErrAssertionMalformed)
 	}
 	if !v.policyAllowsAlg(jws) {
 		return nil, ErrCredentialsInvalid
@@ -184,6 +188,13 @@ func (v *PrivateKeyJWTVerifier) parseAdmitted(ctx context.Context, clientID, ass
 		return nil, err
 	}
 	return jws, nil
+}
+
+// assertionTyp reports whether a "typ" header value may appear on a client
+// assertion. Any other type is refused, so a JWT the client signed for
+// another purpose, such as a request object, does not authenticate it.
+func assertionTyp(typ any) bool {
+	return jose.IsTyp(typ, jose.TypJWT) || jose.IsTyp(typ, jose.TypClientAuthentication)
 }
 
 // acceptedAudiences returns the "aud" values the assertion may match.
