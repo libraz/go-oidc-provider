@@ -1521,12 +1521,6 @@ func TestScenario_CIBA_040_RequestObjectRequiresJtiClaim(t *testing.T) {
 	expectCIBAError(t, body, "invalid_request")
 }
 
-// TestScenario_CIBA_041_RequestObjectRequiresIatClaim is OOS — see catalog out_of_scope_reason.
-func TestScenario_CIBA_041_RequestObjectRequiresIatClaim(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CIBA-041 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CIBA_042_BackchannelRejectsEncryptedRequestObject is OOS — see catalog out_of_scope_reason.
 func TestScenario_CIBA_042_BackchannelRejectsEncryptedRequestObject(t *testing.T) {
 	t.Parallel()
@@ -1861,3 +1855,23 @@ func TestScenario_CIBA_054_PollAuthorizationDetailsRefused(t *testing.T) {
 // a future rename of op.ErrUnknownCIBAUser at build time rather than
 // at the next test run.
 var _ = errors.Is(op.ErrUnknownCIBAUser, op.ErrUnknownCIBAUser)
+
+// TestScenario_CIBA_041_RequestObjectRequiresIatClaim signs a request without
+// iat, then the same request with it.
+//
+// Spec: CIBA Core 1.0 §7.1.1.
+func TestScenario_CIBA_041_RequestObjectRequiresIatClaim(t *testing.T) {
+	t.Parallel()
+	f := newCIBAFAPIFixture(t)
+	claims := f.happyClaims()
+	iat := claims["iat"]
+	delete(claims, "iat")
+	status, body := f.bcAuthorizeFAPIForm(t, url.Values{"request": {f.signES256(t, requestObjectTyp, claims)}})
+	if status != http.StatusBadRequest || body["error"] != "invalid_request" {
+		t.Errorf("without iat: status = %d, body = %v; want 400 invalid_request", status, body)
+	}
+	claims["iat"] = iat
+	if status, body = f.bcAuthorizeFAPIForm(t, url.Values{"request": {f.signES256(t, requestObjectTyp, claims)}}); status != http.StatusOK {
+		t.Errorf("with iat: status = %d, body = %v; want 200", status, body)
+	}
+}

@@ -919,36 +919,6 @@ func TestScenario_CL_37_AuthCodeGrantInheritsClaims(t *testing.T) {
 	}
 }
 
-// TestScenario_CL_40_EssentialACRSingleValueSatisfied is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_40_EssentialACRSingleValueSatisfied(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-40 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CL_41_EssentialACRValuesArraySatisfied is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_41_EssentialACRValuesArraySatisfied(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-41 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CL_42_EssentialACRUnsatisfiedPromptNone is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_42_EssentialACRUnsatisfiedPromptNone(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-42 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CL_43_InvalidACRValuesTypeRejected is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_43_InvalidACRValuesTypeRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-43 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CL_44_VoluntaryACRMissAllowed is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_44_VoluntaryACRMissAllowed(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-44 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CL_45_DefaultACRValuesBackfilled checks that when an
 // /authorize request omits acr_values and the registered client
 // publishes default_acr_values (store.Client.DefaultACRValues), the
@@ -1438,12 +1408,6 @@ func TestScenario_CL_80_ClaimsCarriedInJAR(t *testing.T) {
 	if got := idClaims["email"]; got != "alice@example.com" {
 		t.Errorf("id_token email=%v want alice@example.com (JAR-carried claims must reach projector)", got)
 	}
-}
-
-// TestScenario_CL_81_ClaimsReevaluatedAtPARPickup is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_81_ClaimsReevaluatedAtPARPickup(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-81 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_CL_82_GETAndPOSTParseIdentically checks that an

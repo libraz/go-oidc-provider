@@ -215,10 +215,10 @@ rows:
     severity: P1
     spec: RFC 9126 §2.2
     behaviour: |
-      A signed Request Object with exp longer than MAX_TTL has
-      expires_in clamped to MAX_TTL (e.g. 60).
-    status: out-of-scope
-    out_of_scope_reason: "v1.0's PAR substore writes a fixed deps.TTL and does not read JWT exp; per-request expires_in clamping driven by the request object has no v1.0 implementation."
+      The expires_in of a pushed request is the lifetime of the pushed
+      request (60 seconds), also when the signed Request Object it
+      carries lives longer.
+    status: active
 
   - id: PAR-021
     severity: P0

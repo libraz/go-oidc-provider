@@ -271,8 +271,7 @@ rows:
       When claims.id_token.acr has essential=true and a single value
       that the session satisfies, the OP issues the id_token as
       requested.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.acr at /authorize. The orchestrator only consults the acr_values request parameter (and DefaultACRValues backfill, see CL-45) when building LoginContext.ACRValues; the §5.5 claims.id_token.acr entry is parsed and persisted but never feeds the satisfaction check or the 'requested ACR could not be obtained' login_required redirect this row asserts on. The acr-values type validator ('values must be array') and voluntary-vs-essential gating are likewise absent. Revisit if claims.id_token.acr is wired into the authorize-time ACR satisfaction path."
+    status: active
 
   - id: CL-41
     severity: P0
@@ -281,37 +280,33 @@ rows:
       When claims.id_token.acr has essential=true and a values array
       whose entries the session satisfies one of, the OP issues the
       id_token.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.acr at /authorize. The orchestrator only consults the acr_values request parameter (and DefaultACRValues backfill, see CL-45) when building LoginContext.ACRValues; the §5.5 claims.id_token.acr entry is parsed and persisted but never feeds the satisfaction check or the 'requested ACR could not be obtained' login_required redirect this row asserts on. The acr-values type validator ('values must be array') and voluntary-vs-essential gating are likewise absent. Revisit if claims.id_token.acr is wired into the authorize-time ACR satisfaction path."
+    status: active
 
   - id: CL-42
     severity: P0
     spec: OIDC Core §5.5.1.1
     behaviour: |
-      When an essential acr request cannot be satisfied and
-      prompt=none was requested, the OP returns login_required
-      ("requested ACR could not be obtained").
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.acr at /authorize. The orchestrator only consults the acr_values request parameter (and DefaultACRValues backfill, see CL-45) when building LoginContext.ACRValues; the §5.5 claims.id_token.acr entry is parsed and persisted but never feeds the satisfaction check or the 'requested ACR could not be obtained' login_required redirect this row asserts on. The acr-values type validator ('values must be array') and voluntary-vs-essential gating are likewise absent. Revisit if claims.id_token.acr is wired into the authorize-time ACR satisfaction path."
+      When an essential acr request cannot be satisfied and prompt=none
+      was requested, the OP returns interaction_required: the user is
+      signed in and would have to authenticate more strongly.
+    status: active
 
   - id: CL-43
     severity: P0
     spec: OIDC Core §5.5.1.1
     behaviour: |
-      When claims.id_token.acr.values is not an array (e.g. a string
-      or other invalid type), the OP rejects the request with
-      invalid_request ("invalid claims.id_token.acr.values type").
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.acr at /authorize. The orchestrator only consults the acr_values request parameter (and DefaultACRValues backfill, see CL-45) when building LoginContext.ACRValues; the §5.5 claims.id_token.acr entry is parsed and persisted but never feeds the satisfaction check or the 'requested ACR could not be obtained' login_required redirect this row asserts on. The acr-values type validator ('values must be array') and voluntary-vs-essential gating are likewise absent. Revisit if claims.id_token.acr is wired into the authorize-time ACR satisfaction path."
+      When claims.id_token.acr.values is not an array (e.g. a string or
+      other invalid type), the OP rejects the request with 400
+      invalid_request.
+    status: active
 
   - id: CL-44
     severity: P1
     spec: OIDC Core §5.5.1.1
     behaviour: |
       A non-essential (voluntary) acr request that cannot be satisfied
-      is allowed to pass without erroring; the claim is simply omitted.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.acr at /authorize. The orchestrator only consults the acr_values request parameter (and DefaultACRValues backfill, see CL-45) when building LoginContext.ACRValues; the §5.5 claims.id_token.acr entry is parsed and persisted but never feeds the satisfaction check or the 'requested ACR could not be obtained' login_required redirect this row asserts on. The acr-values type validator ('values must be array') and voluntary-vs-essential gating are likewise absent. Revisit if claims.id_token.acr is wired into the authorize-time ACR satisfaction path."
+      is allowed to pass without erroring.
+    status: active
 
   - id: CL-45
     severity: P2
@@ -525,13 +520,12 @@ rows:
 
   - id: CL-81
     severity: P1
-    spec: RFC 9126 §3
+    spec: RFC 9126 §4 / OIDC Core §5.5
     behaviour: |
-      When the claims parameter is submitted via PAR, the OP
-      re-evaluates it at authorize-time pickup so the same projection
-      semantics apply.
-    status: out-of-scope
-    out_of_scope_reason: "PAR's role for the claims parameter is wire-form persistence: /par stores the form values verbatim (RawParams) and /authorize re-parses them through the same authorize.ParseValues path the plain-form rows already exercise (CL-30 / CL-32). RFC 9126 §3 does not introduce any claims-specific re-evaluation semantics beyond 'pick up the persisted form'; the 'same projection semantics apply' assertion this row makes is a tautology against the parser shared with CL-30 / CL-32. A PAR-specific binding would reproduce the existing projector test through an extra HTTP hop without a new behavioural surface."
+      A claims parameter submitted via PAR takes effect like one sent to
+      the authorization endpoint: the requested claim reaches the ID
+      Token.
+    status: active
 
   - id: CL-82
     severity: P1

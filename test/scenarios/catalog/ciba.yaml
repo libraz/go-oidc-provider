@@ -423,10 +423,9 @@ rows:
     severity: P0
     spec: CIBA Core §7.1.1; RFC 7519 §4.1.6
     behaviour: |
-      Under FAPI-CIBA profile, a signed Request Object missing the
-      iat claim is rejected with 400 invalid_request_object.
-    status: out-of-scope
-    out_of_scope_reason: "Mandatory iat claim on the request object: RFC 9101 §6.1 marks iat OPTIONAL and v1.0's JAR verifier honours that — replay defence is anchored on exp + jti, not iat. See internal/jar/verify.go::assertIat."
+      Under the FAPI-CIBA profile, a signed Request Object missing the
+      iat claim is rejected with 400 invalid_request.
+    status: active
 
   - id: CIBA-042
     severity: P1

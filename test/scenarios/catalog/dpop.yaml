@@ -52,32 +52,28 @@ rows:
     spec: RFC 9449 §7.1
     behaviour: |
       A DPoP-bound access token presented at /userinfo with
-      Authorization: Bearer is rejected with 401 invalid_token; the
-      WWW-Authenticate challenge uses scheme DPoP and advertises the
-      allowed algs.
-    status: out-of-scope
-    out_of_scope_reason: Catalog WWW-Authenticate algs= attribute is non-spec residue; v1.0 emits the bare DPoP scheme + error_description per internal/userinfo/handler.go.
+      Authorization: Bearer is rejected with 401 invalid_token; the WWW-
+      Authenticate challenge uses scheme DPoP.
+    status: active
 
   - id: DPOP-004
     severity: P0
     spec: RFC 9449 §7
     behaviour: |
       A DPoP-bound access token presented with Authorization: DPoP but
-      no DPoP proof header is rejected with 400 invalid_request
-      ("DPoP header not provided"); WWW-Authenticate uses scheme DPoP
-      with the advertised algs.
-    status: out-of-scope
-    out_of_scope_reason: Catalog wire shape (400 invalid_request) is vendor-specific; v1.0 emits 401 invalid_token with DPoP challenge per internal/userinfo/handler.go enforceDPoPCnf.
+      no DPoP proof header is rejected with 401 invalid_token; the WWW-
+      Authenticate challenge uses scheme DPoP.
+    status: active
 
   - id: DPOP-005
     severity: P0
     spec: RFC 9449 §7.1 / RFC 6750 §2
     behaviour: |
-      DPoP-bound tokens MUST be sent only in the Authorization header.
-      A POST /userinfo carrying access_token in the form body together
-      with a DPoP header is rejected with 400 invalid_request.
-    status: out-of-scope
-    out_of_scope_reason: Catalog DPoP-scheme challenge is non-spec residue; v1.0 rejects two-channel access_token submissions with bare Bearer error=invalid_request.
+      DPoP-bound tokens MUST be sent only in the Authorization header. A
+      POST /userinfo carrying access_token in the form body together
+      with a DPoP header is rejected with 401 invalid_token and a DPoP
+      challenge.
+    status: active
 
   - id: DPOP-006
     severity: P0
@@ -206,41 +202,36 @@ rows:
     severity: P0
     spec: RFC 9449 §7.1 / §6.1
     behaviour: |
-      A DPoP-bound access token presented at the resource server with
-      a proof signed by a different keypair than the binding key is
-      rejected with 401 invalid_token "failed jkt verification".
-    status: out-of-scope
-    out_of_scope_reason: "Catalog error_description 'failed jkt verification' is vendor wording; v1.0 emits 'DPoP proof key does not match the bound thumbprint'. Wire code matches; behaviour covered by internal/dpop/end_to_end_test.go TestE2E_DPoP_FullFlow."
+      A DPoP-bound access token presented at the resource server with a
+      proof signed by a different keypair than the binding key is
+      rejected with 401 invalid_token.
+    status: active
 
   - id: DPOP-019
     severity: P0
     spec: RFC 9449 §7.1
     behaviour: |
-      Presenting a DPoP-bound access token under the Bearer scheme is
-      rejected with 401 invalid_token "failed jkt verification" and a
-      WWW-Authenticate DPoP challenge.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 userinfo handler accepts Bearer scheme on DPoP-bound tokens; cnf check rejects with 401 invalid_token 'DPoP proof required' rather than catalog's 'failed jkt verification'. Wire code matches but text differs."
+      A DPoP-bound access token under the Bearer scheme is rejected with
+      401 and a WWW-Authenticate DPoP challenge even when a valid proof
+      accompanies it.
+    status: active
 
   - id: DPOP-020
     severity: P0
     spec: RFC 9449 §4.3
     behaviour: |
-      The proof ath claim MUST equal base64url(SHA-256(access_token)).
-      A mismatch is rejected with 401 invalid_dpop_proof "DPoP proof
-      ath mismatch".
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 emits 401 invalid_token 'DPoP proof rejected' (description collapsed to avoid sub-cause leak; internal/userinfo/handler.go respondDPoPInvalid). ath enforcement is in place; only wire description diverges."
+      The proof ath claim MUST equal base64url(SHA-256(access_token)). A
+      mismatch is rejected with 401 invalid_token and a DPoP challenge.
+    status: active
 
   - id: DPOP-021
     severity: P0
     spec: RFC 9449 §4.3
     behaviour: |
-      A DPoP proof presented at a protected resource MUST carry an
-      ath claim; its absence is rejected with 401
-      invalid_dpop_proof.
-    status: out-of-scope
-    out_of_scope_reason: "Same as DPOP-020: v1.0 emits 401 invalid_token; ath-required enforcement is in place but description differs from catalog's vendor-quoted invalid_dpop_proof."
+      A DPoP proof presented at a protected resource MUST carry an ath
+      claim; its absence is rejected with 401 invalid_token and a DPoP
+      challenge.
+    status: active
 
   - id: DPOP-022
     severity: P0
@@ -382,14 +373,12 @@ rows:
 
   - id: DPOP-037
     severity: P0
-    spec: RFC 9449 §10 / RFC 9101
+    spec: RFC 9449 §10.1 / RFC 9101
     behaviour: |
-      A PAR submission with a signed request JWT plus a DPoP proof
-      and no dpop_jkt parameter persists an authorization code whose
-      dpopJkt is derived from the proof (43-char base64url
-      thumbprint).
-    status: out-of-scope
-    out_of_scope_reason: DPOP-037 layers JAR on top of the DPoP+PAR auto-bind path; v1.0 wires the PAR auto-derive once (covered by DPOP-036) and the /token cnf.jkt assertion once (covered by DPOP-038). The JAR wrapping does not change the dpopJkt persistence path — the verifier records the proof thumbprint at /par regardless of whether the request body is a plain form or a signed request object.
+      A PAR submission with a signed request JWT plus a DPoP proof and
+      no dpop_jkt parameter binds the authorization code to the key of
+      the proof: only that key redeems the code.
+    status: active
 
   - id: DPOP-038
     severity: P0

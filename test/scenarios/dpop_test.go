@@ -523,50 +523,6 @@ func TestScenario_DPOP_002_AccessTokenRejectsDualBinding(t *testing.T) {
 	t.Skip("out-of-scope: DPOP-002 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_DPOP_003_BearerSchemeRejectedForDPoPToken is out-of-
-// scope for v1.0. The catalog row demands a 401 invalid_token whose
-// WWW-Authenticate enumerates the allowed DPoP algs — that "algs="
-// challenge parameter is upstream residue (the upstream OP's userinfo handler
-// stamps it; v1.0 emits the bare DPoP scheme + error_description).
-// The wire-level "Bearer scheme on a DPoP-bound token is rejected"
-// behaviour IS exercised by the cnf-binding suite in
-// internal/dpop/end_to_end_test.go. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_003_BearerSchemeRejectedForDPoPToken(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-003 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_004_MissingProofHeaderRejected is out-of-scope.
-// The catalog asserts a 400 invalid_request for a DPoP-bound AT
-// presented with Authorization: DPoP and no proof header. v1.0's
-// userinfo handler returns 401 invalid_token "DPoP proof required"
-// (the WWW-Authenticate uses the DPoP scheme but the wire code is
-// invalid_token, not invalid_request) — the upstream residue "400
-// invalid_request" wire shape is not what the OP emits. Failure-to-
-// present-proof at the resource server is still covered by the
-// internal/dpop/end_to_end_test.go suite. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_004_MissingProofHeaderRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-004 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_005_TokenInFormBodyRejected is out-of-scope. The
-// catalog row asserts a 400 invalid_request when access_token is
-// presented in both the form body and the Authorization header
-// alongside a DPoP proof. v1.0's userinfo handler accepts access_token
-// via either channel but rejects "both channels" with
-// `Bearer error="invalid_request"` and status 400. The catalog text
-// mandates the DPoP-scheme challenge, which is upstream residue. The
-// observable "two channels rejected" behaviour stays covered by the
-// bearer-extraction tests in userinfo_test.go. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_005_TokenInFormBodyRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-005 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DPOP_006_BearerSchemeWithDPoPHeaderRejected is out-of-
 // scope. The catalog requires 400 invalid_request when a DPoP header
 // is paired with Authorization: Bearer. v1.0's userinfo handler
@@ -942,61 +898,6 @@ func TestScenario_DPOP_017_ProofReplayDetected(t *testing.T) {
 	if desc, _ := body["error_description"].(string); !strings.Contains(strings.ToLower(desc), "replay") {
 		t.Errorf("error_description=%q want replay mention", desc)
 	}
-}
-
-// TestScenario_DPOP_018_JktVerificationAtResource is out-of-scope.
-// The catalog row asserts 401 invalid_token "failed jkt verification"
-// at the resource server when a proof from a different key is
-// presented. v1.0 emits 401 invalid_token "DPoP proof key does not
-// match the bound thumbprint" (see internal/userinfo/handler.go
-// `enforceDPoPCnf`). The wire code is identical; the catalog
-// description "failed jkt verification" is upstream wording. The
-// observable behaviour (different-key proof rejected at /userinfo) is
-// exercised end-to-end by internal/dpop/end_to_end_test.go
-// `TestE2E_DPoP_FullFlow`. Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_018_JktVerificationAtResource(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-018 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_019_JktVerificationFailsUnderBearer is out-of-
-// scope. The catalog row asserts that a DPoP-bound AT under
-// Authorization: Bearer at /userinfo returns 401 invalid_token with
-// a WWW-Authenticate DPoP challenge AND the upstream-specific "failed
-// jkt verification" description. v1.0's userinfo handler accepts the
-// Bearer scheme as a token-extraction prefix (see
-// internal/userinfo/handler.go `bearerFromHeader`), then runs the
-// cnf-binding check which rejects the missing DPoP proof header with
-// 401 invalid_token. The wire code matches but the description differs
-// ("DPoP proof required") because v1.0 reports the missing header
-// rather than the absent jkt match. Out-of-scope per
-// scripts/scenario.sh flip.
-func TestScenario_DPOP_019_JktVerificationFailsUnderBearer(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-019 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_020_AthClaimMismatchRejected is out-of-scope.
-// Catalog text demands 401 invalid_dpop_proof + upstream description.
-// v1.0's userinfo handler emits 401 invalid_token "DPoP proof
-// rejected" (the description is collapsed to avoid leaking the
-// sub-cause; see internal/userinfo/handler.go `respondDPoPInvalid`).
-// The ath-mismatch enforcement IS in place (the verifier returns
-// ErrProofATHMismatch); only the wire description diverges from the
-// catalog. Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_020_AthClaimMismatchRejected(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-020 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_DPOP_021_AthClaimRequiredAtResource is out-of-scope.
-// Same rationale as DPOP-020: v1.0 enforces the rule (ath REQUIRED
-// when a proof accompanies an access token) but emits 401
-// invalid_token "DPoP proof rejected" rather than the catalog's 401
-// invalid_dpop_proof. Out-of-scope per scripts/scenario.sh flip.
-func TestScenario_DPOP_021_AthClaimRequiredAtResource(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-021 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DPOP_022_MalformedHeaderAtTokenRejected verifies that a
@@ -1443,17 +1344,6 @@ func TestScenario_DPOP_036_PARAutoBindsDpopJkt(t *testing.T) {
 		body := scenariokit.DecodeJSON(t, resp)
 		t.Fatalf("status=%d want 201 (body=%v)", resp.StatusCode, body)
 	}
-}
-
-// TestScenario_DPOP_037_PARWithRequestObjectAutoBindsJkt is OOS — see
-// catalog out_of_scope_reason. The JAR wrapping does not alter the
-// auto-bind path: v1.0 records the proof thumbprint at /par regardless
-// of whether the request body is a plain form or a signed request
-// object. The dpopJkt persistence assertion is covered by DPOP-036
-// (PAR auto-bind) and DPOP-038 (/token cnf.jkt) end-to-end.
-func TestScenario_DPOP_037_PARWithRequestObjectAutoBindsJkt(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-037 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DPOP_038_CodeGrantWithoutDpopJkt verifies RFC 9449 §5

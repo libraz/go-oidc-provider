@@ -902,12 +902,6 @@ func TestScenario_PAR_019_JARExpBelowMaxTTL(t *testing.T) {
 	t.Skip("out-of-scope: PAR-019 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_PAR_020_JARExpClampedToMaxTTL is OOS — see catalog out_of_scope_reason.
-func TestScenario_PAR_020_JARExpClampedToMaxTTL(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: PAR-020 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_PAR_021_JAROverridesOuterParams confirms RFC 9101 §6.3
 // for a /par push that pairs outer form parameters with a signed Request
 // Object: only the parameters inside the JWT are used. A wire value the
