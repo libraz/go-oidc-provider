@@ -107,6 +107,38 @@ jobs:
       - name: Catalog, stability and documentation gates
         run: scripts/static_gates.sh
 
+  # go.mod declares a lower Go version than the toolchain every other job
+  # uses. This job is what keeps that declaration true for the modules an
+  # embedder imports.
+  go-floor:
+    name: go floor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: |
+            go.sum
+            op/storeadapter/sql/go.sum
+            op/storeadapter/redis/go.sum
+            op/storeadapter/dynamodb/go.sum
+
+      # See the matching lint-job note: release commits need a local root only
+      # until the root tag is published after CI is green.
+      - name: Initialize multi-module workspace
+        run: scripts/workspace.sh
+
+      - name: Build and vet the published modules
+        run: |
+          set -euo pipefail
+          for mod in . op/storeadapter/sql op/storeadapter/redis op/storeadapter/dynamodb; do
+            echo "::group::$mod"
+            (cd "$mod" && go build ./... && go vet ./...)
+            echo "::endgroup::"
+          done
+
   test:
     name: test
     runs-on: ubuntu-latest
