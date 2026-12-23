@@ -35,10 +35,9 @@ rows:
     severity: P1
     spec: RFC 9126 §5
     behaviour: |
-      When requirePushedAuthorizationRequests is toggled on globally,
-      discovery advertises require_pushed_authorization_requests=true.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 discovery builder never assigns Document.RequirePushedAuthorizationRequests; profile-driven /authorize gate exists but is not surfaced as the require_pushed_authorization_requests metadata field.
+      When the active profile makes PAR mandatory, discovery
+      advertises require_pushed_authorization_requests=true.
+    status: active
 
   - id: PAR-003
     severity: P1
@@ -151,10 +150,9 @@ rows:
     spec: RFC 9126 §2.3 / RFC 6749 §5.2
     behaviour: |
       When the storage adapter throws a non-OIDC error during upsert,
-      the response is 500 server_error ("oops! something went
-      wrong"); non-OIDC errors MUST NOT leak verbatim to the client.
-    status: out-of-scope
-    out_of_scope_reason: "Injecting a non-OIDC PARStore failure requires a custom store.Store wrapper outside testkit.NewProvider's hard-coded inmem path; the rejection envelope is already covered by the same writeError path PAR-013 would exercise."
+      the response is 500 server_error with a fixed description;
+      non-OIDC errors MUST NOT leak verbatim to the client.
+    status: active
 
   - id: PAR-014
     severity: P0
@@ -275,9 +273,9 @@ rows:
     spec: RFC 9126 §2.3
     behaviour: |
       When the storage adapter throws a non-OIDC error during a
-      signed PAR upsert, the response is 500 server_error.
-    status: out-of-scope
-    out_of_scope_reason: "Same as PAR-013: injecting a non-OIDC PARStore failure requires a custom store.Store wrapper outside testkit.NewProvider's hard-coded inmem path."
+      signed PAR upsert, the response is 500 server_error with the
+      fixed description of PAR-013.
+    status: active
 
   - id: PAR-026
     severity: P0

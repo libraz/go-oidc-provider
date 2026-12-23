@@ -14,6 +14,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,7 +27,9 @@ import (
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/profile"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -46,7 +50,12 @@ type parPlainFixture struct {
 // request-object code path.
 func newPARPlainFixture(t *testing.T) *parPlainFixture {
 	t.Helper()
-	tk := testkit.NewProvider(t, testkit.WithOptions(op.WithFeature(feature.PAR)))
+	return newPARPlainFixtureOn(t, testkit.NewProvider(t, testkit.WithOptions(op.WithFeature(feature.PAR))))
+}
+
+// newPARPlainFixtureOn registers the plain-push client on tk.
+func newPARPlainFixtureOn(t *testing.T, tk *testkit.Provider) *parPlainFixture {
+	t.Helper()
 	const secret = "rp-par-secret"
 	hash, err := op.HashClientSecret(secret)
 	if err != nil {
@@ -136,12 +145,17 @@ type parJARFixture struct {
 // [parJARFixture.pinAlg]; by default it is empty (any allow-listed alg).
 func newPARJARFixture(t *testing.T) *parJARFixture {
 	t.Helper()
-	tk := testkit.NewProvider(t,
+	return newPARJARFixtureOn(t, testkit.NewProvider(t,
 		testkit.WithOptions(
 			op.WithFeature(feature.PAR),
 			op.WithFeature(feature.JAR),
 		),
-	)
+	))
+}
+
+// newPARJARFixtureOn registers the signed-push client on tk.
+func newPARJARFixtureOn(t *testing.T, tk *testkit.Provider) *parJARFixture {
+	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("ecdsa.GenerateKey: %v", err)
@@ -356,14 +370,26 @@ func TestScenario_PAR_001_DiscoveryParOnly(t *testing.T) {
 		t.Errorf("request_object_signing_alg_values_supported should be absent without JAR (doc=%v)", doc)
 	}
 	if _, ok := doc["require_pushed_authorization_requests"]; ok {
-		t.Errorf("require_pushed_authorization_requests should be absent in v1.0 (doc=%v)", doc)
+		t.Errorf("require_pushed_authorization_requests should be absent when PAR is optional (doc=%v)", doc)
 	}
 }
 
-// TestScenario_PAR_002_DiscoveryRequirePAR is OOS — see catalog out_of_scope_reason.
+// TestScenario_PAR_002_DiscoveryRequirePAR confirms that discovery says
+// PAR is mandatory when the active profile makes it so.
+//
+// Spec: RFC 9126 §5.
 func TestScenario_PAR_002_DiscoveryRequirePAR(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: PAR-002 (see catalog out_of_scope_reason)")
+
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		op.WithProfile(profile.FAPI2Baseline), op.WithFeature(feature.DPoP)))
+	status, _, doc := fetchDiscovery(t, tk.Server.URL)
+	if status != http.StatusOK {
+		t.Fatalf("status=%d want 200", status)
+	}
+	if required, _ := doc["require_pushed_authorization_requests"].(bool); !required {
+		t.Errorf("require_pushed_authorization_requests=%v want true", doc["require_pushed_authorization_requests"])
+	}
 }
 
 // TestScenario_PAR_003_DiscoveryParPlusJar confirms the discovery
@@ -636,10 +662,75 @@ func TestScenario_PAR_012_UnknownRedirectUriRemapped(t *testing.T) {
 	}
 }
 
-// TestScenario_PAR_013_AdapterFailurePassthrough is OOS — see catalog out_of_scope_reason.
+// parSaveFault is the detail a store puts in its error; none of it may
+// reach the client.
+const parSaveFault = "dial tcp 10.1.2.3:5432: password authentication failed"
+
+// parSaveFaultStore is an in-memory store that cannot write a pushed request.
+type parSaveFaultStore struct{ *inmem.Store }
+
+func (s parSaveFaultStore) PushedAuthRequests() store.PushedAuthRequestStore {
+	return failingPARSaves{s.Store.PushedAuthRequests()}
+}
+
+type failingPARSaves struct{ store.PushedAuthRequestStore }
+
+func (failingPARSaves) Save(context.Context, *store.PushedAuthRequest) error {
+	return errors.New(parSaveFault)
+}
+
+// newPARSaveFaultProvider builds a provider over a [parSaveFaultStore].
+func newPARSaveFaultProvider(t *testing.T, features ...feature.Flag) *testkit.Provider {
+	t.Helper()
+	backing := inmem.New()
+	opts := []op.Option{op.WithStore(parSaveFaultStore{backing}), op.WithUserStore(backing.Users())}
+	for _, f := range features {
+		opts = append(opts, op.WithFeature(f))
+	}
+	tk := testkit.NewProvider(t, testkit.WithOptions(opts...))
+	tk.Store = backing
+	return tk
+}
+
+// requirePARSaveFault asserts the answer to a push the store could not write.
+func requirePARSaveFault(t *testing.T, resp *http.Response) {
+	t.Helper()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("body is not JSON: %v (%s)", err, raw)
+	}
+	if resp.StatusCode != http.StatusInternalServerError || body["error"] != "server_error" {
+		t.Errorf("status=%d body=%s want 500 server_error", resp.StatusCode, raw)
+	}
+	if got, want := body["error_description"], "could not persist pushed authorization request"; got != want {
+		t.Errorf("error_description=%v want %q", got, want)
+	}
+	if _, ok := body["request_uri"]; ok {
+		t.Errorf("body carries a request_uri: %s", raw)
+	}
+	for _, detail := range []string{"dial", "10.1.2.3", "password"} {
+		if strings.Contains(string(raw), detail) {
+			t.Errorf("body leaks %q from the store error: %s", detail, raw)
+		}
+	}
+}
+
+// TestScenario_PAR_013_AdapterFailurePassthrough confirms that a store
+// failure while a push is saved answers a fixed server_error.
+//
+// Spec: RFC 9126 §2.3 / RFC 6749 §5.2.
 func TestScenario_PAR_013_AdapterFailurePassthrough(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: PAR-013 (see catalog out_of_scope_reason)")
+
+	f := newPARPlainFixtureOn(t, newPARSaveFaultProvider(t, feature.PAR))
+	form, _ := f.happyForm()
+	resp := f.post(t, form, f.client.ID, f.secret)
+	defer resp.Body.Close()
+	requirePARSaveFault(t, resp)
 }
 
 // TestScenario_PAR_014_RequestUriConsumedNoJAR verifies that a plain
@@ -986,10 +1077,18 @@ func TestScenario_PAR_024_RedirectUriRemapWithJAR(t *testing.T) {
 	}
 }
 
-// TestScenario_PAR_025_AdapterFailureWithJAR is OOS — see catalog out_of_scope_reason.
+// TestScenario_PAR_025_AdapterFailureWithJAR mirrors PAR-013 for a push
+// that carries a signed Request Object.
+//
+// Spec: RFC 9126 §2.3.
 func TestScenario_PAR_025_AdapterFailureWithJAR(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: PAR-025 (see catalog out_of_scope_reason)")
+
+	f := newPARJARFixtureOn(t, newPARSaveFaultProvider(t, feature.PAR, feature.JAR))
+	claims, _ := f.happyClaims()
+	resp := f.post(t, url.Values{"client_id": {f.client.ID}, "request": {f.signES256(t, claims)}})
+	defer resp.Body.Close()
+	requirePARSaveFault(t, resp)
 }
 
 // TestScenario_PAR_026_RequestUriConsumedWithJAR mirrors PAR-014 for

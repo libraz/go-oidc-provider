@@ -315,7 +315,7 @@ rows:
       Saving a JWT access token emits an access_token.issued audit
       event whose jti matches the JWT's own jti claim.
     status: out-of-scope
-    out_of_scope_reason: "No public observability hook for this: the OP emits token.issued only when a refresh token is minted, not on every access-token issuance, and there is no client_credentials.issued event"
+    out_of_scope_reason: "No audit event names the access token's jti. Issuance is audited per grant, for example token.issued or client_credentials.granted, and those events carry the client and the grant instead."
 
   - id: TFJ-032
     severity: P2
@@ -325,7 +325,7 @@ rows:
       client_credentials.issued audit event whose jti matches the
       JWT's own jti claim.
     status: out-of-scope
-    out_of_scope_reason: "No public observability hook for this: the OP emits token.issued only when a refresh token is minted, not on every access-token issuance, and there is no client_credentials.issued event"
+    out_of_scope_reason: "The event exists as client_credentials.granted and CC-005 asserts it, but like every other issuance event it does not name the access token's jti (see TFJ-031), so the match this row asserts has no value to read."
 
   - id: TFJ-033
     severity: P1
