@@ -26,10 +26,10 @@ func IsRequestRefusal(err error) bool {
 // ([IsDenyListed]), so an operator sees which fetch was refused and, through
 // err's text, the option that lifts the refusal. fetch names the outbound
 // fetch kind; clientID is omitted from the record when empty. A nil logger
-// or any other error is a no-op.
-func LogDenyListed(ctx context.Context, logger *slog.Logger, fetch, clientID string, err error) {
+// or any other error is a no-op. It reports whether it recorded err.
+func LogDenyListed(ctx context.Context, logger *slog.Logger, fetch, clientID string, err error) bool {
 	if logger == nil || !IsDenyListed(err) {
-		return
+		return false
 	}
 	attrs := []slog.Attr{slog.String("fetch", fetch)}
 	if clientID != "" {
@@ -37,4 +37,5 @@ func LogDenyListed(ctx context.Context, logger *slog.Logger, fetch, clientID str
 	}
 	attrs = append(attrs, slog.Any("err", err))
 	logger.LogAttrs(ctx, slog.LevelWarn, "outbound fetch refused by the private-network deny-list", attrs...)
+	return true
 }

@@ -116,6 +116,8 @@ func TestLogCause_WritesALoggedErrorOnce(t *testing.T) {
 		"logged and wrapped":              {clientFacing{fmt.Errorf("lookup: %w", logged)}, slog.LevelInfo, 0},
 		"both logged":                     {errors.Join(logged, audit.Logged(other, audit.LevelError)), slog.LevelInfo, 0},
 		"one of two logged":               {errors.Join(logged, other), slog.LevelInfo, 1},
+		"logged, with its class":          {fmt.Errorf("%w: %w", other, logged), slog.LevelInfo, 0},
+		"not logged, with its class":      {fmt.Errorf("%w: %w", other, refused), slog.LevelInfo, 1},
 		"not logged":                      {refused, slog.LevelInfo, 1},
 		"the logger dropped that warning": {logged, slog.LevelError, 1},
 	} {

@@ -162,3 +162,32 @@ func requireNoCause(t *testing.T, event string, value slog.Value) {
 		}
 	}
 }
+
+// TestFailureCause_OfARefusedKeyFetch encrypts to a client whose jwks_uri the
+// deny-list refuses, twice: the second answer comes from the cache. The log
+// names the refusal once, at the fetch, and both requests raise their event.
+func TestFailureCause_OfARefusedKeyFetch(t *testing.T) {
+	t.Parallel()
+
+	f := newServerErrorFixture(t, op.WithEncryptionKeyset(op.EncryptionKeyset{scenariokit.NewOPEncryptionKey(t, "enc-1")}))
+	client := f.client.Clone()
+	client.JWKsURI = "https://127.0.0.1/jwks"
+	client.IDTokenEncryptedResponseAlg, client.IDTokenEncryptedResponseEnc = "RSA-OAEP-256", "A256GCM"
+	if err := f.tk.Store.UpdateClient(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	const requests = 2
+	for range requests {
+		resp := f.post(t, "/token", f.codeForm(f.codeFlow(t, "openid")), nil)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", resp.StatusCode)
+		}
+	}
+	if n := len(f.events.EventsByName(string(audit.EndpointServerError))); n != requests {
+		t.Errorf("%d %s events, want %d", n, audit.EndpointServerError, requests)
+	}
+	if n := linesWith(f.operational.String(), "127.0.0.1"); n != 1 {
+		t.Errorf("%d log lines name the refused fetch, want 1: %s", n, f.operational.String())
+	}
+}

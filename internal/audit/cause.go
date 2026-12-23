@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -80,14 +81,22 @@ func (c causeLogger) log(ctx context.Context, ev Event) {
 // written reports whether an earlier line names err. One the logger dropped
 // for its level does not count, nor does one that names a part of err only.
 func (c causeLogger) written(ctx context.Context, err error) bool {
-	switch err := err.(type) { //nolint:errorlint // walks the chain itself
+	switch e := err.(type) { //nolint:errorlint // walks the chain itself
 	case *loggedError:
-		return c.logger.Enabled(ctx, err.level.slogLevel())
+		return c.logger.Enabled(ctx, e.level.slogLevel())
 	case interface{ Unwrap() error }:
-		return c.written(ctx, err.Unwrap())
+		return c.written(ctx, e.Unwrap())
 	case interface{ Unwrap() []error }:
-		inner := err.Unwrap()
-		return len(inner) > 0 && !slices.ContainsFunc(inner, func(err error) bool { return !c.written(ctx, err) })
+		inner := e.Unwrap()
+		joined := errors.Join(inner...)
+		if joined == nil {
+			return false
+		}
+		if joined.Error() != err.Error() {
+			// Several %w in one text name one failure, its class beside its cause.
+			return slices.ContainsFunc(inner, func(err error) bool { return c.written(ctx, err) })
+		}
+		return !slices.ContainsFunc(inner, func(err error) bool { return !c.written(ctx, err) })
 	default:
 		return false
 	}

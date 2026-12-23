@@ -14,6 +14,7 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
@@ -644,7 +645,10 @@ func (f *Fetcher) load(jwksURI string) remotecache.TTLLoader[*entry] {
 // read.
 func (f *Fetcher) doFetch(ctx context.Context, jwksURI string, cached *entry) (*entry, time.Duration, error) {
 	entry, ttl, err := f.fetchOnce(ctx, jwksURI, cached)
-	netsec.LogDenyListed(ctx, f.logger, "jwks_uri", "", err)
+	if netsec.LogDenyListed(ctx, f.logger, "jwks_uri", "", err) {
+		// The cache answers later callers with this error too.
+		err = audit.Logged(err, audit.LevelWarn)
+	}
 	return entry, ttl, err
 }
 
