@@ -95,7 +95,7 @@ func TestWithJWTBearerGrant_InlineUnusableKeyIsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate EC key: %v", err)
 	}
-	weak, err := rsa.GenerateKey(rand.Reader, 1024)
+	weak, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // G403: the weak key is what the test refuses
 	if err != nil {
 		t.Fatalf("generate RSA key: %v", err)
 	}
