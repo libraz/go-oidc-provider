@@ -136,6 +136,7 @@ func TestServerErrorEvent_Authorize(t *testing.T) {
 			op.WithKeyset(op.Keyset{{KeyID: "external", Signer: signer}}))
 		signer.deny(errors.New(storeFaultText))
 		resp := f.authorize(t, f.browser(t), url.Values{"prompt": {"none"}, "response_mode": {"query.jwt"}})
+		defer resp.Body.Close()
 		requireWire(t, resp, http.StatusInternalServerError,
 			"authorization response unavailable\n")
 		requireServerErrorEvent(t, f.events, "authorize", "authorization_response", f.client.ID, true)
@@ -165,7 +166,9 @@ func TestServerErrorEvent_Interaction(t *testing.T) {
 		browser := f.browser(t)
 		path := f.interactionPath(t, browser)
 		f.faults.arm("interaction.find", errors.New(storeFaultText))
-		requireWire(t, f.visit(t, browser, path), http.StatusInternalServerError,
+		resp := f.visit(t, browser, path)
+		defer resp.Body.Close()
+		requireWire(t, resp, http.StatusInternalServerError,
 			`{"error":"server_error","error_description":"interaction store unavailable"}`)
 		requireServerErrorEvent(t, f.events, "interaction", "interaction_lookup", "", true)
 	})
@@ -190,6 +193,7 @@ func TestServerErrorEvent_Interaction(t *testing.T) {
 			interactionURL := f.tk.Server.URL + f.interactionPath(t, browser)
 			f.faults.armAfter(tc.skip, tc.call, errors.New(storeFaultText))
 			resp := scenariokit.CompleteInteraction(t, browser, interactionURL, f.tk.Issuer, scenariokit.DefaultSubject)
+			defer resp.Body.Close()
 			requireWire(t, resp, http.StatusInternalServerError,
 				`{"error":"server_error","error_description":"`+tc.desc+`"}`)
 			requireServerErrorEvent(t, f.events, "interaction", tc.stage, f.client.ID, tc.retryable)
