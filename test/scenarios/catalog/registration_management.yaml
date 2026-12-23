@@ -198,8 +198,8 @@ rows:
     spec: RFC 7592 §2.2
     behaviour: |
       A request whose body sets client_id to a value other than the
-      path {client_id} is rejected with 400 invalid_request and
-      description "client_id is immutable".
+      path {client_id} is rejected with 400 invalid_client_metadata
+      and description "client_id is immutable".
     status: active
 
   - id: RM-DEL-01

@@ -636,7 +636,7 @@ func TestScenario_RM_PUT_16_ValidationFailsAsClientMetadata(t *testing.T) {
 
 // TestScenario_RM_PUT_17_ClientIDMismatchRejected checks that sending
 // a body whose client_id disagrees with the path {client_id} yields
-// 400 invalid_request "client_id is immutable".
+// 400 invalid_client_metadata "client_id is immutable".
 //
 // Spec: RFC 7592 §2.2.
 func TestScenario_RM_PUT_17_ClientIDMismatchRejected(t *testing.T) {
@@ -657,8 +657,8 @@ func TestScenario_RM_PUT_17_ClientIDMismatchRejected(t *testing.T) {
 		t.Fatalf("status=%d want 400 body=%s", resp.StatusCode, raw)
 	}
 	body := scenariokit.DecodeJSON(t, resp)
-	if e, _ := body["error"].(string); e != "invalid_request" {
-		t.Errorf("error=%q want invalid_request", e)
+	if e, _ := body["error"].(string); e != "invalid_client_metadata" {
+		t.Errorf("error=%q want invalid_client_metadata", e)
 	}
 	if d, _ := body["error_description"].(string); d != "client_id is immutable" {
 		t.Errorf("error_description=%q want %q", d, "client_id is immutable")
