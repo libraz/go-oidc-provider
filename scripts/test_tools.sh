@@ -12,7 +12,10 @@ cd "$REPO_ROOT"
 test_parallel="$(go_test_parallelism)"
 go_max_procs="${GOMAXPROCS:-$test_parallel}"
 
+failed=()
 while IFS=$'\t' read -r mod pkgs; do
   log "go test $pkgs ($mod)"
-  (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go test -p "$test_parallel" "-parallel=$test_parallel" "$pkgs")
+  (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go test -p "$test_parallel" "-parallel=$test_parallel" "$pkgs") || failed+=("${mod#"$REPO_ROOT"/}")
 done < <(tool_modules)
+
+[ "${#failed[@]}" -eq 0 ] || die "go test failed in ${#failed[@]} module(s): ${failed[*]}"

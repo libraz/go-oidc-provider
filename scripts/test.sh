@@ -38,6 +38,7 @@ done
 flags=( -count=1 "-timeout=$timeout" -p "$test_parallel" "-parallel=$test_parallel" "${race[@]}" )
 log "test parallelism: packages/subtests=$test_parallel, GOMAXPROCS=$go_max_procs (override GO_TEST_PARALLEL or GOMAXPROCS)"
 
+failed=()
 while IFS=$'\t' read -r mod pkgs tags; do
   # The example verification harnesses are in the inventory so they get vetted,
   # linted and built here, but their tests boot every example as a real process
@@ -59,12 +60,14 @@ while IFS=$'\t' read -r mod pkgs tags; do
   args="$(go_args_for "$tags")"
   if [ -n "$args" ]; then
     log "go test ${flags[*]} ${entry_cover[*]} $args $pkgs ($mod)"
-    (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go test "${flags[@]}" "${entry_cover[@]}" "$args" "$pkgs")
+    (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go test "${flags[@]}" "${entry_cover[@]}" "$args" "$pkgs") || failed+=("${mod#"$REPO_ROOT"/}")
   else
     log "go test ${flags[*]} ${entry_cover[*]} $pkgs ($mod)"
-    (cd "$mod" && GOMAXPROCS="$go_max_procs" go test "${flags[@]}" "${entry_cover[@]}" "$pkgs")
+    (cd "$mod" && GOMAXPROCS="$go_max_procs" go test "${flags[@]}" "${entry_cover[@]}" "$pkgs") || failed+=("${mod#"$REPO_ROOT"/}")
   fi
 done < <(public_modules)
+
+[ "${#failed[@]}" -eq 0 ] || die "go test failed in ${#failed[@]} module(s): ${failed[*]}"
 
 if [ "${#cover_args[@]}" -gt 0 ]; then
   log "Coverage written to cover.out (HTML: 'go tool cover -html=cover.out')"
