@@ -39,9 +39,9 @@ const (
 	// maxRedirectScratch bounds [RedirectTarget.Scratch].
 	maxRedirectScratch = 16 * 1024
 
-	// redirectAuthTimeSkew is the clock skew allowed on a Callback
-	// Result's AuthTime, in both directions.
-	redirectAuthTimeSkew = 60 * time.Second
+	// authTimeSkew is the clock skew allowed on a factor Result's
+	// AuthTime, in both directions.
+	authTimeSkew = 60 * time.Second
 )
 
 // Reasons a callback is rejected, as reported by [CallbackRejectReason].
@@ -73,9 +73,10 @@ var (
 	// there is no prompt to present again, so the step ends.
 	errRedirectRetryEnded = fmt.Errorf("authn: redirect step rejected the upstream response: %w", ErrFactorAbort)
 
-	// errRedirectAuthTime reports a Callback Result whose AuthTime is
-	// zero, in the future, or older than a required re-authentication.
-	errRedirectAuthTime = fmt.Errorf("authn: redirect step result auth_time is out of range: %w", ErrFactorAbort)
+	// errAuthTimeOutOfRange reports a factor Result whose AuthTime is in
+	// the future or older than a required re-authentication, or a Callback
+	// Result that carries none.
+	errAuthTimeOutOfRange = fmt.Errorf("authn: factor result auth_time is out of range: %w", ErrFactorAbort)
 
 	// errRedirectAbandoned ends an attempt whose claimed callback never
 	// recorded a result.
@@ -459,7 +460,7 @@ func (o *Orchestrator) consumeCallback(ctx context.Context, st State, in Input) 
 	if rerr := checkRedirectAuthTime(res.AuthTime, issuedAt, in.Now, st.FreshAuthDemanded); rerr != nil {
 		return retireActiveFactorToken(st), interaction.Step{}, rerr
 	}
-	if rerr := o.guardStepResult(st, step, res); rerr != nil {
+	if rerr := o.guardStepResult(st, step, res, in.Now); rerr != nil {
 		return retireActiveFactorToken(st), interaction.Step{}, rerr
 	}
 	return o.recordLoginFlowResult(ctx, st, step, res, in.Now), interaction.Step{}, nil
@@ -479,15 +480,11 @@ func (o *Orchestrator) failRedirectCallback(ctx context.Context, st State, step 
 	return st, interaction.Step{}, err
 }
 
-// checkRedirectAuthTime rejects a Callback Result whose AuthTime is zero,
-// later than now plus skew, or, when the request demanded a fresh login,
-// earlier than the outbound issue time minus skew.
+// checkRedirectAuthTime is [checkAuthTime] measured from the outbound issue
+// time, and refuses a Callback Result that reports no time at all.
 func checkRedirectAuthTime(authTime, issuedAt, now time.Time, fresh bool) error {
-	switch {
-	case authTime.IsZero(), authTime.After(now.Add(redirectAuthTimeSkew)):
-		return errRedirectAuthTime
-	case fresh && authTime.Before(issuedAt.Add(-redirectAuthTimeSkew)):
-		return errRedirectAuthTime
+	if authTime.IsZero() {
+		return errAuthTimeOutOfRange
 	}
-	return nil
+	return checkAuthTime(authTime, issuedAt, now, fresh)
 }

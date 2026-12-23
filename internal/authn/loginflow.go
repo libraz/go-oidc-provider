@@ -1106,7 +1106,7 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 		return st, interaction.Step{}, ErrInvalidStep
 	}
 	if !step.isCaptcha {
-		if rerr := o.guardStepResult(st, step, *begin.Result); rerr != nil {
+		if rerr := o.guardStepResult(st, step, *begin.Result, now); rerr != nil {
 			return retireActiveFactorToken(st), interaction.Step{}, rerr
 		}
 	}
@@ -1172,19 +1172,14 @@ func (o *Orchestrator) stepSubject(st State, kind string) string {
 }
 
 // guardStepResult is [guardFactorResult] plus the subject-binding rule: a
-// Primary completion that leaves no subject bound would send
-// advanceLoginFlow straight back into Primary, so it ends the attempt
-// with [ErrInvalidStep] instead. A Registration completion must name the
-// subject itself; a subject the chain inherited does not stand in for it.
-func (o *Orchestrator) guardStepResult(st State, step compiledStep, res interaction.Result) error {
-	if err := guardFactorResult(st, step.auth, res); err != nil {
+// Primary or Registration step that [Orchestrator.stepSubject] handed no
+// subject must name one, or the attempt ends with [ErrInvalidStep]. A
+// subject withheld from the step does not stand in for the missing one.
+func (o *Orchestrator) guardStepResult(st State, step compiledStep, res interaction.Result, now time.Time) error {
+	if err := guardFactorResult(st, step.auth, res, now); err != nil {
 		return err
 	}
-	flow := o.cfg.LoginFlow
-	if !flow.bindsSubject(step.kind) || res.Subject != "" {
-		return nil
-	}
-	if flow.isRegistration(step.kind) || st.Subject == "" {
+	if o.cfg.LoginFlow.bindsSubject(step.kind) && res.Subject == "" && o.stepSubject(st, step.kind) == "" {
 		return ErrInvalidStep
 	}
 	return nil
@@ -1435,7 +1430,7 @@ func (o *Orchestrator) handleLoginFlowSubmission(ctx context.Context, st State, 
 		return st, interaction.Step{}, ErrInvalidStep
 	}
 	if !step.isCaptcha {
-		if rerr := o.guardStepResult(st, step, *cont.Result); rerr != nil {
+		if rerr := o.guardStepResult(st, step, *cont.Result, in.Now); rerr != nil {
 			return retireActiveFactorToken(st), interaction.Step{}, rerr
 		}
 	}

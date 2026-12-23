@@ -449,11 +449,35 @@ func guardSubjectBinding(st State, result interaction.Result) error {
 // [appendFactor] records it, so each completion path applies the same
 // set. Every caller retires the factor's token on a rejection, so the
 // refused ceremony cannot be resubmitted.
-func guardFactorResult(st State, auth Authenticator, result interaction.Result) error {
+func guardFactorResult(st State, auth Authenticator, result interaction.Result, now time.Time) error {
 	if err := guardAAL3RequiresUV(auth, result); err != nil {
 		return err
 	}
+	if !result.AuthTime.IsZero() {
+		if err := checkAuthTime(result.AuthTime, attemptStart(st), now, st.FreshAuthDemanded); err != nil {
+			return err
+		}
+	}
 	return guardSubjectBinding(st, result)
+}
+
+// checkAuthTime rejects an authentication time later than now plus
+// [authTimeSkew] or, when the request demanded a fresh login, earlier than
+// notBefore minus the same skew.
+func checkAuthTime(authTime, notBefore, now time.Time, fresh bool) error {
+	if authTime.After(now.Add(authTimeSkew)) || fresh && authTime.Before(notBefore.Add(-authTimeSkew)) {
+		return errAuthTimeOutOfRange
+	}
+	return nil
+}
+
+// attemptStart is when the attempt began. [State.AuthTime] holds it until
+// the first factor replaces it with its own time.
+func attemptStart(st State) time.Time {
+	if st.StartedAt.IsZero() {
+		return st.AuthTime
+	}
+	return st.StartedAt
 }
 
 // appendFactor is the single point where the orchestrator records a
@@ -484,6 +508,7 @@ func (o *Orchestrator) appendFactor(st State, auth Authenticator, result interac
 		st.Subject = result.Subject
 	}
 	if !result.AuthTime.IsZero() {
+		st.StartedAt = attemptStart(st)
 		st.AuthTime = result.AuthTime
 	}
 	return st

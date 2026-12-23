@@ -95,10 +95,15 @@ type State struct {
 	// sane bound by the HTTP layer.
 	UserAgent string
 
-	// AuthTime is the wall-clock time the interaction was created.
+	// AuthTime is the wall-clock time the interaction was created, and
+	// then the time the last factor that reported one confirmed the user.
 	// The orchestrator passes it to every [BeginInput.AuthTime]
 	// so [time.Now()] never has to be called from authenticator code.
 	AuthTime time.Time
+
+	// StartedAt keeps the creation time once a factor has replaced
+	// AuthTime. Zero until then.
+	StartedAt time.Time `json:"started_at,omitzero"`
 
 	// Factors is the per-step record of every successful
 	// [Authenticator.Continue]. The slice is consumed by
