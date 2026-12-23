@@ -13,10 +13,11 @@ import (
 // accepts inside an authorization_details element, paired with a validator
 // the embedder uses to enforce the type-specific shape.
 //
-// The library performs only the RFC 9396 §2.1 structural checks (the
-// request is a JSON array of objects, each carrying a non-empty string
-// "type" the OP recognises) and conservative size limits; the meaning of
-// every other member is type-specific and therefore delegated to Validate.
+// The library performs the RFC 9396 §2.1 structural checks (the request is
+// a JSON array of objects, each carrying a non-empty string "type" the OP
+// recognises), conservative size limits, and the number and "locations"
+// rules [WithAuthorizationDetailTypes] describes; the meaning of every
+// other member is type-specific and therefore delegated to Validate.
 // A nil Validate is rejected at [New]: registering a type without a
 // validator would accept arbitrary payloads under that type.
 //
