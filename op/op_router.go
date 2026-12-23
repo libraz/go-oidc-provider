@@ -407,6 +407,7 @@ func mountRegistrationEndpoint(
 		AllowedClientAuthMethods:             cfg.allowedClientAuthMethods(),
 		MTLSClientAuth:                       cfg.mtlsClientAuthEnabled(),
 		AllowedClientSigningAlgs:             cfg.clientSigningJOSEAlgs(),
+		RequireSignedRequestObject:           cfg.requireSignedRequestObject(),
 		SectorResolver:                       buildSectorResolver(cfg),
 		ValidateMetadata:                     wrapValidateMetadata(cfg.dcr.ValidateMetadata),
 		Logger:                               cfg.logger,

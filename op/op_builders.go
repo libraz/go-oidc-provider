@@ -61,15 +61,16 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		return
 	}
 	opts := registrationendpoint.MetadataDocumentOptions{
-		AllowedGrantTypes:        cfg.staticClientAllowedGrantTypes(),
-		AllowedResponseTypes:     cfg.staticClientAllowedResponseTypes(),
-		AllowedClientAuthMethods: cfg.allowedClientAuthMethods(),
-		AllowedClientSigningAlgs: cfg.clientSigningJOSEAlgs(),
-		PairwiseEnabled:          cfg.pairwiseEnabled(),
-		SigningAlg:               string(cfg.issuingAlg()),
-		JWEPolicy:                cfg.jwePolicy(),
-		SectorResolver:           buildSectorResolver(cfg),
-		Logger:                   cfg.logger,
+		AllowedGrantTypes:          cfg.staticClientAllowedGrantTypes(),
+		AllowedResponseTypes:       cfg.staticClientAllowedResponseTypes(),
+		AllowedClientAuthMethods:   cfg.allowedClientAuthMethods(),
+		AllowedClientSigningAlgs:   cfg.clientSigningJOSEAlgs(),
+		PairwiseEnabled:            cfg.pairwiseEnabled(),
+		SigningAlg:                 string(cfg.issuingAlg()),
+		JWEPolicy:                  cfg.jwePolicy(),
+		RequireSignedRequestObject: cfg.requireSignedRequestObject(),
+		SectorResolver:             buildSectorResolver(cfg),
+		Logger:                     cfg.logger,
 	}
 	resources := make([]string, 0, len(cfg.protectedResources))
 	for i := range cfg.protectedResources {
@@ -1110,6 +1111,8 @@ func buildDiscoveryInput(cfg *config, scopes *scoperegistry.Registry, locales *i
 		ACRValuesSupported:                 cfg.acrValuesSupportedCopy(),
 		AuthorizationDetailsTypesSupported: cfg.authorizationDetailTypeNames(),
 		RequirePAR:                         cfg.requirePAR(),
+		RequireJARMResponseMode:            cfg.requireJARMResponseMode(),
+		RequireSignedRequestObject:         cfg.requireSignedRequestObject(),
 		GrantManagementEnabled:             cfg.grantManagementEnabled,
 		GrantManagementActions:             cfg.grantManagementActionStrings(),
 		GrantManagementActionRequired:      cfg.grantManagementActionRequired,
