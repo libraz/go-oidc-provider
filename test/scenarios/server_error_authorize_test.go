@@ -87,7 +87,9 @@ func TestServerErrorEvent_Authorize(t *testing.T) {
 
 		f := newServerErrorFixture(t)
 		f.faults.arm("client.get", errors.New(storeFaultText))
-		requireWire(t, f.authorize(t, f.browser(t), nil), http.StatusInternalServerError,
+		resp := f.authorize(t, f.browser(t), nil)
+		defer resp.Body.Close()
+		requireWire(t, resp, http.StatusInternalServerError,
 			`{"error":"server_error","error_description":"client backend unavailable"}`)
 		requireServerErrorEvent(t, f.events, "authorize", "client_lookup", "", true)
 	})
@@ -96,7 +98,9 @@ func TestServerErrorEvent_Authorize(t *testing.T) {
 
 		f := newServerErrorFixture(t)
 		f.faults.arm("interaction.save", errors.New(storeFaultText))
-		requireServerErrorRedirect(t, f.authorize(t, f.browser(t), nil), f.tk.Issuer, "could not persist interaction")
+		resp := f.authorize(t, f.browser(t), nil)
+		defer resp.Body.Close()
+		requireServerErrorRedirect(t, resp, f.tk.Issuer, "could not persist interaction")
 		requireServerErrorEvent(t, f.events, "authorize", "interaction_save", f.client.ID, true)
 	})
 	t.Run("session lookup", func(t *testing.T) {
@@ -107,8 +111,22 @@ func TestServerErrorEvent_Authorize(t *testing.T) {
 		scenariokit.CompleteInteraction(t, browser, f.tk.Server.URL+f.interactionPath(t, browser),
 			f.tk.Issuer, scenariokit.DefaultSubject).Body.Close()
 		f.faults.arm("session.find", errors.New(storeFaultText))
-		requireServerErrorRedirect(t, f.authorize(t, browser, nil), f.tk.Issuer, "session backend unavailable")
+		resp := f.authorize(t, browser, nil)
+		defer resp.Body.Close()
+		requireServerErrorRedirect(t, resp, f.tk.Issuer, "session backend unavailable")
 		requireServerErrorEvent(t, f.events, "authorize", "session_lookup", f.client.ID, true)
+	})
+	t.Run("request object replay mark", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t, op.WithFeature(feature.JAR))
+		request := url.Values{"request": {requestObjectClient(t, f)()}}
+		f.faults.arm("jti.mark", errors.New(storeFaultText))
+		resp := f.authorize(t, f.browser(t), request)
+		defer resp.Body.Close()
+		requireWire(t, resp, http.StatusInternalServerError,
+			`{"error":"server_error","error_description":"request object could not be checked"}`)
+		requireServerErrorEvent(t, f.events, "authorize", "request_object_check", f.client.ID, true)
 	})
 	t.Run("signed response", func(t *testing.T) {
 		t.Parallel()

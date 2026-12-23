@@ -78,6 +78,7 @@ func handleJWTBearer(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	// Spent before the resolver runs, so a replay never reaches it.
+	deps.faults.spend()
 	if err := deps.JWTBearer.Consume(ctx, result); err != nil {
 		writeAssertionRejection(ctx, w, deps, req.client.ID, req.issuer, err)
 		return
@@ -245,9 +246,10 @@ func writeAssertionRejection(ctx context.Context, w http.ResponseWriter, deps De
 		emitJWTBearerRejected(ctx, deps, clientID, issuer, jwtBearerReasonKeySource)
 		endpointsupport.WriteOAuthError(w, http.StatusServiceUnavailable, errServerError,
 			"assertion issuer keys are temporarily unavailable")
+		reportTokenFault(ctx, deps, auditevent.StageIssuerKeysFetch, err)
 	default:
 		emitJWTBearerRejected(ctx, deps, clientID, issuer, jwtBearerReasonVerifierFault)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageAssertionCheck, err)
 	}
 }
 
@@ -272,7 +274,7 @@ func resolveJWTBearerSubject(
 		return "", false
 	case err != nil, subject == "", !identifier.Acceptable(subject):
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonResolverFault)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageSubjectResolve, err)
 		return "", false
 	}
 	if _, err := lookupLiveSubject(ctx, deps, subject); err != nil {
@@ -283,7 +285,7 @@ func resolveJWTBearerSubject(
 			return "", false
 		}
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonSubjectLookup)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageUserLookup, err)
 		return "", false
 	}
 	return subject, true
@@ -374,14 +376,14 @@ func issueJWTBearerResponse(
 	publicSubject, err := projectPublicSubject(ctx, deps, subject, req.client)
 	if err != nil {
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonIssuance)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageSubjectProject, err)
 		return
 	}
 	now := deps.now().UTC()
 	accessToken, err := mintAccessToken(ctx, deps, subject, publicSubject, clientID, "", scope, resource, now, 0, req.binding, nil)
 	if err != nil {
 		emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonIssuance)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageAccessTokenIssue, err)
 		return
 	}
 	deps.audit().Emit(ctx, audit.Event{

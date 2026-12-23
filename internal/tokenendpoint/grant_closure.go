@@ -50,12 +50,34 @@ func refuseIssuanceUnderClosedGrant(
 	issued issuedUnderGrant,
 	description string,
 ) bool {
+	return checkIssuanceClosure(ctx, w, deps, issued, description) == issuanceOpen
+}
+
+// issuanceClosure is what [checkIssuanceClosure] learned about a grant.
+type issuanceClosure int
+
+const (
+	// issuanceUnknown means the revocation store did not answer.
+	issuanceUnknown issuanceClosure = iota
+	issuanceOpen
+	issuanceClosed
+)
+
+// checkIssuanceClosure is [refuseIssuanceUnderClosedGrant] for a caller that
+// records why the issuance ended.
+func checkIssuanceClosure(
+	ctx context.Context,
+	w http.ResponseWriter,
+	deps Deps,
+	issued issuedUnderGrant,
+	description string,
+) issuanceClosure {
 	if deps.GrantRevocations == nil || issued.GrantID == "" {
-		return true
+		return issuanceOpen
 	}
 	closed, err := grantClosedToIssuance(ctx, deps.GrantRevocations, issued.GrantID, issued.IssuedAt)
 	if err == nil && !closed {
-		return true
+		return issuanceOpen
 	}
 	out := grantTeardown(deps, teardownReasonGrantTombstoned).
 		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))
@@ -63,10 +85,10 @@ func refuseIssuanceUnderClosedGrant(
 	if err != nil {
 		// A substore outage is not a revocation; keep it distinguishable for monitoring.
 		failToken(ctx, w, deps, auditevent.StageGrantClosureCheck, err)
-		return false
+		return issuanceUnknown
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, description)
-	return false
+	return issuanceClosed
 }
 
 // grantClosedToIssuance reports whether a credential issued under grantID

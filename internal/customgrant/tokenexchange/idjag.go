@@ -77,13 +77,13 @@ func (h *Handler) handleIDJAG(ctx context.Context, req customgrant.Request) (cus
 	}
 	jti, err := keys.RandomBase64URL(keys.IdentifierBytes)
 	if err != nil {
-		return customgrant.Response{}, serverError()
+		return customgrant.Response{}, serverError(err)
 	}
 	now := h.now()
 	claims := h.idjagClaims(req, in, subjectView, decision, jti, now, ttl)
 	signed, err := tokens.SignTypedJWT(tokens.FromInternalEntry(h.keys.Active()), jose.TypIDJAG, claims)
 	if err != nil {
-		return customgrant.Response{}, serverError()
+		return customgrant.Response{}, serverError(err)
 	}
 	resp := customgrant.Response{
 		AccessToken:     signed,
@@ -167,7 +167,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	case err != nil:
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy error",
 			clientID, subject, map[string]any{"cause": err.Error()})
-		return serverError()
+		return serverError(err)
 	}
 	reason := ""
 	switch {
@@ -179,7 +179,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	if reason != "" {
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy returned an unusable decision",
 			clientID, subject, map[string]any{"cause": reason})
-		return serverError()
+		return serverError(errors.New(reason))
 	}
 	if len(in.resource) > 0 && len(decision.Resource) == 0 {
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo, "token-exchange ID-JAG resource not granted",

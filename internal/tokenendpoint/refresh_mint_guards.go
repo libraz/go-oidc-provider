@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -54,7 +54,7 @@ func retirePriorOpaqueAccessTokens(
 				"retryable":     transactional,
 			},
 		})
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StagePriorAccessTokenRevoke, err)
 		return false
 	}
 	return true

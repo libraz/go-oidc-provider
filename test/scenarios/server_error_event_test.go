@@ -105,6 +105,18 @@ func (s faultStore) Sessions() store.SessionStore {
 	return faultSessions{s.Store.Sessions(), s.faults}
 }
 
+func (s faultStore) AuthorizationCodes() store.AuthorizationCodeStore {
+	return faultCodes{s.Store.AuthorizationCodes(), s.faults}
+}
+
+func (s faultStore) OpaqueAccessTokens() store.OpaqueAccessTokenStore {
+	return faultOpaqueTokens{s.Store.OpaqueAccessTokens(), s.faults}
+}
+
+func (s faultStore) GrantRevocations() store.GrantRevocationStore {
+	return faultRevocations{s.Store.GrantRevocations().(revocationBackend), s.faults}
+}
+
 func (s faultStore) BeginTx(ctx context.Context) (store.Tx, error) {
 	if err := s.faults.check("tx.begin"); err != nil {
 		return nil, err
@@ -114,6 +126,54 @@ func (s faultStore) BeginTx(ctx context.Context) (store.Tx, error) {
 		return nil, err
 	}
 	return faultTx{tx, s.faults}, nil
+}
+
+type faultCodes struct {
+	store.AuthorizationCodeStore
+	faults *storeFaults
+}
+
+func (s faultCodes) Consume(ctx context.Context, id string) (*store.AuthorizationCode, error) {
+	if err := s.faults.check("code.consume"); err != nil {
+		return nil, err
+	}
+	return s.AuthorizationCodeStore.Consume(ctx, id)
+}
+
+type faultOpaqueTokens struct {
+	store.OpaqueAccessTokenStore
+	faults *storeFaults
+}
+
+func (s faultOpaqueTokens) Save(ctx context.Context, tok *store.OpaqueAccessToken) error {
+	if err := s.faults.check("opaque.save"); err != nil {
+		return err
+	}
+	return s.OpaqueAccessTokenStore.Save(ctx, tok)
+}
+
+type revocationBackend interface {
+	store.GrantRevocationStore
+	store.IssuanceRevocationChecker
+}
+
+type faultRevocations struct {
+	revocationBackend
+	faults *storeFaults
+}
+
+func (s faultRevocations) IsIssuanceRevoked(ctx context.Context, grantID string, issuedAt time.Time) (bool, error) {
+	if err := s.faults.check("closure.check"); err != nil {
+		return false, err
+	}
+	return s.revocationBackend.IsIssuanceRevoked(ctx, grantID, issuedAt)
+}
+
+func (s faultRevocations) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
+	if err := s.faults.check("closure.write"); err != nil {
+		return err
+	}
+	return s.revocationBackend.RevokeGrant(ctx, t)
 }
 
 type faultInteractions struct {
@@ -273,6 +333,13 @@ func (s faultDeviceCodes) FindByDeviceCode(ctx context.Context, id string) (*sto
 	return s.DeviceCodeStore.FindByDeviceCode(ctx, id)
 }
 
+func (s faultDeviceCodes) Consume(ctx context.Context, id string) (*store.DeviceCode, error) {
+	if err := s.faults.check("device.consume"); err != nil {
+		return nil, err
+	}
+	return s.DeviceCodeStore.Consume(ctx, id)
+}
+
 func (s faultDeviceCodes) Save(ctx context.Context, r *store.DeviceCode) error {
 	if err := s.faults.check("device.save"); err != nil {
 		return err
@@ -283,6 +350,13 @@ func (s faultDeviceCodes) Save(ctx context.Context, r *store.DeviceCode) error {
 type faultCIBARequests struct {
 	store.CIBARequestStore
 	faults *storeFaults
+}
+
+func (s faultCIBARequests) Consume(ctx context.Context, id string) (*store.CIBARequest, error) {
+	if err := s.faults.check("ciba.consume"); err != nil {
+		return nil, err
+	}
+	return s.CIBARequestStore.Consume(ctx, id)
 }
 
 func (s faultCIBARequests) Save(ctx context.Context, r *store.CIBARequest) error {
@@ -313,7 +387,7 @@ type serverErrorFixture struct {
 	client *store.Client
 }
 
-const serverErrorSecret = "server-error-secret" //nolint:gosec // test fixture, not a credential.
+const serverErrorSecret = "server-error-secret"
 
 func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture {
 	t.Helper()
@@ -335,10 +409,12 @@ func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture 
 		SecretHash:              hash,
 		RedirectURIs:            []string{"https://rp.example/cb"},
 		Scopes:                  []string{"openid", "offline_access", "ssf.manage"},
+		Resources:               []string{txTargetAud},
 		TokenEndpointAuthMethod: "client_secret_basic",
 		GrantTypes: []string{
 			"authorization_code", "refresh_token", "client_credentials",
 			"urn:ietf:params:oauth:grant-type:device_code", cibaURNGrant,
+			txGrantType, faultGrantType,
 		},
 	})
 	return &serverErrorFixture{tk: tk, faults: faults, events: events, client: client}
@@ -419,17 +495,18 @@ func requireNoFaultText(t *testing.T, events *scenariokit.AuditCapture) {
 	}
 }
 
-// requireNoServerErrorEvent asserts that a failure stays with the one event
-// it already has.
-func requireNoServerErrorEvent(t *testing.T, events *scenariokit.AuditCapture, own audit.Event) {
+// requireOwnEvent asserts that the event that names the failure in its own
+// terms was raised once beside endpoint.server_error, with reason when it
+// carries one.
+func requireOwnEvent(t *testing.T, events *scenariokit.AuditCapture, own audit.Event, reason string) {
 	t.Helper()
-	if n := len(events.EventsByName(string(own))); n != 1 {
-		t.Errorf("%d %s events, want 1", n, own)
+	got := events.EventsByName(string(own))
+	if len(got) != 1 {
+		t.Fatalf("%d %s events, want 1", len(got), own)
 	}
-	if n := len(events.EventsByName(string(audit.EndpointServerError))); n != 0 {
-		t.Errorf("%d %s events beside %s, want 0", n, audit.EndpointServerError, own)
+	if text := fmt.Sprintf("%v", got[0]); !strings.Contains(text, reason) {
+		t.Errorf("%s = %s, want reason %q", own, text, reason)
 	}
-	requireNoFaultText(t, events)
 }
 
 // TestServerErrorEvent_InitiationEndpoints fails the write each request-
@@ -514,32 +591,40 @@ func TestServerErrorEvent_DPoPReplayStore(t *testing.T) {
 	}
 }
 
-// TestServerErrorEvent_OwnEventStandsAlone fails requests whose failure
-// already has an event: no second one is raised.
-func TestServerErrorEvent_OwnEventStandsAlone(t *testing.T) {
+// TestServerErrorEvent_ClientAuthentication fails the client lookup. Nothing
+// proved which client is behind the request, so the event names none.
+func TestServerErrorEvent_ClientAuthentication(t *testing.T) {
 	t.Parallel()
 
-	t.Run("client authentication", func(t *testing.T) {
-		t.Parallel()
+	for _, tc := range []struct {
+		path, endpoint string
+		own            audit.Event
+	}{
+		{path: "/par", endpoint: "par", own: audit.ClientAuthnFailure},
+		{path: "/token", endpoint: "token", own: audit.ClientAuthnFailure},
+		{path: "/introspect", endpoint: "introspection"},
+		{path: "/revoke", endpoint: "revocation"},
+		{path: "/device_authorization", endpoint: "device_authorization", own: audit.ClientAuthnFailure},
+		{path: "/bc-authorize", endpoint: "backchannel_authentication", own: audit.ClientAuthnFailure},
+	} {
+		t.Run(tc.endpoint, func(t *testing.T) {
+			t.Parallel()
 
-		f := newServerErrorFixture(t, op.WithFeature(feature.PAR))
-		f.faults.arm("client.get", errors.New(storeFaultText))
-		requireWire(t, f.post(t, "/par", url.Values{}, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
-		requireNoServerErrorEvent(t, f.events, audit.ClientAuthnFailure)
-	})
-
-	t.Run("token exchange", func(t *testing.T) {
-		t.Parallel()
-
-		events := scenariokit.NewAuditCapture()
-		env := newGLEnv(t, op.WithAuditLogger(events.Logger()))
-		subjectToken := env.subjectToken(t)
-		env.users.fault.Store(true)
-		if status, body := env.exchange(t, subjectToken); status != http.StatusInternalServerError || body["error"] != "server_error" {
-			t.Fatalf("exchange = %d %v, want 500 server_error", status, body)
-		}
-		requireNoServerErrorEvent(t, events, audit.CustomGrantFailed)
-	})
+			f := newServerErrorFixture(t,
+				op.WithFeature(feature.PAR), op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke),
+				op.WithDeviceCodeGrant(op.DeviceCodeGrant{}),
+				op.WithCIBAGrant(op.CIBAGrant{HintResolver: cibaHintResolver{}}),
+				scenariokit.WithClientCredentials(),
+			)
+			f.faults.arm("client.get", errors.New(storeFaultText))
+			form := url.Values{"grant_type": {"client_credentials"}, "token": {"any"}}
+			requireWire(t, f.post(t, tc.path, form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			requireServerErrorEvent(t, f.events, tc.endpoint, "client_authentication", "", true)
+			if tc.own != "" {
+				requireOwnEvent(t, f.events, tc.own, "")
+			}
+		})
+	}
 }
 
 // codeFlow signs the default user in and returns the authorization code.

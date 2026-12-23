@@ -315,6 +315,7 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 		// browser has for retrying the logout the OP just failed.
 		// The confirmation cookie stays too, so the same form can be sent
 		// again.
+		reportLogoutFault(r.Context(), deps, auditevent.StageSessionDestroy, f.clientID(), err)
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return
 	}

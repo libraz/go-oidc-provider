@@ -381,12 +381,21 @@ const (
 	// refused, a random source that failed. The client gets server_error
 	// (or the endpoint's plain 500 or error page).
 	//
-	// The event is error-level, is raised once per failed request, and has
-	// no Prometheus projection. ClientID is set when the client is known.
-	// A request the client itself abandoned raises nothing. A failure that
-	// already has an event of its own (client_authn.failure,
-	// introspection.error and the other *.failed and *.rejected events)
-	// raises that one instead.
+	// Every internal fault that ends a request raises it once, at error
+	// level, also when an event of its own names the fault in more detail
+	// (client_authn.failure, custom_grant.failed, session.destroy_failed).
+	// A 500 or 503 answer, or a server_error redirect, is the usual sign
+	// but not the only one: a refresh transaction that does not commit is
+	// reported although the replayed token is refused as invalid_grant
+	// anyway. Work the OP does beside a request it still serves, such as a
+	// notification or a revocation cascade, only raises its own event.
+	// There is no Prometheus projection. ClientID is set when the client is
+	// known.
+	//
+	// A request its client gave up on raises nothing, whatever the store
+	// was doing. A store that hangs longer than clients wait is therefore
+	// visible only when the request or the store's driver has a deadline of
+	// its own.
 	//
 	// The event names the place and not the cause: the error text of a
 	// store or signer may hold identifiers or credentials, so it is never
@@ -397,26 +406,29 @@ const (
 	//
 	//   - "endpoint": authorize, backchannel_authentication,
 	//     device_authorization, end_session, grant_management, interaction,
-	//     interaction_callback, introspection, jwks, par, shared_signals,
-	//     token, userinfo.
+	//     interaction_callback, introspection, jwks, par, revocation,
+	//     shared_signals, token, userinfo.
 	//   - "failure_stage": access_token_check, access_token_issue,
-	//     auth_context_read, auth_time_read, authentication_step,
-	//     authorization_commit, authorization_prepare,
+	//     assertion_check, auth_context_read, auth_time_read,
+	//     authentication_step, authorization_commit, authorization_prepare,
 	//     authorization_response, ciba_request_lookup, ciba_request_redeem,
-	//     ciba_request_save, claims_build, client_certificate_read,
-	//     client_keys_fetch, client_lookup, code_redeem, configuration,
-	//     cookie_build, device_code_lookup, device_code_redeem,
-	//     device_code_save, dpop_proof_check, grant_closure_check,
-	//     grant_lookup, id_token_encrypt, id_token_issue,
-	//     interaction_decode, interaction_lookup, interaction_save,
-	//     page_render, poll_evaluate, pushed_request_decode,
-	//     pushed_request_encode, pushed_request_lookup, pushed_request_save,
-	//     random_generate, refresh_response_lookup, refresh_token_issue,
+	//     ciba_request_save, claims_build, client_authentication,
+	//     client_certificate_read, client_keys_fetch, client_lookup,
+	//     code_redeem, configuration, cookie_build, custom_grant,
+	//     device_code_lookup, device_code_redeem, device_code_save,
+	//     dpop_proof_check, grant_closure_check, grant_lookup, grant_revoke,
+	//     id_token_encrypt, id_token_issue, interaction_decode,
+	//     interaction_lookup, interaction_save, issuer_keys_fetch,
+	//     page_render, poll_evaluate, prior_access_token_revoke,
+	//     pushed_request_decode, pushed_request_encode,
+	//     pushed_request_lookup, pushed_request_save, random_generate,
+	//     refresh_response_lookup, refresh_token_issue,
 	//     refresh_token_lookup, refresh_token_redeem, refresh_transaction,
 	//     request_object_check, request_object_fetch, response_encode,
-	//     response_encrypt, response_sign, session_lookup, session_save,
-	//     ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
-	//     ssf_stream_save, subject_project, token_issue, user_lookup.
+	//     response_encrypt, response_sign, session_destroy, session_lookup,
+	//     session_save, ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
+	//     ssf_stream_save, subject_project, subject_resolve, token_issue,
+	//     user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code, an
 	//     auth_req_id, a request_uri, a submitted login form or the answer

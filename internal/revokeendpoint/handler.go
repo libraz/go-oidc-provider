@@ -8,6 +8,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/timex"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -220,6 +221,7 @@ func authenticate(
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now().UTC(),
 			Audit:               deps.audit(),
+			Endpoint:            auditevent.EndpointRevocation,
 		},
 		// /revoke does not raise an audit event on pre-authentication
 		// failures: RFC 7009 §2.2 collapses the success path to "always

@@ -36,7 +36,7 @@ func TestServerErrorNames_AreUsedAndDocumented(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("no endpoint or stage names found")
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "op", "audit", "audit.go"))
+	raw, err := os.ReadFile(filepath.Join(root, "op", "audit", "audit.go")) //nolint:gosec // fixed path under the repository.
 	if err != nil {
 		t.Fatalf("read op/audit: %v", err)
 	}

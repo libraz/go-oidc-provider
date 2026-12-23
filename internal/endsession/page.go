@@ -150,10 +150,15 @@ func writeTemplatedPage(ctx context.Context, w http.ResponseWriter, deps Deps, c
 // failLogout reports a failure inside the OP and answers it with the static
 // error page.
 func failLogout(ctx context.Context, w http.ResponseWriter, deps Deps, stage auditevent.FailureStage, clientID string, err error) {
+	reportLogoutFault(ctx, deps, stage, clientID, err)
+	writeLogoutError(w, http.StatusInternalServerError, descInternalError)
+}
+
+// reportLogoutFault raises the event of a failure inside the OP.
+func reportLogoutFault(ctx context.Context, deps Deps, stage auditevent.FailureStage, clientID string, err error) {
 	endpointsupport.ReportServerError(ctx, deps.audit(), endpointsupport.ServerFault{
 		Endpoint: auditevent.EndpointEndSession, Stage: stage, ClientID: clientID, Err: err,
 	})
-	writeLogoutError(w, http.StatusInternalServerError, descInternalError)
 }
 
 // writeLogoutError emits the static error page. The Content-Type and

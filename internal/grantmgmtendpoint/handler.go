@@ -192,6 +192,7 @@ func resolveOwnedGrant(w http.ResponseWriter, r *http.Request, deps Deps) (*stor
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now(),
 			Audit:               deps.audit(),
+			Endpoint:            auditevent.EndpointGrantManagement,
 		}, auditFailure)
 	if !ok {
 		return nil, nil, false
@@ -271,7 +272,10 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 				"retryable":     true,
 			},
 		})
-		endpointsupport.WriteReportedServerError(w, "could not revoke grant")
+		endpointsupport.FailServerError(r.Context(), w, deps.audit(), endpointsupport.ServerFault{
+			Endpoint: auditevent.EndpointGrantManagement, Stage: auditevent.StageGrantRevoke,
+			ClientID: client.ID, Err: err, Description: "could not revoke grant",
+		})
 		return
 	}
 	deps.audit().Emit(r.Context(), audit.Event{

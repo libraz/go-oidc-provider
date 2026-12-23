@@ -390,6 +390,7 @@ func runRefreshTokenTransaction(
 			// hear about. Reporting the settle fault as server_error would
 			// replace a correct RFC 6749 §5.2 invalid_grant with a 5xx and bury
 			// the finding; the cascade retires the chain either way.
+			reportTokenFault(ctx, deps, auditevent.StageRefreshTransaction, err)
 			return staged, nil
 		}
 		return nil, err

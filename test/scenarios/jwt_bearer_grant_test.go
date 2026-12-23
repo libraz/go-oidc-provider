@@ -817,6 +817,16 @@ func TestScenario_JBG_010_SubjectResolutionOutcomes(t *testing.T) {
 			t.Parallel()
 			f := newJBGFixture(t, jbgConfig{})
 			f.expectError(t, f.post(t, jbgReq{assertion: f.sign(t, f.plainClaims(tc.sub), "")}), tc.status, tc.code, tc.reason)
+			faults := f.audit.records("endpoint.server_error")
+			if want := tc.status == http.StatusInternalServerError; (len(faults) == 1) != want || len(faults) > 1 {
+				t.Fatalf("endpoint.server_error records = %v, want one: %t", faults, want)
+			}
+			if len(faults) == 1 {
+				extras, _ := faults[0]["extras"].(map[string]any)
+				if extras["failure_stage"] != "subject_resolve" || extras["retryable"] != false {
+					t.Errorf("extras = %v, want subject_resolve and not retryable: the assertion is spent", extras)
+				}
+			}
 		})
 	}
 }

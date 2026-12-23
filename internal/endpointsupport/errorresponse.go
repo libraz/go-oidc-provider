@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
@@ -82,9 +83,9 @@ func WriteInvalidClient(w http.ResponseWriter, basic bool, description string) {
 // library's sentinel discrimination, identical across the token / par /
 // introspect / revoke endpoints.
 //
-// The function is the consolidated form of the writeAuthnError helpers
-// each endpoint package was carrying its own copy of.
-func WriteAuthnError(w http.ResponseWriter, err error, usedBasic bool) {
+// It returns the failed step when the answer is a server_error, which the
+// caller owes an event for, and "" when the credentials were refused.
+func WriteAuthnError(w http.ResponseWriter, err error, usedBasic bool) auditevent.FailureStage {
 	switch {
 	case errors.Is(err, clientauth.ErrNoCredentials):
 		WriteInvalidClient(w, usedBasic, "client authentication required")
@@ -103,7 +104,10 @@ func WriteAuthnError(w http.ResponseWriter, err error, usedBasic bool) {
 		// its own fetch-capacity exhaustion.
 		WriteOAuthError(w, http.StatusServiceUnavailable, ErrServerError,
 			"client keys are temporarily unavailable")
+		return auditevent.StageClientKeysFetch
 	default:
-		WriteReportedServerError(w, "")
+		WriteOAuthError(w, http.StatusInternalServerError, ErrServerError, "")
+		return auditevent.StageClientAuthentication
 	}
+	return ""
 }

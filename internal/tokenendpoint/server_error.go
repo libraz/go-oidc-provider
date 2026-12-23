@@ -10,7 +10,8 @@ import (
 
 // faultSink follows one token request. It knows the client once the request
 // is authenticated and whether the presented credential may be used up, and
-// can hold back the event of a failure until the work around it has settled. A nil sink reports at once and names no client.
+// can hold back the event of a failure until the work around it has settled.
+// A nil sink reports at once and names no client.
 type faultSink struct {
 	clientID string
 	spent    bool
@@ -64,16 +65,22 @@ func failTokenDescribed(
 	err error,
 	description string,
 ) {
+	reportTokenFault(ctx, deps, stage, err)
+	endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, description)
+}
+
+// reportTokenFault raises the event of a failure inside the OP, at once or
+// through the request's [faultSink].
+func reportTokenFault(ctx context.Context, deps Deps, stage auditevent.FailureStage, err error) {
 	fault := endpointsupport.ServerFault{Endpoint: auditevent.EndpointToken, Stage: stage, Err: err}
 	if deps.faults != nil {
 		fault.ClientID, fault.Spent = deps.faults.clientID, deps.faults.spent
 	}
 	if deps.faults != nil && deps.faults.holding {
 		deps.faults.held = &fault
-	} else {
-		endpointsupport.ReportServerError(ctx, deps.audit(), fault)
+		return
 	}
-	endpointsupport.WriteReportedServerError(w, description)
+	endpointsupport.ReportServerError(ctx, deps.audit(), fault)
 }
 
 // reportHeldFault raises the event of a failure held back while a

@@ -12,6 +12,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
@@ -413,9 +414,8 @@ func isPreregisteredRequestURI(c *store.Client, uri string) bool {
 // alg / signature / claim failures map to invalid_request_object;
 // JWKS-resolution failures map to the same code (the OP cannot
 // distinguish a bad request from a misconfigured client without
-// helping an attacker enumerate clients). A key-source fault on the
-// OP's side (fetch capacity, transient upstream failure) is a 503
-// server_error, as the request_uri capacity refusal is.
+// helping an attacker enumerate clients). A fault on the OP's side (fetch
+// capacity, transient upstream failure, replay store) is a server_error.
 //
 // The description is [jar.Description]'s, shared with /par and the
 // back-channel authentication endpoint. Only the wire code is decided
@@ -423,7 +423,7 @@ func isPreregisteredRequestURI(c *store.Client, uri string) bool {
 func writeJAREnvelopeError(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, err error, state string) {
 	status, code := jar.WireError(err)
 	if status != http.StatusBadRequest {
-		reportServerError(r, deps.failing(auditevent.StageClientKeysFetch, clientID), jar.Description(err), err)
+		reportServerError(r, deps.failing(endpointsupport.RequestObjectFailureStage(err), clientID), jar.Description(err), err)
 		renderBrowserError(w, r, deps.Driver, status, code, jar.Description(err), state)
 		return
 	}

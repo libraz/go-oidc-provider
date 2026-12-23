@@ -30,7 +30,7 @@ type ServerFault struct {
 // FailServerError reports fault and answers it with a 500 server_error.
 func FailServerError(ctx context.Context, w http.ResponseWriter, emitter audit.Emitter, fault ServerFault) {
 	ReportServerError(ctx, emitter, fault)
-	WriteReportedServerError(w, fault.Description)
+	WriteOAuthError(w, http.StatusInternalServerError, ErrServerError, fault.Description)
 }
 
 // FailPlain is [FailServerError] for the endpoints that answer a failure
@@ -58,11 +58,4 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 			"retryable":     !fault.Spent,
 		},
 	})
-}
-
-// WriteReportedServerError answers 500 server_error for a failure the caller
-// has already raised its own audit event for. Every other site goes through
-// [FailServerError].
-func WriteReportedServerError(w http.ResponseWriter, description string) {
-	WriteOAuthError(w, http.StatusInternalServerError, ErrServerError, description)
 }

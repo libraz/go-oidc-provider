@@ -152,7 +152,7 @@ func authorizeClientCreds(
 		RequestedScope: requested,
 	})
 	if err != nil {
-		emitClientCredsRejected(ctx, deps, client.ID, writeClientCredsAuthError(w, err))
+		emitClientCredsRejected(ctx, deps, client.ID, writeClientCredsAuthError(ctx, w, deps, err))
 		return nil, false
 	}
 	if !checkTokenScopeAllowlist(w, deps, client.ID, authorized.Scope) {
@@ -199,7 +199,7 @@ func checkTokenScopeAllowlist(
 //   - default → 500 server_error. The "nil client" case from the
 //     authorizer falls here; it indicates a programmer bug in the
 //     handler glue and must not leak as a wire code.
-func writeClientCredsAuthError(w http.ResponseWriter, err error) string {
+func writeClientCredsAuthError(ctx context.Context, w http.ResponseWriter, deps Deps, err error) string {
 	switch {
 	case errors.Is(err, clientcred.ErrPublicClient),
 		errors.Is(err, clientcred.ErrGrantNotPermitted):
@@ -215,7 +215,7 @@ func writeClientCredsAuthError(w http.ResponseWriter, err error) string {
 			"requested scope exceeds the client's registered set")
 		return clientCredsReasonScope
 	default:
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageTokenIssue, err)
 		return clientCredsReasonIssuance
 	}
 }
@@ -262,7 +262,7 @@ func issueClientCredsResponse(
 	accessToken, err := mintAccessToken(ctx, deps, client.ID, client.ID, client.ID, "", scope, resource, now, 0, binding, authorizationDetails)
 	if err != nil {
 		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonIssuance)
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageAccessTokenIssue, err)
 		return
 	}
 	deps.audit().Emit(ctx, audit.Event{

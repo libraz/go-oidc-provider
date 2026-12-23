@@ -652,9 +652,7 @@ func TestHandler_RevokeSecurityCascadeFailure_Returns500(t *testing.T) {
 			if _, err := f.store.Grants().Find(context.Background(), "grant-stuck"); err != nil {
 				t.Errorf("grant should remain retryable after failed cascade: %v", err)
 			}
-			if got := len(f.audit.events); got != 1 {
-				t.Fatalf("audit events=%d want 1 failure event", got)
-			}
+			f.requireRevokeFault(t)
 			ev := f.audit.events[0]
 			if ev.Name != "grant_management.revoke_failed" {
 				t.Fatalf("event name=%q want grant_management.revoke_failed", ev.Name)
@@ -713,15 +711,25 @@ func TestHandler_RevokeCascadeFailureLeavesSiblingUntouched(t *testing.T) {
 		}
 	}
 	f.assertGrantTokens(t, sibling, true)
-	if len(f.audit.events) != 1 {
-		t.Fatalf("audit events=%d want 1", len(f.audit.events))
-	}
+	f.requireRevokeFault(t)
 	ev := f.audit.events[0]
 	if ev.Name != "grant_management.revoke_failed" {
 		t.Fatalf("audit name=%q want grant_management.revoke_failed", ev.Name)
 	}
 	if ev.Extras["retryable"] != true {
 		t.Fatalf("retryable=%v want true while the addressed grant remains", ev.Extras["retryable"])
+	}
+}
+
+// requireRevokeFault asserts that a failed revocation raised its own event
+// and then endpoint.server_error.
+func (f *fixture) requireRevokeFault(t *testing.T) {
+	t.Helper()
+	if got := len(f.audit.events); got != 2 {
+		t.Fatalf("audit events=%d want 2", got)
+	}
+	if ev := f.audit.events[1]; ev.Name != "endpoint.server_error" || ev.Extras["failure_stage"] != "grant_revoke" {
+		t.Errorf("second event=%+v want endpoint.server_error at grant_revoke", ev)
 	}
 }
 

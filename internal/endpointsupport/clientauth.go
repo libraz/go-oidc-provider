@@ -60,14 +60,15 @@ type AuthenticateOpts struct {
 	// accepts the current secret only.
 	Now time.Time
 
-	// Audit receives the success-path event raised when a client
-	// authenticates with its previous secret. A nil value collapses onto
-	// [audit.Discard]. Failure-path events stay with the caller's
-	// onFailure hook.
+	// Audit receives the event raised when a client authenticates with its
+	// previous secret, and the one raised when the check fails for a reason
+	// inside the OP. A nil value collapses onto [audit.Discard]. The event
+	// of refused credentials stays with the caller's onFailure hook.
 	Audit audit.Emitter
 
-	// Endpoint names the calling endpoint in the event raised when the
-	// DPoP gate around authentication fails for a reason inside the OP.
+	// Endpoint names the calling endpoint in the event raised when
+	// authentication or the DPoP gate around it fails for a reason inside
+	// the OP.
 	Endpoint auditevent.Endpoint
 }
 
@@ -100,7 +101,7 @@ func AuthenticateClient(
 		if onFailure != nil {
 			onFailure(nil, err)
 		}
-		WriteAuthnError(w, err, usedBasic)
+		failAuthn(ctx, w, opts, err, usedBasic)
 		return nil, nil, false
 	}
 	if creds.Method == clientauth.MethodPrivateKeyJWT && opts.AssertionVerifier == nil {
@@ -115,13 +116,22 @@ func AuthenticateClient(
 		if onFailure != nil {
 			onFailure(creds, err)
 		}
-		WriteAuthnError(w, err, usedBasic)
+		failAuthn(ctx, w, opts, err, usedBasic)
 		return nil, nil, false
 	}
 	if verified.PreviousSecret {
 		emitPreviousSecretUsed(ctx, opts.Audit, client.ID, verified.Method)
 	}
 	return client, creds, true
+}
+
+// failAuthn answers a failed client authentication and raises the event of a
+// failure inside the OP. The event names no client: nothing proved which one
+// is behind the request.
+func failAuthn(ctx context.Context, w http.ResponseWriter, opts AuthenticateOpts, err error, usedBasic bool) {
+	if stage := WriteAuthnError(w, err, usedBasic); stage != "" {
+		ReportServerError(ctx, opts.Audit, ServerFault{Endpoint: opts.Endpoint, Stage: stage, Err: err})
+	}
 }
 
 // emitPreviousSecretUsed records that a client authenticated with its

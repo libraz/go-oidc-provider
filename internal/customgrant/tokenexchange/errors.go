@@ -14,7 +14,12 @@ import (
 type wireError struct {
 	code        string
 	description string
+	// cause is what failed inside the OP; it never reaches the wire.
+	cause error
 }
+
+// Unwrap exposes the cause of a server_error.
+func (e *wireError) Unwrap() error { return e.cause }
 
 // Error implements the error interface in the canonical
 // "<code>: <description>" shape op.Error.Error uses.
@@ -60,10 +65,9 @@ func invalidScope(description string) error {
 	return &wireError{code: endpointsupport.ErrInvalidScope, description: description}
 }
 
-// serverError builds a server_error wireError for a store the exchange
-// could not read.
-func serverError() error {
-	return &wireError{code: endpointsupport.ErrServerError}
+// serverError builds a server_error wireError for a failure inside the OP.
+func serverError(cause error) error {
+	return &wireError{code: endpointsupport.ErrServerError, cause: cause}
 }
 
 // invalidTarget builds an invalid_target wireError. RFC 8707 §4 named

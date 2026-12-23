@@ -281,7 +281,7 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 			"token-exchange rejected: subject_token grant lookup failed",
 			customgrant.ClientIDOf(client), "",
 			map[string]any{"reason": reasonStoreError, "is_subject": true})
-		return nil, serverError()
+		return nil, serverError(err)
 	}
 	if !identifier.Acceptable(grant.Subject) {
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,

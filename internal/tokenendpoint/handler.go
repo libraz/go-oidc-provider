@@ -718,6 +718,7 @@ func authenticate(
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now(),
 			Audit:               deps.audit(),
+			Endpoint:            auditevent.EndpointToken,
 		},
 		endpointsupport.AuditAuthnFailure(ctx, deps.audit(), endpointsupport.EventClientAuthnFailure,
 			"client authentication failed at token endpoint"),

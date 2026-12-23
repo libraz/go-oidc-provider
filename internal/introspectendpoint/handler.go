@@ -283,6 +283,7 @@ func authenticate(
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now(),
 			Audit:               deps.auditEmitter(),
+			Endpoint:            auditevent.EndpointIntrospection,
 		},
 		endpointsupport.AuditAuthnFailure(ctx, deps.auditEmitter(), auditIntrospectionError,
 			"introspection client authentication failed"),

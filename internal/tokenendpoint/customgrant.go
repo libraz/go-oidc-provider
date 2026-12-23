@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
+	"github.com/libraz/go-oidc-provider/internal/customgrant/tokenexchange"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -54,9 +57,13 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 	if mtlsOut.Cert != nil {
 		dispatchIn.MTLSCert = mtlsOut.Cert
 	}
+	if grantType != tokenexchange.GrantType {
+		// Only the handler knows whether its credential is used up now.
+		deps.faults.spend()
+	}
 	resp, err := deps.CustomGrants.Dispatch(ctx, dispatchIn)
 	if err != nil {
-		writeCustomGrantError(w, r, err)
+		writeCustomGrantError(w, r, deps, err)
 		return
 	}
 	// A response issuing a credential for another authorization server
@@ -66,10 +73,8 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "scope_restricted")
 		return
 	}
-	// A failure below is reported by the grant's own event, not by a second one.
-	deps.faults.hold()
-	if !requireLiveCustomGrantSubject(ctx, w, deps, client.ID, grantType, resp) {
-		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "subject_unavailable")
+	if refusal := refuseCustomGrantSubject(ctx, w, deps, client.ID, grantType, resp); refusal != "" {
+		deps.CustomGrants.ReportFailure(ctx, dispatchIn, refusal)
 		return
 	}
 	issued, err := issueCustomGrantTokens(ctx, deps, client, dispatchIn, resp, binding)
@@ -88,18 +93,23 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 		// embedder to the handler and to the OP's audit record rather
 		// than to the client's credentials.
 		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "issuance_failed")
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(ctx, w, deps, auditevent.StageTokenIssue, err)
 		return
 	}
 	// A response issuing under an inherited grant honours a closure of it
 	// that landed while the credentials were being persisted.
-	if !refuseIssuanceUnderClosedGrant(ctx, w, deps, issuedUnderGrant{
+	switch checkIssuanceClosure(ctx, w, deps, issuedUnderGrant{
 		GrantID:      resp.GrantID,
 		IssuedAt:     resp.GrantIssuedAt,
 		AccessToken:  issued.AccessToken,
 		RefreshToken: issued.RefreshToken,
 	}, "subject_token grant has been revoked") {
+	case issuanceOpen:
+	case issuanceClosed:
 		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "grant_revoked")
+		return
+	default:
+		deps.CustomGrants.ReportFailure(ctx, dispatchIn, "grant_check_failed")
 		return
 	}
 	if resp.OnIssued != nil {
@@ -120,23 +130,26 @@ func handleCustomGrant(w http.ResponseWriter, r *http.Request, deps Deps, grantT
 	})
 }
 
-// requireLiveCustomGrantSubject refuses a response that descends from a
+// refuseCustomGrantSubject refuses a response that descends from a
 // grant whose subject the user store no longer holds, exactly as every
 // built-in redemption is refused, and tears that grant down. A response
 // with no grant lineage carries a subject the handler vouches for and is
-// not looked up. Returns false when a response has been written.
-func requireLiveCustomGrantSubject(
+// not looked up. It returns the reason to record when a response has been
+// written, and "" for a live subject.
+func refuseCustomGrantSubject(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	clientID, grantType string,
 	resp customgrant.Response,
-) bool {
+) string {
 	if resp.GrantID == "" {
-		return true
+		return ""
 	}
 	if _, err := lookupLiveSubject(ctx, deps, resp.GrantSubject); err != nil {
+		reason := "subject_lookup_failed"
 		if errors.Is(err, errSubjectDeprovisioned) {
+			reason = "subject_unavailable"
 			retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{
 				ClientID:  clientID,
 				Subject:   resp.GrantSubject,
@@ -145,9 +158,9 @@ func requireLiveCustomGrantSubject(
 			})
 		}
 		writeSubjectLookupError(ctx, w, deps, err)
-		return false
+		return reason
 	}
-	return true
+	return ""
 }
 
 // customGrantIssued bundles the credentials [issueCustomGrantTokens]
@@ -495,8 +508,8 @@ func resolveCustomGrantIDToken(ctx context.Context, deps Deps, client *store.Cli
 // owns map onto deterministic codes; an upstream *Error anywhere in the
 // chain the handler returned is propagated verbatim through the
 // [opErrorWriter] interface check so a handler that synthesises its own
-// wire shape keeps it, wrapped or not.
-func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
+// wire shape keeps it, wrapped or not. A 5xx of either kind is reported.
+func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, err error) {
 	var hookErr opErrorWriter
 	if errors.As(err, &hookErr) {
 		// RFC 6749 §5.2: a client that used the Authorization header is
@@ -505,7 +518,12 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 		if _, _, basic := r.BasicAuth(); basic && errors.As(err, &coded) && coded.OAuthCode() == endpointsupport.ErrInvalidClient {
 			w.Header().Set("WWW-Authenticate", endpointsupport.BasicChallenge)
 		}
-		hookErr.WriteOAuthError(w)
+		staged := httpx.NewBufferedWriter(http.StatusOK)
+		hookErr.WriteOAuthError(staged)
+		if staged.Status() >= http.StatusInternalServerError {
+			reportTokenFault(r.Context(), deps, auditevent.StageCustomGrant, err)
+		}
+		_ = staged.Commit(w)
 		return
 	}
 	switch {
@@ -532,7 +550,7 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, customgrant.ErrPanic),
 		errors.Is(err, customgrant.ErrConflictingAccessTokenForms),
 		errors.Is(err, customgrant.ErrEmptyBoundSubject):
-		endpointsupport.WriteReportedServerError(w, "")
+		failToken(r.Context(), w, deps, auditevent.StageCustomGrant, err)
 	default:
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 			"the supplied grant could not be honoured")

@@ -175,7 +175,10 @@ func TestWriteAuthnError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
-			endpointsupport.WriteAuthnError(rec, tc.err, tc.basic)
+			stage := endpointsupport.WriteAuthnError(rec, tc.err, tc.basic)
+			if (stage != "") != (rec.Code >= http.StatusInternalServerError) {
+				t.Errorf("stage = %q for status %d, want one for a server error only", stage, rec.Code)
+			}
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status: got %d, want %d", rec.Code, tc.wantStatus)
 			}

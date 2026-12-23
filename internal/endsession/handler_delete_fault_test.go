@@ -90,6 +90,9 @@ func TestHandler_SessionDeleteFaultDoesNotReportSignOut(t *testing.T) {
 			if h.audit.find("session.destroy_failed") == nil {
 				t.Errorf("session.destroy_failed not emitted: %#v", h.audit.events)
 			}
+			if ev := h.audit.find("endpoint.server_error"); ev == nil || ev.Extras["failure_stage"] != "session_destroy" {
+				t.Errorf("endpoint.server_error = %+v, want failure_stage session_destroy", ev)
+			}
 			if h.audit.find("session.destroyed") != nil {
 				t.Errorf("session.destroyed emitted although the delete failed: %#v", h.audit.events)
 			}

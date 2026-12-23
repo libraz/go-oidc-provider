@@ -59,7 +59,7 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !applyPollDecision(ctx, w, deps, rec, in.DeviceCode, client.ID) {
 		return
 	}
-	authorized, reason, ok := authorizeDeviceCodePoll(w, deps, client, rec, binding)
+	authorized, reason, ok := authorizeDeviceCodePoll(ctx, w, deps, client, rec, binding)
 	if !ok {
 		emitDeviceCodeReject(ctx, deps, client.ID, reason)
 		return
@@ -229,6 +229,7 @@ func lookupDeviceCode(
 // principal "downgrade attempt" signal so they ride the same wire
 // code as a stale code per RFC 6749 §5.2.
 func authorizeDeviceCodePoll(
+	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	client *store.Client,
@@ -243,6 +244,9 @@ func authorizeDeviceCodePoll(
 	})
 	if err != nil {
 		code, status, description := deviceCodeAuthError(err)
+		if status == http.StatusInternalServerError {
+			reportTokenFault(ctx, deps, auditevent.StagePollEvaluate, err)
+		}
 		endpointsupport.WriteOAuthError(w, status, code, description)
 		return nil, code, false
 	}

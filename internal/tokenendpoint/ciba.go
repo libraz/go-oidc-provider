@@ -62,7 +62,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !applyCIBAPollDecision(ctx, w, deps, rec, in.AuthReqID, client.ID) {
 		return
 	}
-	authorized, reason, ok := authorizeCIBAPoll(w, deps, client, rec, binding)
+	authorized, reason, ok := authorizeCIBAPoll(ctx, w, deps, client, rec, binding)
 	if !ok {
 		emitCIBAReject(ctx, deps, client.ID, reason)
 		return
@@ -234,6 +234,7 @@ func lookupCIBARequest(
 // projection on success or writes the wire response and returns
 // (nil, false) on rejection.
 func authorizeCIBAPoll(
+	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	client *store.Client,
@@ -248,6 +249,9 @@ func authorizeCIBAPoll(
 	})
 	if err != nil {
 		code, status, description := cibaAuthError(err)
+		if status == http.StatusInternalServerError {
+			reportTokenFault(ctx, deps, auditevent.StagePollEvaluate, err)
+		}
 		endpointsupport.WriteOAuthError(w, status, code, description)
 		return nil, code, false
 	}

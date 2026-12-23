@@ -16,6 +16,7 @@ const (
 	EndpointIntrospection             Endpoint = "introspection"
 	EndpointJWKS                      Endpoint = "jwks"
 	EndpointPAR                       Endpoint = "par"
+	EndpointRevocation                Endpoint = "revocation"
 	EndpointSharedSignals             Endpoint = "shared_signals"
 	EndpointToken                     Endpoint = "token"
 	EndpointUserInfo                  Endpoint = "userinfo"
@@ -27,11 +28,15 @@ type FailureStage string
 
 // Failure stages. The set is closed: a new failure site takes one of these
 // or adds a row here and to the godoc of op/audit.EndpointServerError.
+//
+//nolint:gosec // step names, not credentials.
 const (
 	// StageAccessTokenCheck is the lookup behind an access token.
 	StageAccessTokenCheck FailureStage = "access_token_check"
 	// StageAccessTokenIssue is the signature or write of an access token.
 	StageAccessTokenIssue FailureStage = "access_token_issue"
+	// StageAssertionCheck is the check or the replay mark of a jwt-bearer assertion.
+	StageAssertionCheck FailureStage = "assertion_check"
 	// StageAuthContextRead is a read of how the user authenticated.
 	StageAuthContextRead FailureStage = "auth_context_read"
 	// StageAuthenticationStep is a step of the login chain.
@@ -52,6 +57,8 @@ const (
 	StageCIBARequestSave FailureStage = "ciba_request_save"
 	// StageClaimsBuild is the assembly of a claim set.
 	StageClaimsBuild FailureStage = "claims_build"
+	// StageClientAuthentication is the check of the client's credentials.
+	StageClientAuthentication FailureStage = "client_authentication"
 	// StageClientCertificateRead is the read of the client certificate.
 	StageClientCertificateRead FailureStage = "client_certificate_read"
 	// StageClientKeysFetch is the fetch of the client's jwks_uri.
@@ -64,6 +71,8 @@ const (
 	StageConfiguration FailureStage = "configuration"
 	// StageCookieBuild is the build of a cookie.
 	StageCookieBuild FailureStage = "cookie_build"
+	// StageCustomGrant is a custom grant's handler or the response it returned.
+	StageCustomGrant FailureStage = "custom_grant"
 	// StageDeviceCodeLookup is a read of a device code.
 	StageDeviceCodeLookup FailureStage = "device_code_lookup"
 	// StageDeviceCodeRedeem is the consumption of a device code.
@@ -74,12 +83,16 @@ const (
 	StageDPoPProofCheck FailureStage = "dpop_proof_check"
 	// StageGrantClosureCheck is the read that tells whether a grant is revoked.
 	StageGrantClosureCheck FailureStage = "grant_closure_check"
+	// StageGrantRevoke is the revocation of a grant and its tokens.
+	StageGrantRevoke FailureStage = "grant_revoke"
 	// StageGrantLookup is a read of the grant record.
 	StageGrantLookup FailureStage = "grant_lookup"
 	// StageIDTokenEncrypt is the encryption of an ID Token.
 	StageIDTokenEncrypt FailureStage = "id_token_encrypt"
 	// StageIDTokenIssue is the signature of an ID Token.
 	StageIDTokenIssue FailureStage = "id_token_issue"
+	// StageIssuerKeysFetch is the fetch of a trusted issuer's keys.
+	StageIssuerKeysFetch FailureStage = "issuer_keys_fetch"
 	// StageInteractionDecode is the decoding of a stored interaction.
 	StageInteractionDecode FailureStage = "interaction_decode"
 	// StageInteractionLookup is a read of an interaction.
@@ -90,6 +103,8 @@ const (
 	StagePageRender FailureStage = "page_render"
 	// StagePollEvaluate is the judgement of a poll.
 	StagePollEvaluate FailureStage = "poll_evaluate"
+	// StagePriorAccessTokenRevoke is the revocation of the access token a refresh replaces.
+	StagePriorAccessTokenRevoke FailureStage = "prior_access_token_revoke"
 	// StagePushedRequestDecode is the decoding of a stored pushed request.
 	StagePushedRequestDecode FailureStage = "pushed_request_decode"
 	// StagePushedRequestEncode is the encoding of a pushed request.
@@ -120,6 +135,8 @@ const (
 	StageResponseEncrypt FailureStage = "response_encrypt"
 	// StageResponseSign is the signature of a response.
 	StageResponseSign FailureStage = "response_sign"
+	// StageSessionDestroy is the deletion of a session at logout.
+	StageSessionDestroy FailureStage = "session_destroy"
 	// StageSessionLookup is a read of a browser session.
 	StageSessionLookup FailureStage = "session_lookup"
 	// StageSessionSave is a write of a browser session.
@@ -132,6 +149,8 @@ const (
 	StageSSFStreamLookup FailureStage = "ssf_stream_lookup"
 	// StageSSFStreamSave is a write or deletion of a shared signals stream.
 	StageSSFStreamSave FailureStage = "ssf_stream_save"
+	// StageSubjectResolve is the resolver of a jwt-bearer assertion's subject.
+	StageSubjectResolve FailureStage = "subject_resolve"
 	// StageSubjectProject is the derivation of the client's subject identifier.
 	StageSubjectProject FailureStage = "subject_project"
 	// StageTokenIssue is the issue of the tokens for a polled request.
