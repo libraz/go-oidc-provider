@@ -3,6 +3,7 @@ package registrationendpoint
 import (
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/discovery"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 )
@@ -65,18 +66,24 @@ func validateServedMembers(m ClientMetadata, profile profilePolicy) error {
 
 // leaveOutUnasked drops the members that ask nothing of the OP and that it has
 // no use for, so a client library that always sends them can register:
-// algorithms of request objects no endpoint takes, and refresh_token beside
-// another grant at an OP that issues no refresh token. The response shows the
+// the assertion algorithm of a client that signs no assertion, algorithms of
+// request objects no endpoint takes, and refresh_token beside another grant at
+// an OP that issues no refresh token. The response shows the
 // client what it got (RFC 7591 §3.2.1). A stored value is kept, and an algorithm
 // the OP admits nowhere stays for the validator to refuse.
 func leaveOutUnasked(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile profilePolicy) ClientMetadata {
-	doc := profile.discovery
-	if doc == nil {
-		return m
-	}
 	var stored ClientMetadata
 	if profile.stored != nil {
 		stored = *profile.stored
+	}
+	if m.TokenEndpointAuthMethod != string(clientauth.MethodPrivateKeyJWT) &&
+		m.TokenEndpointAuthSigningAlg != stored.TokenEndpointAuthSigningAlg &&
+		validateSigningAlg("", m.TokenEndpointAuthSigningAlg, profile.signingAlgs) == nil {
+		m.TokenEndpointAuthSigningAlg = ""
+	}
+	doc := profile.discovery
+	if doc == nil {
+		return m
 	}
 	if len(doc.RequestObjectSigningAlgValuesSupported) == 0 {
 		if m.RequestObjectSigningAlg != stored.RequestObjectSigningAlg &&

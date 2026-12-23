@@ -204,6 +204,11 @@ func TestManage_ReadModifyWriteIsLossless(t *testing.T) {
 			return body
 		}
 	}
+	variants["private_key_jwt"] = func(testing.TB) map[string]any {
+		body := roundTripMetadata()
+		body["token_endpoint_auth_method"] = "private_key_jwt"
+		return body
+	}
 	variants["self_signed_tls_client_auth"] = func(testing.TB) map[string]any {
 		body := roundTripMetadata()
 		body["token_endpoint_auth_method"] = "self_signed_tls_client_auth"
@@ -296,8 +301,11 @@ func assertEveryMetadataFieldSet(t *testing.T, c *store.Client, variant string) 
 	} else {
 		exempt["JWKs"] = "mutually exclusive with jwks_uri"
 	}
-	if strings.Contains(variant, "tls_client_auth") {
-		exempt["SecretHash"] = "an mTLS method carries no client secret"
+	if strings.Contains(variant, "tls_client_auth") || variant == "private_key_jwt" {
+		exempt["SecretHash"] = "the method carries no client secret"
+	}
+	if variant != "private_key_jwt" {
+		exempt["TokenEndpointAuthSigningAlg"] = "left out for a client that signs no assertion"
 	}
 	for _, matcher := range tlsClientAuthMatcherMembers {
 		if variant != "tls_client_auth/"+matcher.member {

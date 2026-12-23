@@ -94,6 +94,9 @@ func TestScenario_DCR_VAL_17_ClientLibraryDefaults(t *testing.T) {
 				if _, ok := got["request_object_signing_alg"]; ok != tc.requested {
 					t.Errorf("%s: request_object_signing_alg in the response = %v, want %v", step, ok, tc.requested)
 				}
+				if alg, ok := got["token_endpoint_auth_signing_alg"]; ok {
+					t.Errorf("%s: token_endpoint_auth_signing_alg = %v for a client that signs no assertion", step, alg)
+				}
 				refresh := false
 				grants, _ := got["grant_types"].([]any)
 				for _, g := range grants {

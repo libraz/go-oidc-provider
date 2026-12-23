@@ -553,8 +553,10 @@ rows:
     behaviour: |
       A client that names refresh_token beside another grant, or an
       algorithm of request objects, registers at an OP that offers
-      neither. The members are left out, and the response shows what the
-      client got and can be sent back as an update.
+      neither, and a client that signs no assertion may name
+      token_endpoint_auth_signing_alg. The members are left out, and the
+      response shows what the client got and can be sent back as an
+      update.
     status: active
 
   - id: DCR-VAL-18

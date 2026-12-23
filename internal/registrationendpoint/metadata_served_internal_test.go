@@ -160,10 +160,21 @@ func TestLeaveOutUnasked(t *testing.T) {
 		profile profilePolicy
 		want    ClientMetadata
 	}{
-		"not served":          {sent, profilePolicy{discovery: bare}, left},
-		"served":              {sent, profilePolicy{discovery: full}, sent},
-		"stored":              {sent, profilePolicy{discovery: bare, stored: &sent}, sent},
-		"admitted nowhere":    {unsigned, profilePolicy{discovery: bare}, unsigned},
+		"not served":       {sent, profilePolicy{discovery: bare}, left},
+		"served":           {sent, profilePolicy{discovery: full}, sent},
+		"stored":           {sent, profilePolicy{discovery: bare, stored: &sent}, sent},
+		"admitted nowhere": {unsigned, profilePolicy{discovery: bare}, unsigned},
+		"assertion alg, basic": {
+			ClientMetadata{TokenEndpointAuthSigningAlg: "RS256"}, profilePolicy{}, ClientMetadata{},
+		},
+		"assertion alg, HS256": {
+			ClientMetadata{TokenEndpointAuthSigningAlg: "HS256"}, profilePolicy{}, ClientMetadata{TokenEndpointAuthSigningAlg: "HS256"},
+		},
+		"assertion alg, private_key_jwt": {
+			ClientMetadata{TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlg: "RS256"},
+			profilePolicy{},
+			ClientMetadata{TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthSigningAlg: "RS256"},
+		},
 		"refresh_token alone": {alone, profilePolicy{discovery: bare}, alone},
 	} {
 		if got := leaveOutUnasked(tc.sent, jose.JWEPolicy{}, tc.profile); !reflect.DeepEqual(got, tc.want) {
