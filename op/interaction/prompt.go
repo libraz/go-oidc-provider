@@ -268,9 +268,9 @@ type ConsentScope struct {
 	// echoing it; localisation is the embedder's responsibility.
 	Description string `json:"description"`
 
-	// Required reports whether the scope cannot be deselected by
-	// the user (typically "openid" itself or scopes the client
-	// declared as required at registration).
+	// Required reports whether the user cannot deselect the scope: true
+	// for "openid" and for a scope registered with op.Scope.Required. An
+	// answer that leaves one out is refused.
 	Required bool `json:"required"`
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/cookie"
+	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 )
 
@@ -116,16 +117,19 @@ func TestEndToEnd_ReconsentWithdrawal_RemovesScopeFromGrant(t *testing.T) {
 // end of the same rule: approving nothing is a decision, not a missing
 // ceremony. Treating an empty approval as "no consent ran" makes the
 // fallback — the full requested scope set — apply, so a ceremony in
-// which the user ticked no box would mint a code for everything.
+// which the user ticked no box would mint a code for everything. The
+// request leaves out "openid", which nobody can refuse.
 func TestEndToEnd_EmptyConsentApproval_IsNotTotalApproval(t *testing.T) {
 	t.Parallel()
 
 	clock := fakeClock{now: time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC)}
-	f := newE2EFlow(t, "rp-empty-consent", testkit.WithClock(clock))
+	f := newE2EFlow(t, "rp-empty-consent", testkit.WithClock(clock), testkit.WithOptions(op.WithOpenIDScopeOptional()))
 	const subject = "user-empty-consent"
 	ctx := context.Background()
 
-	loc := f.authorize(t, f.values())
+	v := f.values()
+	v.Set("scope", "profile")
+	loc := f.authorize(t, v)
 	interactionURL := f.interactionURL(loc)
 	postResp, _ := f.submitSubject(t, interactionURL, subject)
 	defer postResp.Body.Close()

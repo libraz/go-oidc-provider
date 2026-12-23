@@ -247,3 +247,48 @@ func TestInteraction_ContinueRequiresApprovedScopesField(t *testing.T) {
 		t.Fatalf("err = %v, want ErrApprovedScopesMissing", err)
 	}
 }
+
+// TestInteraction_OpenIDIsRequired pins that the user cannot refuse "openid"
+// whether or not the catalogue describes it: without it the client would get
+// an answer to an OAuth request it did not make.
+func TestInteraction_OpenIDIsRequired(t *testing.T) {
+	t.Parallel()
+	for name, catalog := range map[string][]interaction.ConsentScope{
+		"not in the catalogue":   nil,
+		"not marked as such":     {{Name: "openid", Description: "Sign you in"}},
+		"marked as such as well": {{Name: "openid", Description: "Sign you in", Required: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			i := consent.New(catalog)
+			step, err := i.Begin(t.Context(), authn.BeginInput{Subject: "user-1", RequestedScopes: []string{"openid", "profile"}})
+			if err != nil {
+				t.Fatalf("Begin: %v", err)
+			}
+			data, _ := step.Prompt.Data.(interaction.ConsentScopePromptData)
+			if len(data.Scopes) != 2 || !data.Scopes[0].Required || data.Scopes[1].Required {
+				t.Errorf("Scopes = %+v, want openid required and profile not", data.Scopes)
+			}
+			for approved, want := range map[string]error{
+				"openid":  nil,
+				"profile": consent.ErrRequiredScopeDeclined,
+				"":        consent.ErrRequiredScopeDeclined,
+			} {
+				_, err := i.Continue(t.Context(), authn.ContinueInput{
+					Subject: "user-1", RequestedScopes: []string{"openid", "profile"},
+					Submission: interaction.FormSubmission{Values: map[string]string{consent.ApprovedScopesField: approved}},
+				})
+				if !errors.Is(err, want) {
+					t.Errorf("approved %q: err = %v, want %v", approved, err, want)
+				}
+			}
+		})
+	}
+	// A request without openid may be refused as a whole.
+	if _, err := consent.New(nil).Continue(t.Context(), authn.ContinueInput{
+		Subject: "user-1", RequestedScopes: []string{"read"},
+		Submission: interaction.FormSubmission{Values: map[string]string{consent.ApprovedScopesField: ""}},
+	}); err != nil {
+		t.Errorf("request without openid: %v", err)
+	}
+}

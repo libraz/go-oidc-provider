@@ -27,7 +27,7 @@ func TestEndToEnd_AuthorizationDetails_RideTheRequestNotTheConsentAnswer(t *test
 	clock := fakeClock{now: time.Date(2026, 5, 12, 12, 0, 0, 0, time.UTC)}
 	f := newE2EFlow(t, "rp-rar-consent-boundary",
 		testkit.WithClock(clock),
-		testkit.WithOptions(op.WithAuthorizationDetailTypes(op.AuthorizationDetailType{
+		testkit.WithOptions(op.WithOpenIDScopeOptional(), op.WithAuthorizationDetailTypes(op.AuthorizationDetailType{
 			Type:     "payment_initiation",
 			Validate: func(context.Context, map[string]any, *store.Client) error { return nil },
 		})),
@@ -36,6 +36,7 @@ func TestEndToEnd_AuthorizationDetails_RideTheRequestNotTheConsentAnswer(t *test
 	ctx := context.Background()
 
 	v := f.values()
+	v.Set("scope", "profile") // "openid" could not be left out of the answer
 	v.Set("authorization_details", `[{"type":"payment_initiation","amount":"100"}]`)
 	loc := f.authorize(t, v)
 

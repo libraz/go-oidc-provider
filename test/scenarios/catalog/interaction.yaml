@@ -329,3 +329,14 @@ rows:
       regardless of which factor drives it.
     status: out-of-scope
     out_of_scope_reason: "Cross-factor lockout binds against the AuthnLockoutStore substore (op/store/lockout.go), which the orchestrator consults inside a Begin/Continue dispatch tick. Exercising the cross-factor pivot from the public surface requires a multi-authenticator fixture (TOTP factor + email-OTP factor + passkey, all wired into one op.WithLoginFlow, plus the SPA driver to enumerate ChallengeKinds and Continue against each in turn) that the scenariokit harness does not host. The window-rollover / 1h-then-24h thresholds are pinned by internal/authn/lockout package tests (lockout_test.go, cross_factor_test.go); op/storeadapter/sql implements the substore against a version-CAS record (op/storeadapter/sql/lockout.go) exercised by its own contract suite (mfa_contract_test.go, contract_mysql_test.go), and op/storeadapter/redis does not implement AuthnLockoutStore at all. Re-opening for v1.0 would require a new public 'multi-factor failure replay' helper in scenariokit; not on the v1.0 roadmap."
+
+  - id: ITX-074
+    severity: P1
+    spec: OIDC Core 1.0 §3.1.2.1
+    behaviour: |
+      The consent page of a request that asked for "openid" marks it as
+      required, and an answer that leaves it out is refused with 400.
+      The user can still approve on the same page. Without the rule the
+      client would get tokens for an OAuth request it did not make, and
+      no ID Token.
+    status: active
