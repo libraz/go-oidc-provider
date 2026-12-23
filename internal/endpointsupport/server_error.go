@@ -42,10 +42,11 @@ func FailPlain(ctx context.Context, w http.ResponseWriter, emitter audit.Emitter
 }
 
 // CallerLeft reports whether err is only the end of a request its caller gave
-// up on. An event that says a read failed is not raised for it. One that says
+// up on. A request that ran out of time is a failure, whatever its store calls
+// that. An event that says a read failed is not raised for it. One that says
 // a session or credential outlived the request still is.
 func CallerLeft(ctx context.Context, err error) bool {
-	return errors.Is(err, context.Canceled) && ctx.Err() != nil
+	return errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled)
 }
 
 // ReportServerError raises [auditevent.AuditEndpointServerError] for fault.

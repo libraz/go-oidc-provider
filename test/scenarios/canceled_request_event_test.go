@@ -102,3 +102,57 @@ func TestCanceledRequest_OwnEvents(t *testing.T) {
 		}
 	}
 }
+
+// TestCanceledRequest_DeadlineIsReported ends the request in each way a request
+// ends, under each error a store returns for it. Only a client that left, and a
+// store that stopped because of it, raise nothing.
+func TestCanceledRequest_DeadlineIsReported(t *testing.T) {
+	t.Parallel()
+
+	canceled := func(ctx context.Context) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(ctx)
+		cancel()
+		return ctx, cancel
+	}
+	expired := func(ctx context.Context) (context.Context, context.CancelFunc) {
+		return context.WithTimeout(ctx, 0)
+	}
+	for _, tc := range []struct {
+		name  string
+		end   func(context.Context) (context.Context, context.CancelFunc)
+		store error
+		want  int
+	}{
+		{"client left, store cancelled", canceled, context.Canceled, 0},
+		{"client left, store timed out", canceled, context.DeadlineExceeded, 1},
+		{"deadline passed, store cancelled", expired, context.Canceled, 1},
+		{"deadline passed, store timed out", expired, context.DeadlineExceeded, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, op.WithFeature(feature.Introspect),
+				op.WithTokenExchangeGrant(op.TokenExchangeGrant{Policy: cancelPolicy{}}),
+				op.WithAccessTokenFormat(op.AccessTokenFormatOpaque))
+			form := url.Values{"token": {f.exchangeForm(t).Get("subject_token")}}
+			ctx, stop := tc.end(t.Context())
+			defer stop()
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, f.tk.Server.URL+"/oidc/introspect", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth(f.client.ID, serverErrorSecret)
+			f.faults.arm("opaque.find", tc.store)
+			before := len(f.events.Events())
+			f.tk.Server.Config.Handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			got := 0
+			for _, ev := range f.events.Events()[before:] {
+				if ev.Name == string(audit.IntrospectionError) {
+					got++
+				}
+			}
+			if got != tc.want {
+				t.Errorf("%d %s events, want %d", got, audit.IntrospectionError, tc.want)
+			}
+		})
+	}
+}
