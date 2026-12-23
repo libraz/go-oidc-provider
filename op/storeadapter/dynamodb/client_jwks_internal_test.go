@@ -148,6 +148,7 @@ func fill(t *testing.T, v reflect.Value) {
 			if f.Type() == reflect.TypeFor[time.Time]() {
 				f.Set(reflect.ValueOf(time.Unix(1_700_000_000, 0).UTC()))
 			}
+		default: // Left zero, which the check below reports.
 		}
 		if f.IsZero() && name != "JWKs" {
 			t.Fatalf("no sample value for store.Client.%s (%s)", name, f.Type())

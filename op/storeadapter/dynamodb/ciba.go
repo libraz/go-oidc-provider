@@ -169,8 +169,6 @@ func (s *cibaRequestStore) Consume(ctx context.Context, authReqID string) (*stor
 // alone: it is incremented in place by callers that race this one, and
 // a full item write would roll back whichever increments landed since
 // the record was read.
-//
-//nolint:gocognit // The atomic status and legacy-subject predicates must stay adjacent to the mutation they protect.
 func (s *cibaRequestStore) transition(
 	ctx context.Context,
 	pk string,

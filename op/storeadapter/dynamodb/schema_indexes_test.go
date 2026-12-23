@@ -144,8 +144,6 @@ func indexNameConstants(t *testing.T, files []*ast.File) map[string]string {
 
 // indexArgument maps each helper that reads an index to the position of
 // its index-name argument.
-//
-//nolint:gochecknoglobals // lookup table; read-only.
 var indexArgument = map[string]int{"queryIndex": 2, "enumerateCommitted": 2, "candidates": 1}
 
 // queriedIndexIdents collects the index-name identifiers a file reads

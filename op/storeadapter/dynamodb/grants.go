@@ -484,24 +484,42 @@ func (s *grantStore) pageGrantValues(
 		if err != nil {
 			return nil, wrapErr(l.op, err)
 		}
-		for _, match := range page.Items {
-			value, err := s.confirmSortValue(ctx, l, memberOf(match))
-			if err != nil {
-				return nil, err
-			}
-			if value <= cursor || slices.Contains(values, value) {
-				continue
-			}
-			values = append(values, value)
-			if len(values) > limit {
-				return values, nil
-			}
+		values, err = s.appendGrantValues(ctx, l, page.Items, memberOf, cursor, limit, values)
+		if err != nil {
+			return nil, err
 		}
-		if len(page.LastEvaluatedKey) == 0 {
+		if len(values) > limit || len(page.LastEvaluatedKey) == 0 {
 			return values, nil
 		}
 		in.ExclusiveStartKey = page.LastEvaluatedKey
 	}
+}
+
+// appendGrantValues adds the confirmed sort values of one page to values,
+// skipping those already there, and stops at limit+1.
+func (s *grantStore) appendGrantValues(
+	ctx context.Context,
+	l grantListing,
+	page []map[string]types.AttributeValue,
+	memberOf func(item) string,
+	cursor string,
+	limit int,
+	values []string,
+) ([]string, error) {
+	for _, match := range page {
+		value, err := s.confirmSortValue(ctx, l, memberOf(match))
+		if err != nil {
+			return nil, err
+		}
+		if value <= cursor || slices.Contains(values, value) {
+			continue
+		}
+		values = append(values, value)
+		if len(values) > limit {
+			break
+		}
+	}
+	return values, nil
 }
 
 // confirmSortValue re-reads one listed grant and returns its sort value,
