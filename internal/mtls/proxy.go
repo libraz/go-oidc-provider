@@ -261,8 +261,8 @@ func certFromTLSHandshake(r *http.Request) *x509.Certificate {
 }
 
 // parseHeaderCert decodes the single-certificate PEM payload commonly
-// forwarded by reverse proxies. The payload may be raw PEM (Apache
-// SSLProxyVerify), percent-encoded PEM (nginx ssl_client_escaped_cert),
+// forwarded by reverse proxies. The payload may be raw PEM with its line
+// breaks turned into spaces, percent-encoded PEM (nginx ssl_client_escaped_cert),
 // or form-encoded PEM, where the delimiter-line spaces arrive as "+".
 //
 // The decoders are attempted in order of how much they rewrite the
@@ -302,6 +302,30 @@ func parseHeaderCert(raw string) (*x509.Certificate, error) {
 // block census of the payload.
 const pemBlockBegin = "-----BEGIN "
 
+const (
+	pemCertBegin = "-----BEGIN CERTIFICATE-----"
+	pemCertEnd   = "-----END CERTIFICATE-----"
+)
+
+// restorePEMLines puts the line breaks back into a PEM block whose lines
+// arrived separated by spaces, the only raw form a header field can
+// carry. pem.Decode requires the markers on lines of their own. A payload
+// that still has a line break is returned unchanged.
+func restorePEMLines(s string) string {
+	if strings.Contains(s, "\n") {
+		return s
+	}
+	body, found := strings.CutPrefix(s, pemCertBegin)
+	if !found {
+		return s
+	}
+	body, rest, found := strings.Cut(body, pemCertEnd)
+	if !found {
+		return s
+	}
+	return pemCertBegin + "\n" + strings.Join(strings.Fields(body), "\n") + "\n" + pemCertEnd + "\n" + rest
+}
+
 // decodePEMCert is the strict single-shot PEM → x509 path. It is split out so
 // [parseHeaderCert] can attempt the raw and decoded payloads in
 // sequence without nesting decoder state. Only surrounding ASCII/Unicode
@@ -316,13 +340,13 @@ const pemBlockBegin = "-----BEGIN "
 // the OP binds.
 func decodePEMCert(raw string) (*x509.Certificate, error) {
 	trimmed := strings.TrimSpace(raw)
-	if !strings.HasPrefix(trimmed, "-----BEGIN CERTIFICATE-----") {
+	if !strings.HasPrefix(trimmed, pemCertBegin) {
 		return nil, fmt.Errorf("%w: header payload must start with a CERTIFICATE PEM block", ErrCertMalformed)
 	}
 	if n := strings.Count(trimmed, pemBlockBegin); n != 1 {
 		return nil, fmt.Errorf("%w: header payload carries %d PEM blocks, want exactly one", ErrCertMalformed, n)
 	}
-	block, rest := pem.Decode([]byte(trimmed))
+	block, rest := pem.Decode([]byte(restorePEMLines(trimmed)))
 	if block == nil {
 		return nil, fmt.Errorf("%w: header payload contains no PEM block", ErrCertMalformed)
 	}
