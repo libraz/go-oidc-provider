@@ -160,6 +160,10 @@ func (s *Store) load(ctx context.Context, id string) (*store.Client, time.Durati
 		return nil, 0, s.fail(ctx, id, reasonJSON, "")
 	}
 	client, err := s.cfg.Validate(body, id)
+	if errors.Is(err, remotecache.ErrOverloaded) {
+		// The validator's own fetch (sector_identifier_uri) found no slot.
+		return nil, 0, err
+	}
 	if err != nil || client == nil {
 		return nil, 0, s.fail(ctx, id, reasonValidation, validationCode(err))
 	}
