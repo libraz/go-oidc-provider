@@ -153,7 +153,8 @@ type TokenExchangeDecision struct {
 	// lifetime below the provider-computed cap. A value greater than
 	// the cap is truncated to it and recorded with an
 	// audit.TokenExchangeTTLCapped event; a zero or negative value
-	// leaves the provider-computed lifetime unchanged.
+	// leaves the provider-computed lifetime unchanged. A positive value
+	// under one second yields server_error.
 	GrantedTTL time.Duration
 
 	// IssueIDToken, when non-nil, overrides the provider's

@@ -86,8 +86,9 @@ type IDJAGDecision struct {
 	// no verified email of its own, so the value is the embedder's.
 	Email string
 
-	// TTL is the ID-JAG lifetime. Zero, and anything above five
-	// minutes, yields five minutes.
+	// TTL is the ID-JAG lifetime. Zero, a negative value, and anything
+	// above five minutes yield five minutes. A positive value under one
+	// second yields server_error.
 	TTL time.Duration
 }
 

@@ -235,7 +235,8 @@ type CustomGrantResponse struct {
 
 	// AccessTokenTTL is the lifetime the OP advertises in the
 	// expires_in field. A zero value falls back to the global
-	// access-token TTL; a negative value is rejected at issuance.
+	// access-token TTL; a negative value, or a positive one under one
+	// second, yields server_error, because expires_in counts whole seconds.
 	AccessTokenTTL time.Duration
 
 	// IssueRefreshToken asks the OP to mint and persist a refresh
@@ -381,9 +382,10 @@ type BoundAccessToken struct {
 	Audience []string
 
 	// TTL is the access-token lifetime. Zero falls back to the OP's
-	// global access-token cap, a negative value yields server_error,
-	// and a value exceeding the cap is truncated to it (same policy as
-	// the [CustomGrantResponse.AccessTokenTTL] field).
+	// global access-token cap; a negative value, or a positive one under
+	// one second, yields server_error; and a value exceeding the cap is
+	// truncated to it (same policy as the
+	// [CustomGrantResponse.AccessTokenTTL] field).
 	TTL time.Duration
 
 	// ExtraClaims are merged onto the standard JWT set the OP writes
