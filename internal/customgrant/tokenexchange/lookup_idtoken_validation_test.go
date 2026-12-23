@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -100,6 +101,23 @@ func TestLookupIDToken_RejectsCrossTokenConfusionAndInvalidLifetime(t *testing.T
 		ExpiresAt: now.Add(time.Hour).Unix(),
 	}
 	valid := signIDToken(t, validClaims)
+	prefixedSigner, err := josev4.NewSigner(
+		josev4.SigningKey{Algorithm: josev4.ES256, Key: entry.Signer},
+		(&josev4.SignerOptions{}).WithType("application/JWT").WithHeader("kid", "tx-id-token-validation-kid"),
+	)
+	if err != nil {
+		t.Fatalf("NewSigner: %v", err)
+	}
+	prefixedJWS, err := prefixedSigner.Sign(fmt.Appendf(nil,
+		`{"iss":"https://op.example","sub":"user-123","aud":"caller-client","iat":%d,"exp":%d}`,
+		validClaims.IssuedAt, validClaims.ExpiresAt))
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	prefixedTyp, err := prefixedJWS.CompactSerialize()
+	if err != nil {
+		t.Fatalf("CompactSerialize: %v", err)
+	}
 	missingExpClaims := validClaims
 	missingExpClaims.ExpiresAt = 0
 	expiredClaims := validClaims
@@ -137,6 +155,10 @@ func TestLookupIDToken_RejectsCrossTokenConfusionAndInvalidLifetime(t *testing.T
 			name:    "valid ID token",
 			raw:     valid,
 			wantErr: false,
+		},
+		{
+			name: "typ application/JWT",
+			raw:  prefixedTyp,
 		},
 		{
 			name:       "OP access token relabelled as ID token",
