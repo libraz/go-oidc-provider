@@ -27,6 +27,9 @@ const (
 	aliasTokenURL       = "https://mtls.op.testkit.invalid/oidc/token" //nolint:gosec // endpoint URL, not a credential.
 	aliasPARURL         = "https://mtls.op.testkit.invalid/oidc/par"
 	aliasBackchannelURL = "https://mtls.op.testkit.invalid/oidc/bc-authorize"
+	aliasIntrospectURL  = "https://mtls.op.testkit.invalid/oidc/introspect"
+	aliasRevokeURL      = "https://mtls.op.testkit.invalid/oidc/revoke"
+	aliasDeviceURL      = "https://mtls.op.testkit.invalid/oidc/device_authorization"
 	aliasClientID       = "rp-alias"
 	aliasIssuer         = "https://assertions.testkit.invalid"
 	aliasCallback       = "https://rp.testkit.invalid/callback"
@@ -67,7 +70,7 @@ func newAliasedOP(t *testing.T, aliases map[string]string, opts ...op.Option) *a
 		TokenEndpointAuthMethod: "private_key_jwt",
 		RedirectURIs:            []string{aliasCallback},
 		GrantTypes: []string{
-			"authorization_code", jbBearerGrant, "urn:openid:params:grant-type:ciba",
+			"authorization_code", jbBearerGrant, "urn:openid:params:grant-type:ciba", grant.DeviceCode.String(),
 		},
 		Scopes: []string{"openid", "profile"},
 	})
@@ -124,7 +127,7 @@ func (f *aliasedOP) post(t *testing.T, path, aud string, form url.Values) string
 	var body struct {
 		Error string `json:"error"`
 	}
-	if err := json.Unmarshal(raw, &body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil && len(raw) > 0 {
 		t.Fatalf("POST %s: status=%d body=%s", path, resp.StatusCode, raw)
 	}
 	if (body.Error == "") != (resp.StatusCode < http.StatusBadRequest) {
@@ -153,6 +156,21 @@ func (f *aliasedOP) backchannel(t *testing.T, aud string) string {
 	return f.post(t, "/oidc/bc-authorize", aud, url.Values{"scope": {"openid"}, "login_hint": {"alice"}})
 }
 
+func (f *aliasedOP) introspect(t *testing.T, aud string) string {
+	t.Helper()
+	return f.post(t, "/oidc/introspect", aud, url.Values{"token": {"unknown"}})
+}
+
+func (f *aliasedOP) revoke(t *testing.T, aud string) string {
+	t.Helper()
+	return f.post(t, "/oidc/revoke", aud, url.Values{"token": {"unknown"}})
+}
+
+func (f *aliasedOP) device(t *testing.T, aud string) string {
+	t.Helper()
+	return f.post(t, "/oidc/device_authorization", aud, url.Values{"scope": {"openid"}})
+}
+
 func (f *aliasedOP) jwtBearer(t *testing.T, aud string) string {
 	t.Helper()
 	return f.post(t, "/oidc/token", f.tk.Issuer, url.Values{
@@ -163,7 +181,8 @@ func (f *aliasedOP) jwtBearer(t *testing.T, aud string) string {
 // TestAssertionAudience_PublishedMTLSAlias pins which mtls_endpoint_aliases
 // URLs name the OP in an assertion: an endpoint that accepts a URL accepts its
 // published alias as well, an alias of an endpoint the main URL does not serve
-// is refused, and so is the same URL when no alias is published.
+// is refused, and so is the same URL when no alias is published. Introspection,
+// revocation and device authorization accept the token endpoint's URL only.
 func TestAssertionAudience_PublishedMTLSAlias(t *testing.T) {
 	t.Parallel()
 
@@ -171,6 +190,9 @@ func TestAssertionAudience_PublishedMTLSAlias(t *testing.T) {
 		"token_endpoint":                        aliasTokenURL,
 		"pushed_authorization_request_endpoint": aliasPARURL,
 		"backchannel_authentication_endpoint":   aliasBackchannelURL,
+		"introspection_endpoint":                aliasIntrospectURL,
+		"revocation_endpoint":                   aliasRevokeURL,
+		"device_authorization_endpoint":         aliasDeviceURL,
 	}
 	type call func(*aliasedOP, *testing.T, string) string
 	for _, tc := range []struct {
@@ -188,24 +210,33 @@ func TestAssertionAudience_PublishedMTLSAlias(t *testing.T) {
 		{"PAR, backchannel alias", (*aliasedOP).par, aliasBackchannelURL, "", "invalid_client", false},
 		{"backchannel, its alias", (*aliasedOP).backchannel, aliasBackchannelURL, "", "invalid_client", true},
 		{"backchannel, token alias", (*aliasedOP).backchannel, aliasTokenURL, "", "invalid_client", true},
+		{"introspection, token alias", (*aliasedOP).introspect, aliasTokenURL, "", "invalid_client", true},
+		{"introspection, its alias", (*aliasedOP).introspect, aliasIntrospectURL, "", "invalid_client", false},
+		{"revocation, token alias", (*aliasedOP).revoke, aliasTokenURL, "", "invalid_client", true},
+		{"revocation, its alias", (*aliasedOP).revoke, aliasRevokeURL, "", "invalid_client", false},
+		{"device authorization, token alias", (*aliasedOP).device, aliasTokenURL, "", "invalid_client", true},
+		{"device authorization, its alias", (*aliasedOP).device, aliasDeviceURL, "", "invalid_client", false},
 		{"jwt-bearer grant, token alias", (*aliasedOP).jwtBearer, aliasTokenURL, "", "invalid_grant", true},
 		{"jwt-bearer grant, PAR alias", (*aliasedOP).jwtBearer, aliasPARURL, "", "invalid_grant", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ciba := op.WithCIBAGrant(op.CIBAGrant{HintResolver: stubCIBAHintResolver{}})
+			endpoints := []op.Option{
+				op.WithCIBAGrant(op.CIBAGrant{HintResolver: stubCIBAHintResolver{}}), op.WithDeviceCodeGrant(op.DeviceCodeGrant{}),
+				op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke),
+			}
 			want := tc.refused
 			if tc.alias {
 				want = tc.accepted
 			}
-			f := newAliasedOP(t, published, ciba)
+			f := newAliasedOP(t, published, endpoints...)
 			if got := tc.call(f, t, tc.aud); got != want {
 				t.Errorf("alias published: error=%q want %q", got, want)
 			}
 			if got := tc.call(f, t, f.tk.Issuer); got != tc.accepted {
 				t.Errorf("issuer audience: error=%q want %q", got, tc.accepted)
 			}
-			if got := tc.call(newAliasedOP(t, nil, ciba), t, tc.aud); got != tc.refused {
+			if got := tc.call(newAliasedOP(t, nil, endpoints...), t, tc.aud); got != tc.refused {
 				t.Errorf("alias not published: error=%q want %q", got, tc.refused)
 			}
 		})

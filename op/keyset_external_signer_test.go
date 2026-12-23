@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/big"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -22,11 +23,15 @@ type remoteKey struct {
 	crypto.Signer
 	public crypto.PublicKey
 	err    error
+	calls  *atomic.Int32 // counts Sign, when set
 }
 
 func (k remoteKey) Public() crypto.PublicKey { return k.public }
 
 func (k remoteKey) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	if k.calls != nil {
+		k.calls.Add(1)
+	}
 	if k.err != nil {
 		return nil, k.err
 	}
@@ -81,5 +86,27 @@ func TestNew_ActiveKeyMustSign(t *testing.T) {
 				t.Errorf("err = %v does not carry the signer's error", err)
 			}
 		})
+	}
+}
+
+// TestNew_AsksTheActiveKeyOnce pins the cost of the check, since a remote key
+// may bill or log every signature.
+func TestNew_AsksTheActiveKeyOnce(t *testing.T) {
+	t.Parallel()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var active, retiring atomic.Int32
+	st := inmem.New()
+	if _, err := op.New(op.WithIssuer("https://op.example.com"), op.WithStore(st), op.WithUserStore(st.Users()),
+		op.WithGrants(grant.ClientCredentials), op.WithKeyset(op.Keyset{
+			{KeyID: "active", Signer: remoteKey{Signer: key, public: key.Public(), calls: &active}},
+			{KeyID: "old", Signer: remoteKey{Signer: key, public: key.Public(), calls: &retiring}},
+		})); err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+	if active.Load() != 1 || retiring.Load() != 0 {
+		t.Errorf("Sign calls: active %d, retiring %d; want 1 and 0", active.Load(), retiring.Load())
 	}
 }

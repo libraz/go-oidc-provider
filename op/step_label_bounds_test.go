@@ -29,6 +29,9 @@ func TestExternalStep_BoundsLabelAndPromptTypes(t *testing.T) {
 		"label over":           {op.LoginFlow{Primary: step(op.StepKind(over), fits)}, labelRule},
 		"label over, a rule":   {op.LoginFlow{Primary: step("myorg.first", "p"), Rules: []op.Rule{stepRedirectAlways(step(op.StepKind(over), "p"))}}, labelRule},
 		"label with a NUL":     {op.LoginFlow{Primary: step("myorg.a\x00b", "p")}, labelRule},
+		"label, not UTF-8":     {op.LoginFlow{Primary: step("myorg.a\xff", "p")}, labelRule},
+		"prompt with a NUL":    {op.LoginFlow{Primary: step("myorg.first", "p\x00")}, promptRule},
+		"prompt, not UTF-8":    {op.LoginFlow{Primary: step("myorg.first", "p\xff")}, promptRule},
 		"prompt type over":     {op.LoginFlow{Primary: step("myorg.first", "p", over)}, promptRule},
 		"registration, prompt": {op.LoginFlow{Primary: step("myorg.first", "p"), Registration: step("myorg.signup", over)}, promptRule},
 	} {

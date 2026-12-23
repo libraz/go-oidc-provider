@@ -67,6 +67,11 @@ func TestValidateACRAdvertisement(t *testing.T) {
 			wantError: "without a NUL byte",
 		},
 		{
+			name:      "key with invalid UTF-8",
+			extra:     []op.Option{op.WithACRPolicy(op.ACRLevels{"urn:\xff": op.AAL1})},
+			wantError: "valid UTF-8",
+		},
+		{
 			name:      "AAL0 value",
 			extra:     []op.Option{op.WithACRPolicy(op.ACRLevels{"urn:x": op.AAL0})},
 			wantError: "urn:x",
@@ -112,6 +117,14 @@ func TestValidateACRAdvertisement(t *testing.T) {
 			extra: []op.Option{
 				op.WithACRPolicy(stubACRPolicy{}),
 				op.WithACRValuesSupported("urn:\xff"),
+			},
+			wantError: "WithACRValuesSupported[0]",
+		},
+		{
+			name: "advertised value with a NUL byte under a custom policy",
+			extra: []op.Option{
+				op.WithACRPolicy(stubACRPolicy{}),
+				op.WithACRValuesSupported("urn:\x00x"),
 			},
 			wantError: "WithACRValuesSupported[0]",
 		},

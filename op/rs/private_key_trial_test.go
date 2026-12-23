@@ -2,6 +2,7 @@ package rs_test
 
 import (
 	"crypto"
+	"crypto/ecdsa"
 	"crypto/elliptic"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ type remoteKey struct {
 	crypto.Signer
 	public crypto.PublicKey
 	err    error
+	junk   bool // answer with bytes that are no signature
 }
 
 func (k remoteKey) Public() crypto.PublicKey { return k.public }
@@ -24,6 +26,9 @@ func (k remoteKey) Public() crypto.PublicKey { return k.public }
 func (k remoteKey) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
 	if k.err != nil {
 		return nil, k.err
+	}
+	if k.junk {
+		return []byte("not a signature"), nil
 	}
 	return k.Signer.Sign(random, digest, opts)
 }
@@ -44,7 +49,9 @@ func TestNew_PrivateKeyMustSign(t *testing.T) {
 			want  string
 		}{
 			"external key":          {key: remoteKey{Signer: key, public: key.Public()}},
-			"denied":                {remoteKey{key, key.Public(), denied}, denied, "Config.Introspection.PrivateKey: cannot sign with " + alg},
+			"denied":                {remoteKey{Signer: key, public: key.Public(), err: denied}, denied, "Config.Introspection.PrivateKey: cannot sign with " + alg},
+			"not a signature":       {remoteKey{Signer: key, public: key.Public(), junk: true}, nil, "Config.Introspection.PrivateKey"},
+			"invalid public key":    {remoteKey{Signer: key, public: &ecdsa.PublicKey{Curve: elliptic.P256()}}, nil, "Config.Introspection.PrivateKey"},
 			"public key of another": {remoteKey{Signer: key, public: other.Public()}, nil, "does not verify"},
 		} {
 			t.Run(alg+"/"+name, func(t *testing.T) {

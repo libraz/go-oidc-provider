@@ -182,13 +182,13 @@ func TestNew_ProfileFeaturesNeedAnAuthorizationEndpoint(t *testing.T) {
 }
 
 // TestNew_LoginFlowAsClaimSourceNeedsNoAuthorizationCode pins the
-// device-code exemption: a login flow that is the claim source is
+// exemption of the device code and CIBA grants: a login flow that is the claim source is
 // legitimate without authorization_code, and an explicit WithUserStore
 // takes that role away.
 func TestNew_LoginFlowAsClaimSourceNeedsNoAuthorizationCode(t *testing.T) {
 	t.Parallel()
 
-	build := func(t *testing.T, explicitUserStore bool) error {
+	build := func(t *testing.T, explicitUserStore bool, grants ...op.Option) error {
 		t.Helper()
 		st := inmem.New()
 		opts := []op.Option{
@@ -200,8 +200,8 @@ func TestNew_LoginFlowAsClaimSourceNeedsNoAuthorizationCode(t *testing.T) {
 			),
 			op.WithLoginFlow(op.LoginFlow{Primary: op.PrimaryPassword{Store: st.UserPasswords()}}),
 			op.WithMFAEncryptionKeys(make([]byte, 32)),
-			op.WithGrants(grant.DeviceCode),
 		}
+		opts = append(opts, grants...)
 		if explicitUserStore {
 			opts = append(opts, op.WithUserStore(st.Users()))
 		}
@@ -211,13 +211,18 @@ func TestNew_LoginFlowAsClaimSourceNeedsNoAuthorizationCode(t *testing.T) {
 
 	t.Run("login flow is claim source", func(t *testing.T) {
 		t.Parallel()
-		if err := build(t, false); errors.Is(err, op.ErrAuthorizationCodeGrantRequired) {
-			t.Fatalf("err = %v, want the check to pass", err)
+		for name, grants := range map[string][]op.Option{
+			"device code": {op.WithGrants(grant.DeviceCode)},
+			"CIBA":        {op.WithGrants(grant.CIBA), op.WithCIBAGrant(op.CIBAGrant{HintResolver: stubCIBAHintResolver{}})},
+		} {
+			if err := build(t, false, grants...); err != nil {
+				t.Errorf("%s: op.New: %v", name, err)
+			}
 		}
 	})
 	t.Run("explicit WithUserStore", func(t *testing.T) {
 		t.Parallel()
-		err := build(t, true)
+		err := build(t, true, op.WithGrants(grant.DeviceCode))
 		if !errors.Is(err, op.ErrAuthorizationCodeGrantRequired) {
 			t.Fatalf("err = %v, want ErrAuthorizationCodeGrantRequired", err)
 		}
