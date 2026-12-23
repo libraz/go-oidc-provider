@@ -358,7 +358,7 @@ func TestRedirectBeginRecordsPending(t *testing.T) {
 	}
 	f := newRedirectFixture(t, authn.LoginFlowSpec{Primary: redirectStep(r)})
 	initial := initialState()
-	initial.ReauthRequired = true
+	initial.FreshAuthDemanded = true
 	initial.RequestedScopes = []string{"openid", "profile"}
 	st := f.begin(t, initial)
 
@@ -685,7 +685,7 @@ func TestRedirectResultChecks(t *testing.T) {
 	now := issued.Add(5 * time.Minute)
 	for _, tc := range []struct {
 		name    string
-		reauth  bool
+		fresh   bool
 		res     interaction.Result
 		aal     op.AAL
 		amr     string
@@ -694,9 +694,9 @@ func TestRedirectResultChecks(t *testing.T) {
 		{name: "auth_time zero", res: interaction.Result{Subject: "user-1"}, wantErr: authn.ErrFactorAbort},
 		{name: "auth_time now+60s", res: interaction.Result{Subject: "user-1", AuthTime: now.Add(60 * time.Second)}},
 		{name: "auth_time now+61s", res: interaction.Result{Subject: "user-1", AuthTime: now.Add(61 * time.Second)}, wantErr: authn.ErrFactorAbort},
-		{name: "reauth, issued-60s", reauth: true, res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-60 * time.Second)}},
-		{name: "reauth, issued-61s", reauth: true, res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-61 * time.Second)}, wantErr: authn.ErrFactorAbort},
-		{name: "no reauth, old auth_time", res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-24 * time.Hour)}},
+		{name: "fresh, issued-60s", fresh: true, res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-60 * time.Second)}},
+		{name: "fresh, issued-61s", fresh: true, res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-61 * time.Second)}, wantErr: authn.ErrFactorAbort},
+		{name: "first sign-in, old auth_time", res: interaction.Result{Subject: "user-1", AuthTime: issued.Add(-24 * time.Hour)}},
 		{name: "primary without subject", res: interaction.Result{AuthTime: now}, wantErr: authn.ErrInvalidStep},
 		{name: "AAL3 without UV", aal: op.AAL3, res: interaction.Result{Subject: "user-1", AuthTime: now}, wantErr: authn.ErrAAL3RequiresUV},
 		{name: "unregistered amr dropped", amr: "fed", res: interaction.Result{Subject: "user-1", AuthTime: now}},
@@ -711,7 +711,8 @@ func TestRedirectResultChecks(t *testing.T) {
 			r.result = func(op.CallbackInput) (interaction.Result, error) { return tc.res, nil }
 			f := newRedirectFixture(t, authn.LoginFlowSpec{Primary: redirectStep(r)})
 			initial := initialState()
-			initial.ReauthRequired = tc.reauth
+			initial.ReauthRequired = true
+			initial.FreshAuthDemanded = tc.fresh
 			claimed, a := f.claim(t, f.begin(t, initial))
 
 			st, _, err := f.callback(claimed, a, now)

@@ -272,7 +272,7 @@ func (o *Orchestrator) beginRedirect(ctx context.Context, st State, step compile
 		State:           state,
 		CodeChallenge:   challenge,
 		CallbackURL:     spec.CallbackURL,
-		ReauthRequired:  st.ReauthRequired,
+		ReauthRequired:  st.FreshAuthDemanded,
 	})
 	if err != nil {
 		o.reportBeginFailure(ctx, st, step.kind, err)
@@ -456,7 +456,7 @@ func (o *Orchestrator) consumeCallback(ctx context.Context, st State, in Input) 
 	if err != nil {
 		return o.failRedirectCallback(ctx, st, step, in.Now, err)
 	}
-	if rerr := checkRedirectAuthTime(res.AuthTime, issuedAt, in.Now, st.ReauthRequired); rerr != nil {
+	if rerr := checkRedirectAuthTime(res.AuthTime, issuedAt, in.Now, st.FreshAuthDemanded); rerr != nil {
 		return retireActiveFactorToken(st), interaction.Step{}, rerr
 	}
 	if rerr := o.guardStepResult(st, step, res); rerr != nil {
@@ -480,13 +480,13 @@ func (o *Orchestrator) failRedirectCallback(ctx context.Context, st State, step 
 }
 
 // checkRedirectAuthTime rejects a Callback Result whose AuthTime is zero,
-// later than now plus skew, or, when a fresh login was required, earlier
-// than the outbound issue time minus skew.
-func checkRedirectAuthTime(authTime, issuedAt, now time.Time, reauth bool) error {
+// later than now plus skew, or, when the request demanded a fresh login,
+// earlier than the outbound issue time minus skew.
+func checkRedirectAuthTime(authTime, issuedAt, now time.Time, fresh bool) error {
 	switch {
 	case authTime.IsZero(), authTime.After(now.Add(redirectAuthTimeSkew)):
 		return errRedirectAuthTime
-	case reauth && authTime.Before(issuedAt.Add(-redirectAuthTimeSkew)):
+	case fresh && authTime.Before(issuedAt.Add(-redirectAuthTimeSkew)):
 		return errRedirectAuthTime
 	}
 	return nil

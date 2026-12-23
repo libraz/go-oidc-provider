@@ -174,12 +174,13 @@ func validateChainShape(cfg Config) error {
 }
 
 // requireReauth returns st re-entered at [PhaseAuthn] with
-// [State.ReauthRequired] set, for a chain whose account chooser bound a
-// session that may not serve the request. The factor chain then runs
-// for the subject the chooser bound, exactly as when the flag was set at
-// chain start. Any prompt st had outstanding is withdrawn.
+// [State.ReauthRequired] and [State.FreshAuthDemanded] set, for a chain
+// whose account chooser bound a session that may not serve the request.
+// The factor chain then runs for the subject the chooser bound, exactly as
+// when the flags were set at chain start. Any prompt st had outstanding is
+// withdrawn.
 func requireReauth(st State) State {
-	st.ReauthRequired = true
+	st.ReauthRequired, st.FreshAuthDemanded = true, true
 	st.EntryAuthn = nil
 	st.Phase = PhaseAuthn
 	st.ActiveInteractionName = ""

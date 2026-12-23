@@ -108,9 +108,10 @@ type RedirectInput struct {
 	// code_challenge out of the URL, are not supported.
 	CallbackURL string
 
-	// ReauthRequired is true when the login must be fresh (prompt=login, an
-	// exceeded max_age, or an insufficient acr). Forward it upstream as
-	// prompt=login or max_age=0.
+	// ReauthRequired is true when the login must be fresh (prompt=login, a
+	// max_age the OP session does not meet, or an insufficient acr). Forward
+	// it upstream as prompt=login or max_age=0. An ordinary first sign-in
+	// leaves it false, so the upstream may answer from its own session.
 	ReauthRequired bool
 }
 
