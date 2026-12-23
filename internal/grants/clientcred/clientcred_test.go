@@ -50,10 +50,10 @@ func TestAuthorize_TableDriven(t *testing.T) {
 			wantScope: []string{"read", "write"},
 		},
 		{
-			name:      "confidential_no_scope_param_drops_registered_openid",
+			name:      "confidential_no_scope_param_drops_code_flow_scopes",
 			client:    confidential([]string{"client_credentials"}, []string{"openid", "read", "offline_access"}),
 			requested: nil,
-			wantScope: []string{"read", "offline_access"},
+			wantScope: []string{"read"},
 		},
 		{
 			name:      "confidential_subset_scope_returns_subset",

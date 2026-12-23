@@ -167,8 +167,9 @@ func admitAssertionIssuer(
 // applyJWTBearerRequestScope parses the scope and resource parameters. A
 // resource indicator must be registered for the client, and a requested
 // scope must neither name "openid" (no id_token is issued) nor exceed the
-// client's registered scopes; [narrowToAssertion] narrows the result once
-// the assertion's own scope claim is known.
+// client's registered scopes. "offline_access" is ignored (OIDC Core 1.0
+// §11), so a request naming nothing else omits the scope.
+// [narrowToAssertion] narrows the result to the assertion's own scope claim.
 func applyJWTBearerRequestScope(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -195,7 +196,7 @@ func applyJWTBearerRequestScope(
 		emitJWTBearerRejected(ctx, deps, req.client.ID, req.issuer, jwtBearerReasonScope)
 		return false
 	}
-	req.requested, req.resource = requested, resource
+	req.requested, req.resource = oidcscope.WithoutCodeFlowScopes(requested), resource
 	return true
 }
 
@@ -285,9 +286,10 @@ func resolveJWTBearerSubject(
 // the client's registration and the verified assertion, and refuses what the
 // client could fix by changing its request. It runs before the jti is spent.
 //
-// The scope is the requested set, or the registered set without "openid"
-// when none was requested, narrowed to an ID-JAG scope claim; an empty
-// result is invalid_scope. The verifier already holds a requested scope
+// The scope is the requested set, or the registered set less the code-flow
+// scopes when none was requested, narrowed to an ID-JAG scope claim. An empty
+// result is invalid_scope, unlike client_credentials: a delegated token
+// without a scope would not say what the assertion allowed. The verifier already holds a requested scope
 // to the claim and every claimed resource, in canonical form, to the
 // registration. With a resource parameter it must be one the claim names;
 // without one the claim's resource becomes the audience, and a claim naming
@@ -335,13 +337,13 @@ func narrowToAssertion(
 }
 
 // narrowJWTBearerScope is the one place the jwt-bearer scope is narrowed:
-// requested (or, when empty, registered without "openid") kept, when the
+// requested (or, when empty, registered less the code-flow scopes) kept, when the
 // assertion carries a scope claim, to what it grants. A non-empty requested
 // set is already held to the registration by [applyJWTBearerRequestScope].
 func narrowJWTBearerScope(requested, registered, claimed []string) []string {
 	base := requested
 	if len(base) == 0 {
-		base = oidcscope.WithoutOpenID(registered)
+		base = oidcscope.WithoutCodeFlowScopes(registered)
 	}
 	return slices.DeleteFunc(slices.Clone(base), func(s string) bool {
 		return claimed != nil && !slices.Contains(claimed, s)

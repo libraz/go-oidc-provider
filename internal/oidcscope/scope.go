@@ -80,11 +80,13 @@ func ContainsOpenID(scopes []string) bool {
 	return false
 }
 
-// WithoutOpenID returns a copy of scopes without [ScopeOpenID]; the input
-// is not modified.
-func WithoutOpenID(scopes []string) []string {
+// WithoutCodeFlowScopes returns a copy of scopes without [ScopeOpenID] and
+// [ScopeOfflineAccess], which ask for an ID Token and a refresh token: a
+// grant that issues neither ignores them (OIDC Core 1.0 §11). The input is
+// not modified.
+func WithoutCodeFlowScopes(scopes []string) []string {
 	return slices.DeleteFunc(slices.Clone(scopes), func(s string) bool {
-		return s == ScopeOpenID
+		return s == ScopeOpenID || s == ScopeOfflineAccess
 	})
 }
 

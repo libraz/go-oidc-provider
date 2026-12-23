@@ -59,18 +59,19 @@ type AuthorizeInput struct {
 
 	// RequestedScope is the optional space-delimited scope the RP
 	// sent on the wire (already split into a slice). An empty slice
-	// means "no scope param"; the function falls back to the
-	// client's registered set minus "openid".
+	// means "no scope param", as does one naming only "offline_access"
+	// (ignored, OIDC Core 1.0 §11): the function falls back to the
+	// client's registered set.
 	RequestedScope []string
 }
 
 // Authorized is the successful return of [Authorize].
 type Authorized struct {
-	// Scope is the granted scope set: either the validated requested
-	// scope (when non-empty) or the client's registered set minus
-	// "openid" (when the request omitted scope). The slice is freshly
-	// allocated so the caller may mutate it without affecting the
-	// input.
+	// Scope is the granted scope set: the validated requested scope, or
+	// the client's registered set when nothing was requested, in both
+	// cases without "openid" and "offline_access". It may be empty: a
+	// machine token without a scope is still a credential for its
+	// audience. The slice is freshly allocated.
 	Scope []string
 }
 
@@ -92,12 +93,6 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 	if oidcscope.ContainsOpenID(in.RequestedScope) {
 		return nil, ErrOpenIDScope
 	}
-	if len(in.RequestedScope) == 0 {
-		// The fallback set obeys the same openid ban as an explicit
-		// request: a client registered for openid on its user-facing
-		// grants gets every other registered scope here.
-		return &Authorized{Scope: oidcscope.WithoutOpenID(in.Client.Scopes)}, nil
-	}
 	allowed := make(map[string]struct{}, len(in.Client.Scopes))
 	for _, s := range in.Client.Scopes {
 		allowed[s] = struct{}{}
@@ -107,5 +102,9 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 			return nil, ErrScopeForbidden
 		}
 	}
-	return &Authorized{Scope: slices.Clone(in.RequestedScope)}, nil
+	granted := oidcscope.WithoutCodeFlowScopes(in.RequestedScope)
+	if len(granted) == 0 {
+		granted = oidcscope.WithoutCodeFlowScopes(in.Client.Scopes)
+	}
+	return &Authorized{Scope: granted}, nil
 }
