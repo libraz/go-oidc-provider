@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
@@ -84,6 +85,9 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 
 	snapshot := make([]*store.Session, 0, 1)
 	var sessionErr error
+	// failed names the snapshot rows still live; nil with a sessionErr means
+	// all of them.
+	var failed []string
 	var removal sessions.Removal
 	switch scope {
 	case logoutScopeCurrent:
@@ -120,9 +124,16 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 				})
 				if logoutErr := deps.Sessions.Logout(ctx, sess.sessionID); logoutErr != nil && !errors.Is(logoutErr, store.ErrNotFound) {
 					sessionErr = errors.Join(sessionErr, logoutErr)
+				} else {
+					failed = []string{}
+					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the active session was removed", err)
 				}
 			} else {
 				sessionErr = deps.Sessions.LogoutAllSnapshot(ctx, snapshot)
+				var partial *sessions.SnapshotLogoutError
+				if errors.As(sessionErr, &partial) {
+					failed = partial.FailedSessionIDs
+				}
 			}
 		}
 	}
@@ -145,26 +156,21 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 		if row == nil || row.ID == "" {
 			continue
 		}
-		if sessionErr == nil {
-			deps.audit().Emit(ctx, audit.Event{
-				Name:      string(auditevent.AuditSessionDestroyed),
-				Level:     audit.LevelInfo,
-				Message:   "session destroyed",
-				ActorID:   row.Subject,
-				SessionID: row.ID,
-			})
-		} else {
-			deps.audit().Emit(ctx, audit.Event{
-				Name:      string(auditevent.AuditSessionDestroyFailed),
-				Level:     audit.LevelError,
-				Message:   "session logout persistence failed",
-				ActorID:   row.Subject,
-				SessionID: row.ID,
-				Extras:    map[string]any{"error": sessionErr.Error()},
-			})
+		if sessionErr != nil && (failed == nil || slices.Contains(failed, row.ID)) {
+			emitDestroyFailed(ctx, deps, row.Subject, row.ID, "session logout persistence failed", sessionErr)
+			continue
 		}
+		deps.audit().Emit(ctx, audit.Event{
+			Name:      string(auditevent.AuditSessionDestroyed),
+			Level:     audit.LevelInfo,
+			Message:   "session destroyed",
+			ActorID:   row.Subject,
+			SessionID: row.ID,
+		})
 	}
 
+	// Every row of the snapshot, a surviving one included: the user confirmed
+	// the logout, and a relying party told of it early loses nothing.
 	if err := revokeAccessTokensForSnapshot(ctx, deps, snapshot); err != nil {
 		deps.audit().Emit(ctx, audit.Event{
 			Name:    string(auditevent.AuditLogoutTokenRevokeFailed),
@@ -189,6 +195,19 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 	}
 	cookie.ClearOn(w, cookie.SessionProfile)
 	return nil
+}
+
+// emitDestroyFailed records a session the logout could not destroy, or with
+// an empty sessionID that some may be left.
+func emitDestroyFailed(ctx context.Context, deps Deps, subject, sessionID, msg string, err error) {
+	deps.audit().Emit(ctx, audit.Event{
+		Name:      string(auditevent.AuditSessionDestroyFailed),
+		Level:     audit.LevelError,
+		Message:   msg,
+		ActorID:   subject,
+		SessionID: sessionID,
+		Extras:    map[string]any{"error": err.Error()},
+	})
 }
 
 // notifyBackchannelForSnapshot hands one back-channel logout fan-out to

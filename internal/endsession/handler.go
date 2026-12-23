@@ -351,6 +351,13 @@ func enforceCSRFGate(w http.ResponseWriter, r *http.Request, deps Deps, f flow) 
 		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
 		return false
 	}
+	// "This account" on the page is the one that was active then; an account
+	// switch since needs a new confirmation. An all-scope logout covers the
+	// same accounts whichever of them is active.
+	if f.req.logoutScope == logoutScopeCurrent && f.req.sessionBinding != sessionBinding(f.session.fingerprint) {
+		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
+		return false
+	}
 	if !validateConfirmToken(r) {
 		writeLogoutError(w, http.StatusBadRequest, descCSRFRejected)
 		return false
@@ -664,8 +671,6 @@ func buildPostLogoutRedirect(postLogout, state string) (string, bool) {
 	if state == "" {
 		return postLogout, true
 	}
-	q := u.Query()
-	q.Set("state", state)
-	u.RawQuery = q.Encode()
+	u.RawQuery = httpx.AppendQuery(u.RawQuery, url.Values{"state": {state}})
 	return u.String(), true
 }

@@ -61,6 +61,7 @@ func renderLogoutConfirmation(w http.ResponseWriter, r *http.Request, deps Deps,
 		logoutScope:      f.req.logoutScope,
 		scopeFingerprint: f.req.logoutScope,
 		chooserGroupID:   f.session.fingerprint.chooserGroupID,
+		sessionBinding:   sessionBinding(f.session.fingerprint),
 		page:             resolveConfirmationPage(r, deps, f),
 	}
 	if deps.ConfirmTemplate != nil {
@@ -92,6 +93,7 @@ func confirmTemplateData(token string, form confirmationForm, f flow) interactio
 	fields = append(fields,
 		interaction.HiddenField{Name: "logout_scope_fingerprint", Value: form.scopeFingerprint},
 		interaction.HiddenField{Name: "chooser_group_id", Value: form.chooserGroupID},
+		interaction.HiddenField{Name: sessionBindingField, Value: form.sessionBinding},
 	)
 	clientName := ""
 	if f.client != nil {
@@ -190,6 +192,7 @@ type confirmationForm struct {
 	logoutScope      string
 	scopeFingerprint string
 	chooserGroupID   string
+	sessionBinding   string
 	// page carries the locale-resolved strings the template renders.
 	page confirmationPage
 }
@@ -283,7 +286,8 @@ func validateConfirmToken(r *http.Request) bool {
 // silently widen/narrow the GET operation. {LOGOUT_SCOPE_FINGERPRINT} binds
 // the default all-scope decision even when the optional logout_scope field
 // is absent. {CHOOSER_GROUP_ID} binds the confirmation fingerprint to the
-// chooser group seen on GET. {ACTION} is
+// chooser group seen on GET, and {SESSION_BINDING} to the account the page
+// was shown for. {ACTION} is
 // the request path without query — the browser POSTs back to the same
 // endpoint.
 //
@@ -308,6 +312,7 @@ const confirmationBodyTemplate = `<!DOCTYPE html>
 {LOGOUT_SCOPE_FIELD}
 <input type="hidden" name="logout_scope_fingerprint" value="{LOGOUT_SCOPE_FINGERPRINT}">
 <input type="hidden" name="chooser_group_id" value="{CHOOSER_GROUP_ID}">
+<input type="hidden" name="session_binding" value="{SESSION_BINDING}">
 <button type="submit">{BUTTON}</button>
 </form>
 </body></html>
@@ -345,6 +350,7 @@ func buildConfirmationBody(token string, form confirmationForm) string {
 		"{LOGOUT_SCOPE_FIELD}", scopeField,
 		"{LOGOUT_SCOPE_FINGERPRINT}", html.EscapeString(form.scopeFingerprint),
 		"{CHOOSER_GROUP_ID}", html.EscapeString(form.chooserGroupID),
+		"{SESSION_BINDING}", html.EscapeString(form.sessionBinding),
 	).Replace(confirmationBodyTemplate)
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
 
 // confirmScope performs the interstitial GET followed by the same-origin
@@ -66,6 +67,7 @@ func addConfirmationGroup(t *testing.T, h *harness, form url.Values, sessionCook
 	}
 	form.Set("logout_scope_fingerprint", scope)
 	form.Set("chooser_group_id", active.Payload.ChooserGroupID)
+	form.Set("session_binding", patterns.Digest(active.Session.ID))
 }
 
 func sessionCookieFromResponse(resp *http.Response) string {

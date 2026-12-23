@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
 
 // sessionFingerprint is the pair the handler reads out of the session
@@ -18,6 +19,19 @@ type sessionFingerprint struct {
 	sessionID      string
 	subject        string
 	chooserGroupID string
+}
+
+// sessionBindingField is the confirmation form field carrying
+// [sessionBinding].
+const sessionBindingField = "session_binding"
+
+// sessionBinding is the digest of the session the confirmation page was
+// shown for, "" when there was none. The page never carries the id itself.
+func sessionBinding(sess sessionFingerprint) string {
+	if sess.sessionID == "" {
+		return ""
+	}
+	return patterns.Digest(sess.sessionID)
 }
 
 // sessionState classifies what reading the session cookie proved. The

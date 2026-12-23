@@ -26,6 +26,7 @@ var endSessionSingleValuedParams = []string{
 	"logout_scope",
 	"logout_scope_fingerprint",
 	"chooser_group_id",
+	sessionBindingField,
 	confirmTokenField,
 }
 
@@ -65,6 +66,7 @@ type request struct {
 	logoutScope      string
 	scopeFingerprint string
 	chooserGroupID   string
+	sessionBinding   string
 	// uiLocales is the space-delimited OIDC RP-Initiated Logout §2
 	// "ui_locales" preference. It feeds the confirmation page's locale
 	// resolution and is read nowhere else.
@@ -156,6 +158,7 @@ func parseRequest(v url.Values) request {
 		logoutScope:      scope,
 		scopeFingerprint: v.Get("logout_scope_fingerprint"),
 		chooserGroupID:   v.Get("chooser_group_id"),
+		sessionBinding:   v.Get(sessionBindingField),
 		uiLocales:        v.Get("ui_locales"),
 	}
 }
