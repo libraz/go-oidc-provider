@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -669,33 +670,39 @@ func TestRegister_Errors_4xx(t *testing.T) {
 	}
 }
 
-// TestRegister_ExpiredIAT_Rejected forces an IAT to be expired via the
-// deterministic clock and confirms 401 invalid_token.
+// TestRegister_ExpiredIAT_Rejected requires an IAT to be expired at its
+// expiry instant, and to admit a registration until then.
 func TestRegister_ExpiredIAT_Rejected(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, op.DynamicRegistration{IATTTL: time.Hour, IATUses: 1})
-	// Manually persist an IAT whose ExpiresAt has already passed against
-	// the fixture clock. The library's IssueInitialAccessToken cannot
-	// produce this shape (TTL must be non-negative), so we go through
-	// the store directly.
-	iatSecret := "iat-deliberately-expired-aaaaaaaaaaaaaaaa"
-	f.putRawIAT(t, &store.InitialAccessToken{
-		ID:          "iat-expired",
-		HashedValue: hashIAT(iatSecret),
-		MaxUses:     1,
-		ExpiresAt:   f.clock.now.Add(-time.Minute),
-		CreatedAt:   f.clock.now.Add(-2 * time.Hour),
-	})
-
-	resp := f.post(t, minimalMetadata(), iatSecret)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("status=%d want 401", resp.StatusCode)
-	}
-	got := decodeBody(t, resp)
-	if got["error"] != "invalid_token" {
-		t.Errorf("error=%v want invalid_token", got["error"])
+	for i, tc := range []struct {
+		left time.Duration
+		want int
+	}{
+		{-time.Minute, http.StatusUnauthorized},
+		{0, http.StatusUnauthorized},
+		{time.Nanosecond, http.StatusCreated},
+	} {
+		// The public API cannot mint an expired token, so the record is
+		// written to the store.
+		secret := fmt.Sprintf("iat-near-expiry-aaaaaaaaaaaaaaaaaaaaaaa-%d", i)
+		f.putRawIAT(t, &store.InitialAccessToken{
+			ID:          fmt.Sprintf("iat-%d", i),
+			HashedValue: hashIAT(secret),
+			MaxUses:     1,
+			ExpiresAt:   f.clock.now.Add(tc.left),
+			CreatedAt:   f.clock.now.Add(-2 * time.Hour),
+		})
+		resp := f.post(t, minimalMetadata(), secret)
+		got := decodeBody(t, resp)
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%v before expiry: status=%d want %d", tc.left, resp.StatusCode, tc.want)
+		}
+		if tc.want == http.StatusUnauthorized && got["error"] != "invalid_token" {
+			t.Errorf("%v before expiry: error=%v want invalid_token", tc.left, got["error"])
+		}
 	}
 }
 

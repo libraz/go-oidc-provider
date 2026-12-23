@@ -72,7 +72,7 @@ func verifyIAT(
 		endpointsupport.WriteServerError(w)
 		return iatVerification{}, false
 	}
-	if expired := rec.ExpiresAt.Before(deps.now()); expired {
+	if !deps.now().Before(rec.ExpiresAt) {
 		deps.audit().Emit(ctx, audit.Event{
 			Name:    auditDCRIATExpired,
 			Level:   audit.LevelInfo,
