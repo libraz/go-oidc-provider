@@ -56,7 +56,7 @@ func (s *cibaRequestStore) Save(_ context.Context, req *store.CIBARequest) error
 
 func (s *cibaRequestStore) gcLocked(now time.Time) {
 	for key, rec := range s.m {
-		if patterns.IsExpiredStrict(rec.ExpiresAt, now) {
+		if patterns.IsExpiredInclusive(rec.ExpiresAt, now) {
 			delete(s.m, key)
 		}
 	}
@@ -78,7 +78,7 @@ func (s *cibaRequestStore) maybeGCLocked(now time.Time) {
 // [fullGCInterval] saves.
 func (s *cibaRequestStore) deleteExpiredKeyLocked(key string, now time.Time) {
 	evictIf(s.m, key, func(rec *store.CIBARequest) bool {
-		return patterns.IsExpiredStrict(rec.ExpiresAt, now)
+		return patterns.IsExpiredInclusive(rec.ExpiresAt, now)
 	})
 }
 

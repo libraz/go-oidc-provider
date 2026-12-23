@@ -37,6 +37,9 @@ func (s *sessionStore) Save(_ context.Context, sess *store.Session) error {
 	if sess == nil {
 		return errors.New("inmem: nil session")
 	}
+	if sess.ExpiresAt.IsZero() {
+		return errors.New("inmem: session requires ExpiresAt")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.maybeGCLocked(s.clock.Now())
@@ -110,7 +113,7 @@ func (s *sessionStore) dropLocked(id string) {
 // path.
 func (s *sessionStore) gcLocked(now time.Time) {
 	for id, rec := range s.m {
-		if patterns.IsExpiredStrict(rec.ExpiresAt, now) {
+		if patterns.IsExpiredInclusive(rec.ExpiresAt, now) {
 			s.dropLocked(id)
 		}
 	}
@@ -136,6 +139,9 @@ func (s *sessionStore) Find(_ context.Context, id string) (*store.Session, error
 }
 
 func (s *sessionStore) Touch(_ context.Context, id string, expiresAt, updatedAt time.Time) error {
+	if expiresAt.IsZero() {
+		return errors.New("inmem: session requires ExpiresAt")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.m[id]

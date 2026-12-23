@@ -166,6 +166,9 @@ func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
 	if sess == nil {
 		return errors.New("oidcredis: nil session")
 	}
+	if sess.ExpiresAt.IsZero() {
+		return errors.New("oidcredis: session requires ExpiresAt")
+	}
 	payload, err := s.encode(sess)
 	if err != nil {
 		return err
@@ -271,6 +274,9 @@ func (s *sessionStore) Find(ctx context.Context, id string) (*store.Session, err
 // a concurrent Delete removes the key first, Touch returns ErrNotFound
 // instead of resurrecting the session.
 func (s *sessionStore) Touch(ctx context.Context, id string, expiresAt, updatedAt time.Time) error {
+	if expiresAt.IsZero() {
+		return errors.New("oidcredis: session requires ExpiresAt")
+	}
 	for attempt := range touchAttempts {
 		err := s.touchOnce(ctx, id, expiresAt, updatedAt)
 		if !errors.Is(err, store.ErrConflict) || attempt == touchAttempts-1 {

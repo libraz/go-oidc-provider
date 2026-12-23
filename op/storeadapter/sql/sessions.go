@@ -21,6 +21,12 @@ func newSessionStore(s *Store, tx *databasesql.Tx) *sessionStore {
 func (s *sessionStore) runner() runner { return pickRunner(s.parent, s.tx) }
 
 func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
+	if sess == nil {
+		return errors.New("oidcsql: nil session")
+	}
+	if sess.ExpiresAt.IsZero() {
+		return errors.New("oidcsql: session requires ExpiresAt")
+	}
 	_, err := s.runner().ExecContext(ctx, s.parent.queries.sessionSave,
 		sess.ID, sess.Subject,
 		timeToInt64(sess.AuthTime), encodeStrings(sess.AMR),
@@ -47,6 +53,9 @@ func (s *sessionStore) Find(ctx context.Context, id string) (*store.Session, err
 }
 
 func (s *sessionStore) Touch(ctx context.Context, id string, expiresAt, updatedAt time.Time) error {
+	if expiresAt.IsZero() {
+		return errors.New("oidcsql: session requires ExpiresAt")
+	}
 	// Validate the row exists and is not expired before applying
 	// the update so the contract returns ErrNotFound for an absent
 	// or expired session even when the UPDATE itself would have

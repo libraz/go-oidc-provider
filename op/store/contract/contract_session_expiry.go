@@ -11,7 +11,7 @@ import (
 )
 
 // AssertExpiredSessionReturnsNotFound exercises the [store.SessionStore]
-// expiry contract: a session whose ExpiresAt is strictly before the
+// expiry contract: a session whose ExpiresAt is at or before the
 // adapter clock MUST be reported as absent on every read path. The
 // helper writes a session with a past-dated ExpiresAt (now - 1h) and
 // asserts that:
@@ -31,7 +31,7 @@ import (
 //
 // AssertExpiredSessionReturnsNotFound uses the supplied now value as
 // the adapter's reference clock; pass the same value the backend's
-// fixed clock returns so the strict-less-than expiry comparison
+// fixed clock returns so the expiry comparison
 // lands consistently. The helper writes a single session keyed by
 // "expired-session" with ChooserGroupID "cg-expired"; callers must
 // not pre-populate either ID.

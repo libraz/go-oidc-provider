@@ -11,8 +11,8 @@
 // # What is actually shared
 //
 // Two categories are shared by the in-tree adapters. Expiry:
-// [IsExpiredStrict] backs inmem, SQL and DynamoDB, [IsExpiredInclusive]
-// backs Redis and the SQL consumed-JTI check. And the hash-on-store
+// [IsExpiredInclusive] decides in every adapter whether a record is still
+// live, [IsExpiredStrict] what a GC cutoff sweeps. And the hash-on-store
 // contract: [Digest] is called from every adapter that persists an
 // opaque bearer secret as text, [DigestBytes] from the SQL adapter for
 // the opaque access-token table whose key column is binary, with
@@ -41,15 +41,10 @@
 // # Behavioural floors
 //
 // Every helper documents the exact wall-clock comparison or set
-// semantics it implements so adapters can pick the variant that
-// matches their backend's native behaviour. In particular,
-// [IsExpiredStrict] and [IsExpiredInclusive] differ at the boundary
-// instant (t == now): the strict variant treats a record dated exactly
-// at "now" as live (matching the inmem reference and the SQL
-// adapter's filtering query), the inclusive variant treats it as
-// expired (matching Redis' SET-with-TTL semantics where the engine
-// evicts at-or-after). Adapters MUST pick the variant that matches
-// their backend's native behaviour and MUST NOT mix the two.
+// semantics it implements. In particular, [IsExpiredInclusive] is the
+// liveness check: a record is dead from its own expiry instant onwards,
+// so every backend answers a lookup there alike. [IsExpiredStrict] is the
+// GC check: a sweep leaves a record that expires exactly at its cutoff.
 package patterns
 
 import (
@@ -63,11 +58,8 @@ import (
 // IsExpiredStrict reports whether t is strictly before now. The zero
 // time encodes "no expiry" and always reports as live.
 //
-// This is the helper the inmem and SQL adapters use: their
-// underlying Find paths intentionally treat a record dated exactly at
-// "now" as live so a caller racing the millisecond boundary observes
-// the same record either way. SQL's filtering query uses the same
-// strict-less-than semantic.
+// It selects what a GC pass may delete for a given cutoff. A lookup uses
+// [IsExpiredInclusive] instead.
 func IsExpiredStrict(t, now time.Time) bool {
 	if t.IsZero() {
 		return false
@@ -78,12 +70,9 @@ func IsExpiredStrict(t, now time.Time) bool {
 // IsExpiredInclusive reports whether t is at or before now. The zero
 // time encodes "no expiry" and always reports as live.
 //
-// This is the helper the Redis adapter uses: Redis SET with TTL
-// evicts the key once the TTL elapses, so the at-the-boundary case
-// (t == now) maps to "engine has already removed the record". The
-// adapter's defence-in-depth re-check against the configured clock
-// preserves the same boundary semantic so a clock skew between the
-// adapter and the Redis server cannot widen the live window.
+// Every adapter decides with it whether a record may still be read or
+// redeemed. The bound is the one the endpoints apply to the records they
+// read, and the one an engine evicting on a TTL applies on its own.
 func IsExpiredInclusive(t, now time.Time) bool {
 	if t.IsZero() {
 		return false

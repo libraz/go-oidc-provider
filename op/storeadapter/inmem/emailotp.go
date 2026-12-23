@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
 
 // emailOTPStore is the in-memory reference implementation of
@@ -17,7 +18,7 @@ import (
 // it freely, and every Put clones the supplied pointer so a later
 // mutation by the caller does not leak into the map.
 //
-// Records whose retention horizon is strictly before [Clock.Now()] are
+// Records whose retention horizon is at or before [Clock.Now()] are
 // treated as absent: Get returns [store.ErrNotFound]. The horizon is
 // [store.EmailOTPRecord.RetainUntil] (falling back to ExpiresAt when
 // RetainUntil is zero) so the rate-limit / brute-force counters outlive
@@ -122,7 +123,7 @@ func (s *emailOTPStore) Consume(_ context.Context, r *store.EmailOTPRecord) erro
 	if !ok {
 		return store.ErrNotFound
 	}
-	if !current.ExpiresAt.IsZero() && current.ExpiresAt.Before(s.clock.Now()) {
+	if isExpired(current.ExpiresAt, s.clock) {
 		return store.ErrNotFound
 	}
 	if current.Version != r.Version {
@@ -168,7 +169,7 @@ func emailOTPExpired(rec *store.EmailOTPRecord, now time.Time) bool {
 	if horizon.IsZero() {
 		horizon = rec.ExpiresAt
 	}
-	return !horizon.IsZero() && horizon.Before(now)
+	return patterns.IsExpiredInclusive(horizon, now)
 }
 
 func cloneEmailOTPRecord(r *store.EmailOTPRecord) *store.EmailOTPRecord {

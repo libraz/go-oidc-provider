@@ -41,7 +41,7 @@ func (s *interactionStore) Save(_ context.Context, i *store.Interaction) error {
 // swept row is indistinguishable from one that was left in place.
 func (s *interactionStore) gcLocked(now time.Time) {
 	for id, rec := range s.m {
-		if patterns.IsExpiredStrict(rec.ExpiresAt, now) {
+		if patterns.IsExpiredInclusive(rec.ExpiresAt, now) {
 			delete(s.m, id)
 		}
 	}

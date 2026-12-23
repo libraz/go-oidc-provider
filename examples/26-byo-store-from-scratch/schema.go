@@ -352,11 +352,12 @@ func boolToInt(b bool) int64 {
 	return 0
 }
 
-// expiredStrict reports whether t is strictly before now. The zero
-// time means "no expiry" and is never treated as expired.
-func expiredStrict(t, now time.Time) bool {
+// expired reports whether t is at or before now: a record is dead from
+// its expiry instant onwards. The zero time means "no expiry" and is never
+// treated as expired.
+func expired(t, now time.Time) bool {
 	if t.IsZero() {
 		return false
 	}
-	return t.Before(now)
+	return !t.After(now)
 }

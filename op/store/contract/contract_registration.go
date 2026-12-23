@@ -28,6 +28,7 @@ var iatCases = []subtest{
 	{"IncrementUsesExceedsCap", iatIncrementUsesExceedsCap},
 	{"Delete", iatDelete},
 	{"DeleteMissing", iatDeleteMissing},
+	{"ExpiresAtRoundTrip", iatExpiryRoundTrip},
 }
 
 func iatPutGet(t *testing.T, f Factory) {

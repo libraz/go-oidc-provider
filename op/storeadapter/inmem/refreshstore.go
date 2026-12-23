@@ -43,7 +43,7 @@ type retryResponse struct {
 // would return. A predecessor that carried no expiry (zero) opts out of
 // expiry exactly as its own record does under Find.
 func retryReclaimable(rec retryResponse, now time.Time) bool {
-	return patterns.IsExpiredStrict(rec.expiresAt, now)
+	return patterns.IsExpiredInclusive(rec.expiresAt, now)
 }
 
 func newRefreshStore(c Clock) *refreshStore {

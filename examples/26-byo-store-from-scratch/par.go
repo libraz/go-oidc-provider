@@ -54,7 +54,7 @@ func (s *parStore) Find(ctx context.Context, uri string) (*store.PushedAuthReque
 	if err != nil {
 		return nil, err
 	}
-	if expiredStrict(rec.ExpiresAt, s.now()) {
+	if expired(rec.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	return rec, nil

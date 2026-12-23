@@ -136,6 +136,14 @@ var _ store.Tx = (*scratchTx)(nil)
 // request that can never succeed.
 var errTxClosed = fmt.Errorf("scratch: transaction already closed: %w", store.ErrTxRequired)
 
+// requireOpen reports errTxClosed when q belongs to a settled transaction.
+// A call that is answered without a query, because its key is empty or its
+// record incomplete, uses it to report a leaked handle all the same.
+func requireOpen(ctx context.Context, q querier) error {
+	var one int
+	return q.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+}
+
 // txQuerier adapts *sql.Tx to querier and translates the driver's
 // settled-transaction failure into errTxClosed.
 //

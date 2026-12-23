@@ -43,6 +43,7 @@ var grantRevocationCases = []subtest{
 	{"RevokeJTIIdempotent", grantRevJTIIdempotent},
 	{"RevokeJTIRepeatKeepsExpiry", grantRevJTIRepeatKeepsExpiry},
 	{"RevokeGrantNoExpiryIsWidest", grantRevNoExpiryIsWidest},
+	{"RevokeGrantRefusesZeroRevokedAt", grantRevZeroRevokedAt},
 	{"IsRevokedAbsent", grantRevAbsent},
 	{"AccessTokensOnlyScope", grantRevAccessTokensOnly},
 	{"GC", grantRevGC},
@@ -305,6 +306,25 @@ func grantRevNoExpiryIsWidest(t *testing.T, f Factory) {
 	}
 	expectRevoked(t, gr, ctx, "grant-forever-first", "", now, true, "a bounded tombstone narrowed one without expiry")
 	expectRevoked(t, gr, ctx, "grant-forever-last", "", now, true, "a tombstone without expiry did not widen a bounded one")
+}
+
+// grantRevZeroRevokedAt pins that a tombstone without an instant is refused
+// and leaves the grant's stored tombstone alone.
+func grantRevZeroRevokedAt(t *testing.T, f Factory) {
+	b := f(t)
+	gr := requireGrantRevocations(t, b.Store)
+	ctx := context.Background()
+	now := b.Now()
+	for _, accessOnly := range []bool{false, true} {
+		bad := store.GrantTombstone{GrantID: "grant-no-instant", ExpiresAt: now.Add(time.Hour), AccessTokensOnly: accessOnly}
+		if err := gr.RevokeGrant(ctx, bad); err == nil {
+			t.Fatalf("RevokeGrant without RevokedAt (AccessTokensOnly=%v): want an error, got nil", accessOnly)
+		}
+	}
+	revoked, err := gr.IsRevoked(ctx, "grant-no-instant", "", now.Add(-time.Hour))
+	if err != nil || revoked {
+		t.Fatalf("IsRevoked after refused tombstones = %v, %v; want false", revoked, err)
+	}
 }
 
 func grantRevAbsent(t *testing.T, f Factory) {

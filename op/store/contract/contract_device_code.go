@@ -41,6 +41,7 @@ var deviceCodeCases = []subtest{
 	{"SaveFind", deviceCodeSaveFind},
 	{"SaveDoesNotMutateInput", deviceCodeSaveDoesNotMutateInput},
 	{"FindByUserCodeHidesDeviceCode", deviceCodeFindByUserCode},
+	{"UserCodeMatchesVerbatim", deviceCodeUserCodeVerbatim},
 	{"UserCodeApprovalPath", deviceCodeUserCodeApprovalPath},
 	{"ApproveConsumeOnce", deviceCodeApproveConsumeOnce},
 	{"ApproveConflictAfterDeny", deviceCodeApproveConflictAfterDeny},
@@ -55,6 +56,8 @@ var deviceCodeCases = []subtest{
 	{"ExpiredSaveReleasesUserCode", deviceCodeExpiredSaveReleasesUserCode},
 	{"DuplicateUserCode", deviceCodeDuplicateUserCode},
 	{"TransitionMissing", deviceCodeTransitionMissing},
+	{"ExpiredAtExpiresAt", deviceCodeExpiryBoundary},
+	{"ExpiresAtRoundTrip", deviceCodeExpiryRoundTrip},
 }
 
 func deviceCodeSaveDoesNotMutateInput(t *testing.T, f Factory) {
@@ -141,6 +144,37 @@ func deviceCodeFindByUserCode(t *testing.T, f Factory) {
 	}
 	if _, err := dc.FindByUserCode(ctx, "ZZZZ-9999"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("FindByUserCode missing: want ErrNotFound, got %v", err)
+	}
+}
+
+// deviceCodeUserCodeVerbatim pins that the canonical user_code is compared
+// byte for byte: a backend that folds case would let two spellings the
+// caller did not canonicalise claim one record.
+func deviceCodeUserCodeVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	dc := requireDeviceCodes(t, b.Store)
+	ctx := context.Background()
+	for id, code := range map[string]string{"dc-upper": "AAAA-000Z", "dc-lower": "aaaa-000z"} {
+		if err := dc.Save(ctx, newDeviceCode(b.Now(), id, code)); err != nil {
+			t.Fatalf("Save %s: %v", code, err)
+		}
+	}
+	if err := dc.ApproveByUserCode(ctx, "aaaa-000z", "sub", b.Now()); err != nil {
+		t.Fatalf("ApproveByUserCode: %v", err)
+	}
+	for id, want := range map[string]store.DeviceCodeStatus{
+		"dc-upper": store.DeviceCodeStatusPending, "dc-lower": store.DeviceCodeStatusApproved,
+	} {
+		got, err := dc.FindByDeviceCode(ctx, id)
+		if err != nil {
+			t.Fatalf("FindByDeviceCode %s: %v", id, err)
+		}
+		if got.Status != want {
+			t.Errorf("%s is %v after approving the other spelling, want %v", id, got.Status, want)
+		}
+	}
+	if _, err := dc.FindByUserCode(ctx, "Aaaa-000Z"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("FindByUserCode of an unsaved spelling: want ErrNotFound, got %v", err)
 	}
 }
 

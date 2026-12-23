@@ -50,7 +50,7 @@ func parReclaimable(rec *store.PushedAuthRequest, now time.Time) bool {
 	if rec.ExpiresAt.IsZero() {
 		return false
 	}
-	return patterns.IsExpiredStrict(rec.ExpiresAt.Add(parRetention), now)
+	return patterns.IsExpiredInclusive(rec.ExpiresAt.Add(parRetention), now)
 }
 
 func newPARStore(c Clock) *parStore {

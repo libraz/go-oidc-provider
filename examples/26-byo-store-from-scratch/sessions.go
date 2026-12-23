@@ -60,7 +60,13 @@ SELECT seat_id, principal, auth_epoch, amr_methods, acr_class, chooser_band,
 FROM vault_browser_seats WHERE chooser_band = ?`
 )
 
+// errSessionWithoutExpiry refuses a session with no lifetime.
+var errSessionWithoutExpiry = errors.New("session requires ExpiresAt")
+
 func (s *sessionStore) Save(ctx context.Context, sess *store.Session) error {
+	if sess.ExpiresAt.IsZero() {
+		return errSessionWithoutExpiry
+	}
 	_, err := s.q.ExecContext(ctx, sessionUpsert,
 		sess.ID, sess.Subject, epochOf(sess.AuthTime), encodeStrings(sess.AMR),
 		sess.ACR, sess.ChooserGroupID,
@@ -76,7 +82,7 @@ func (s *sessionStore) Find(ctx context.Context, id string) (*store.Session, err
 	if err != nil {
 		return nil, err
 	}
-	if expiredStrict(rec.ExpiresAt, s.now()) {
+	if expired(rec.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	return rec, nil
@@ -94,11 +100,14 @@ func (s *sessionStore) find(ctx context.Context, id string) (*store.Session, err
 }
 
 func (s *sessionStore) Touch(ctx context.Context, id string, expiresAt, updatedAt time.Time) error {
+	if expiresAt.IsZero() {
+		return errSessionWithoutExpiry
+	}
 	cur, err := s.find(ctx, id)
 	if err != nil {
 		return err
 	}
-	if expiredStrict(cur.ExpiresAt, s.now()) {
+	if expired(cur.ExpiresAt, s.now()) {
 		return store.ErrNotFound
 	}
 	res, err := s.q.ExecContext(ctx, sessionTouch, epochOf(expiresAt), epochOf(updatedAt), id)
@@ -164,7 +173,7 @@ func (s *sessionStore) ListByChooserGroup(ctx context.Context, groupID string) (
 		if err != nil {
 			return nil, fmt.Errorf("sessions.ListByChooserGroup.scan: %w", err)
 		}
-		if expiredStrict(rec.ExpiresAt, s.now()) {
+		if expired(rec.ExpiresAt, s.now()) {
 			continue
 		}
 		out = append(out, rec)

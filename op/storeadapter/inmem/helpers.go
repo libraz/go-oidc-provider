@@ -36,14 +36,9 @@ func constantTimeKeyMatch(stored, presented string) bool {
 	return patterns.ConstantTimeKeyMatch(stored, presented)
 }
 
-// isExpired reports whether t is strictly before clock.Now(). The zero
-// time is treated as "no expiry" so records may opt out of expiry by
-// leaving the field unset.
-//
-// The body delegates to [patterns.IsExpiredStrict] so the strict-less-
-// than boundary semantic is shared verbatim with the SQL adapter; the
-// thin wrapper keeps the existing (t, clock) call surface inside the
-// inmem package so every Find / Consume path keeps reading naturally.
+// isExpired reports whether t is at or before clock.Now(), the liveness
+// check [patterns.IsExpiredInclusive] shares between the adapters. The
+// zero time means "no expiry".
 func isExpired(t time.Time, clock Clock) bool {
-	return patterns.IsExpiredStrict(t, clock.Now())
+	return patterns.IsExpiredInclusive(t, clock.Now())
 }

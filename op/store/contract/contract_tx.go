@@ -60,7 +60,7 @@ var transactionalCases = []subtest{
 	{"GrantTombstoneRollbackDiscardsTombstone", txGrantTombstoneRollbackDiscardsTombstone},
 	{"GrantLookupsSeeStagedWrites", txGrantLookupsSeeStagedWrites},
 	{"GrantDeleteMissing", txGrantDeleteMissing},
-	{"UseAfterCommitWithEmptyKeysReportsTxRequired", txEmptyKeysAfterCommit},
+	{"UseAfterCommitRefusesEveryMethod", txEveryMethodAfterCommit},
 }
 
 // --- harness helpers ---------------------------------------------------------

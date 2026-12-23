@@ -2,6 +2,7 @@ package inmem
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -102,6 +103,9 @@ func newGrantRevocationStore() *grantRevocationStore {
 func (s *grantRevocationStore) RevokeGrant(_ context.Context, t store.GrantTombstone) error {
 	if t.GrantID == "" {
 		return nil
+	}
+	if t.RevokedAt.IsZero() {
+		return errors.New("inmem: grant tombstone requires RevokedAt")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

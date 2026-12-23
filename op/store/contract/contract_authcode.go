@@ -20,6 +20,8 @@ var authCodeCases = []subtest{
 	{"ConsumeMissing", authCodeConsumeMissing},
 	{"Expired", authCodeExpired},
 	{"DuplicateSave", authCodeDuplicateSave},
+	{"ExpiredAtExpiresAt", authCodeExpiryBoundary},
+	{"ExpiresAtRoundTrip", authCodeExpiryRoundTrip},
 }
 
 func authCodeSaveFind(t *testing.T, f Factory) {

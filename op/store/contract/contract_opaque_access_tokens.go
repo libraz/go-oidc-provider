@@ -39,6 +39,7 @@ var opaqueAccessTokenCases = []subtest{
 	{"RevokeByGrant", opaqueATRevokeByGrant},
 	{"RevokeByChain", opaqueATRevokeByChain},
 	{"GC", opaqueATGC},
+	{"ExpiresAtRoundTrip", opaqueATExpiryRoundTrip},
 }
 
 // requireOpaqueAccessTokens fetches the substore handle and skips the

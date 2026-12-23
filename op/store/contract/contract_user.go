@@ -140,12 +140,18 @@ func userPasswordFindByUsernameVerbatim(t *testing.T, f Factory) {
 	upper := &store.User{Subject: "verbatim-upper", UpdatedAt: Reference}
 	b.SeedUser(t, upper, "Verbatim-User@example.com", hash)
 
+	// A trailing space is a byte like any other. A PAD SPACE collation
+	// ignores it.
+	spaced := &store.User{Subject: "verbatim-spaced", UpdatedAt: Reference}
+	b.SeedUser(t, spaced, "verbatim-user@example.com ", hash)
+
 	for _, tc := range []struct {
 		username string
 		subject  string
 	}{
 		{"verbatim-user@example.com", lower.Subject},
 		{"Verbatim-User@example.com", upper.Subject},
+		{"verbatim-user@example.com ", spaced.Subject},
 	} {
 		got, err := passwords.FindByUsername(ctx, tc.username)
 		if err != nil {

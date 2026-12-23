@@ -64,7 +64,7 @@ func (s *deviceCodeStore) Save(_ context.Context, code *store.DeviceCode) error 
 
 func (s *deviceCodeStore) gcLocked(now time.Time) {
 	for key, rec := range s.m {
-		if !patterns.IsExpiredStrict(rec.ExpiresAt, now) {
+		if !patterns.IsExpiredInclusive(rec.ExpiresAt, now) {
 			continue
 		}
 		s.dropLocked(key, rec)
@@ -87,7 +87,7 @@ func (s *deviceCodeStore) maybeGCLocked(now time.Time) {
 // duplicate.
 func (s *deviceCodeStore) deleteExpiredKeyLocked(key string, now time.Time) {
 	rec, ok := evictIf(s.m, key, func(rec *store.DeviceCode) bool {
-		return patterns.IsExpiredStrict(rec.ExpiresAt, now)
+		return patterns.IsExpiredInclusive(rec.ExpiresAt, now)
 	})
 	if ok {
 		s.dropLocked(key, rec)
@@ -108,7 +108,7 @@ func (s *deviceCodeStore) deleteExpiredUserCodeLocked(userCode string, now time.
 		delete(s.userCodeIndex, userCode)
 		return
 	}
-	if patterns.IsExpiredStrict(rec.ExpiresAt, now) {
+	if patterns.IsExpiredInclusive(rec.ExpiresAt, now) {
 		s.dropLocked(key, rec)
 	}
 }

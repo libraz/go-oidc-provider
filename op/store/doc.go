@@ -16,9 +16,19 @@
 //
 // A record is expired from the instant its ExpiresAt names onwards: a lookup
 // with the backend's clock exactly there reports [ErrNotFound], unless the
-// method allows returning an expired record. A zero ExpiresAt means the record
-// never expires. A GC cutoff is exclusive, so a record expiring exactly at the
-// cutoff is left for the next pass.
+// method allows returning an expired record. A GC cutoff is exclusive, so a
+// record expiring exactly at the cutoff is left for the next pass.
+//
+// Whether a zero ExpiresAt is acceptable is decided in one place, the OP's
+// reader. The OP writes a non-zero ExpiresAt on every artifact it gives a
+// lifetime, and its reader treats such an artifact with a zero one as expired.
+//
+// A store does not second-guess the write: it keeps a record with a zero
+// ExpiresAt, its lookup returns the record, and its GC never collects it. Zero
+// really means "never" only on the permanent markers: a [GrantTombstone], a
+// [RevokedJTI] and a [ConsumedJTIStore] marker. Two substores differ.
+// [SessionStore] refuses a zero expiry on Save and Touch, so that all adapters
+// answer alike, and [SSFEventStore.DeleteExpired] deletes an event that has one.
 //
 // # Capability placement
 //

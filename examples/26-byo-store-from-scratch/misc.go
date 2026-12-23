@@ -37,6 +37,7 @@ ON CONFLICT(scratch_id) DO UPDATE SET
   flow_step     = excluded.flow_step,
   driver_blob   = excluded.driver_blob,
   expires_epoch = excluded.expires_epoch,
+  issued_epoch  = excluded.issued_epoch,
   touched_epoch = excluded.touched_epoch`
 
 	interactionSelect = `
@@ -48,19 +49,28 @@ UPDATE vault_flow_scratch
 SET relying_party = ?, flow_step = ?, driver_blob = ?,
     expires_epoch = ?, issued_epoch = ?, touched_epoch = ?
 WHERE scratch_id = ? AND driver_blob = ?
-  AND (expires_epoch = 0 OR expires_epoch >= ?)`
+  AND (expires_epoch = 0 OR expires_epoch > ?)`
 
 	interactionDeleteIfUnchanged = `
 DELETE FROM vault_flow_scratch
 WHERE scratch_id = ? AND driver_blob = ?
-  AND (expires_epoch = 0 OR expires_epoch >= ?)`
+  AND (expires_epoch = 0 OR expires_epoch > ?)`
 
 	interactionDelete = `DELETE FROM vault_flow_scratch WHERE scratch_id = ?`
 )
 
+// blobOf stores an absent driver state as an empty blob. NULL would break
+// the column's constraint and never compare equal in a swap.
+func blobOf(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
+}
+
 func (s *interactionStore) Save(ctx context.Context, i *store.Interaction) error {
 	_, err := s.q.ExecContext(ctx, interactionUpsert,
-		i.ID, i.ClientID, i.Step, i.RawState,
+		i.ID, i.ClientID, i.Step, blobOf(i.RawState),
 		epochOf(i.ExpiresAt), epochOf(i.CreatedAt), epochOf(i.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("interactions.Save: %w", err)
@@ -89,7 +99,7 @@ func (s *interactionStore) Find(ctx context.Context, id string) (*store.Interact
 	i.ExpiresAt = timeOf(expires)
 	i.CreatedAt = timeOf(created)
 	i.UpdatedAt = timeOf(touched)
-	if expiredStrict(i.ExpiresAt, s.now()) {
+	if expired(i.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	return &i, nil
@@ -108,12 +118,12 @@ func (s *interactionStore) CompareAndSwap(
 		interactionCompareAndSwap,
 		next.ClientID,
 		next.Step,
-		next.RawState,
+		blobOf(next.RawState),
 		epochOf(next.ExpiresAt),
 		epochOf(next.CreatedAt),
 		epochOf(next.UpdatedAt),
 		previous.ID,
-		previous.RawState,
+		blobOf(previous.RawState),
 		epochOf(s.now()),
 	)
 	if err != nil {
@@ -145,7 +155,7 @@ func (s *interactionStore) DeleteIfUnchanged(
 		ctx,
 		interactionDeleteIfUnchanged,
 		previous.ID,
-		previous.RawState,
+		blobOf(previous.RawState),
 		epochOf(s.now()),
 	)
 	if err != nil {

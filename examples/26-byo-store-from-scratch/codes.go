@@ -82,7 +82,7 @@ func (s *authCodeStore) Find(ctx context.Context, id string) (*store.Authorizati
 	if err != nil {
 		return nil, err
 	}
-	if expiredStrict(rec.ExpiresAt, s.now()) {
+	if expired(rec.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	return rec, nil
@@ -129,7 +129,7 @@ func (s *authCodeStore) Consume(ctx context.Context, id string) (*store.Authoriz
 	if err != nil {
 		return nil, err
 	}
-	if expiredStrict(rec.ExpiresAt, s.now()) {
+	if expired(rec.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	if rec.ConsumedAt != nil {
@@ -207,7 +207,7 @@ FROM vault_renewal_slips AS successor
 JOIN vault_renewal_slips AS predecessor
   ON predecessor.token_secret_digest = successor.parent_secret_digest
 WHERE successor.parent_secret_digest = ? AND successor.retry_sealed IS NOT NULL
-  AND (predecessor.expires_epoch = 0 OR predecessor.expires_epoch >= ?)`
+  AND (predecessor.expires_epoch = 0 OR predecessor.expires_epoch > ?)`
 
 	// refreshSelect takes two keys rather than one so a single statement
 	// serves both lookup kinds: the credential path binds the same digest
@@ -253,6 +253,9 @@ func (s *refreshStore) SaveRotationWithRetry(ctx context.Context, successor *sto
 	if successor == nil || successor.ParentID == nil {
 		// A root token has no predecessor to key the response by, so
 		// there is nothing a retry could present.
+		if err := requireOpen(ctx, s.q); err != nil {
+			return err
+		}
 		return errors.New("refreshes.SaveRotationWithRetry: successor has no parent")
 	}
 	return s.save(ctx, successor, sealed)
@@ -403,7 +406,7 @@ func (s *refreshStore) find(ctx context.Context, id string) (*store.RefreshToken
 	if err != nil {
 		return nil, err
 	}
-	if expiredStrict(t.ExpiresAt, s.now()) {
+	if expired(t.ExpiresAt, s.now()) {
 		return nil, store.ErrNotFound
 	}
 	return t, nil
@@ -580,8 +583,12 @@ func (s *refreshStore) childrenOf(ctx context.Context, parentDigest string) ([]s
 }
 
 // RevokeByGrant marks every token under grantID consumed + void. A
-// missing grant is not an error.
+// missing grant is not an error, and an empty grantID revokes nothing: it
+// would name every token that descends from no grant.
 func (s *refreshStore) RevokeByGrant(ctx context.Context, grantID string) error {
+	if grantID == "" {
+		return requireOpen(ctx, s.q)
+	}
 	if _, err := s.q.ExecContext(ctx, refreshByGrant, s.now().Unix(), grantID); err != nil {
 		return fmt.Errorf("refreshes.RevokeByGrant: %w", err)
 	}

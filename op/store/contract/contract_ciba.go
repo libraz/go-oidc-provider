@@ -55,6 +55,8 @@ var cibaRequestCases = []subtest{
 	{"Expired", cibaExpired},
 	{"ExpiredSaveReleasesID", cibaExpiredSaveReleasesID},
 	{"TransitionMissing", cibaTransitionMissing},
+	{"ExpiredAtExpiresAt", cibaRequestExpiryBoundary},
+	{"ExpiresAtRoundTrip", cibaExpiryRoundTrip},
 }
 
 func cibaSaveDoesNotMutateInput(t *testing.T, f Factory) {

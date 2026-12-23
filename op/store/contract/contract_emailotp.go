@@ -72,6 +72,7 @@ var emailOTPCases = []factorCase[EmailOTPBackend]{
 	{"DefensiveCopies", emailOTPDefensiveCopies},
 	{"ConcurrentCompareAndSwapHasOneWinner", emailOTPConcurrentCAS},
 	{"ConcurrentConsumeHasOneWinner", emailOTPConcurrentConsume},
+	{"ExpiredAtExpiresAt", emailOTPExpiryBoundary},
 }
 
 // RunEmailOTPs exercises the retention, compare-and-swap, and single-use

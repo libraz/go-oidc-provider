@@ -38,6 +38,9 @@ FROM vault_wire_tokens WHERE ticket_id = ?`
 
 func (s *accessTokenStore) Register(ctx context.Context, rec store.AccessTokenRecord) error {
 	if rec.JTI == "" {
+		if err := requireOpen(ctx, s.q); err != nil {
+			return err
+		}
 		return errors.New("scratch: AccessTokenRecord requires a non-empty JTI")
 	}
 	_, err := s.q.ExecContext(ctx, atRegister,
@@ -56,7 +59,7 @@ func (s *accessTokenStore) Register(ctx context.Context, rec store.AccessTokenRe
 // permits so callers distinguish "not registered" from a fault.
 func (s *accessTokenStore) Find(ctx context.Context, jti string) (*store.AccessTokenRecord, error) {
 	if jti == "" {
-		return nil, nil //nolint:nilnil // contract permits (nil, nil) for absent records.
+		return nil, requireOpen(ctx, s.q) //nolint:nilnil // contract permits (nil, nil) for absent records.
 	}
 	var (
 		rec     store.AccessTokenRecord
@@ -84,7 +87,7 @@ func (s *accessTokenStore) Find(ctx context.Context, jti string) (*store.AccessT
 
 func (s *accessTokenStore) RevokeByJTI(ctx context.Context, jti string) error {
 	if jti == "" {
-		return nil
+		return requireOpen(ctx, s.q)
 	}
 	if _, err := s.q.ExecContext(ctx, atRevokeByJTI, jti); err != nil {
 		return fmt.Errorf("accessTokens.RevokeByJTI: %w", err)
@@ -94,7 +97,7 @@ func (s *accessTokenStore) RevokeByJTI(ctx context.Context, jti string) error {
 
 func (s *accessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (int, error) {
 	if grantID == "" {
-		return 0, nil
+		return 0, requireOpen(ctx, s.q)
 	}
 	res, err := s.q.ExecContext(ctx, atRevokeByGrant, grantID)
 	if err != nil {

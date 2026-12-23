@@ -42,6 +42,9 @@ var sessionCases = []subtest{
 	{"DeleteBySubjectRepeats", sessionDeleteBySubjectRepeats},
 	{"DeleteBySubjectRejectsEmpty", sessionDeleteBySubjectRejectsEmpty},
 	{"DeleteBySubjectAfterTouch", sessionDeleteBySubjectAfterTouch},
+	{"ExpiredAtExpiresAt", sessionExpiryBoundary},
+	{"ZeroExpiryRefused", sessionZeroExpiryRefused},
+	{"ExpiresAtRoundTrip", sessionExpiryRoundTrip},
 }
 
 // sessionConcurrentRotate is a thin adapter that funnels the harness's
@@ -371,8 +374,6 @@ func sessionDeleteExpired(t *testing.T, f Factory) {
 	if err := b.Store.Sessions().Save(ctx, resident); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	// Overshoot the expiry rather than landing on it: backends differ on
-	// whether the boundary instant itself counts as expired.
 	b.Advance(2 * ttl)
 	if err := b.Store.Sessions().Delete(ctx, resident.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Delete expired-but-resident session: want ErrNotFound, got %v", err)
@@ -444,6 +445,45 @@ func sessionListByChooserGroupSkipsExpired(t *testing.T, f Factory) {
 	}
 	if len(got) != 1 || got[0].ID != "s-live" {
 		t.Fatalf("got %+v want exactly s-live", got)
+	}
+}
+
+// sessionZeroExpiryRefused pins that a session cannot be stored without a
+// lifetime, by Save or by Touch, and that the refusal changes nothing: not
+// the record, not what either lookup finds.
+func sessionZeroExpiryRefused(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	sessions := b.Store.Sessions()
+	kept := newSession(b.Now(), "s-kept")
+	if err := sessions.Save(ctx, kept); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	for _, id := range []string{kept.ID, "s-new"} {
+		zero := newSession(b.Now(), id)
+		zero.Subject, zero.ChooserGroupID, zero.ExpiresAt = "sub-zero", "cg-zero", time.Time{}
+		if err := sessions.Save(ctx, zero); err == nil {
+			t.Errorf("Save %s without an expiry succeeded, want an error", id)
+		}
+	}
+	if err := sessions.Touch(ctx, kept.ID, time.Time{}, b.Now().Add(time.Minute)); err == nil {
+		t.Error("Touch without an expiry succeeded, want an error")
+	}
+	got, err := sessions.Find(ctx, kept.ID)
+	if err != nil {
+		t.Fatalf("Find after the refusals: %v", err)
+	}
+	if got.Subject != kept.Subject || !got.ExpiresAt.Equal(kept.ExpiresAt) || !got.UpdatedAt.Equal(kept.UpdatedAt) {
+		t.Errorf("session after the refusals = %+v, want it unchanged", got)
+	}
+	if _, err := sessions.Find(ctx, "s-new"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Find of the refused session: want ErrNotFound, got %v", err)
+	}
+	for group, want := range map[string]int{kept.ChooserGroupID: 1, "cg-zero": 0} {
+		list, err := sessions.ListByChooserGroup(ctx, group)
+		if err != nil || len(list) != want {
+			t.Errorf("ListByChooserGroup(%s) = %d sessions, %v, want %d", group, len(list), err, want)
+		}
 	}
 }
 
@@ -587,7 +627,6 @@ func sessionDeleteBySubjectRemovesExpired(t *testing.T, f Factory) {
 		if err := deleter.Save(ctx, resident); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
-		// Overshoot the expiry: backends differ on the boundary instant.
 		b.Advance(2 * ttl)
 		ids = append(ids, resident.ID)
 	}
@@ -661,6 +700,8 @@ var parCases = []subtest{
 	{"Expired", parExpired},
 	{"ConsumeExpiredStillRedeems", parConsumeExpiredStillRedeems},
 	{"ConsumeSurvivesUnrelatedPushes", parConsumeSurvivesUnrelatedPushes},
+	{"ExpiredAtExpiresAt", parExpiryBoundary},
+	{"ExpiresAtRoundTrip", parExpiryRoundTrip},
 }
 
 // parUnrelatedPushes is how many unrelated records the churn case
@@ -805,6 +846,98 @@ var interactionCases = []subtest{
 	{"Delete", interactionDelete},
 	{"DeleteExpired", interactionDeleteExpired},
 	{"Expired", interactionExpired},
+	{"SaveReplacesEveryField", interactionSaveReplacesEveryField},
+	{"NilRawState", interactionNilRawState},
+	{"ZeroExpiryPersists", interactionZeroExpiryPersists},
+	{"CompareAndSwapToPastDatedRecord", interactionSwapToPastDated},
+	{"ExpiredAtExpiresAt", interactionExpiryBoundary},
+	{"ExpiresAtRoundTrip", interactionExpiryRoundTrip},
+}
+
+func interactionSaveReplacesEveryField(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	if err := b.Store.Interactions().Save(ctx, newInteraction(b.Now(), "i-replace")); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	want := newInteraction(b.Now().Add(time.Minute), "i-replace")
+	want.ClientID, want.Step, want.RawState = "client-2", "login", []byte("v2")
+	if err := b.Store.Interactions().Save(ctx, want); err != nil {
+		t.Fatalf("second Save: %v", err)
+	}
+	got, err := b.Store.Interactions().Find(ctx, "i-replace")
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if got.ClientID != want.ClientID || got.Step != want.Step || !bytes.Equal(got.RawState, want.RawState) ||
+		!got.CreatedAt.Equal(want.CreatedAt) || !got.UpdatedAt.Equal(want.UpdatedAt) || !got.ExpiresAt.Equal(want.ExpiresAt) {
+		t.Fatalf("after the second Save = %+v, want %+v", got, want)
+	}
+}
+
+func interactionNilRawState(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	cas, ok := b.Store.Interactions().(store.InteractionStoreCAS)
+	if !ok {
+		t.Fatal("InteractionStore must implement InteractionStoreCAS")
+	}
+	rec := newInteraction(b.Now(), "i-nil-state")
+	rec.RawState = nil
+	if err := cas.Save(ctx, rec); err != nil {
+		t.Fatalf("Save without state: %v", err)
+	}
+	stored, err := cas.Find(ctx, rec.ID)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if len(stored.RawState) != 0 {
+		t.Fatalf("RawState = %q, want none", stored.RawState)
+	}
+	next := *stored
+	next.Step = "login"
+	if err := cas.CompareAndSwap(ctx, stored, &next); err != nil {
+		t.Fatalf("CompareAndSwap without state: %v", err)
+	}
+	if err := cas.DeleteIfUnchanged(ctx, &next); err != nil {
+		t.Fatalf("DeleteIfUnchanged without state: %v", err)
+	}
+}
+
+func interactionZeroExpiryPersists(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	rec := newInteraction(b.Now(), "i-no-expiry")
+	rec.ExpiresAt = time.Time{}
+	if err := b.Store.Interactions().Save(ctx, rec); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if _, err := b.Store.Interactions().Find(ctx, rec.ID); err != nil {
+		t.Fatalf("Find of an interaction without an expiry: %v", err)
+	}
+}
+
+// interactionSwapToPastDated pins that a swap whose replacement has already
+// expired succeeds and leaves nothing to read, as a past-dated Save does.
+func interactionSwapToPastDated(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	cas, ok := b.Store.Interactions().(store.InteractionStoreCAS)
+	if !ok {
+		t.Fatal("InteractionStore must implement InteractionStoreCAS")
+	}
+	rec := newInteraction(b.Now(), "i-swap-past")
+	if err := cas.Save(ctx, rec); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	next := *rec
+	next.ExpiresAt = b.Now().Add(-time.Minute)
+	if err := cas.CompareAndSwap(ctx, rec, &next); err != nil {
+		t.Fatalf("CompareAndSwap to a past-dated record: %v", err)
+	}
+	if _, err := cas.Find(ctx, rec.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Find after the swap: want ErrNotFound, got %v", err)
+	}
 }
 
 // interactionConcurrentCAS and interactionConcurrentDeleteIfUnchanged
@@ -1049,8 +1182,6 @@ func interactionDeleteExpired(t *testing.T, f Factory) {
 	if err := b.Store.Interactions().Save(ctx, resident); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	// Overshoot the expiry rather than landing on it: backends differ on
-	// whether the boundary instant itself counts as expired.
 	b.Advance(2 * ttl)
 	if err := b.Store.Interactions().Delete(ctx, resident.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("Delete expired-but-resident interaction: want ErrNotFound, got %v", err)
@@ -1080,6 +1211,7 @@ var jtiCases = []subtest{
 	{"MarkHas", jtiMarkHas},
 	{"HasMissing", jtiHasMissing},
 	{"Replay", jtiReplay},
+	{"PastDatedReplayOfLiveMarker", jtiPastDatedReplay},
 	{"ConcurrentMarkHasOneWinner", jtiConcurrentMark},
 	{"ExpiredMarkerCanBeReplaced", jtiExpiredMarkerCanBeReplaced},
 	{"ExpiryBoundIsInclusive", jtiExpiryBoundIsInclusive},
@@ -1154,6 +1286,20 @@ func jtiHasMissing(t *testing.T, f Factory) {
 	}
 	if got {
 		t.Fatal("Has returned true for unknown jti")
+	}
+}
+
+// jtiPastDatedReplay pins that a live marker refuses a replay whatever
+// expiry the replay carries.
+func jtiPastDatedReplay(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	if err := b.Store.ConsumedJTIs().Mark(ctx, "jti-past-replay", b.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("first Mark: %v", err)
+	}
+	err := b.Store.ConsumedJTIs().Mark(ctx, "jti-past-replay", b.Now().Add(-time.Minute))
+	if !errors.Is(err, store.ErrAlreadyConsumed) {
+		t.Fatalf("past-dated Mark of a live jti: want ErrAlreadyConsumed, got %v", err)
 	}
 }
 

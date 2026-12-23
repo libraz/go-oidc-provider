@@ -62,34 +62,3 @@ func txGrantDeleteMissing(t *testing.T, f Factory) {
 		t.Fatalf("repeat Delete: want ErrNotFound, got %v", err)
 	}
 }
-
-// txEmptyKeysAfterCommit pins that a call an open handle answers without
-// touching the backend, because its key is empty, still reports a settled
-// one.
-func txEmptyKeysAfterCommit(t *testing.T, f Factory) {
-	b := f(t)
-	txr := requireTransactional(t, b.Store)
-	ctx := context.Background()
-	tx := beginTx(t, txr, ctx)
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	assertTxRequired(t, "RefreshTokens().RevokeByGrant", false, tx.RefreshTokens().RevokeByGrant(ctx, ""))
-	if at := tx.AccessTokens(); at != nil {
-		_, err := at.RevokeByGrant(ctx, "")
-		assertTxRequired(t, "AccessTokens().RevokeByGrant", false, err)
-	}
-	if at := tx.OpaqueAccessTokens(); at != nil {
-		_, err := at.RevokeByGrant(ctx, "")
-		assertTxRequired(t, "OpaqueAccessTokens().RevokeByGrant", false, err)
-		assertTxRequired(t, "OpaqueAccessTokens().RevokeByID", false, at.RevokeByID(ctx, ""))
-		_, err = at.Find(ctx, "")
-		assertTxRequired(t, "OpaqueAccessTokens().Find", false, err)
-	}
-	if gr := tx.GrantRevocations(); gr != nil {
-		assertTxRequired(t, "GrantRevocations().RevokeGrant", false, gr.RevokeGrant(ctx, store.GrantTombstone{}))
-		assertTxRequired(t, "GrantRevocations().RevokeJTI", false, gr.RevokeJTI(ctx, store.RevokedJTI{}))
-		_, err := gr.IsRevoked(ctx, "", "", b.Now())
-		assertTxRequired(t, "GrantRevocations().IsRevoked", false, err)
-	}
-}

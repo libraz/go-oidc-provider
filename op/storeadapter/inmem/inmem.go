@@ -39,7 +39,7 @@
 // Records carrying an ExpiresAt field (sessions, interactions, PAR records,
 // authorization codes, refresh tokens, JTIs) are filtered through the
 // configured [Clock] on every Find/Consume. A record whose ExpiresAt is
-// strictly before [Clock.Now()] is treated as absent: the lookup returns
+// at or before [Clock.Now()] is treated as absent: the lookup returns
 // [store.ErrNotFound] and Consume returns the same.
 //
 // # Reclamation

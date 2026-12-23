@@ -301,6 +301,7 @@ func clientUpdateRoundTrip(t *testing.T, f Factory) {
 //nolint:gochecknoglobals // sub-test table; declared once so [Run] can iterate.
 var staticClientReconcilerCases = []subtest{
 	{"EquivalentIsIdempotent", staticClientReconcileEquivalent},
+	{"FormattedJWKSIsIdempotent", staticClientReconcileFormattedJWKS},
 	{"ConflictIsAtomic", staticClientReconcileConflictIsAtomic},
 	{"ConcurrentEquivalentReconcileSucceeds", staticClientReconcileConcurrent},
 }
@@ -331,6 +332,36 @@ func staticClientReconcileEquivalent(t *testing.T, f Factory) {
 	}
 	if !store.StaticClientEquivalent(got, initial) {
 		t.Fatalf("equivalent reconcile changed client: got %+v want %+v", got, initial)
+	}
+}
+
+// staticClientReconcileFormattedJWKS pins that a JWKS comes back as the
+// bytes it was declared with: a backend that re-encodes it reports an
+// unchanged configuration as a conflict on the next start.
+func staticClientReconcileFormattedJWKS(t *testing.T, f Factory) {
+	b := f(t)
+	reconciler := requireStaticClientReconciler(t, b.Store)
+	ctx := context.Background()
+	jwks := "{\n  \"keys\": [\n    {\"kty\": \"EC\", \"kid\": \"a&b<c>\"}\n  ]\n}\n"
+	declared := func() []*store.Client {
+		return []*store.Client{{
+			ID:           "static-formatted-jwks",
+			RedirectURIs: []string{"https://z.example.com/cb?a=1&b=2", "https://a.example.com/cb"},
+			JWKs:         []byte(jwks),
+			Source:       store.ClientSourceStatic,
+		}}
+	}
+	for start := range 2 {
+		if err := reconciler.ReconcileStaticClients(ctx, declared()); err != nil {
+			t.Fatalf("ReconcileStaticClients on start %d with an unchanged set: %v", start+1, err)
+		}
+	}
+	got, err := b.Store.Clients().GetClient(ctx, "static-formatted-jwks")
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	if string(got.JWKs) != jwks {
+		t.Fatalf("JWKs = %q, want the declared bytes %q", got.JWKs, jwks)
 	}
 }
 

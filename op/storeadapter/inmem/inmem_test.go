@@ -1198,7 +1198,7 @@ func TestSessionStore_ConcurrentRotate(t *testing.T) {
 // TestSessionStore_ExpiredReturnsNotFound pins the expired-session
 // contract via the shared [contract.AssertExpiredSessionReturnsNotFound]
 // helper. The same helper runs against the SQL and Redis adapters so
-// the strict-less-than expiry boundary semantic is checked once and
+// the expiry semantic is checked once and
 // observed identically across every backend.
 func TestSessionStore_ExpiredReturnsNotFound(t *testing.T) {
 	t.Parallel()

@@ -133,6 +133,9 @@ type SessionStore interface {
 	// The distinction is what an embedder relies on to end a session out
 	// of band: a silent no-op answers nil and leaves the subject signed
 	// in for the next prompt=none authorization.
+	//
+	// A session always has a lifetime: a zero ExpiresAt MUST be refused
+	// with an error and leave what is stored unchanged.
 	Save(ctx context.Context, s *Session) error
 
 	// Find returns the session identified by id, or [ErrNotFound] when
@@ -163,6 +166,9 @@ type SessionStore interface {
 	// affected-row count has to tell "nothing changed" from "no such
 	// row", since an OP whose clock has second granularity computes the
 	// same ExpiresAt for two requests inside one second.
+	//
+	// A zero expiresAt MUST be refused with an error, as in
+	// [SessionStore.Save], and leave the session unchanged.
 	Touch(ctx context.Context, id string, expiresAt, updatedAt time.Time) error
 
 	// Delete removes the session identified by id. It MUST return

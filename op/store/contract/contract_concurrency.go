@@ -48,6 +48,7 @@ var concurrencyCases = []subtest{
 	{"RevokeGrantKeepsTheWidestWindow", concurrentRevokeGrant},
 	{"IATIncrementUsesHasOneWinner", concurrentIATSingleUse},
 	{"IATIncrementUsesStopsAtTheCeiling", concurrentIATMultiUse},
+	{"IATIncrementUsesAdmitsEveryUse", concurrentIATEveryUse},
 	{"GrantAmendKeepsEveryWriterScope", concurrentGrantAmend},
 	{"DeviceCodeApproveDenyHasOneWinner", concurrentDeviceCodeApproveDeny},
 	{"DeviceCodeApproveDenyByUserCodeHasOneWinner", concurrentDeviceCodeApproveDenyByUserCode},
@@ -894,7 +895,7 @@ func concurrentRevokeGrant(t *testing.T, f Factory) {
 // callers told "yes", the answer every other caller got, and the counter
 // the token carries afterwards.
 func concurrentIATSingleUse(t *testing.T, f Factory) {
-	concurrentIATIncrementUses(t, f, 0, 1)
+	concurrentIATIncrementUses(t, f, 0, 1, concurrentRacers)
 }
 
 // concurrentIATMultiUse is [concurrentIATSingleUse] for the multi-use
@@ -904,10 +905,18 @@ func concurrentIATSingleUse(t *testing.T, f Factory) {
 // reject the second and third registration of an invitation that was
 // paid for, and the single-use case cannot see it.
 func concurrentIATMultiUse(t *testing.T, f Factory) {
-	concurrentIATIncrementUses(t, f, 3, 3)
+	concurrentIATIncrementUses(t, f, 3, 3, concurrentRacers)
 }
 
-func concurrentIATIncrementUses(t *testing.T, f Factory, maxUses, ceiling int) {
+// concurrentIATEveryUse races as many registrations as the token allows.
+// A backend that gives up after some lost rounds refuses part of them while
+// uses remain; the racers outnumber any such retry budget.
+func concurrentIATEveryUse(t *testing.T, f Factory) {
+	const uses = 4 * concurrentRacers
+	concurrentIATIncrementUses(t, f, uses, uses, uses)
+}
+
+func concurrentIATIncrementUses(t *testing.T, f Factory, maxUses, ceiling, racers int) {
 	b := f(t)
 	s := requireIATStore(t, b.Store)
 	ctx := context.Background()
@@ -917,14 +926,23 @@ func concurrentIATIncrementUses(t *testing.T, f Factory, maxUses, ceiling int) {
 		t.Fatalf("Put: %v", err)
 	}
 
-	errs := race(
-		func() { _, _ = s.GetByHash(ctx, "hash-race-warmup") },
-		everyRacer(func(int) error {
-			_, err := s.IncrementUses(ctx, tok.ID)
+	counts := make([]int, racers)
+	attempts := make([]func() error, racers)
+	for i := range attempts {
+		attempts[i] = func() error {
+			var err error
+			counts[i], err = s.IncrementUses(ctx, tok.ID)
 			return err
-		})...,
-	)
-	assertWinners(t, "InitialAccessTokens().IncrementUses", errs, ceiling)
+		}
+	}
+	errs := race(func() { _, _ = s.GetByHash(ctx, "hash-race-warmup") }, attempts...)
+	seen := map[int]bool{}
+	for _, i := range assertWinners(t, "InitialAccessTokens().IncrementUses", errs, ceiling) {
+		if counts[i] < 1 || counts[i] > ceiling || seen[counts[i]] {
+			t.Fatalf("IncrementUses %d returned %d: want each count from 1 to %d once", i, counts[i], ceiling)
+		}
+		seen[counts[i]] = true
+	}
 	for i, err := range errs {
 		if err != nil && !errors.Is(err, store.ErrConflict) {
 			t.Fatalf("IncrementUses %d past the ceiling: want ErrConflict, got %v — "+
@@ -942,7 +960,7 @@ func concurrentIATIncrementUses(t *testing.T, f Factory, maxUses, ceiling int) {
 	}
 	if got.Uses != ceiling {
 		t.Fatalf("Uses = %d after %d concurrent increments, want the ceiling %d",
-			got.Uses, concurrentRacers, ceiling)
+			got.Uses, racers, ceiling)
 	}
 	if _, err := s.IncrementUses(ctx, tok.ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("IncrementUses after the race: want ErrConflict, got %v", err)

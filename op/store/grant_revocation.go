@@ -25,7 +25,9 @@ type GrantTombstone struct {
 	// verifier rejects every JWT access token whose iat is less than or
 	// equal to this value; tokens minted strictly after the tombstone
 	// are accepted (the issuance path independently refuses to mint
-	// under a tombstoned grant, so this rule is defence in depth).
+	// under a tombstoned grant, so this rule is defence in depth). The
+	// zero time names no instant: [GrantRevocationStore.RevokeGrant]
+	// refuses it.
 	RevokedAt time.Time
 
 	// ExpiresAt bounds the row's lifetime. Embedders compute it as
@@ -131,6 +133,10 @@ type GrantRevocationStore interface {
 	//
 	// A tombstone with [GrantTombstone.AccessTokensOnly] widens only the
 	// access-token cutoff; one without it widens both.
+	//
+	// A tombstone for a non-empty GrantID whose RevokedAt is zero MUST be
+	// refused with an error and change nothing: read by the rule it would
+	// revoke no token, and the caller would believe the grant closed.
 	RevokeGrant(ctx context.Context, t GrantTombstone) error
 
 	// RevokeJTI denylists a single JWT access token by its jti. The call

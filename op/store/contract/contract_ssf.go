@@ -49,6 +49,7 @@ var ssfCases = []factorCase[SSFBackend]{
 	{"ClaimDueSelectsDueUnheldPush", ssfClaimDueSelects},
 	{"ClaimDueEarliestFirst", ssfClaimDueOrder},
 	{"ClaimDueCapsEachStream", ssfClaimDueStreamCap},
+	{"ClaimDueEarliestAcrossStreams", ssfClaimDueAcrossStreams},
 	{"ClaimDueLeaseHidesEventUntilItEnds", ssfClaimDueLease},
 	{"ClaimDueHasOneWinner", ssfClaimDueOneWinner},
 	{"RescheduleMovesNextAttempt", ssfReschedule},
@@ -471,6 +472,28 @@ func ssfClaimDueOrder(t *testing.T, b SSFBackend) {
 	}
 	if len(got) != 1 || got[0].JTI != "early" {
 		t.Fatalf("ClaimDue(n=1) = %v, want [early]", ssfJTIs(got))
+	}
+}
+
+// ssfClaimDueAcrossStreams pins that a claim shorter than the backlog takes
+// the earliest due events whichever stream holds them.
+func ssfClaimDueAcrossStreams(t *testing.T, b SSFBackend) {
+	t.Helper()
+	for i, spec := range []struct{ jti, stream string }{
+		{"e-0", "stream-a"}, {"e-1", "stream-b"}, {"e-2", "stream-b"}, {"e-3", "stream-a"},
+	} {
+		ev := ssfEvent(spec.jti, spec.stream, store.SSFEventKindEvent, store.SSFDeliveryPush)
+		ev.NextAttemptAt = Reference.Add(-time.Hour + time.Duration(i)*time.Minute)
+		enqueueSSF(t, b, ev)
+	}
+	got, err := b.Events.ClaimDue(context.Background(), Reference, 3, 3, ssfLease)
+	if err != nil {
+		t.Fatalf("ClaimDue: %v", err)
+	}
+	jtis := ssfJTIs(got)
+	slices.Sort(jtis)
+	if !slices.Equal(jtis, []string{"e-0", "e-1", "e-2"}) {
+		t.Fatalf("ClaimDue(n=3) = %v, want [e-0 e-1 e-2]", jtis)
 	}
 }
 

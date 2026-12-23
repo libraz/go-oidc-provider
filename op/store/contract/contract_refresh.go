@@ -25,6 +25,8 @@ var refreshCases = []subtest{
 	{"RetryRotationOntoAbsentParent", refreshRetryRotationOntoAbsentParent},
 	{"Expired", refreshExpired},
 	{"SaveOntoRevokedParent", refreshSaveOntoRevokedParent},
+	{"ExpiredAtExpiresAt", refreshExpiryBoundary},
+	{"ExpiresAtRoundTrip", refreshExpiryRoundTrip},
 }
 
 // refreshSaveOntoRevokedParent pins the rule declared on
