@@ -2,11 +2,23 @@ package registrationendpoint
 
 import (
 	"context"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
+
+// cleanupTimeout bounds each step that runs under [detachCleanup].
+const cleanupTimeout = 30 * time.Second
+
+// detachCleanup returns a context for work that has to finish once the
+// registry has changed: a rollback, or the revocations a deletion owes. It
+// ignores the request's cancellation, because the client that hangs up
+// would otherwise leave the change half done with nothing to resume it.
+func detachCleanup(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
 
 // cascadeRevokeByClient runs the in-tree client-deletion cascade
 // against every substore that implements [store.RevokeByClient]. The

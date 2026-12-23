@@ -38,6 +38,9 @@ type MetadataDocumentOptions struct {
 	// *_signed_response_alg member may name. Empty means "ES256".
 	SigningAlg string
 
+	// RequireSignedRequestObject mirrors [Deps.RequireSignedRequestObject].
+	RequireSignedRequestObject bool
+
 	// PairwiseEnabled admits "subject_type": "pairwise".
 	PairwiseEnabled bool
 
@@ -77,8 +80,8 @@ func metadataDocumentAuthMethod(m clientauth.Method) bool {
 // the returned Scopes are the document's own request. Failures are
 // [validationError] values whose code callers record.
 func ValidateClientMetadataDocument(raw []byte, documentURL string, opts MetadataDocumentOptions) (*store.Client, error) {
-	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg}
-	m, err := parseMetadataDocument(raw, documentURL, profile.opAlg())
+	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject}
+	m, err := parseMetadataDocument(raw, documentURL, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +114,7 @@ func ValidateClientMetadataDocument(raw []byte, documentURL string, opts Metadat
 // parseMetadataDocument applies the DCR parser to raw and the
 // document-level checks that need the wire extras: JSON object root,
 // software_statement, the client_id match, and the secret members.
-func parseMetadataDocument(raw []byte, documentURL, opAlg string) (ClientMetadata, error) {
+func parseMetadataDocument(raw []byte, documentURL string, profile profilePolicy) (ClientMetadata, error) {
 	if !bytes.HasPrefix(bytes.TrimLeft(raw, " \t\r\n"), []byte("{")) {
 		return ClientMetadata{}, errInvalidClientMetadata("client metadata document must be a JSON object")
 	}
@@ -128,7 +131,7 @@ func parseMetadataDocument(raw []byte, documentURL, opAlg string) (ClientMetadat
 	if len(extras.ClientSecret) != 0 || len(extras.ClientSecretExp) != 0 {
 		return ClientMetadata{}, errInvalidClientMetadata("client metadata document must not carry client_secret members")
 	}
-	if err := validateUnpersistedMetadata(m, extras, opAlg); err != nil {
+	if err := validateUnpersistedMetadata(m, extras, profile); err != nil {
 		return ClientMetadata{}, err
 	}
 	return m, nil

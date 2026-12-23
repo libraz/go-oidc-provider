@@ -61,6 +61,7 @@ func fullStandardMetadata() map[string]any {
 		"dpop_bound_access_tokens":                   false,
 		"tls_client_certificate_bound_access_tokens": false,
 		"require_pushed_authorization_requests":      false,
+		"require_signed_request_object":              false,
 	}
 }
 
@@ -236,6 +237,11 @@ func TestRegister_RefusesValuesTheOPWillNotHonour(t *testing.T) {
 		{
 			name:   "per-client pushed-authorization enforcement the OP does not apply",
 			member: "require_pushed_authorization_requests",
+			value:  true,
+		},
+		{
+			name:   "per-client signed-request enforcement the OP does not apply",
+			member: "require_signed_request_object",
 			value:  true,
 		},
 	}

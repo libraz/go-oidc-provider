@@ -190,6 +190,12 @@ type Deps struct {
 	// *_signed_response_alg member may name. Empty means "ES256".
 	SigningAlg string
 
+	// RequireSignedRequestObject reports that the OP refuses an unsigned
+	// authorization request from any client. Only then may a registration
+	// ask for require_signed_request_object, which is never applied to one
+	// client alone.
+	RequireSignedRequestObject bool
+
 	// SectorResolver is the SSRF-defended sector_identifier_uri fetcher
 	// the validator drives at registration time (OIDC Core 1.0 §5 /
 	// §8.1). A nil value falls back to a zero-config [sector.Resolver]
@@ -344,7 +350,7 @@ func (d *Deps) audit() audit.Emitter {
 // profilePolicy bundles the profile-level client-authentication
 // narrowing the metadata validator applies.
 func (d *Deps) profilePolicy() profilePolicy {
-	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, mtlsClientAuth: d.MTLSClientAuth}
+	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, mtlsClientAuth: d.MTLSClientAuth}
 }
 
 // serve routes the request to the matching method+path handler. The

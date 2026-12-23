@@ -149,6 +149,12 @@ func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) er
 		// op.New does not propagate these adjustments into
 		// [config.staticClients].
 		if len(metadata.RedirectURIs) == 0 {
+			// Before the placeholder lends the seed a host it does not have.
+			if opts.PairwiseEnabled {
+				if err := validatePairwiseMetadata(metadata); err != nil {
+					return staticClientError(err)
+				}
+			}
 			metadata.RedirectURIs = []string{"https://static-client.invalid/placeholder"}
 		}
 		metadata.ResponseTypes = nil
@@ -170,6 +176,11 @@ func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) er
 	if err == nil {
 		return nil
 	}
+	return staticClientError(err)
+}
+
+// staticClientError wraps a structural rejection for the static-seed path.
+func staticClientError(err error) error {
 	if ve, ok := asValidationError(err); ok {
 		return &StaticClientValidationError{
 			Code:        ve.code,

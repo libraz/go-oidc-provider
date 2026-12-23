@@ -35,6 +35,9 @@ type profilePolicy struct {
 	// profileAdmitsMTLS marks a profile that would admit the RFC 8705 §2
 	// methods once feature.MTLS is on; static-seed rejections say so.
 	profileAdmitsMTLS bool
+	// requireSignedRequestObject reports that every authorization request
+	// must carry a signed request object.
+	requireSignedRequestObject bool
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -155,14 +158,16 @@ func validatePolicy(
 //     encryption metadata the UserInfo surface depends on; see
 //     [userInfoSignedResponseSurface].
 //   - Per-client enforcement flags. Asking the OP to require DPoP
-//     (RFC 9449 §5.2), certificate-bound access tokens (RFC 8705 §3.4)
-//     or pushed authorization requests (RFC 9126 §6.2) from this client
-//     specifically is a hardening the OP applies globally or per
+//     (RFC 9449 §5.2), certificate-bound access tokens (RFC 8705 §3.4),
+//     pushed authorization requests (RFC 9126 §6.2) or signed request
+//     objects (RFC 9101 §10.5, unless every client must send them) from
+//     this client specifically is a hardening the OP applies globally or per
 //     presented proof, never per registration. Storing the flag and not
 //     enforcing it would leave the client believing a protection is in
 //     place, so the request is refused instead. A false value is the
 //     protocol default and is accepted as the no-op it is.
-func validateUnpersistedMetadata(m ClientMetadata, extras metadataExtras, opAlg string) error {
+func validateUnpersistedMetadata(m ClientMetadata, extras metadataExtras, profile profilePolicy) error {
+	opAlg := profile.opAlg()
 	userInfo := userInfoSignedResponseSurface(m.UserInfoEncryptedResponseAlg != "")
 	if err := validateSignedResponseAlg(userInfo, opAlg, extras.UserInfoSignedResponseAlg); err != nil {
 		return err
@@ -187,6 +192,12 @@ func validateUnpersistedMetadata(m ClientMetadata, extras metadataExtras, opAlg 
 		return errInvalidClientMetadata(
 			"require_pushed_authorization_requests true is not supported: the OP requires pushed " +
 				"authorization requests for every client or none, never per client",
+		)
+	}
+	if extras.RequireSignedRequestObject && !profile.requireSignedRequestObject {
+		return errInvalidClientMetadata(
+			"require_signed_request_object true is not supported: the OP requires signed request " +
+				"objects for every client or none, never per client",
 		)
 	}
 	return nil
@@ -1071,6 +1082,10 @@ func validateJWEAlgEncPair(algField, encField, alg, enc string, policy internalj
 	return nil
 }
 
+// validatePairwiseMetadata refuses a pairwise client no sector can be
+// derived for: without sector_identifier_uri its redirect URIs must share
+// exactly one host. URIs without a host, such as a private-use scheme, do
+// not count.
 func validatePairwiseMetadata(m ClientMetadata) error {
 	if m.SubjectType != store.SubjectModePairwise || m.SectorIdentifierURI != "" {
 		return nil
@@ -1082,6 +1097,9 @@ func validatePairwiseMetadata(m ClientMetadata) error {
 			return errInvalidRedirectURI("redirect_uri is not a valid URL")
 		}
 		redirectHost := strings.ToLower(u.Hostname())
+		if redirectHost == "" {
+			continue
+		}
 		if host == "" {
 			host = redirectHost
 			continue
@@ -1089,6 +1107,9 @@ func validatePairwiseMetadata(m ClientMetadata) error {
 		if redirectHost != host {
 			return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")
 		}
+	}
+	if host == "" {
+		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when no redirect_uri has a host")
 	}
 	return nil
 }

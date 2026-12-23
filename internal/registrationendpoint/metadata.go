@@ -140,6 +140,7 @@ type metadataWire struct {
 	DPoPBoundAccessTokens                 bool   `json:"dpop_bound_access_tokens,omitempty"`
 	TLSClientCertificateBoundAccessTokens bool   `json:"tls_client_certificate_bound_access_tokens,omitempty"`
 	RequirePushedAuthorizationRequests    bool   `json:"require_pushed_authorization_requests,omitempty"`
+	RequireSignedRequestObject            bool   `json:"require_signed_request_object,omitempty"`
 
 	// SoftwareStatement is parsed only so the handler can detect its
 	// presence and reject with invalid_software_statement; v1.0 does
@@ -182,6 +183,7 @@ type metadataExtras struct {
 	DPoPBoundAccessTokens                 bool
 	TLSClientCertificateBoundAccessTokens bool
 	RequirePushedAuthorizationRequests    bool
+	RequireSignedRequestObject            bool
 }
 
 // parseClientMetadataWithExtras is the variant the handler uses; it
@@ -270,6 +272,7 @@ func parseClientMetadataWithExtras(r io.Reader) (ClientMetadata, metadataExtras,
 		DPoPBoundAccessTokens:                 w.DPoPBoundAccessTokens,
 		TLSClientCertificateBoundAccessTokens: w.TLSClientCertificateBoundAccessTokens,
 		RequirePushedAuthorizationRequests:    w.RequirePushedAuthorizationRequests,
+		RequireSignedRequestObject:            w.RequireSignedRequestObject,
 	}
 	return m, extras, nil
 }

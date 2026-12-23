@@ -3,8 +3,10 @@ package registrationendpoint
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
@@ -13,6 +15,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -105,7 +108,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 			"software_statement is not supported in v1.0")
 		return
 	}
-	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy().opAlg()); err != nil {
+	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy()); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
@@ -202,7 +205,9 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		// state does not leak into the registry. Errors here are
 		// logged but not surfaced to the caller; the original 500
 		// is the source of truth.
-		if delErr := deps.Clients.DeleteClient(ctx, clientID); delErr != nil {
+		cleanup, cancel := detachCleanup(ctx)
+		defer cancel()
+		if delErr := deps.Clients.DeleteClient(cleanup, clientID); delErr != nil {
 			deps.logger().Error("dcr.client.rollback_failed", "err", delErr, "client_id", clientID)
 		}
 		endpointsupport.WriteServerError(w)
@@ -216,10 +221,12 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 	// IncrementUses; we roll back both the client and the RAT so
 	// the wire 500 matches a no-op store state.
 	if !consumeIAT(ctx, w, deps, ver) {
-		if delErr := deps.RegistrationAccessTokens.Delete(ctx, clientID); delErr != nil {
+		cleanup, cancel := detachCleanup(ctx)
+		defer cancel()
+		if delErr := deps.RegistrationAccessTokens.Delete(cleanup, clientID); delErr != nil {
 			deps.logger().Error("dcr.rat.iat_rollback_failed", "err", delErr, "client_id", clientID)
 		}
-		if delErr := deps.Clients.DeleteClient(ctx, clientID); delErr != nil {
+		if delErr := deps.Clients.DeleteClient(cleanup, clientID); delErr != nil {
 			deps.logger().Error("dcr.client.iat_rollback_failed", "err", delErr, "client_id", clientID)
 		}
 		return
@@ -240,7 +247,7 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		RedirectURIs:                      m.RedirectURIs,
 		GrantTypes:                        m.GrantTypes,
 		ResponseTypes:                     m.ResponseTypes,
-		Scope:                             m.Scope,
+		Scope:                             strings.Join(client.Scopes, " "),
 		TokenEndpointAuthMethod:           m.TokenEndpointAuthMethod,
 		TokenEndpointAuthSigningAlg:       m.TokenEndpointAuthSigningAlg,
 		TLSClientAuthSubjectDN:            m.TLSClientAuthSubjectDN,
@@ -428,6 +435,10 @@ func writeMetadataValidationError(
 	err error,
 	auditEventClientID string,
 ) {
+	if errors.Is(err, remotecache.ErrOverloaded) {
+		endpointsupport.WriteServerError(w)
+		return
+	}
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRMetadataValidation,
 		Level:    audit.LevelInfo,

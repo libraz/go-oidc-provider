@@ -84,7 +84,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, endpointsupport.ErrInvalidRequest, err.Error())
 		return
 	}
-	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy().opAlg()); err != nil {
+	if err := validateUnpersistedMetadata(metadata, extras, deps.profilePolicy()); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
@@ -194,7 +194,9 @@ func rotateAndUpdate(
 		// here are logged but not surfaced to the caller — the
 		// original 500 is the source of truth and a double failure
 		// is the rare path operator audit must reconcile manually.
-		if rollbackErr := deps.Clients.UpdateClient(ctx, existing); rollbackErr != nil {
+		cleanup, cancel := detachCleanup(ctx)
+		defer cancel()
+		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
 			deps.logger().Error("dcr.client.update_rollback_failed",
 				"err", rollbackErr, "client_id", existing.ID)
 		}
@@ -371,8 +373,6 @@ func secretMaterialForUpdate(existing *store.Client, confidential, highEntropy b
 // that maintain those indexes wire the cascade through the hook, whose
 // contract is to revoke every access_token / refresh_token / session
 // the deleted client holds and to deliver Back-Channel Logout.
-//
-//nolint:gocognit // Delete ordering and each non-rollbackable cascade outcome are intentionally explicit.
 func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID string) {
 	ctx := r.Context()
 	client, _, ok := verifyRAT(ctx, w, r, deps, clientID)
@@ -396,7 +396,10 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		endpointsupport.WriteServerError(w)
 		return
 	}
-	if err := deps.RegistrationAccessTokens.Delete(ctx, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
+	// From here the deletion is done and cannot be retried.
+	cleanup, cancel := detachCleanup(ctx)
+	defer cancel()
+	if err := deps.RegistrationAccessTokens.Delete(cleanup, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		// Client is already gone; logging the orphan RAT lets the
 		// operator clean it up out-of-band. The RP still observes
 		// the 204 because the registration is, from its perspective,
@@ -409,31 +412,8 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// without requiring the embedder to hand-roll the cascade.
 	// Backends that do not implement the optional interface fall
 	// through silently, preserving the prior behaviour.
-	cascadeRevokeByClient(ctx, deps, clientID)
-	if snapshotClient != nil {
-		if deps.Backchannel != nil {
-			if _, err := deps.Backchannel.NotifyClientDeleted(ctx, backchannel.ClientDeletionSnapshot{
-				Client:   snapshotClient,
-				Subjects: snapshotSubjects,
-			}); err != nil {
-				deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
-			}
-		}
-		if deps.OnClientDeletedSnapshot != nil {
-			if err := deps.OnClientDeletedSnapshot(ctx, snapshotClient, slices.Clone(snapshotSubjects)); err != nil {
-				deps.logger().Error("dcr.client.snapshot_cascade_failed", "err", err, "client_id", clientID)
-			}
-		}
-	}
-	if deps.OnClientDeleted != nil {
-		if err := deps.OnClientDeleted(ctx, clientID); err != nil {
-			// Cascade failure does not roll the deletion back: the
-			// client record is already gone and re-creating it under
-			// the same id would clash with the RFC 7591 §3 contract.
-			// Log and proceed so the RP still observes the 204.
-			deps.logger().Error("dcr.client.cascade_failed", "err", err, "client_id", clientID)
-		}
-	}
+	cascadeRevokeByClient(cleanup, deps, clientID)
+	notifyClientDeleted(ctx, deps, clientID, snapshotClient, snapshotSubjects)
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRClientDeleted,
 		Level:    audit.LevelInfo,
@@ -442,6 +422,35 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	})
 	httpx.StampNoStore(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// notifyClientDeleted runs Back-Channel Logout and the embedder's hooks for
+// a deleted client. The hooks get a time budget of their own, after the
+// logout fan-out has spent its.
+func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, client *store.Client, subjects []string) {
+	if client != nil && deps.Backchannel != nil {
+		// The coordinator bounds its own fan-out.
+		if _, err := deps.Backchannel.NotifyClientDeleted(context.WithoutCancel(ctx), backchannel.ClientDeletionSnapshot{
+			Client:   client,
+			Subjects: subjects,
+		}); err != nil {
+			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
+		}
+	}
+	hooks, cancel := detachCleanup(ctx)
+	defer cancel()
+	if client != nil && deps.OnClientDeletedSnapshot != nil {
+		if err := deps.OnClientDeletedSnapshot(hooks, client, slices.Clone(subjects)); err != nil {
+			deps.logger().Error("dcr.client.snapshot_cascade_failed", "err", err, "client_id", clientID)
+		}
+	}
+	if deps.OnClientDeleted != nil {
+		// A failure does not roll the deletion back: re-creating the record
+		// under the same id would clash with the RFC 7591 §3 contract.
+		if err := deps.OnClientDeleted(hooks, clientID); err != nil {
+			deps.logger().Error("dcr.client.cascade_failed", "err", err, "client_id", clientID)
+		}
+	}
 }
 
 func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client) (*store.Client, []string) {

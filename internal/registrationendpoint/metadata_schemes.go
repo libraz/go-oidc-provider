@@ -243,8 +243,12 @@ var (
 )
 
 // requireLoopbackHTTP admits an http URL only for a loopback host; the
-// textual "localhost" needs allowLocalhostLoopback.
+// textual "localhost" needs allowLocalhostLoopback. Userinfo is refused as
+// it is on an https URL.
 func requireLoopbackHTTP(u *url.URL, allowLocalhostLoopback bool, msgs loopbackHTTPMessages) error {
+	if u.User != nil {
+		return msgs.newErr("loopback http URL must not contain userinfo")
+	}
 	if isLoopbackRedirectHost(u.Hostname(), allowLocalhostLoopback) {
 		return nil
 	}
