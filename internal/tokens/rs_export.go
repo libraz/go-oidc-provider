@@ -27,7 +27,8 @@ func ResourceServerTypHeaderMatches(sig josev4.Signature) bool {
 // rules [AccessTokenVerifier] applies: "aud" as a string or an array,
 // "scope" split on spaces, unknown members tolerated.
 func DecodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, error) {
-	return decodeAccessTokenClaims(payload)
+	claims, _, err := decodeAccessTokenClaims(payload)
+	return claims, err
 }
 
 // RequireAccessTokenClaims enforces the RFC 9068 §2.2 required claims (iss,

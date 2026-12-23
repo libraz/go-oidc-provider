@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 
@@ -168,12 +169,12 @@ func (h *Handler) lookupIDToken(ctx context.Context, raw string) (lookupResult, 
 			Subject:       idClaims.Subject,
 			Scope:         append([]string(nil), grant.Scope...),
 			Audience:      aud,
-			ExpiresAt:     time.Unix(idClaims.ExpiresAt, 0).UTC(),
-			IssuedAt:      time.Unix(idClaims.IssuedAt, 0).UTC(),
+			ExpiresAt:     idClaims.expiresAt.Truncate(time.Second),
+			IssuedAt:      idClaims.issuedAt.Truncate(time.Second),
 			Confirmation:  confirmationFromCnf(idClaims.Confirmation),
 			Act:           act,
 			ActChainDepth: depthOfAct(act),
-			AuthTime:      tokens.TimeFromUnix(idClaims.AuthTime),
+			AuthTime:      tokens.TimeFromUnix(int64(idClaims.AuthTime)),
 			GrantID:       grant.ID,
 		},
 	}, nil
@@ -427,6 +428,9 @@ func decodeAndValidateIDTokenClaims(payload []byte, now time.Time, leeway time.D
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return idTokenClaims{}, nil, "malformed", fmt.Errorf("decode id_token claims: %w", err)
 	}
+	if err := claims.decodeTimes(); err != nil {
+		return idTokenClaims{}, nil, reasonMissingClaim, err
+	}
 	audience, err := decodeRequiredAudience(claims.AudienceRaw)
 	if err != nil {
 		return idTokenClaims{}, nil, reasonMissingClaim, err
@@ -449,22 +453,23 @@ func validateIDTokenClaims(claims idTokenClaims, audience []string, now time.Tim
 		return errors.New("sub claim missing")
 	case len(audience) == 0:
 		return errors.New("aud claim missing")
-	case claims.ExpiresAt <= 0:
+	case claims.expiresAt.IsZero():
 		return errors.New("exp claim missing")
-	case claims.IssuedAt <= 0:
+	case claims.issuedAt.IsZero():
 		return errors.New("iat claim missing")
 	case len(audience) > 1 && claims.AuthorizedParty == "":
 		return errors.New("azp claim missing for multiple audiences")
 	}
-	expiresAt := time.Unix(claims.ExpiresAt, 0).UTC()
-	if !now.Before(expiresAt.Add(leeway)) {
+	if !now.Before(claims.expiresAt.Add(leeway)) {
 		return errIDTokenExpired
 	}
-	issuedAt := time.Unix(claims.IssuedAt, 0).UTC()
-	if issuedAt.After(now.Add(leeway)) {
+	if claims.issuedAt.After(now.Add(leeway)) {
 		return errors.New("iat claim is in the future")
 	}
-	if !issuedAt.Before(expiresAt) {
+	if claims.notBefore.After(now.Add(leeway)) {
+		return errors.New("nbf claim is in the future")
+	}
+	if !claims.issuedAt.Before(claims.expiresAt) {
 		return errors.New("exp claim does not follow iat")
 	}
 	return nil
@@ -485,9 +490,29 @@ type idTokenClaims struct {
 	AudienceRaw     json.RawMessage   `json:"aud"`
 	AuthorizedParty string            `json:"azp"`
 	ClientID        string            `json:"client_id"`
-	IssuedAt        int64             `json:"iat"`
-	ExpiresAt       int64             `json:"exp"`
-	AuthTime        int64             `json:"auth_time"`
+	IssuedAtRaw     json.RawMessage   `json:"iat"`
+	ExpiresAtRaw    json.RawMessage   `json:"exp"`
+	NotBeforeRaw    json.RawMessage   `json:"nbf"`
+	AuthTime        float64           `json:"auth_time"`
 	Confirmation    map[string]string `json:"cnf"`
 	Act             json.RawMessage   `json:"act"`
+
+	// Decoded by [idTokenClaims.decodeTimes]; zero when absent.
+	issuedAt, expiresAt, notBefore time.Time
+}
+
+// decodeTimes parses the validity claims under the NumericDate grammar the
+// access-token verifier shares.
+func (c *idTokenClaims) decodeTimes() error {
+	var err error
+	if c.issuedAt, _, err = clientauth.ParseNumericDate(c.IssuedAtRaw); err != nil {
+		return fmt.Errorf("iat: %w", err)
+	}
+	if c.expiresAt, _, err = clientauth.ParseNumericDate(c.ExpiresAtRaw); err != nil {
+		return fmt.Errorf("exp: %w", err)
+	}
+	if c.notBefore, _, err = clientauth.ParseNumericDate(c.NotBeforeRaw); err != nil {
+		return fmt.Errorf("nbf: %w", err)
+	}
+	return nil
 }

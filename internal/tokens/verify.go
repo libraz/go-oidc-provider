@@ -10,6 +10,7 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
+	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -63,7 +64,7 @@ var (
 )
 
 // DefaultLeeway is the symmetric tolerance the in-library verifiers apply
-// to the "exp" and "iat" comparisons when none is configured.
+// to the "exp", "iat" and "nbf" comparisons when none is configured.
 // [AccessTokenVerifier.Verify] itself applies exactly Leeway, so zero
 // means no tolerance; endpointsupport.NewAccessTokenVerifier resolves a
 // non-positive Leeway to this value.
@@ -204,7 +205,7 @@ func (v *AccessTokenVerifier) Verify(ctx context.Context, raw string) (*AccessTo
 		return nil, "", fmt.Errorf("%w: %w", ErrAccessTokenSignature, err)
 	}
 
-	claims, err := decodeAccessTokenClaims(payload)
+	claims, times, err := decodeAccessTokenClaims(payload)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %w", ErrAccessTokenMalformed, err)
 	}
@@ -220,13 +221,15 @@ func (v *AccessTokenVerifier) Verify(ctx context.Context, raw string) (*AccessTo
 	now := v.now()
 	leeway := v.Leeway
 
-	exp := time.Unix(claims.ExpiresAt, 0).Add(leeway)
-	if now.After(exp) {
+	// RFC 7519 §4.1.4: a token is dead on its exp instant, not after it.
+	if !now.Before(times.expiresAt.Add(leeway)) {
 		return nil, "", ErrAccessTokenExpired
 	}
-	iat := time.Unix(claims.IssuedAt, 0)
-	if iat.After(now.Add(leeway)) {
+	if times.issuedAt.After(now.Add(leeway)) {
 		return nil, "", fmt.Errorf("%w: iat in the future", ErrAccessTokenMalformed)
+	}
+	if times.notBefore.After(now.Add(leeway)) {
+		return nil, "", fmt.Errorf("%w: nbf in the future", ErrAccessTokenMalformed)
 	}
 
 	return claims, kid, nil
@@ -311,11 +314,12 @@ type accessTokenWire struct {
 	Subject              string            `json:"sub"`
 	Audience             json.RawMessage   `json:"aud"`
 	ClientID             string            `json:"client_id"`
-	IssuedAt             int64             `json:"iat"`
-	ExpiresAt            int64             `json:"exp"`
+	IssuedAt             json.RawMessage   `json:"iat"`
+	ExpiresAt            json.RawMessage   `json:"exp"`
+	NotBefore            json.RawMessage   `json:"nbf"`
 	JTI                  string            `json:"jti"`
 	Scope                string            `json:"scope"`
-	AuthTime             int64             `json:"auth_time"`
+	AuthTime             float64           `json:"auth_time"`
 	ACR                  string            `json:"acr"`
 	AMR                  []string          `json:"amr"`
 	Confirmation         map[string]string `json:"cnf"`
@@ -324,25 +328,57 @@ type accessTokenWire struct {
 	UserInfoClaims       map[string]any    `json:"userinfo_claims,omitempty"`
 }
 
+// accessTokenTimes holds the validity claims at full precision; the
+// seconds in [AccessTokenClaims] drop any fraction. An absent claim is zero.
+type accessTokenTimes struct {
+	issuedAt, expiresAt, notBefore time.Time
+}
+
+// decodeTimes parses the validity claims under the NumericDate grammar the
+// assertion verifiers share.
+func (w *accessTokenWire) decodeTimes() (accessTokenTimes, error) {
+	var t accessTokenTimes
+	for _, c := range []struct {
+		name string
+		raw  json.RawMessage
+		dst  *time.Time
+	}{
+		{"iat", w.IssuedAt, &t.issuedAt},
+		{"exp", w.ExpiresAt, &t.expiresAt},
+		{"nbf", w.NotBefore, &t.notBefore},
+	} {
+		at, _, err := clientauth.ParseNumericDate(c.raw)
+		if err != nil {
+			return accessTokenTimes{}, fmt.Errorf("%s: %w", c.name, err)
+		}
+		*c.dst = at
+	}
+	return t, nil
+}
+
 // decodeAccessTokenClaims parses payload into an [AccessTokenClaims].
 // It rejects payloads that are not valid JSON and audience claims that
 // are neither a JSON string nor a JSON array of strings. Unknown
 // fields are tolerated because RFC 9068 §2 explicitly allows extension
 // claims; verification only enforces shapes for the claims this
 // package projects onto [AccessTokenClaims].
-func decodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, error) {
+func decodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, accessTokenTimes, error) {
 	var w accessTokenWire
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	// UseNumber preserves integer fidelity for the authorization_details
 	// claim (the only any-typed target); the other claims are typed.
 	dec.UseNumber()
 	if err := dec.Decode(&w); err != nil {
-		return nil, fmt.Errorf("decode payload: %w", err)
+		return nil, accessTokenTimes{}, fmt.Errorf("decode payload: %w", err)
 	}
 
 	aud, err := jose.DecodeAudience(w.Audience)
 	if err != nil {
-		return nil, err
+		return nil, accessTokenTimes{}, err
+	}
+	times, err := w.decodeTimes()
+	if err != nil {
+		return nil, accessTokenTimes{}, err
 	}
 
 	out := &AccessTokenClaims{
@@ -350,11 +386,11 @@ func decodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, error) {
 		Subject:              w.Subject,
 		Audience:             aud,
 		ClientID:             w.ClientID,
-		IssuedAt:             w.IssuedAt,
-		ExpiresAt:            w.ExpiresAt,
+		IssuedAt:             UnixOrZero(times.issuedAt),
+		ExpiresAt:            UnixOrZero(times.expiresAt),
 		JTI:                  w.JTI,
 		Scope:                oidcscope.Parse(w.Scope),
-		AuthTime:             w.AuthTime,
+		AuthTime:             int64(w.AuthTime),
 		ACR:                  w.ACR,
 		AMR:                  w.AMR,
 		Confirmation:         w.Confirmation,
@@ -362,5 +398,5 @@ func decodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, error) {
 		AuthorizationDetails: w.AuthorizationDetails,
 		UserInfoClaims:       w.UserInfoClaims,
 	}
-	return out, nil
+	return out, times, nil
 }
