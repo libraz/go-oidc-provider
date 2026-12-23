@@ -36,8 +36,8 @@ import (
 //
 // # Preconditions and errors
 //
-// Nothing is changed until every precondition holds. An empty subject,
-// a user store that still resolves the subject, and a session or lockout
+// Nothing is changed until every precondition holds. A subject
+// [Provider.RevokeSubject] would refuse, a user store that still resolves the subject, and a session or lockout
 // store that lacks its extension are configuration_error [*Error]s; the
 // last names every missing interface in one error. A user store failing
 // the lookup is a server_error [*Error].
@@ -78,7 +78,7 @@ import (
 //
 // Stable since v1.5.
 func (p *Provider) ForgetSubject(ctx context.Context, subject string) error {
-	if err := checkSubjectArgument("ForgetSubject: subject", subject); err != nil {
+	if err := checkSubjectLookup("ForgetSubject: subject", subject); err != nil {
 		return err
 	}
 	stores := p.cfg.subjectStores()

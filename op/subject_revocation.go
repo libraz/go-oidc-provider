@@ -19,13 +19,16 @@ import (
 // A record that is already gone counts as deleted.
 //
 // The call is idempotent: a subject that holds no grants returns nil.
-// A subject that is empty, has leading or trailing white space, is longer
-// than 255 characters, or has a NUL byte or invalid UTF-8 is a
-// configuration_error [*Error], as is a store without a grant substore: a
-// store may compare "alice " and "alice" as equal, and no shipped store holds
-// the others. Store failures are wrapped in a server_error [*Error]; every grant is attempted and their failures are joined, so
-// one unreachable grant does not leave the others live, and the call
-// can be retried.
+// A subject that is empty, has leading or trailing white space, or has a
+// NUL byte or invalid UTF-8 is a configuration_error [*Error], as is a
+// store without a grant substore. White space is refused because a lookup
+// of "alice " can match the rows of "alice" on MySQL. A subject over 255
+// characters is accepted although sign-in refuses it, so that what a store
+// holds for one can still be revoked; the shipped stores hold nothing for it.
+//
+// Store failures are wrapped in a server_error [*Error]; every grant is
+// attempted and their failures are joined, so one unreachable grant does
+// not leave the others live, and the call can be retried.
 //
 // The device_code and CIBA grants record a grant at redemption, and a
 // token exchange issues under the grant of its subject_token, so their
@@ -51,7 +54,7 @@ import (
 // queue it is audited as ssf.enqueue_failed and does not stop the
 // revocation.
 func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
-	if err := checkSubjectArgument("RevokeSubject: subject", subject); err != nil {
+	if err := checkSubjectLookup("RevokeSubject: subject", subject); err != nil {
 		return err
 	}
 	grants := p.cfg.substores().Grants()
@@ -100,15 +103,22 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 }
 
 // checkSubjectArgument refuses a caller-supplied subject that is empty or
-// not [identifier.Acceptable]: one no shipped store holds, or that a store
-// may not tell apart from another user's. what names the argument in the
-// error.
+// not [identifier.Acceptable]. what names the argument in the error.
 func checkSubjectArgument(what, subject string) error {
+	if !identifier.Storable(subject) {
+		return newConfigurationError(what+" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
+	}
+	return checkSubjectLookup(what, subject)
+}
+
+// checkSubjectLookup is [checkSubjectArgument] without the length limit, for
+// the calls that end or erase whatever a store holds.
+func checkSubjectLookup(what, subject string) error {
 	if subject == "" {
 		return newConfigurationError(what+" must not be empty", nil)
 	}
-	if !identifier.Storable(subject) {
-		return newConfigurationError(what+" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
+	if !identifier.Text(subject) {
+		return newConfigurationError(what+" must be valid UTF-8 without a NUL byte", nil)
 	}
 	if identifier.HasOuterSpace(subject) {
 		return newConfigurationError(what+" must not have leading or trailing white space", nil)
