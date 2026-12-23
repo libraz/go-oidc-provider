@@ -13,10 +13,10 @@ import (
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
-// TestIntrospection_TokenTypeFollowsTheBinding pins that introspection names the
+// TestScenario_DPOP_029_IntrospectionTokenTypeFollowsTheBinding pins that introspection names the
 // token type the token endpoint answered: DPoP for a DPoP-bound token (RFC 9449
 // §6.2), Bearer for a certificate-bound or an unbound one.
-func TestIntrospection_TokenTypeFollowsTheBinding(t *testing.T) {
+func TestScenario_DPOP_029_IntrospectionTokenTypeFollowsTheBinding(t *testing.T) {
 	t.Parallel()
 
 	const clientID, secret = "rp-token-type", "rp-token-type-secret" //nolint:gosec // test fixture: not a real credential.

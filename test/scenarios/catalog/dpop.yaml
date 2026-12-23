@@ -294,12 +294,12 @@ rows:
 
   - id: DPOP-029
     severity: P1
-    spec: RFC 9449 §6 / RFC 7662
+    spec: RFC 9449 §6.2 / RFC 7662
     behaviour: |
       Introspection of a DPoP-bound access token surfaces cnf.jkt and
-      token_type=DPoP in the response.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 introspection emits token_type=Bearer for all bearer-shaped tokens (RFC 9449 §6 binds via cnf.jkt only); the catalog's token_type=DPoP demand is non-spec residue per internal/introspectendpoint/handler.go tokenTypeBearer constant. cnf.jkt surfacing is in place."
+      token_type=DPoP in the response; a certificate-bound or unbound
+      token stays Bearer.
+    status: active
 
   - id: DPOP-030
     severity: P0
@@ -471,9 +471,10 @@ rows:
     behaviour: |
       DPoP errors at the protected resource return a
       WWW-Authenticate header of the form
-      DPoP error="<code>", algs="<list>".
-    status: out-of-scope
-    out_of_scope_reason: Catalog WWW-Authenticate algs= attribute is non-spec residue; v1.0 emits the bare DPoP scheme + error_description per internal/userinfo/handler.go (mirrors DPOP-003 OOS framing).
+      DPoP error="<code>", algs="<list>", where the list is the one
+      discovery publishes and the verifier accepts. An OP without DPoP
+      challenges with Bearer.
+    status: active
 
   - id: DPOP-049
     severity: P1

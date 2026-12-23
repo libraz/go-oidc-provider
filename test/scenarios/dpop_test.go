@@ -905,17 +905,6 @@ func TestScenario_DPOP_028_FreshNonceNotRotated(t *testing.T) {
 	}
 }
 
-// TestScenario_DPOP_029_IntrospectionSurfacesCnfJkt is OOS — see
-// catalog out_of_scope_reason. v1.0 emits token_type=Bearer for every
-// bearer-shaped token (see internal/introspectendpoint/handler.go
-// `tokenTypeBearer`), so the catalog's token_type=DPoP demand is
-// non-spec residue. The cnf.jkt projection is in place; the row's
-// wire shape just diverges.
-func TestScenario_DPOP_029_IntrospectionSurfacesCnfJkt(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-029 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_DPOP_030_DeviceCodeBindingConfidential verifies that a
 // confidential client can commit a DPoP key at device authorization and use
 // the same key to redeem the approved device code. The access token is bound
@@ -1851,13 +1840,6 @@ func TestScenario_DPOP_047_TokenEndpointErrorShape(t *testing.T) {
 	if _, ok := body["error"].(string); !ok {
 		t.Errorf("body missing 'error' key (body=%v)", body)
 	}
-}
-
-// TestScenario_DPOP_048_ResourceErrorWWWAuthenticateShape is OOS — see
-// catalog out_of_scope_reason.
-func TestScenario_DPOP_048_ResourceErrorWWWAuthenticateShape(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: DPOP-048 (see catalog out_of_scope_reason)")
 }
 
 // TestScenario_DPOP_049_NonceHeaderFormat is OOS — see catalog

@@ -21,11 +21,11 @@ import (
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
-// TestDPoPChallenge_AlgsMatchDiscoveryAndVerifier pins that the algs of a
+// TestScenario_DPOP_048_ChallengeAlgsMatchDiscoveryAndVerifier pins that the algs of a
 // DPoP challenge (RFC 9449 §7.1), dpop_signing_alg_values_supported, and the
 // proofs the OP accepts name the same algorithms. Without the feature the OP
 // lists none and challenges with Bearer.
-func TestDPoPChallenge_AlgsMatchDiscoveryAndVerifier(t *testing.T) {
+func TestScenario_DPOP_048_ChallengeAlgsMatchDiscoveryAndVerifier(t *testing.T) {
 	t.Parallel()
 
 	challenge := func(tk *testkit.Provider) string {
