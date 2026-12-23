@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-jose/go-jose/v4/jwt"
-
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -183,7 +181,7 @@ func (s *Signer) Sign(p Payload) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrEncode, err)
 	}
-	out, err := jwt.Signed(signer).Claims(claims).Serialize()
+	out, err := jose.SerializeClaims(signer, claims)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrEncode, err)
 	}
