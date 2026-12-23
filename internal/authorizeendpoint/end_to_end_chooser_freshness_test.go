@@ -74,6 +74,7 @@ func newChooserFreshnessFixture(t *testing.T, siblingLogin sessions.Login, opts 
 		ACR:      chooserStrongACR,
 		AMR:      []string{"pwd"},
 	}, clock.now)
+	tk.Store.PutUser(context.Background(), &store.User{Subject: siblingLogin.Subject})
 	sibling := establishAddAccount(t, mgr, entry.Cookie, siblingLogin, clock.now)
 
 	jar, err := cookiejar.New(nil)

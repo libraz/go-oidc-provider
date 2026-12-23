@@ -36,6 +36,11 @@ import (
 // returns is recorded like any other factor's, and [New] rejects a
 // StepRedirect that lacks AllowedHosts.
 //
+// The subject it returns MUST exist in the user store by the time the
+// login chain ends; one the store answers with [store.ErrNotFound] is
+// refused with 400 and gets no session. Creating the account inside
+// Callback signs a first-time user in.
+//
 // Stable since v1.6.
 type StepRedirect struct {
 	// Redirector is the upstream protocol implementation. MUST be non-nil.

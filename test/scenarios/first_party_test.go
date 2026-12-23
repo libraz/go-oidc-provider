@@ -27,6 +27,7 @@ import (
 	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/profile"
+	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -429,6 +430,7 @@ func TestScenario_FPC_006_PromptCreateStillPrompts(t *testing.T) {
 	t.Parallel()
 
 	f := newFPCFixture(t, true)
+	f.tk.Store.PutUser(context.Background(), &store.User{Subject: "fpc-user-new"})
 	w := f.run(fpcRequest{scope: "openid", prompt: "create", fetchSite: "same-origin", subject: "fpc-user-new"})
 	if len(w.seen) == 0 || w.seen[0] != fpcRegisterPrompt {
 		t.Fatalf("prompt=create did not start at the registration step (seen %v)", w.seen)

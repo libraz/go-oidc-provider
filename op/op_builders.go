@@ -1016,6 +1016,7 @@ func buildOrchestrator(cfg *config, sessMgr *sessions.Manager) (*authn.Orchestra
 		AuditEmitter:   cfg.effectiveAuditEmitter(),
 		StateRefSigner: signer,
 		LoginFlow:      compiled,
+		Users:          cfg.effectiveUserStore(),
 	})
 	if err != nil {
 		return nil, newConfigurationError("authn orchestrator construction failed", err)

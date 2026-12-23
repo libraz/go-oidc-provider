@@ -43,7 +43,9 @@ type LoginFlow struct {
 	// Registration kind. The step never sees the subject of an existing
 	// session, runs only for prompt=create, and cannot be demanded by a
 	// [Decider] Require or a risk step-up. A completion that binds no
-	// subject ends the attempt.
+	// subject ends the attempt. The new subject MUST exist in the user
+	// store by the time the chain ends; one the store answers with
+	// [store.ErrNotFound] is refused with 400 and gets no session.
 	//
 	// Stable since v1.5.
 	Registration Step
