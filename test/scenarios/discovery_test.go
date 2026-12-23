@@ -633,7 +633,12 @@ func TestScenario_DIS_036_RequestObjectMetadataConsistent(t *testing.T) {
 // than authorization_code do not need.
 func withoutLogin(t *testing.T, extra ...op.Option) string {
 	t.Helper()
-	st := inmem.New()
+	return withoutLoginOver(t, inmem.New(), extra...)
+}
+
+// withoutLoginOver is withoutLogin for a store that already has records.
+func withoutLoginOver(t *testing.T, st *inmem.Store, extra ...op.Option) string {
+	t.Helper()
 	provider, err := op.New(append([]op.Option{
 		op.WithIssuer(testkit.DefaultIssuer),
 		op.WithStore(st),
@@ -746,10 +751,9 @@ func TestScenario_DIS_039_UserInfoRefusesTokensWithoutAnEndUserGrant(t *testing.
 
 	t.Run("client_credentials", func(t *testing.T) {
 		t.Parallel()
-		const secret = "rp-dis-039-secret"
-		hash, err := op.HashClientSecret(secret)
+		secret, hash, err := op.NewClientSecret()
 		if err != nil {
-			t.Fatalf("HashClientSecret: %v", err)
+			t.Fatalf("NewClientSecret: %v", err)
 		}
 		tk := testkit.NewProvider(t, testkit.WithOptions(scenariokit.WithClientCredentials()))
 		tk.RegisterClient(t, testkit.ClientFixture{
