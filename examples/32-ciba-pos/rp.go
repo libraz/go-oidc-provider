@@ -27,10 +27,8 @@ import (
 
 // postBackchannelAuthorize fires the CIBA Core §7.1 backchannel
 // authentication request. The OP returns auth_req_id, expires_in,
-// and interval; the demo only consumes auth_req_id because the
-// HintResolver is deterministic and the polling loop uses its own
-// cadence.
-func postBackchannelAuthorize(ctx context.Context, logger *slog.Logger) (string, error) {
+// and interval; the demo consumes auth_req_id and the polling interval.
+func postBackchannelAuthorize(ctx context.Context, logger *slog.Logger) (string, time.Duration, error) {
 	form := url.Values{}
 	form.Set("scope", "openid")
 	form.Set("login_hint", loginHint)
@@ -38,7 +36,7 @@ func postBackchannelAuthorize(ctx context.Context, logger *slog.Logger) (string,
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, issuer+bcAuthorizePath, body)
 	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
+		return "", 0, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, clientSecret)
@@ -46,15 +44,15 @@ func postBackchannelAuthorize(ctx context.Context, logger *slog.Logger) (string,
 	logger.Info("rp POST", slog.String("path", bcAuthorizePath), slog.String("login_hint", loginHint))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("do request: %w", err)
+		return "", 0, fmt.Errorf("do request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("read body: %w", err)
+		return "", 0, fmt.Errorf("read body: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("status=%d body=%s", resp.StatusCode, string(raw))
+		return "", 0, fmt.Errorf("status=%d body=%s", resp.StatusCode, string(raw))
 	}
 	var decoded struct {
 		AuthReqID string `json:"auth_req_id"`
@@ -62,37 +60,48 @@ func postBackchannelAuthorize(ctx context.Context, logger *slog.Logger) (string,
 		Interval  int64  `json:"interval"`
 	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return "", fmt.Errorf("decode response: %w", err)
+		return "", 0, fmt.Errorf("decode response: %w", err)
 	}
 	if decoded.AuthReqID == "" {
-		return "", errors.New("auth_req_id missing from response")
+		return "", 0, errors.New("auth_req_id missing from response")
 	}
-	return decoded.AuthReqID, nil
+	interval := time.Duration(decoded.Interval) * time.Second
+	if interval <= 0 {
+		interval = defaultPollInterval
+	}
+	return decoded.AuthReqID, interval, nil
 }
 
-// pollToken drives the §10.1 token endpoint poll loop. The demo
-// sleeps pollInterval between polls so the OP's slow_down detector
-// does not engage; the loop returns the id_token of the first
+// CIBA Core §7.3 and §11: the interval to use when the response names none,
+// and the step slow_down adds to it.
+const (
+	defaultPollInterval = 5 * time.Second
+	slowDownIncrement   = 5 * time.Second
+)
+
+// pollToken drives the §10.1 token endpoint poll loop at the interval the
+// OP asked for. The loop returns the id_token of the first
 // 200 OK response or an error if the loop times out / the OP
 // returns a non-pending failure.
-func pollToken(ctx context.Context, logger *slog.Logger, authReqID string) (string, error) {
+func pollToken(ctx context.Context, logger *slog.Logger, authReqID string, interval time.Duration) (string, error) {
 	form := url.Values{}
 	form.Set("grant_type", cibaGrantURN)
 	form.Set("auth_req_id", authReqID)
 	encoded := form.Encode()
 
 	for attempt := 1; ; attempt++ {
-		idToken, retry, err := pollTokenOnce(ctx, logger, encoded, attempt)
+		idToken, retry, next, err := pollTokenOnce(ctx, logger, issuer+tokenPath, encoded, attempt, interval)
 		if err != nil {
 			return "", err
 		}
 		if !retry {
 			return idToken, nil
 		}
+		interval = next
 		select {
 		case <-ctx.Done():
 			return "", fmt.Errorf("context cancelled during sleep after attempt %d: %w", attempt, ctx.Err())
-		case <-time.After(pollInterval):
+		case <-time.After(interval):
 		}
 	}
 }
@@ -100,42 +109,51 @@ func pollToken(ctx context.Context, logger *slog.Logger, authReqID string) (stri
 // pollTokenOnce issues a single /token POST and classifies the
 // response into one of three outcomes: a terminal success that yields
 // an id_token (retry=false, idToken non-empty, err nil), a pending
-// state that should retry (retry=true, idToken empty, err nil), or a
-// terminal failure (err non-nil). Splitting the body of the loop
+// state that should retry (retry=true, next holding the interval to wait),
+// or a terminal failure (err non-nil). Splitting the body of the loop
 // keeps [pollToken] within the project's cognitive-complexity cap.
-func pollTokenOnce(ctx context.Context, logger *slog.Logger, encodedForm string, attempt int) (idToken string, retry bool, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, issuer+tokenPath, strings.NewReader(encodedForm))
+func pollTokenOnce(
+	ctx context.Context,
+	logger *slog.Logger,
+	endpoint, encodedForm string,
+	attempt int,
+	current time.Duration,
+) (idToken string, retry bool, next time.Duration, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(encodedForm))
 	if err != nil {
-		return "", false, fmt.Errorf("build poll #%d: %w", attempt, err)
+		return "", false, 0, fmt.Errorf("build poll #%d: %w", attempt, err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, clientSecret)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", false, fmt.Errorf("do poll #%d: %w", attempt, err)
+		return "", false, 0, fmt.Errorf("do poll #%d: %w", attempt, err)
 	}
 	raw, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if err != nil {
-		return "", false, fmt.Errorf("read poll #%d body: %w", attempt, err)
+		return "", false, 0, fmt.Errorf("read poll #%d body: %w", attempt, err)
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:
 		token, err := decodeTokenResponse(raw, attempt)
 		if err != nil {
-			return "", false, err
+			return "", false, 0, err
 		}
 		logger.Info("rp poll succeeded", slog.Int("attempt", attempt))
-		return token, false, nil
+		return token, false, 0, nil
 	case http.StatusBadRequest:
 		wire := decodeWireError(raw)
 		logger.Info("rp poll pending", slog.Int("attempt", attempt), slog.String("error", wire))
 		if wire != "authorization_pending" && wire != "slow_down" {
-			return "", false, fmt.Errorf("poll #%d returned terminal error %q: %s", attempt, wire, string(raw))
+			return "", false, 0, fmt.Errorf("poll #%d returned terminal error %q: %s", attempt, wire, string(raw))
 		}
-		return "", true, nil
+		if wire == "slow_down" {
+			current += slowDownIncrement
+		}
+		return "", true, current, nil
 	default:
-		return "", false, fmt.Errorf("poll #%d unexpected status=%d body=%s", attempt, resp.StatusCode, string(raw))
+		return "", false, 0, fmt.Errorf("poll #%d unexpected status=%d body=%s", attempt, resp.StatusCode, string(raw))
 	}
 }
 

@@ -139,7 +139,7 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("ciba example: wait for issuer: %w", err)
 	}
 
-	authReqID, err := postBackchannelAuthorize(ctx, logger)
+	authReqID, interval, err := postBackchannelAuthorize(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("ciba example: bc-authorize: %w", err)
 	}
@@ -149,7 +149,7 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("ciba example: simulate device approve: %w", err)
 	}
 
-	idToken, err := pollToken(ctx, logger, authReqID)
+	idToken, err := pollToken(ctx, logger, authReqID, interval)
 	if err != nil {
 		return fmt.Errorf("ciba example: poll: %w", err)
 	}
