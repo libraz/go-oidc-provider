@@ -577,7 +577,7 @@ func (v *Verifier) consumeJTI(ctx context.Context, obj *Object, clientID string,
 		if errors.Is(err, store.ErrAlreadyConsumed) {
 			return ErrJTIReplayed
 		}
-		return fmt.Errorf("jar: mark jti: %w", err)
+		return fmt.Errorf("%w: %w", ErrReplayStoreUnavailable, err)
 	}
 	return nil
 }

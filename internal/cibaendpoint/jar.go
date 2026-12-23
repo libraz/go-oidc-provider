@@ -50,15 +50,13 @@ func consumeJARRequestObject(
 	}
 	obj, err := deps.JAR.VerifyCIBA(ctx, raw, client.ID, client)
 	if err != nil {
-		emitRejected(ctx, deps, client.ID, "request object verification failed", "request_object_invalid")
-		writeJARError(w, err)
+		writeJARError(ctx, w, deps, client.ID, "request object verification failed", err)
 		return nil, false
 	}
 	// RFC 9101 §6.3: only the signed object's parameters are used here.
 	merged, err := jar.Merge(values, obj, jar.MergeObjectOnly)
 	if err != nil {
-		emitRejected(ctx, deps, client.ID, "request object merge failed", "request_object_invalid")
-		writeJARError(w, err)
+		writeJARError(ctx, w, deps, client.ID, "request object merge failed", err)
 		return nil, false
 	}
 	return merged, true
@@ -71,11 +69,18 @@ func consumeJARRequestObject(
 // therefore surfaces as "invalid_request" so OFCS' CIBA-13 negative
 // tests see the spec-mandated code; the human-readable description
 // carries the precise sentinel detail, drawn from the [jar.Description]
-// catalogue the other JAR-consuming endpoints render from. A key-source
-// fault on the OP's side is a 503 server_error, as on /authorize and
-// /par.
-func writeJARError(w http.ResponseWriter, err error) {
+// catalogue the other JAR-consuming endpoints render from.
+//
+// A fault on the OP's side is a server_error, as on /authorize and /par.
+// It is reported as one and not as a rejection of the request.
+func writeJARError(ctx context.Context, w http.ResponseWriter, deps Deps, clientID, detail string, err error) {
 	status, code := jar.WireError(err)
+	if code == errServerError {
+		endpointsupport.ReportServerError(ctx, deps.auditEmitter(),
+			serverFault(endpointsupport.RequestObjectFailureStage(err), clientID, err, ""))
+	} else {
+		emitRejected(ctx, deps, clientID, detail, "request_object_invalid")
+	}
 	if code == jar.CodeInvalidRequestObject {
 		code = errInvalidRequest
 	}

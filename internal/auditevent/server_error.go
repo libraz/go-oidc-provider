@@ -110,6 +110,8 @@ const (
 	StageRefreshTokenRedeem FailureStage = "refresh_token_redeem"
 	// StageRefreshTransaction is the start or commit of a refresh transaction.
 	StageRefreshTransaction FailureStage = "refresh_transaction"
+	// StageRequestObjectCheck is the check or the replay mark of a request object.
+	StageRequestObjectCheck FailureStage = "request_object_check"
 	// StageRequestObjectFetch is the fetch of the client's request_uri.
 	StageRequestObjectFetch FailureStage = "request_object_fetch"
 	// StageResponseEncode is the encoding of a response body.

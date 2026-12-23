@@ -82,6 +82,11 @@ var (
 	// as a retryable server error, not invalid_request_object.
 	ErrKeySourceUnavailable = errors.New("jar: client key source unavailable")
 
+	// ErrReplayStoreUnavailable signals that the replay mark of the
+	// request object's "jti" could not be written. The object is valid as
+	// far as it was checked and is not used up.
+	ErrReplayStoreUnavailable = errors.New("jar: replay store unavailable")
+
 	// ErrNoMatchingJWK signals that the verifier found no key in the
 	// client's keyset bearing the JWS "kid" header, or an empty keyset.
 	ErrNoMatchingJWK = errors.New("jar: no matching jwk")
@@ -153,7 +158,8 @@ const (
 
 // WireError maps a request-object failure onto the HTTP status and OAuth
 // error code every JAR-consuming endpoint answers with: a key-source
-// fault is 503 [CodeServerError], a client_id mismatch is 400
+// fault is 503 [CodeServerError], a replay-store fault is 500
+// [CodeServerError], a client_id mismatch is 400
 // [CodeInvalidRequest], and everything else is 400
 // [CodeInvalidRequestObject]. Endpoints whose spec lacks a code
 // collapse it at the call site.
@@ -161,6 +167,8 @@ func WireError(err error) (status int, code string) {
 	switch {
 	case errors.Is(err, ErrKeySourceUnavailable):
 		return http.StatusServiceUnavailable, CodeServerError
+	case errors.Is(err, ErrReplayStoreUnavailable):
+		return http.StatusInternalServerError, CodeServerError
 	case errors.Is(err, ErrClientIDMismatch):
 		return http.StatusBadRequest, CodeInvalidRequest
 	default:

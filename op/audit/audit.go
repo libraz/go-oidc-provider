@@ -413,10 +413,10 @@ const (
 	//     pushed_request_encode, pushed_request_lookup, pushed_request_save,
 	//     random_generate, refresh_response_lookup, refresh_token_issue,
 	//     refresh_token_lookup, refresh_token_redeem, refresh_transaction,
-	//     request_object_fetch, response_encode, response_encrypt,
-	//     response_sign, session_lookup, session_save, ssf_event_lookup,
-	//     ssf_event_save, ssf_stream_lookup, ssf_stream_save,
-	//     subject_project, token_issue, user_lookup.
+	//     request_object_check, request_object_fetch, response_encode,
+	//     response_encrypt, response_sign, session_lookup, session_save,
+	//     ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
+	//     ssf_stream_save, subject_project, token_issue, user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code, an
 	//     auth_req_id, a request_uri, a submitted login form or the answer

@@ -168,8 +168,8 @@ func consumeJARRequestObject(
 // writeJARError translates a [jar] sentinel into the OAuth wire
 // envelope. The taxonomy mirrors the authorize endpoint (alg /
 // signature / claim failures map to invalid_request_object;
-// client_id mismatches map to invalid_request, a key-source fault on
-// the OP's side to 503 server_error) so embedders see a uniform shape
+// client_id mismatches map to invalid_request, a fault on the OP's side
+// to server_error) so embedders see a uniform shape
 // across the two surfaces. The description comes from
 // [jar.Description] so the two surfaces cannot disagree about the
 // wording either.
@@ -177,7 +177,7 @@ func writeJARError(ctx context.Context, w http.ResponseWriter, deps Deps, client
 	status, code := jar.WireError(err)
 	if code == errServerError {
 		endpointsupport.ReportServerError(ctx, deps.auditEmitter(),
-			serverFault(auditevent.StageClientKeysFetch, clientID, err, ""))
+			serverFault(endpointsupport.RequestObjectFailureStage(err), clientID, err, ""))
 	}
 	endpointsupport.WriteOAuthError(w, status, code, jar.Description(err))
 }

@@ -32,6 +32,7 @@ var descriptions = []struct {
 	{ErrNestedRequest, "request object must not contain nested request parameters"},
 	{ErrTypeInvalid, "request object typ header is not accepted"},
 	{ErrKeySourceUnavailable, "client keys are temporarily unavailable"},
+	{ErrReplayStoreUnavailable, "request object could not be checked"},
 	{ErrJWKSFetch, "client jwks fetch failed"},
 	{ErrNoMatchingJWK, "no matching client jwk"},
 	{ErrJWKSConfigured, "client has no JWKs or JWKsURI"},

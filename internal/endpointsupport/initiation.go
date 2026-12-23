@@ -2,6 +2,7 @@ package endpointsupport
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
+	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -71,6 +73,15 @@ func DPoPFault(endpoint auditevent.Endpoint, client *store.Client, err error) Se
 		fault.ClientID = client.ID
 	}
 	return fault
+}
+
+// RequestObjectFailureStage names the step behind a request object that
+// [jar.WireError] answers as the OP's failure and not as the client's.
+func RequestObjectFailureStage(err error) auditevent.FailureStage {
+	if errors.Is(err, jar.ErrKeySourceUnavailable) {
+		return auditevent.StageClientKeysFetch
+	}
+	return auditevent.StageRequestObjectCheck
 }
 
 // SenderConstraintRejection names the audit event and wording an

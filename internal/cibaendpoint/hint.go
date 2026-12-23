@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
@@ -126,7 +127,8 @@ func verifyIDTokenHint(
 	if err != nil {
 		if errors.Is(err, ciba.ErrIDTokenHintUnverifiable) {
 			emitRejected(ctx, deps, client.ID, "id_token_hint not accepted", "id_token_hint_unverifiable")
-			endpointsupport.WriteReportedServerError(w, "id_token_hint verification is not configured")
+			endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+				serverFault(auditevent.StageConfiguration, client.ID, err, "id_token_hint verification is not configured"))
 			return "", false
 		}
 		// Every client-facing cause collapses onto one code and one

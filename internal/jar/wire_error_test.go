@@ -19,6 +19,7 @@ func TestWireError(t *testing.T) {
 		wantCode   string
 	}{
 		{"key source fault", fmt.Errorf("%w: down", jar.ErrKeySourceUnavailable), http.StatusServiceUnavailable, jar.CodeServerError},
+		{"replay store fault", fmt.Errorf("%w: down", jar.ErrReplayStoreUnavailable), http.StatusInternalServerError, jar.CodeServerError},
 		{"client_id mismatch", jar.ErrClientIDMismatch, http.StatusBadRequest, jar.CodeInvalidRequest},
 		{"signature failure", jar.ErrSigInvalid, http.StatusBadRequest, jar.CodeInvalidRequestObject},
 		{"unclassified", errors.New("other"), http.StatusBadRequest, jar.CodeInvalidRequestObject},
