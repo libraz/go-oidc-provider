@@ -89,7 +89,7 @@ func saturate(t *testing.T, st *Store, base string, stalled func() int) {
 func requireRegisteredCapacity(t *testing.T) {
 	t.Helper()
 	gate := remotecache.SharedLoadGate(remotecache.DefaultMaxInflight)
-	var held []func()
+	held := make([]func(), 0, remotecache.DefaultMaxInflight-MaxInflight)
 	defer func() {
 		for _, release := range held {
 			release()

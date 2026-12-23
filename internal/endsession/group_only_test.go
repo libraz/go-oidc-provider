@@ -225,6 +225,7 @@ func TestHandler_FailedLogoutKeepsTheConfirmation(t *testing.T) {
 	}))
 	sessionCookie, sessionID := h.issueSession(t)
 	page := h.doGET(t, url.Values{}, sessionCookie)
+	defer func() { _ = page.Body.Close() }()
 	token := readConfirmCookie(page)
 	form := url.Values{}
 	for _, m := range hiddenFieldRE.FindAllStringSubmatch(readBody(t, page), -1) {
