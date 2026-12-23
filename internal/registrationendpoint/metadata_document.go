@@ -45,6 +45,9 @@ type MetadataDocumentOptions struct {
 	// RequestObjectEncryptionAlgs mirrors [Deps.RequestObjectEncryptionAlgs].
 	RequestObjectEncryptionAlgs []string
 
+	// HTTPSRedirectRequired mirrors [Deps.HTTPSRedirectRequired].
+	HTTPSRedirectRequired bool
+
 	// PairwiseEnabled admits "subject_type": "pairwise".
 	PairwiseEnabled bool
 
@@ -84,7 +87,7 @@ func metadataDocumentAuthMethod(m clientauth.Method) bool {
 // the returned Scopes are the document's own request. Failures are
 // [validationError] values whose code callers record.
 func ValidateClientMetadataDocument(raw []byte, documentURL string, opts MetadataDocumentOptions) (*store.Client, error) {
-	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, jwksFetched: true}
+	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, jwksFetched: true, httpsRedirect: opts.HTTPSRedirectRequired}
 	m, err := parseMetadataDocument(raw, documentURL, profile)
 	if err != nil {
 		return nil, err

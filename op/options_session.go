@@ -339,6 +339,11 @@ func (c *config) effectiveRefreshGrace() time.Duration {
 // issuer; a local deployment that serves its issuer on http://localhost
 // needs [WithAllowLocalhostIssuerForDev] as well.
 //
+// Under a FAPI profile, which otherwise accepts an http redirect_uri only
+// from a native client, the option also admits loopback http
+// (127.0.0.1, [::1] and localhost) for web clients. That half is for local
+// development.
+//
 // The opt-in is legitimate in production for deployments whose native
 // clients really do listen on "localhost"; [New] logs a warning naming
 // the residual DNS-rebinding exposure. Many of the example demos under

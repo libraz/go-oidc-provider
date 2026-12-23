@@ -144,6 +144,10 @@ type Deps struct {
 	// [op.WithAllowLocalhostRedirectURIs] at construction.
 	AllowLocalhostLoopback bool
 
+	// HTTPSRedirectRequired refuses an http redirect_uri of a client that is
+	// not native. False applies no such rule.
+	HTTPSRedirectRequired bool
+
 	// AllowInsecureBackchannelLogoutForDev admits plain-http
 	// loopback URLs (127.0.0.1, [::1], localhost) for the
 	// `backchannel_logout_uri` field at static-client and DCR
@@ -359,7 +363,7 @@ func (d *Deps) audit() audit.Emitter {
 // profilePolicy bundles the profile-level client-authentication
 // narrowing the metadata validator applies.
 func (d *Deps) profilePolicy() profilePolicy {
-	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, requestObjectEncryptionAlgs: d.RequestObjectEncryptionAlgs, mtlsClientAuth: d.MTLSClientAuth}
+	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, requestObjectEncryptionAlgs: d.RequestObjectEncryptionAlgs, mtlsClientAuth: d.MTLSClientAuth, httpsRedirect: d.HTTPSRedirectRequired}
 }
 
 // serve routes the request to the matching method+path handler. The

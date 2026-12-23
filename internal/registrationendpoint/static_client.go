@@ -57,6 +57,9 @@ type StaticClientValidationOptions struct {
 	// IP-only posture.
 	AllowLocalhostLoopback bool
 
+	// HTTPSRedirectRequired mirrors [Deps.HTTPSRedirectRequired].
+	HTTPSRedirectRequired bool
+
 	// AllowInsecureBackchannelLogoutForDev mirrors
 	// [Deps.AllowInsecureBackchannelLogoutForDev]: under the dev
 	// opt-in plain-http loopback URLs are admitted for the
@@ -174,7 +177,7 @@ func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) er
 		opts.AllowLocalhostLoopback,
 		opts.AllowInsecureBackchannelLogoutForDev,
 		opts.JWEPolicy,
-		profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, static: true, profileName: opts.ActiveProfile, mtlsClientAuth: opts.MTLSClientAuth, profileAdmitsMTLS: opts.ProfileAdmitsMTLSClientAuth},
+		profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, static: true, profileName: opts.ActiveProfile, mtlsClientAuth: opts.MTLSClientAuth, profileAdmitsMTLS: opts.ProfileAdmitsMTLSClientAuth, httpsRedirect: opts.HTTPSRedirectRequired},
 	)
 	if err == nil {
 		return nil

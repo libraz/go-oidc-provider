@@ -77,10 +77,10 @@ func (req *Request) applyClientDefaults(client *store.Client) {
 // Callers MUST consult [IsRedirectSafe] before deciding whether to redirect
 // on the returned error. The boundary is: every error produced before
 // redirect_uri verification (ErrClientIDRequired, ErrRedirectURIRequired,
-// ErrRedirectURIInvalid) is NOT redirect-safe; every error produced after
-// is.
+// ErrRedirectURIInvalid, ErrRedirectURINotHTTPS) is NOT redirect-safe;
+// every error produced after is.
 func (req *Request) Validate(client *store.Client, scopes *scoperegistry.Registry, policy Policy) error {
-	if err := req.validateRedirectTarget(client); err != nil {
+	if err := req.validateRedirectTarget(client, policy); err != nil {
 		return err
 	}
 	if err := req.validateResponseType(); err != nil {
@@ -115,8 +115,8 @@ func (req *Request) Validate(client *store.Client, scopes *scoperegistry.Registr
 
 // validateRedirectTarget enforces the not-redirect-safe checks: client_id
 // and redirect_uri MUST be present and the redirect_uri MUST exact-match an
-// entry in the client's registered list.
-func (req *Request) validateRedirectTarget(client *store.Client) error {
+// entry in the client's registered list, on a scheme the policy admits.
+func (req *Request) validateRedirectTarget(client *store.Client, policy Policy) error {
 	if req.ClientID == "" {
 		return ErrClientIDRequired
 	}
@@ -126,7 +126,24 @@ func (req *Request) validateRedirectTarget(client *store.Client) error {
 	if client == nil || !redirectURIMatches(client, req.RedirectURI) {
 		return ErrRedirectURIInvalid
 	}
+	if policy.HTTPSRedirectRequired && !policy.admitsRedirectScheme(client, req.RedirectURI) {
+		return ErrRedirectURINotHTTPS
+	}
 	return nil
+}
+
+// admitsRedirectScheme reports whether an authorization response may travel
+// to raw when https is required. An empty application_type reads as web.
+func (p Policy) admitsRedirectScheme(client *store.Client, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" {
+		return true
+	}
+	return (p.WebLoopbackRedirect || strings.EqualFold(client.ApplicationType, "native")) &&
+		isWildcardLoopbackHost(u.Hostname())
 }
 
 // redirectURIMatches reports whether requested names a registered entry the

@@ -139,6 +139,8 @@ func run() error {
 		// PKCE and sender-constrained tokens, plus a mandatory signed
 		// request object and a JARM-wrapped authorization response.
 		op.WithProfile(profile.FAPI2MessageSigning),
+		// Local demo only: the profile refuses the RP's plain-http callback.
+		op.WithAllowLocalhostRedirectURIs(),
 		op.WithFeature(feature.DPoP),
 		// The profile refuses to start without a nonce source: every
 		// DPoP proof at /token and /par must carry a server-issued nonce.

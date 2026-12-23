@@ -71,6 +71,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		SigningAlg:                  string(cfg.issuingAlg()),
 		JWEPolicy:                   cfg.jwePolicy(),
 		RequireSignedRequestObject:  cfg.requireSignedRequestObject(),
+		HTTPSRedirectRequired:       cfg.requireHTTPSRedirectMetadata(),
 		RequestObjectEncryptionAlgs: cfg.inboundEncryptionAlgs(),
 		SectorResolver:              buildSectorResolver(cfg, sector.WithLoadGate(remotecache.UnregisteredLoadGate())),
 		Logger:                      cfg.logger,
@@ -355,11 +356,13 @@ func buildOriginAllowlist(cfg *config) (*csrf.Allowlist, error) {
 // gates see it.
 func authorizeRequestPolicy(cfg *config) authorize.Policy {
 	return authorize.Policy{
-		PKCERequired:         cfg.requirePKCE(),
-		NonceRequired:        cfg.requireNonce(),
-		StateOrNonceRequired: cfg.requireStateOrNonce(),
-		OpenIDScopeOptional:  cfg.openIDScopeOptional,
-		PromptCreate:         cfg.promptCreateEnabled(),
+		PKCERequired:          cfg.requirePKCE(),
+		NonceRequired:         cfg.requireNonce(),
+		StateOrNonceRequired:  cfg.requireStateOrNonce(),
+		OpenIDScopeOptional:   cfg.openIDScopeOptional,
+		PromptCreate:          cfg.promptCreateEnabled(),
+		HTTPSRedirectRequired: cfg.requireHTTPSRedirectURI(),
+		WebLoopbackRedirect:   cfg.allowLocalhostRedirectURIs,
 	}
 }
 

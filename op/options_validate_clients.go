@@ -70,6 +70,7 @@ func (c *config) validateStaticClients() error {
 		AllowedClientSigningAlgs:             c.clientSigningJOSEAlgs(),
 		PairwiseEnabled:                      c.pairwiseEnabled(),
 		AllowLocalhostLoopback:               c.allowLocalhostRedirectURIs,
+		HTTPSRedirectRequired:                c.requireHTTPSRedirectMetadata(),
 		AllowInsecureBackchannelLogoutForDev: c.allowInsecureBackchannelLogoutForDev,
 		JWEPolicy:                            c.jwePolicy(),
 		RequestObjectEncryptionAlgs:          c.inboundEncryptionAlgs(),

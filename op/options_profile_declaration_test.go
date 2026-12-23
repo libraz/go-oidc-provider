@@ -231,6 +231,7 @@ func TestAuditStartupProfile_FAPI2Deployment(t *testing.T) {
 	assertStrings(t, rec, "features", []string{"par", "jar", "dpop"})
 	assertBool(t, rec, "pkce_required", true)
 	assertBool(t, rec, "par_required", true)
+	assertBool(t, rec, "https_redirect_required", true)
 	assertBool(t, rec, "state_or_nonce_required", true)
 	if got := rec.Extras["sender_constrained"]; got != "dpop" {
 		t.Errorf("sender_constrained=%v want \"dpop\" (the auto-enabled arm)", got)

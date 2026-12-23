@@ -217,6 +217,15 @@ type Policy struct {
 	// 1.0). It is true exactly when the LoginFlow declares a
 	// Registration step; otherwise "create" is an unrecognised value.
 	PromptCreate bool
+
+	// HTTPSRedirectRequired refuses an http redirect_uri even when it is
+	// registered, except a loopback one of a native client (FAPI 2.0
+	// Security Profile §5.3.2.2 item 8).
+	HTTPSRedirectRequired bool
+
+	// WebLoopbackRedirect extends that exception to clients of every
+	// application_type, for local development.
+	WebLoopbackRedirect bool
 }
 
 // DropClaimsUnless discards the parsed OIDC Core 1.0 §5.5 claims payload

@@ -433,3 +433,16 @@ func TestFAPI2OnlyPredicates(t *testing.T) {
 		}
 	}
 }
+
+func TestRequiresHTTPSRedirectURI(t *testing.T) {
+	t.Parallel()
+
+	for p, want := range map[profile.Profile]bool{
+		profile.OAuth21: false, profile.OIDCCore: false, profile.FAPI2Baseline: true,
+		profile.FAPI2MessageSigning: true, profile.FAPICIBA: true, profile.Profile(0): false, profile.Profile(99): false,
+	} {
+		if got := profile.RequiresHTTPSRedirectURI(p); got != want {
+			t.Errorf("RequiresHTTPSRedirectURI(%s) = %v, want %v", p, got, want)
+		}
+	}
+}

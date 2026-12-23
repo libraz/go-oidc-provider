@@ -263,6 +263,21 @@ func RequiresPAR(p Profile) bool {
 	}
 }
 
+// RequiresHTTPSRedirectURI reports whether p refuses to send an
+// authorization response over plain http: a redirect_uri must not use the
+// http scheme, except a loopback one of a native client (FAPI 2.0 Security
+// Profile §5.3.2.2 item 8). The rule holds at registration and again for
+// each authorization request.
+//
+// [FAPICIBA] returns true, for a code flow served beside CIBA. FAPI-CIBA
+// inherits from FAPI 1.0 Part 1, whose §5.2.2 and §7.5 leave no loopback
+// exception; this library reads the profile with the FAPI 2.0 rule.
+//
+// Stable since v1.6.
+func RequiresHTTPSRedirectURI(p Profile) bool {
+	return IsFAPI(p)
+}
+
 // RequiresIssuerAssertionAudience reports whether p accepts a client
 // authentication assertion only when its "aud" is the issuer identifier
 // as a single JSON string (FAPI 2.0 Security Profile §5.3.2.1): an

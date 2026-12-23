@@ -71,8 +71,9 @@ func newErr(code, description string) *Error {
 // [IsRedirectSafe] can classify it. The redirect-safety boundary that
 // function enforces:
 //   - Every sentinel the parser returns, plus ErrClientIDRequired,
-//     ErrRedirectURIRequired and ErrRedirectURIInvalid: fired BEFORE the
-//     redirect target is trusted. Callers MUST NOT redirect.
+//     ErrRedirectURIRequired, ErrRedirectURIInvalid and
+//     ErrRedirectURINotHTTPS: fired BEFORE the redirect target is trusted.
+//     Callers MUST NOT redirect.
 //   - Every other sentinel: fired AFTER redirect_uri verification. Callers
 //     MAY redirect to the RP with the OAuth error parameters.
 var (
@@ -108,6 +109,11 @@ var (
 	// godoc forbids prefix / case folding). Maps to invalid_request. NOT
 	// redirect-safe.
 	ErrRedirectURIInvalid = newErr("invalid_request", "redirect_uri is not registered for this client")
+
+	// ErrRedirectURINotHTTPS indicates a registered http redirect_uri the
+	// active profile does not admit. Maps to invalid_request. NOT
+	// redirect-safe: the response must not travel to that address.
+	ErrRedirectURINotHTTPS = newErr("invalid_request", "redirect_uri must use https for this client")
 
 	// ErrScopeMissingOpenID indicates the scope parameter did not include
 	// "openid". The library only services OIDC requests at this endpoint.
@@ -365,9 +371,8 @@ func IsRedirectSafe(err error) bool {
 		return false
 	}
 	switch e {
-	// Raised by Validate before redirect_uri is matched against the
-	// client's registration.
-	case ErrClientIDRequired, ErrRedirectURIRequired, ErrRedirectURIInvalid:
+	// Raised by Validate before the redirect target is trusted.
+	case ErrClientIDRequired, ErrRedirectURIRequired, ErrRedirectURIInvalid, ErrRedirectURINotHTTPS:
 		return false
 	// Raised by the parser, i.e. before any client has been looked up.
 	case ErrInvalidRequestURI, ErrRequestAndRequestURI, ErrRequestObjectInvalid,

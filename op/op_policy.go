@@ -76,6 +76,20 @@ func (c *config) requirePAR() bool {
 	return c.anyProfile(profile.RequiresPAR)
 }
 
+// requireHTTPSRedirectURI reports whether the active [profile.Profile] set
+// refuses an http redirect_uri outside native-client loopback. The
+// disjunctive resolution mirrors [config.requirePKCE].
+func (c *config) requireHTTPSRedirectURI() bool {
+	return c.anyProfile(profile.RequiresHTTPSRedirectURI)
+}
+
+// requireHTTPSRedirectMetadata is [config.requireHTTPSRedirectURI] for
+// client metadata, whose own validation already confines http to loopback:
+// [WithAllowLocalhostRedirectURIs] lifts the rest of the rule.
+func (c *config) requireHTTPSRedirectMetadata() bool {
+	return c.requireHTTPSRedirectURI() && !c.allowLocalhostRedirectURIs
+}
+
 // requireSignedRequestObject reports whether the active
 // [profile.Profile] set mandates that every /authorize and /par
 // request carry a signed JAR request object. FAPI 2.0 Message

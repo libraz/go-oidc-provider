@@ -40,8 +40,9 @@ bcl_users="$(users "WithAllowInsecureOutboundForDev(op.OutboundBackchannel)")"
 
 fail=0
 for dir in $loopback_users; do
-  if [ -z "$(evidence "$dir" 'localhost')" ]; then
-    warn "examples/$dir calls WithAllowLocalhostRedirectURIs but spells no host \"localhost\""
+  # A FAPI profile refuses any loopback http redirect URI of a web client.
+  if [ -z "$(evidence "$dir" 'localhost')" ] && [ -z "$(evidence "$dir" 'op\.WithProfile\(profile\.FAPI')" ]; then
+    warn "examples/$dir calls WithAllowLocalhostRedirectURIs but neither spells a host \"localhost\" nor declares a FAPI profile"
     fail=1
   fi
 done

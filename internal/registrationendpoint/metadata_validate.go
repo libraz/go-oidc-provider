@@ -37,6 +37,8 @@ type profilePolicy struct {
 	// mtlsClientAuth admits the RFC 8705 §2 methods; the OP runs with
 	// feature.MTLS.
 	mtlsClientAuth bool
+	// httpsRedirect turns [validateHTTPSRedirects] on.
+	httpsRedirect bool
 	// profileAdmitsMTLS marks a profile that would admit the RFC 8705 §2
 	// methods once feature.MTLS is on; static-seed rejections say so.
 	profileAdmitsMTLS bool
@@ -120,6 +122,12 @@ func validatePolicy(
 	checks := []func() error{
 		func() error {
 			return validateRedirectURIs(canonical.RedirectURIs, canonical.ApplicationType, hasImplicitResponseType(canonical.ResponseTypes), allowLocalhostLoopback, publicClient)
+		},
+		func() error {
+			if !profile.httpsRedirect {
+				return nil
+			}
+			return validateHTTPSRedirects(canonical, profile.stored)
 		},
 		func() error { return validateGrantTypes(canonical.GrantTypes, allowedGrantTypes) },
 		func() error { return validateResponseTypes(canonical.ResponseTypes, allowedResponseTypes) },

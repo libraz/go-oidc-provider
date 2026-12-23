@@ -143,6 +143,8 @@ func run() error {
 		op.WithCookieKeys(keys.CookieKey),
 		op.WithLoginFlow(flow),
 		op.WithProfile(profile.FAPI2Baseline),
+		// Local demo only: the profile refuses the RP's plain-http callback.
+		op.WithAllowLocalhostRedirectURIs(),
 		op.WithFeature(feature.DPoP),
 		op.WithDPoPNonceSource(nonces),
 		op.WithStaticClients(op.PrivateKeyJWTClient{

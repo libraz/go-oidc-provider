@@ -417,6 +417,7 @@ func mountRegistrationEndpoint(
 		AllowedResponseTypes:                 append([]string(nil), cfg.dcr.AllowedResponseTypes...),
 		PairwiseEnabled:                      cfg.pairwiseEnabled(),
 		AllowLocalhostLoopback:               cfg.allowLocalhostRedirectURIs,
+		HTTPSRedirectRequired:                cfg.requireHTTPSRedirectMetadata(),
 		AllowInsecureBackchannelLogoutForDev: cfg.allowInsecureBackchannelLogoutForDev,
 		JWEPolicy:                            cfg.jwePolicy(),
 		SigningAlg:                           string(cfg.issuingAlg()),

@@ -126,6 +126,8 @@ func run() error {
 		// explicit WithFeature below restates the default so the choice
 		// is visible in the op.New call.
 		op.WithProfile(profile.FAPI2Baseline),
+		// Local demo only: the profile refuses the RP's plain-http callback.
+		op.WithAllowLocalhostRedirectURIs(),
 		op.WithFeature(feature.DPoP),
 		op.WithStaticClients(op.PrivateKeyJWTClient{
 			ID:            clientID,

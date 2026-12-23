@@ -303,12 +303,14 @@ func (c *config) emitPartialWiringWarnings() {
 		)
 	}
 	if c.allowLocalhostRedirectURIs {
-		log.Warn(
-			"WithAllowLocalhostRedirectURIs admits the textual \"localhost\" host in "+
-				"redirect_uri and post_logout_redirect_uris, whose resolution can be "+
-				"hijacked (RFC 8252 §8.3); keep it to native clients that listen on localhost",
-			"option", "WithAllowLocalhostRedirectURIs",
-		)
+		msg := "WithAllowLocalhostRedirectURIs admits the textual \"localhost\" host in " +
+			"redirect_uri and post_logout_redirect_uris, whose resolution can be " +
+			"hijacked (RFC 8252 §8.3); keep it to native clients that listen on localhost"
+		if c.requireHTTPSRedirectURI() {
+			msg += "; it also lifts the active FAPI profile's refusal of loopback http " +
+				"redirect URIs for web clients, which is for local development only"
+		}
+		log.Warn(msg, "option", "WithAllowLocalhostRedirectURIs")
 	}
 	if featureEnabled(c.features, feature.PKCE) {
 		log.Warn(

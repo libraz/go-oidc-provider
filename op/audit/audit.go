@@ -775,7 +775,9 @@ const (
 	// dynamic_registration, shared_signals, client_id_metadata_document.
 	// They are followed by the resolved
 	// policy: pkce_required, par_required,
-	// state_or_nonce_required, nonce_required, sender_constrained
+	// state_or_nonce_required, nonce_required, https_redirect_required
+	// (false when op.WithAllowLocalhostRedirectURIs lifts the profile's
+	// rule for web clients), sender_constrained
 	// ("dpop", "mtls", "dpop+mtls", or "" when bearer tokens are
 	// permitted), client_auth_methods (the set the runtime actually
 	// enforces, which may be narrower than the profile permits; empty

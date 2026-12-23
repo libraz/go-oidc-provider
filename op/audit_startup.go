@@ -48,6 +48,7 @@ func (c *config) startupProfileExtras() map[string]any {
 		"par_required":            c.requirePAR(),
 		"nonce_required":          c.requireNonce(),
 		"state_or_nonce_required": c.requireStateOrNonce(),
+		"https_redirect_required": c.requireHTTPSRedirectMetadata(),
 
 		"sender_constrained": c.senderConstraintLabel(),
 		// An empty slice means no profile narrowed the set, i.e. every
