@@ -672,14 +672,23 @@ func pickKey(keys *josev4.JSONWebKeySet, obj *Object) (*josev4.JSONWebKey, error
 		return rpjwks.SigningUsable(k.Use) && rpjwks.AlgUsable(k.Algorithm, obj.Algorithm.String())
 	}
 	if obj.KeyID != "" {
-		// JSONWebKeySet.Key returns every key whose kid matches; pick
-		// the first usable one to keep behaviour deterministic.
-		// Multiple keys sharing a kid is a misconfiguration on the RP
-		// side.
+		// Keys of different types may share a kid (RFC 7517 §4.5), so the
+		// one the alg needs wins. Failing that the first usable key is
+		// returned, for the caller to refuse by its shape.
+		var first *josev4.JSONWebKey
 		for _, k := range keys.Key(obj.KeyID) {
-			if usable(k) {
+			if !usable(k) {
+				continue
+			}
+			if jose.AssertAlgKeyShape(obj.Algorithm.String(), k.Key) == nil {
 				return &k, nil
 			}
+			if first == nil {
+				first = &k
+			}
+		}
+		if first != nil {
+			return first, nil
 		}
 		return nil, ErrNoMatchingJWK
 	}
