@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -55,6 +56,10 @@ var (
 
 	// ErrElementNotObject signals an array element was not a JSON object.
 	ErrElementNotObject = errors.New("authorizationdetails: element is not an object")
+
+	// ErrRepeatedMember signals an object, at any depth, that names one
+	// member twice, which two parsers may read differently.
+	ErrRepeatedMember = errors.New("authorizationdetails: repeated member name")
 
 	// ErrTypeMissing signals an element lacked a non-empty string "type".
 	ErrTypeMissing = errors.New("authorizationdetails: element is missing a string \"type\"")
@@ -119,7 +124,47 @@ func decodeArray(raw string) ([]map[string]any, error) {
 	if len(elems) > MaxElements {
 		return nil, ErrTooManyElements
 	}
+	if name, repeated := repeatedMember(raw); repeated {
+		return nil, fmt.Errorf("%w: %q", ErrRepeatedMember, name)
+	}
 	return elems, nil
+}
+
+// repeatedMember returns the first member name an object in raw carries
+// twice, at any depth. raw must already have decoded as JSON, so a token
+// error only marks its end.
+func repeatedMember(raw string) (string, bool) {
+	// open holds one entry per open array or object: the names seen so far,
+	// nil for an array.
+	var open []map[string]struct{}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	atName := false // the next string token is a member name
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", false
+		}
+		name, isString := tok.(string)
+		if atName && isString {
+			seen := open[len(open)-1]
+			if _, dup := seen[name]; dup {
+				return name, true
+			}
+			seen[name] = struct{}{}
+			atName = false
+			continue
+		}
+		switch tok {
+		case json.Delim('{'):
+			open = append(open, map[string]struct{}{})
+		case json.Delim('['):
+			open = append(open, nil)
+		case json.Delim('}'), json.Delim(']'):
+			open = open[:len(open)-1]
+		}
+		// A completed value, or a fresh object, is followed by a name.
+		atName = len(open) > 0 && open[len(open)-1] != nil
+	}
 }
 
 // validateElement enforces the per-element structure (RFC 9396 §2.1) and
