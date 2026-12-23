@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           mkdir -p ofcs-logs
           for svc in server nginx mongodb; do
-            docker compose -f conformance/docker-compose.yml \
+            docker compose -p go-oidc-ofcs -f conformance/docker-compose.yml \
               logs --no-color "$svc" > "ofcs-logs/$svc.log" 2>&1 || true
           done
 
