@@ -108,6 +108,8 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 	}
 	auditEmitter := cfg.effectiveAuditEmitter()
 	publicCORS := cors.NewPublic()
+	// Each mount names the methods its handler serves: the preflight refuses
+	// any other, and a browser cannot reach a method the preflight refuses.
 	strictCORS := cors.NewStrict(originAllow, auditEmitter)
 	ceremonyCORS := cors.NewStrict(interactionOrigins, auditEmitter)
 	encResolver := buildClientEncryptionResolver(cfg)
@@ -133,7 +135,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 	)
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.UserInfo),
-		strictCORS.Handler(userinfo.Handler(userinfo.HandlerDeps{
+		strictCORS.HandlerWithMethods(userinfo.Handler(userinfo.HandlerDeps{
 			Keys:              keySet,
 			Issuer:            cfg.issuer,
 			Clients:           cfg.clientStore(),
@@ -154,7 +156,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			GrantRevocations:       cfg.substores().GrantRevocations(),
 			RevocationStrategy:     cfg.atRevocation,
 			ClientEncJWKs:          encResolver,
-		})),
+		}), http.MethodGet, http.MethodHead, http.MethodPost),
 	)
 	customGrants, err := buildExtensionDispatcher(cfg, keySet, auditEmitter)
 	if err != nil {
@@ -162,7 +164,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.Token),
-		strictCORS.Handler(tokenendpoint.Handler(tokenendpoint.Deps{
+		strictCORS.HandlerWithMethods(tokenendpoint.Handler(tokenendpoint.Deps{
 			Issuer:                         cfg.issuer,
 			Clients:                        cfg.clientStore(),
 			Codes:                          cfg.substores().AuthorizationCodes(),
@@ -211,7 +213,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			JWTBearer:                      jwtBearer.Verifier,
 			ResolveAssertionSubject:        jwtBearer.ResolveSubject,
 			JWTBearerAllowedClients:        jwtBearer.AllowedClients,
-		})),
+		}), http.MethodPost),
 	)
 	mountDeviceAuthorizationEndpoint(mux, cfg, auditEmitter, scopes, dpopVerifier, mtlsVerifier, assertionVerifiers.Device, certificateVerifier, strictCORS)
 	mountBackchannelAuthenticationEndpoint(mux, cfg, auditEmitter, scopes, keySet, dpopVerifier, mtlsVerifier, assertionVerifiers.Backchannel, certificateVerifier, jarVerifiers.CIBA, strictCORS)
@@ -331,7 +333,16 @@ func mountGrantManagementEndpoint(
 	if !cfg.grantManagementEnabled {
 		return
 	}
-	handler := strictCORS.Handler(grantmgmtendpoint.Handler(grantmgmtendpoint.Deps{
+	queryEnabled := cfg.grantManagementActionEnabled(GrantActionQuery)
+	revokeEnabled := cfg.grantManagementActionEnabled(GrantActionRevoke)
+	var methods []string
+	if queryEnabled {
+		methods = append(methods, http.MethodGet)
+	}
+	if revokeEnabled {
+		methods = append(methods, http.MethodDelete)
+	}
+	handler := strictCORS.HandlerWithMethods(grantmgmtendpoint.Handler(grantmgmtendpoint.Deps{
 		Clients:                  cfg.clientStore(),
 		Grants:                   cfg.substores().Grants(),
 		RefreshTokens:            cfg.substores().RefreshTokens(),
@@ -345,10 +356,10 @@ func mountGrantManagementEndpoint(
 		CertificateVerifier:      certificateVerifier,
 		AllowedClientAuthMethods: cfg.allowedClientAuthMethods(),
 		SecretVerifier:           cfg.clientSecretVerifier(),
-		QueryEnabled:             cfg.grantManagementActionEnabled(GrantActionQuery),
-		RevokeEnabled:            cfg.grantManagementActionEnabled(GrantActionRevoke),
+		QueryEnabled:             queryEnabled,
+		RevokeEnabled:            revokeEnabled,
 		Clock:                    cfg.clock,
-	}))
+	}), methods...)
 	base := protocolEndpointPath(cfg, cfg.endpoints.GrantManagement)
 	mux.Handle(base+"/{grant_id}", handler)
 }
@@ -426,9 +437,10 @@ func mountRegistrationEndpoint(
 		AccessTokens:                         cfg.substores().AccessTokens(),
 		OpaqueAccessTokens:                   cfg.substores().OpaqueAccessTokens(),
 	}
-	handler := strictCORS.Handler(registrationendpoint.Handler(deps))
-	mux.Handle(registerPath, handler)
-	mux.Handle(registerPath+"/{client_id}", handler)
+	handler := registrationendpoint.Handler(deps)
+	mux.Handle(registerPath, strictCORS.HandlerWithMethods(handler, http.MethodPost))
+	mux.Handle(registerPath+"/{client_id}", strictCORS.HandlerWithMethods(handler,
+		http.MethodGet, http.MethodPut, http.MethodDelete))
 }
 
 // mountPAREndpoint registers the /par handler when the [feature.PAR] flag
@@ -459,7 +471,7 @@ func mountPAREndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.PAR),
-		strictCORS.Handler(parendpoint.Handler(parendpoint.Deps{
+		strictCORS.HandlerWithMethods(parendpoint.Handler(parendpoint.Deps{
 			Issuer:                     cfg.issuer,
 			Clients:                    cfg.clientStore(),
 			PARs:                       cfg.substores().PushedAuthRequests(),
@@ -480,7 +492,7 @@ func mountPAREndpoint(
 			ClaimsParameterEnabled:     cfg.claimsParameterSupported(),
 			ACRValuesSupported:         cfg.acrValuesSupportedCopy(),
 			Audit:                      auditEmitter,
-		})),
+		}), http.MethodPost),
 	)
 }
 
@@ -503,7 +515,7 @@ func mountIntrospectionEndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.Introspect),
-		strictCORS.Handler(introspectendpoint.Handler(introspectendpoint.Deps{
+		strictCORS.HandlerWithMethods(introspectendpoint.Handler(introspectendpoint.Deps{
 			Issuer:                     cfg.issuer,
 			Clients:                    cfg.clientStore(),
 			IntrospectionDelegates:     cfg.introspectionDelegates(),
@@ -525,7 +537,7 @@ func mountIntrospectionEndpoint(
 			Audit:                      auditEmitter,
 			ClientEncJWKs:              encResolver,
 			SubjectProjector:           subjectProjector,
-		})),
+		}), http.MethodPost),
 	)
 }
 
@@ -545,7 +557,7 @@ func mountRevocationEndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.Revoke),
-		strictCORS.Handler(revokeendpoint.Handler(revokeendpoint.Deps{
+		strictCORS.HandlerWithMethods(revokeendpoint.Handler(revokeendpoint.Deps{
 			Issuer:                   cfg.issuer,
 			Clients:                  cfg.clientStore(),
 			RefreshTokens:            cfg.substores().RefreshTokens(),
@@ -561,7 +573,7 @@ func mountRevocationEndpoint(
 			RevocationStrategy:       cfg.atRevocation,
 			AccessTokenTTL:           cfg.accessTokenTTL,
 			Audit:                    auditEmitter,
-		})),
+		}), http.MethodPost),
 	)
 }
 
@@ -676,9 +688,6 @@ func mountAuthorizeHandlers(
 		// like /authorize, so the callback carries no CORS layer either.
 		mux.Handle(callbackPath+"/{kind}", handler)
 	}
-	// The interaction mount is the only cross-origin route that serves
-	// DELETE, the cancel request, behind the same Origin and CSRF gate as
-	// POST. Every other strict-CORS route keeps the default method set.
 	interactionCORS := ceremonyCORS.HandlerWithMethods(handler, http.MethodGet, http.MethodPost, http.MethodDelete)
 	if spaLoginMount == "" {
 		mux.Handle(interactionPath+"/{uid}", interactionCORS)
@@ -689,7 +698,7 @@ func mountAuthorizeHandlers(
 			// A login UI hosted off-issuer loads the bundle's module
 			// scripts cross-origin, which needs the same allowlist the
 			// rest of the ceremony runs on.
-			mux.Handle(spaLoginMount+"/assets/{path...}", ceremonyCORS.Handler(handler))
+			mux.Handle(spaLoginMount+"/assets/{path...}", ceremonyCORS.HandlerWithMethods(handler, http.MethodGet, http.MethodHead))
 		}
 	}
 	return sessMgr, nil
@@ -723,7 +732,7 @@ func mountEndSessionEndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.EndSession),
-		ceremonyCORS.Handler(endsession.Handler(endsession.Deps{
+		ceremonyCORS.HandlerWithMethods(endsession.Handler(endsession.Deps{
 			Issuer:             cfg.issuer,
 			Origins:            ceremonyOrigins,
 			Clients:            cfg.clientStore(),
@@ -745,7 +754,7 @@ func mountEndSessionEndpoint(
 			SignedOutTemplate:  cfg.logoutUI.SignedOutTemplate,
 			LogoutCSP:          cfg.logoutUI.ContentSecurityPolicy,
 			OnOpaqueOrigin:     onOpaqueOrigin,
-		})),
+		}), http.MethodGet, http.MethodHead, http.MethodPost),
 	)
 }
 
@@ -780,7 +789,7 @@ func mountDeviceAuthorizationEndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.DeviceAuthorization),
-		strictCORS.Handler(devicecodeendpoint.Handler(devicecodeendpoint.Deps{
+		strictCORS.HandlerWithMethods(devicecodeendpoint.Handler(devicecodeendpoint.Deps{
 			Issuer:                   cfg.issuer,
 			VerificationURI:          cfg.deviceVerificationURI,
 			Clients:                  cfg.clientStore(),
@@ -799,7 +808,7 @@ func mountDeviceAuthorizationEndpoint(
 			DeviceCodeTTL:            cfg.effectiveDeviceCodeExpiry(),
 			PollInterval:             cfg.effectiveDeviceCodePollInterval(),
 			Audit:                    auditEmitter,
-		})),
+		}), http.MethodPost),
 	)
 }
 
@@ -867,7 +876,7 @@ func mountBackchannelAuthenticationEndpoint(
 	}
 	mux.Handle(
 		protocolEndpointPath(cfg, cfg.endpoints.Backchannel),
-		strictCORS.Handler(cibaendpoint.Handler(cibaendpoint.Deps{
+		strictCORS.HandlerWithMethods(cibaendpoint.Handler(cibaendpoint.Deps{
 			Issuer:                   cfg.issuer,
 			Clients:                  cfg.clientStore(),
 			CIBARequests:             cfg.substores().CIBARequests(),
@@ -893,7 +902,7 @@ func mountBackchannelAuthenticationEndpoint(
 			MaxExpiresIn:             cfg.cibaMaxExpiresIn,
 			PollInterval:             cfg.effectiveCIBAPollInterval(),
 			Audit:                    auditEmitter,
-		})),
+		}), http.MethodPost),
 	)
 }
 

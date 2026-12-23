@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
@@ -159,10 +160,14 @@ func mountSharedSignals(
 		return newConfigurationError("WithSharedSignals: endpoint construction failed", err)
 	}
 	mux.Handle(wellKnown, publicCORS.Handler(metadata))
-	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFConfiguration), strictCORS.Handler(handlers.Streams()))
-	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFStatus), strictCORS.Handler(handlers.Status()))
-	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFVerify), strictCORS.Handler(handlers.Verify()))
-	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFPoll)+"/{"+ssf.PollPathValue+"}", strictCORS.Handler(handlers.Poll()))
+	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFConfiguration), strictCORS.HandlerWithMethods(handlers.Streams(),
+		http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete))
+	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFStatus), strictCORS.HandlerWithMethods(handlers.Status(),
+		http.MethodGet, http.MethodHead, http.MethodPost))
+	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFVerify), strictCORS.HandlerWithMethods(handlers.Verify(),
+		http.MethodPost))
+	mux.Handle(protocolEndpointPath(cfg, cfg.endpoints.SSFPoll)+"/{"+ssf.PollPathValue+"}", strictCORS.HandlerWithMethods(handlers.Poll(),
+		http.MethodPost))
 	return nil
 }
 
