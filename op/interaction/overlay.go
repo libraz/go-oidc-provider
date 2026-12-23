@@ -217,6 +217,7 @@ func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Requ
 	td := ConsentTemplateData{
 		Client:              data.Client,
 		Scopes:              data.Scopes,
+		Locale:              p.Locale,
 		StateRef:            p.StateRef,
 		CSRFToken:           p.CSRFToken,
 		ApprovedScopesField: ConsentApprovedScopesField,
@@ -232,6 +233,7 @@ func (d TemplateOverlayDriver) renderChooser(w http.ResponseWriter, r *http.Requ
 	td := ChooserTemplateData{
 		Accounts:       data.Accounts,
 		AddAccountURL:  data.AddAccountURL,
+		Locale:         p.Locale,
 		StateRef:       p.StateRef,
 		CSRFToken:      p.CSRFToken,
 		SessionIDField: ChooserSessionIDField,

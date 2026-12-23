@@ -26,11 +26,11 @@ var updateOverlayGoldens = flag.Bool("update-overlay", false, "update TemplateOv
 
 // consentOverlayTemplate is the inline minimal consent template the
 // golden harness pins. The body intentionally exercises every field of
-// [interaction.ConsentTemplateData] (Client, Scopes, StateRef,
+// [interaction.ConsentTemplateData] (Client, Scopes, Locale, StateRef,
 // CSRFToken, ApprovedScopesField, SubmitMethod, SubmitAction) so a
 // future widening of the struct surfaces in the diff against the
 // fixture before it ships.
-const consentOverlayTemplate = `<!doctype html><html><body>
+const consentOverlayTemplate = `<!doctype html><html lang="{{.Locale}}"><body>
 <h1>Authorize {{.Client.Name}}</h1>
 <form method="{{.SubmitMethod}}" action="{{.SubmitAction}}">
 <input type="hidden" name="state_ref" value="{{.StateRef}}">
@@ -45,7 +45,7 @@ const consentOverlayTemplate = `<!doctype html><html><body>
 // deliberately omits DisplayName so the {{if .DisplayName}}{{else}}
 // branch is exercised; the AddAccountURL anchor is unconditional so
 // the fixture also pins the post-loop tail.
-const chooserOverlayTemplate = `<!doctype html><html><body>
+const chooserOverlayTemplate = `<!doctype html><html lang="{{.Locale}}"><body>
 <h1>Choose an account</h1>
 {{range .Accounts}}<form method="{{$.SubmitMethod}}" action="{{$.SubmitAction}}"><input type="hidden" name="state_ref" value="{{$.StateRef}}"><input type="hidden" name="{{$.SessionIDField}}" value="{{.SessionID}}"><button type="submit">{{if .DisplayName}}{{.DisplayName}}{{else}}{{.Subject}}{{end}}</button></form>{{end}}
 <a href="{{.AddAccountURL}}">Sign in to a different account</a>
@@ -68,7 +68,8 @@ func TestTemplateOverlay_GoldenConsent(t *testing.T) {
 	// positive is suppressed because the strings are pinned by the
 	// adjacent golden fixture.
 	prompt := interaction.Prompt{ //nolint:gosec // golden-test fixture, no real credentials
-		Type: "consent.scope",
+		Type:   "consent.scope",
+		Locale: "ja",
 		Data: interaction.ConsentScopePromptData{
 			Client: interaction.ClientView{
 				ClientID:  "client-1",
@@ -125,7 +126,8 @@ func TestTemplateOverlay_GoldenChooser(t *testing.T) {
 	}
 	authTime := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
 	prompt := interaction.Prompt{ //nolint:gosec // golden-test fixture, no real credentials
-		Type: "interaction.chooser",
+		Type:   "interaction.chooser",
+		Locale: "ja",
 		Data: interaction.ChooserPromptData{
 			Accounts: []interaction.ChooserAccount{
 				{SessionID: "sess-A", Subject: "alice", DisplayName: "Alice", AuthTime: authTime},

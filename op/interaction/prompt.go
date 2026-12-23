@@ -276,6 +276,11 @@ type ConsentTemplateData struct {
 	// Order matches the orchestrator's display order.
 	Scopes []ConsentScope
 
+	// Locale is the BCP 47 tag the OP resolved for this prompt.
+	//
+	// Stable since v1.6.
+	Locale string
+
 	// StateRef is the orchestrator's interaction state token. The
 	// template MUST echo it as a hidden form field so the POST
 	// round-trips through the same /oidc/interaction/{uid} path.
@@ -425,6 +430,11 @@ type ChooserTemplateData struct {
 	// "Add another account" link. Typically the same /authorize
 	// request with prompt=login appended.
 	AddAccountURL string
+
+	// Locale is the BCP 47 tag the OP resolved for this prompt.
+	//
+	// Stable since v1.6.
+	Locale string
 
 	// StateRef is the orchestrator's interaction state token. The
 	// template MUST echo it as a hidden form field.
