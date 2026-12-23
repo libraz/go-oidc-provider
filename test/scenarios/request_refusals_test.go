@@ -1,7 +1,6 @@
 package scenarios_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -103,41 +102,71 @@ func TestAuthorize_AnswersAGrantIDNoStoreHolds(t *testing.T) {
 	}
 }
 
-// overlongPage asks for its answer under a prompt type no store holds.
+// overlongPrompt asks for an answer under a prompt type no store holds.
+func overlongPrompt() (interaction.Step, error) {
+	return interaction.Step{Prompt: &interaction.Prompt{Type: strings.Repeat("p", 65)}}, nil
+}
+
 type overlongPage struct{}
 
 func (overlongPage) Name() string                   { return "myorg.overlong.page" }
 func (overlongPage) Trigger() op.InteractionTrigger { return op.TriggerAfterAuthn }
 
 func (overlongPage) Begin(context.Context, op.BeginInput) (interaction.Step, error) {
-	return interaction.Step{Prompt: &interaction.Prompt{Type: strings.Repeat("p", 65)}}, nil
+	return overlongPrompt()
 }
 
 func (overlongPage) Continue(context.Context, op.ContinueInput) (interaction.Step, error) {
 	return interaction.Step{}, nil
 }
 
+// overlongBegin and overlongContinue are login steps whose Prompts names only
+// types a store holds.
+type overlongBegin struct{ testkit.SubjectAuthenticator }
+
+func (overlongBegin) Begin(context.Context, op.BeginInput) (interaction.Step, error) {
+	return overlongPrompt()
+}
+
+type overlongContinue struct{ testkit.SubjectAuthenticator }
+
+func (overlongContinue) Continue(context.Context, op.ContinueInput) (interaction.Step, error) {
+	return overlongPrompt()
+}
+
 // TestInteraction_LogNamesTheStepWithAnUnusablePromptType ends an attempt on
 // the extension's defect and reads the operator's log.
 func TestInteraction_LogNamesTheStepWithAnUnusablePromptType(t *testing.T) {
 	t.Parallel()
-	var logged bytes.Buffer
-	tk := testkit.NewProvider(t, testkit.WithOptions(
-		op.WithInteractions(overlongPage{}), op.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))),
-	))
-	const callback = "https://rp.testkit.invalid/callback"
-	tk.RegisterClient(t, testkit.ClientFixture{ID: "rp-overlong", PublicClient: true, RedirectURIs: []string{callback}, Scopes: []string{"openid"}})
-	browser := newBCLBrowser(t, tk)
-	params := scenariokit.AuthorizeParams{ClientID: "rp-overlong", RedirectURI: callback, Scope: "openid", PKCE: scenariokit.NewPKCEPair("")}
-	start := mustPairwiseGET(t, browser, tk.Server.URL+"/oidc/auth?"+params.Values().Encode())
-	defer start.Body.Close()
-	resp := scenariokit.CompleteInteraction(t, browser, tk.Server.URL+start.Header.Get("Location"), tk.Issuer, scenariokit.DefaultSubject)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 500", resp.StatusCode)
-	}
-	if !strings.Contains(logged.String(), "myorg.overlong.page") {
-		t.Errorf("no log record names the step:\n%s", logged.String())
+	primary := op.ExternalStep{Authenticator: testkit.SubjectAuthenticator{}, KindLabel: "myorg.primary"}
+	for name, opt := range map[string]op.Option{
+		"myorg.overlong.page": op.WithInteractions(overlongPage{}),
+		"myorg.overlong.begin": op.WithLoginFlow(op.LoginFlow{Primary: primary, Rules: []op.Rule{
+			op.RuleAlways(op.ExternalStep{Authenticator: overlongBegin{}, KindLabel: "myorg.overlong.begin"}),
+		}}),
+		"myorg.overlong.continue": op.WithLoginFlow(op.LoginFlow{
+			Primary: op.ExternalStep{Authenticator: overlongContinue{}, KindLabel: "myorg.overlong.continue"},
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logged := &lockedBuffer{}
+			tk := testkit.NewProvider(t, testkit.WithOptions(opt, op.WithLogger(slog.New(slog.NewJSONHandler(logged, nil)))))
+			const callback = "https://rp.testkit.invalid/callback"
+			tk.RegisterClient(t, testkit.ClientFixture{ID: "rp-overlong", PublicClient: true, RedirectURIs: []string{callback}, Scopes: []string{"openid"}})
+			browser := newBCLBrowser(t, tk)
+			params := scenariokit.AuthorizeParams{ClientID: "rp-overlong", RedirectURI: callback, Scope: "openid", PKCE: scenariokit.NewPKCEPair("")}
+			start := mustPairwiseGET(t, browser, tk.Server.URL+"/oidc/auth?"+params.Values().Encode())
+			defer start.Body.Close()
+			resp := scenariokit.CompleteInteraction(t, browser, tk.Server.URL+start.Header.Get("Location"), tk.Issuer, scenariokit.DefaultSubject)
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", resp.StatusCode)
+			}
+			if !strings.Contains(logged.String(), name) {
+				t.Errorf("no log record names the step:\n%s", logged.String())
+			}
+		})
 	}
 }
 
