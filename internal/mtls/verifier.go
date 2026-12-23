@@ -63,13 +63,29 @@ func (v *Verifier) CertificateFromRequest(r *http.Request) (*x509.Certificate, e
 	}
 	if v.rootCAs != nil {
 		if _, err := cert.Verify(x509.VerifyOptions{
-			Roots:     v.rootCAs,
-			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+			Roots:         v.rootCAs,
+			Intermediates: v.handshakeIntermediates(r),
+			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		}); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrCertUntrusted, err)
 		}
 	}
 	return cert, nil
+}
+
+// handshakeIntermediates returns the certificates the client sent after
+// its leaf, so a pool holding only roots validates the same chains the
+// handshake does. On the header path the handshake chain is the proxy's
+// and is not used.
+func (v *Verifier) handshakeIntermediates(r *http.Request) *x509.CertPool {
+	if headerPathActive(r, v.proxy) || r.TLS == nil || len(r.TLS.PeerCertificates) < 2 {
+		return nil
+	}
+	pool := x509.NewCertPool()
+	for _, c := range r.TLS.PeerCertificates[1:] {
+		pool.AddCert(c)
+	}
+	return pool
 }
 
 // ForClient returns the verifier that applies to a client registered with
