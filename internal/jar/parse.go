@@ -75,6 +75,13 @@ func Parse(raw string) (*Object, error) {
 		return nil, fmt.Errorf("%w: request object must carry exactly one signature", ErrParse)
 	}
 	hdr := jws.Signatures[0].Header
+	// A typ that is not a string must not read as the absent one, which is
+	// accepted.
+	typValue, hasTyp := hdr.ExtraHeaders[josev4.HeaderType]
+	typ, isString := typValue.(string)
+	if hasTyp && !isString {
+		return nil, fmt.Errorf("%w: typ is not a string", ErrTypeInvalid)
+	}
 	claims, err := decodeClaims(jws.UnsafePayloadWithoutVerification())
 	if err != nil {
 		return nil, err
@@ -83,21 +90,10 @@ func Parse(raw string) (*Object, error) {
 		Raw:       raw,
 		Algorithm: alg,
 		KeyID:     hdr.KeyID,
-		Type:      headerString(hdr.ExtraHeaders[josev4.HeaderType]),
+		Type:      typ,
 		Claims:    claims,
 		jws:       jws,
 	}, nil
-}
-
-func headerString(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case josev4.ContentType:
-		return string(t)
-	default:
-		return ""
-	}
 }
 
 // decodeClaims decodes payload, the JSON object body of a JWS, into a

@@ -2,11 +2,15 @@ package jar_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"testing"
 	"time"
 
 	josev4 "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -247,6 +251,36 @@ func TestVerify_RejectsWrongTypeHeader(t *testing.T) {
 	_, err := v.Verify(context.Background(), raw, testClientID, newClient())
 	if !errors.Is(err, jar.ErrTypeInvalid) {
 		t.Fatalf("err=%v want ErrTypeInvalid", err)
+	}
+}
+
+// TestVerify_RejectsNonStringTypeHeader pins that a typ of another JSON type
+// is refused rather than read as absent, which is accepted.
+func TestVerify_RejectsNonStringTypeHeader(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+	for name, typ := range map[string]any{"number": 1, "array": []string{"JWT"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatalf("GenerateKey: %v", err)
+			}
+			signer, err := josev4.NewSigner(josev4.SigningKey{Algorithm: josev4.ES256, Key: priv},
+				(&josev4.SignerOptions{}).WithHeader(josev4.HeaderType, typ).WithHeader("kid", testKID))
+			if err != nil {
+				t.Fatalf("NewSigner: %v", err)
+			}
+			raw, err := jwt.Signed(signer).Claims(happyClaims(now)).Serialize()
+			if err != nil {
+				t.Fatalf("Serialize: %v", err)
+			}
+			v := newTestVerifier(t, now, &josev4.JSONWebKeySet{Keys: []josev4.JSONWebKey{{Key: &priv.PublicKey, KeyID: testKID}}})
+			if _, err := v.Verify(context.Background(), raw, testClientID, newClient()); !errors.Is(err, jar.ErrTypeInvalid) {
+				t.Fatalf("err=%v want ErrTypeInvalid", err)
+			}
+		})
 	}
 }
 
