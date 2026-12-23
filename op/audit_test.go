@@ -188,6 +188,7 @@ func TestAuditEvent_DeviceCodeMirror(t *testing.T) {
 		"device_code.token.slow_down":                    audit.DeviceCodeTokenSlowDown,
 		"device_code.revoked":                            audit.DeviceCodeRevoked,
 		"device_code.poll_observation.failed":            audit.DeviceCodePollObservationFailed,
+		"device_code.poll_abuse.lockout":                 audit.DeviceCodePollAbuseLockout,
 	}
 	for s, ev := range want {
 		if string(ev) != s {
@@ -465,5 +466,21 @@ func TestWithClock_StampsAuditRecords(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no %s record on the audit stream: %s", audit.StartupProfile, buf.String())
+	}
+}
+
+// TestAuditEvent_ClientCredentialsMirror pins the wire names of the
+// client_credentials outcome events.
+func TestAuditEvent_ClientCredentialsMirror(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]audit.Event{
+		"client_credentials.granted":  audit.ClientCredentialsGranted,
+		"client_credentials.rejected": audit.ClientCredentialsRejected,
+	}
+	for s, ev := range want {
+		if string(ev) != s {
+			t.Fatalf("AuditEvent %q has value %q, want %q", ev, string(ev), s)
+		}
 	}
 }

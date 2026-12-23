@@ -85,6 +85,7 @@ func TestCardinality_LabelAllowlist(t *testing.T) {
 		{Name: "dcr.iat.invalid"},
 		{Name: "device_authorization.issued"},
 		{Name: "device_code.token.issued"},
+		{Name: "device_code.poll_abuse.lockout"},
 		{Name: "device_code.verification.user_code_brute_force"},
 		{Name: "ciba.authorization.issued"},
 		{Name: "ciba.poll_abuse.lockout"},

@@ -147,6 +147,43 @@ func applyPollOutcome(
 	}
 }
 
+// pollAbuseDenyReason is the reason stored on a record the poll-abuse
+// lockout denied.
+const pollAbuseDenyReason = "poll_abuse"
+
+// pollAbusePolicy parameterises [recordPollViolation] for one polling grant.
+type pollAbusePolicy struct {
+	// lockoutEvent and lockoutMessage describe the audit event a lockout emits.
+	lockoutEvent   string
+	lockoutMessage string
+	// threshold is the strike count that denies the record.
+	threshold uint8
+	increment func(ctx context.Context) (uint8, error)
+	deny      func(ctx context.Context) error
+}
+
+// recordPollViolation counts a slow_down strike against the record and
+// denies it, with an audit event, once the threshold is reached.
+func recordPollViolation(ctx context.Context, deps Deps, clientID string, policy pollAbusePolicy) {
+	strikes, err := policy.increment(ctx)
+	if err != nil || strikes < policy.threshold {
+		return
+	}
+	if err := policy.deny(ctx); err != nil {
+		return
+	}
+	deps.audit().Emit(ctx, audit.Event{
+		Name:     policy.lockoutEvent,
+		Level:    audit.LevelWarn,
+		Message:  policy.lockoutMessage,
+		ClientID: clientID,
+		Extras: map[string]any{
+			"strikes":     int(strikes),
+			"max_strikes": int(policy.threshold),
+		},
+	})
+}
+
 // polledRedemption is the approved authorization a polling grant redeems.
 type polledRedemption struct {
 	Subject  string

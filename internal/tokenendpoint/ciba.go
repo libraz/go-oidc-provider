@@ -1,6 +1,7 @@
 package tokenendpoint
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -166,38 +167,22 @@ func applyCIBAPollDecision(
 				effective: rec.Interval,
 				next:      d.NextInterval,
 			})
-			recordCIBAPollViolation(ctx, deps, authReqID, clientID)
+			recordPollViolation(ctx, deps, clientID, pollAbusePolicy{
+				lockoutEvent:   ciba.AuditPollAbuseLockout,
+				lockoutMessage: "ciba record locked: poll-violation count exceeded",
+				threshold:      cmp.Or(deps.CIBAMaxPollViolations, ciba.MaxPollViolations),
+				increment: func(ctx context.Context) (uint8, error) {
+					return deps.CIBARequests.IncrementPollViolation(ctx, authReqID)
+				},
+				deny: func(ctx context.Context) error {
+					return deps.CIBARequests.Deny(ctx, authReqID, pollAbuseDenyReason)
+				},
+			})
 		},
 		expiredDescription:  "auth_req_id expired",
 		redeemedDescription: "auth_req_id was already redeemed",
 	}
 	return applyPollOutcome(ctx, w, deps, spec, decision, now, rec.Interval, clientID)
-}
-
-// recordCIBAPollViolation counts a slow_down strike against the request and
-// denies it, with an audit event, once the configured threshold is reached.
-func recordCIBAPollViolation(ctx context.Context, deps Deps, authReqID, clientID string) {
-	strikes, err := deps.CIBARequests.IncrementPollViolation(ctx, authReqID)
-	threshold := deps.CIBAMaxPollViolations
-	if threshold == 0 {
-		threshold = ciba.MaxPollViolations
-	}
-	if err != nil || strikes < threshold {
-		return
-	}
-	if denyErr := deps.CIBARequests.Deny(ctx, authReqID, "poll_abuse"); denyErr != nil {
-		return
-	}
-	deps.audit().Emit(ctx, audit.Event{
-		Name:     ciba.AuditPollAbuseLockout,
-		Level:    audit.LevelWarn,
-		Message:  "ciba record locked: poll-violation count exceeded",
-		ClientID: clientID,
-		Extras: map[string]any{
-			"strikes":     int(strikes),
-			"max_strikes": int(threshold),
-		},
-	})
 }
 
 // lookupCIBARequest resolves the polling record from the substore

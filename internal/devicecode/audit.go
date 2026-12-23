@@ -91,6 +91,12 @@ const (
 	// per-grant cascade fires inside the library.
 	AuditRevoked = string(auditevent.AuditDeviceCodeRevoked)
 
+	// AuditPollAbuseLockout is emitted when the poll-violation counter
+	// reaches [MaxPollViolations] and the token endpoint locks the record
+	// to access_denied. Extras carry: client_id, strikes (the
+	// post-increment counter), max_strikes ([MaxPollViolations]).
+	AuditPollAbuseLockout = string(auditevent.AuditDeviceCodePollAbuseLockout)
+
 	// AuditPollObservationFailed is emitted when the token-endpoint
 	// device_code grant observed a non-nil error from
 	// [store.DeviceCodeStore.RecordPoll]. The wire response is

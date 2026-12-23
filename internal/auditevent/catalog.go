@@ -160,6 +160,7 @@ const (
 	AuditDeviceCodeTokenSlowDown            Name = "device_code.token.slow_down"
 	AuditDeviceCodeRevoked                  Name = "device_code.revoked"
 	AuditDeviceCodePollObservationFailed    Name = "device_code.poll_observation.failed"
+	AuditDeviceCodePollAbuseLockout         Name = "device_code.poll_abuse.lockout"
 
 	AuditCIBAAuthorizationIssued          Name = "ciba.authorization.issued"
 	AuditCIBAAuthorizationRejected        Name = "ciba.authorization.rejected"
@@ -194,6 +195,11 @@ const (
 	AuditTokenExchangeSelfExchange              Name = "token_exchange.self_exchange"
 	AuditTokenExchangeSubjectTokenRegistryError Name = "token_exchange.subject_token_registry_error"
 	AuditTokenExchangeIDJAGIssued               Name = "token_exchange.idjag_issued"
+
+	//nolint:gosec // Event name, not a credential.
+	AuditClientCredentialsGranted Name = "client_credentials.granted"
+	//nolint:gosec // Event name, not a credential.
+	AuditClientCredentialsRejected Name = "client_credentials.rejected"
 
 	//nolint:gosec // Event name, not a credential.
 	AuditJWTBearerGranted Name = "jwt_bearer.granted"
@@ -319,6 +325,7 @@ var definitions = []Definition{
 	{Name: AuditDeviceCodeTokenSlowDown, Metric: MetricDeviceCode, Label: "token.slow_down"},
 	{Name: AuditDeviceCodeRevoked, Metric: MetricDeviceCode, Label: "revoked"},
 	{Name: AuditDeviceCodePollObservationFailed, Metric: MetricDeviceCode, Label: "poll_observation.failed"},
+	{Name: AuditDeviceCodePollAbuseLockout, Metric: MetricDeviceCode, Label: "poll_abuse.lockout"},
 	{Name: AuditCIBAAuthorizationIssued, Metric: MetricCIBA, Label: "authorization.issued"},
 	{Name: AuditCIBAAuthorizationRejected, Metric: MetricCIBA, Label: "authorization.rejected"},
 	{Name: AuditCIBAAuthorizationUnboundRejected, Metric: MetricCIBA, Label: "authorization.unbound_rejected"},
@@ -349,6 +356,8 @@ var definitions = []Definition{
 	{Name: AuditTokenExchangeSelfExchange, Metric: MetricTokenExchange, Label: "self_exchange"},
 	{Name: AuditTokenExchangeSubjectTokenRegistryError, Metric: MetricTokenExchange, Label: "subject_token_registry_error"},
 	{Name: AuditTokenExchangeIDJAGIssued, Metric: MetricTokenExchange, Label: "idjag_issued"},
+	{Name: AuditClientCredentialsGranted},
+	{Name: AuditClientCredentialsRejected},
 	{Name: AuditJWTBearerGranted},
 	{Name: AuditJWTBearerRejected},
 	{Name: AuditCIMDFetched},

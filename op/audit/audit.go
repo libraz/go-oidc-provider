@@ -489,6 +489,14 @@ const (
 	// should never emit this event. Mirrors
 	// [CIBAPollObservationFailed] for the device-flow surface.
 	DeviceCodePollObservationFailed = Event(auditevent.AuditDeviceCodePollObservationFailed)
+
+	// DeviceCodePollAbuseLockout fires when a device polls faster than
+	// slow_down allows often enough that the token endpoint denies the
+	// record. Extras carry strikes and max_strikes. Mirrors
+	// [CIBAPollAbuseLockout].
+	//
+	// Stable since v1.6.
+	DeviceCodePollAbuseLockout = Event(auditevent.AuditDeviceCodePollAbuseLockout)
 )
 
 // CIBA events. Fire from the /bc-authorize endpoint, the embedder's
@@ -584,6 +592,24 @@ const (
 	// Experimental: tracks an IETF draft, so the event MAY change in a
 	// minor release on a wire-incompatible draft bump.
 	TokenExchangeIDJAGIssued = Event(auditevent.AuditTokenExchangeIDJAGIssued)
+)
+
+// Client credentials grant events. Fire from the token endpoint's
+// RFC 6749 §4.4 grant.
+const (
+	// ClientCredentialsGranted fires when the grant issues an access
+	// token.
+	//
+	// Stable since v1.6.
+	ClientCredentialsGranted = Event(auditevent.AuditClientCredentialsGranted)
+
+	// ClientCredentialsRejected fires when an authenticated client's
+	// request is refused. Extras["reason"] names the check that failed
+	// (public_client, scope, resource, authorization_details, binding,
+	// issuance_fault).
+	//
+	// Stable since v1.6.
+	ClientCredentialsRejected = Event(auditevent.AuditClientCredentialsRejected)
 )
 
 // JWT bearer grant events. Fire from the token endpoint's RFC 7523

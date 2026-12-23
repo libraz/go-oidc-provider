@@ -5,12 +5,30 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/clientcred"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/op/store"
+)
+
+// Audit event names for the client_credentials grant.
+const (
+	auditClientCredsGranted  = string(auditevent.AuditClientCredentialsGranted)
+	auditClientCredsRejected = string(auditevent.AuditClientCredentialsRejected)
+)
+
+// Rejection reasons carried by client_credentials.rejected.
+const (
+	clientCredsReasonPublicClient         = "public_client"
+	clientCredsReasonScope                = "scope"
+	clientCredsReasonResource             = "resource"
+	clientCredsReasonAuthorizationDetails = "authorization_details"
+	clientCredsReasonBinding              = "binding"
+	clientCredsReasonIssuance             = "issuance_fault"
 )
 
 // handleClientCredentials implements the "grant_type=client_credentials"
@@ -31,22 +49,22 @@ func handleClientCredentials(w http.ResponseWriter, r *http.Request, deps Deps) 
 		return
 	}
 	requested, resource, ok := parseClientCredsRequest(w, r)
-	if !ok {
-		return
-	}
-	if !validateClientCredsResource(w, client, resource) {
+	if !ok || !validateClientCredsResource(w, client, resource) {
+		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonResource)
 		return
 	}
 	authorizationDetails, ok := parseTokenAuthorizationDetails(w, r, deps, client)
 	if !ok {
+		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonAuthorizationDetails)
 		return
 	}
-	authorized, ok := authorizeClientCreds(w, deps, client, requested)
+	authorized, ok := authorizeClientCreds(ctx, w, deps, client, requested)
 	if !ok {
 		return
 	}
 	binding, _, ok := bindRequest(w, r, deps, client, dpopOut)
 	if !ok {
+		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonBinding)
 		return
 	}
 	issueClientCredsResponse(ctx, w, deps, client, authorized.Scope, resource, binding, authorizationDetails)
@@ -119,6 +137,7 @@ func validateClientCredsResource(w http.ResponseWriter, client *store.Client, re
 // sentinels onto wire codes via [writeClientCredsAuthError]. Returns
 // ok=false when a response has already been written.
 func authorizeClientCreds(
+	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	client *store.Client,
@@ -129,10 +148,11 @@ func authorizeClientCreds(
 		RequestedScope: requested,
 	})
 	if err != nil {
-		writeClientCredsAuthError(w, err)
+		emitClientCredsRejected(ctx, deps, client.ID, writeClientCredsAuthError(w, err))
 		return nil, false
 	}
 	if !checkTokenScopeAllowlist(w, deps, client.ID, authorized.Scope) {
+		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonScope)
 		return nil, false
 	}
 	return authorized, true
@@ -156,7 +176,7 @@ func checkTokenScopeAllowlist(
 }
 
 // writeClientCredsAuthError translates clientcred.Err* sentinels onto
-// the wire form. The mapping is:
+// the wire form and returns the audit reason. The mapping is:
 //
 //   - ErrPublicClient, ErrGrantNotPermitted → 400 unauthorized_client.
 //     RFC 6749 §5.2 reserves "unauthorized_client" for "the
@@ -175,20 +195,24 @@ func checkTokenScopeAllowlist(
 //   - default → 500 server_error. The "nil client" case from the
 //     authorizer falls here; it indicates a programmer bug in the
 //     handler glue and must not leak as a wire code.
-func writeClientCredsAuthError(w http.ResponseWriter, err error) {
+func writeClientCredsAuthError(w http.ResponseWriter, err error) string {
 	switch {
 	case errors.Is(err, clientcred.ErrPublicClient),
 		errors.Is(err, clientcred.ErrGrantNotPermitted):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errUnauthorizedClient,
 			"client is not authorized for client_credentials")
+		return clientCredsReasonPublicClient
 	case errors.Is(err, clientcred.ErrOpenIDScope):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"openid scope is not permitted on client_credentials")
+		return clientCredsReasonScope
 	case errors.Is(err, clientcred.ErrScopeForbidden):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"requested scope exceeds the client's registered set")
+		return clientCredsReasonScope
 	default:
 		endpointsupport.WriteServerError(w)
+		return clientCredsReasonIssuance
 	}
 }
 
@@ -233,14 +257,33 @@ func issueClientCredsResponse(
 	// principal.
 	accessToken, err := mintAccessToken(ctx, deps, client.ID, client.ID, client.ID, "", scope, resource, now, 0, binding, authorizationDetails)
 	if err != nil {
+		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonIssuance)
 		endpointsupport.WriteServerError(w)
 		return
 	}
+	deps.audit().Emit(ctx, audit.Event{
+		Name:     auditClientCredsGranted,
+		Level:    audit.LevelInfo,
+		Message:  "client_credentials access token issued",
+		ClientID: client.ID,
+	})
 	writeSuccess(w, successResponse{
 		AccessToken:          accessToken,
 		TokenType:            binding.tokenTypeFor(),
 		ExpiresIn:            int64(deps.AccessTokenTTL.Seconds()),
 		Scope:                oidcscope.Join(scope),
 		AuthorizationDetails: authorize.CloneAuthorizationDetails(authorizationDetails),
+	})
+}
+
+// emitClientCredsRejected records a refused client_credentials request
+// from an authenticated client.
+func emitClientCredsRejected(ctx context.Context, deps Deps, clientID, reason string) {
+	deps.audit().Emit(ctx, audit.Event{
+		Name:     auditClientCredsRejected,
+		Level:    audit.LevelInfo,
+		Message:  "client_credentials request rejected",
+		ClientID: clientID,
+		Extras:   map[string]any{"reason": reason},
 	})
 }

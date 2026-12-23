@@ -160,12 +160,17 @@ func applyPollDecision(
 				effective: rec.Interval,
 				next:      d.NextInterval,
 			})
-			if d.CountThisAsViolation {
-				strikes, err := deps.DeviceCodes.IncrementPollViolation(ctx, deviceCode)
-				if err == nil && strikes >= devicecode.MaxPollViolations {
-					_ = deps.DeviceCodes.Deny(ctx, deviceCode, "poll_abuse")
-				}
-			}
+			recordPollViolation(ctx, deps, clientID, pollAbusePolicy{
+				lockoutEvent:   devicecode.AuditPollAbuseLockout,
+				lockoutMessage: "device_code record locked: poll-violation count exceeded",
+				threshold:      devicecode.MaxPollViolations,
+				increment: func(ctx context.Context) (uint8, error) {
+					return deps.DeviceCodes.IncrementPollViolation(ctx, deviceCode)
+				},
+				deny: func(ctx context.Context) error {
+					return deps.DeviceCodes.Deny(ctx, deviceCode, pollAbuseDenyReason)
+				},
+			})
 		},
 		expiredDescription:  "device_code expired or already consumed",
 		redeemedDescription: "device_code expired or already consumed",

@@ -507,6 +507,7 @@ func TestBridge_PrefixDispatch_TableDriven(t *testing.T) {
 		{"device_code.verification.denied", "oidc_device_code_events_total", "verification.denied"},
 		{"device_code.verification.user_code_brute_force", "oidc_device_code_events_total", "verification.user_code_brute_force"},
 		{"device_code.revoked", "oidc_device_code_events_total", "revoked"},
+		{"device_code.poll_abuse.lockout", "oidc_device_code_events_total", "poll_abuse.lockout"},
 		// CIBA
 		{"ciba.authorization.issued", "oidc_ciba_events_total", "authorization.issued"},
 		{"ciba.authorization.rejected", "oidc_ciba_events_total", "authorization.rejected"},
