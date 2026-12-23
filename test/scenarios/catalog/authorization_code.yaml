@@ -128,11 +128,10 @@ rows:
     severity: P0
     spec: RFC 6749 §5.2 / OIDC Core §3.1.3
     behaviour: |
-      When findAccount returns no account at exchange time the request
-      is rejected with 400 invalid_grant ("authorization code invalid
-      (referenced account not found)") and a grant.error is emitted.
-    status: out-of-scope
-    out_of_scope_reason: "The Go OP does not reject /token on FindBySubject failure: the authorization code is itself the authentication assertion, and FindBySubject is consulted only for claims projection (silently omitting projected user claims when the user store returns ErrNotFound). RFC 6749 §5.2 lists user-existence rejection as OPTIONAL and FAPI 2.0 does not require it; recreating the JS oidc-provider 'referenced account not found' rejection would be a behavioural regression (existing tokens would become unredeemable on user-store maintenance) without a security upside. AC-024's allow-omit framing is additionally subsumed by the allow-omit OOS rationale on AC-013..AC-023."
+      When the user directory no longer holds the subject a code was
+      issued for, the exchange is rejected with 400 invalid_grant and
+      no token is issued.
+    status: active
 
   - id: AC-013
     severity: P1
@@ -254,7 +253,7 @@ rows:
       invalid_grant ("authorization code invalid (referenced account
       not found)").
     status: out-of-scope
-    out_of_scope_reason: "The Go OP does not reject /token on FindBySubject failure: the authorization code is itself the authentication assertion, and FindBySubject is consulted only for claims projection (silently omitting projected user claims when the user store returns ErrNotFound). RFC 6749 §5.2 lists user-existence rejection as OPTIONAL and FAPI 2.0 does not require it; recreating the JS oidc-provider 'referenced account not found' rejection would be a behavioural regression (existing tokens would become unredeemable on user-store maintenance) without a security upside. AC-024's allow-omit framing is additionally subsumed by the allow-omit OOS rationale on AC-013..AC-023."
+    out_of_scope_reason: "The allow-omit client setting this row varies does not exist, on the grounds AC-013 states. The rejection itself is AC-012."
 
   - id: AC-025
     severity: P1

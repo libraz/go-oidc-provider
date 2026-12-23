@@ -17,11 +17,14 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
 	opaudit "github.com/libraz/go-oidc-provider/op/audit"
+	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -841,10 +844,68 @@ func TestScenario_AC_011_MultiURIClientMustSendRedirectURI(t *testing.T) {
 	}
 }
 
-// TestScenario_AC_012_AccountNotFoundRejected is OOS — see catalog out_of_scope_reason.
+// departingUsers is an embedder user directory from which every user can be
+// removed at once.
+type departingUsers struct {
+	store.UserStore
+	gone atomic.Bool
+}
+
+func (u *departingUsers) FindBySubject(ctx context.Context, subject string) (*store.User, error) {
+	if u.gone.Load() {
+		return nil, store.ErrNotFound
+	}
+	return u.UserStore.FindBySubject(ctx, subject)
+}
+
+// departingUserFlow runs /authorize for one confidential client on a provider
+// that reads its users from the returned directory.
+func departingUserFlow(t *testing.T) (*testkit.Provider, *departingUsers, scenariokit.ExchangeCodeRequest) {
+	t.Helper()
+	const clientID, callback = "rp-departing-user", "https://rp.testkit.invalid/callback"
+	const clientSecret = "rp-departing-user-secret" //nolint:gosec // test fixture: not a real credential.
+	hash, err := op.HashClientSecret(clientSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	backing := inmem.New()
+	backing.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject})
+	users := &departingUsers{UserStore: backing.Users()}
+	tk := testkit.NewProvider(t, testkit.WithOptions(op.WithStore(backing), op.WithUserStore(users)))
+	tk.Store = backing
+	tk.RegisterClient(t, testkit.ClientFixture{
+		ID: clientID, SecretHash: hash, RedirectURIs: []string{callback},
+		Scopes: []string{"openid", "offline_access"}, TokenEndpointAuthMethod: "client_secret_basic",
+		GrantTypes: []string{"authorization_code", "refresh_token"},
+	})
+	pkce := scenariokit.NewPKCEPair("")
+	flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+		ClientID: clientID, RedirectURI: callback, Scope: "openid offline_access", PKCE: pkce,
+	})
+	if flow.Code == "" {
+		t.Fatalf("authorize callback missing code: %+v", flow)
+	}
+	return tk, users, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: callback, Verifier: pkce.Verifier,
+		ClientID: clientID, ClientSecret: clientSecret,
+	}
+}
+
+// TestScenario_AC_012_AccountNotFoundRejected pins that a code is not redeemed
+// for a user the embedder's directory no longer holds.
+//
+// Spec: RFC 6749 §5.2 / OIDC Core §3.1.3.
 func TestScenario_AC_012_AccountNotFoundRejected(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: AC-012 (see catalog out_of_scope_reason)")
+	tk, users, exchange := departingUserFlow(t)
+	users.gone.Store(true)
+	tok := scenariokit.ExchangeCode(t, tk, exchange)
+	if tok.StatusCode != http.StatusBadRequest || tok.Raw["error"] != "invalid_grant" {
+		t.Fatalf("status=%d body=%v want 400 invalid_grant", tok.StatusCode, tok.Raw)
+	}
+	if tok.AccessToken != "" || tok.IDToken != "" || tok.RefreshToken != "" {
+		t.Errorf("a refused exchange issued tokens: %v", tok.Raw)
+	}
 }
 
 // TestScenario_AC_013_SingleURIWithoutAllowOmitRequiresParam is OOS — see catalog out_of_scope_reason.

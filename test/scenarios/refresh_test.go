@@ -630,10 +630,25 @@ func TestScenario_REF_008_ScopeNarrowKeepsOpenidIssuesIDToken(t *testing.T) {
 	}
 }
 
-// TestScenario_REF_009_RefreshAccountNotFoundRejected is OOS — see catalog out_of_scope_reason.
+// TestScenario_REF_009_RefreshAccountNotFoundRejected pins that a refresh token
+// is not redeemed for a user the embedder's directory no longer holds, and that
+// the grant stays closed when the user reappears.
+//
+// Spec: RFC 6749 §5.2 / §6.
 func TestScenario_REF_009_RefreshAccountNotFoundRejected(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: REF-009 (see catalog out_of_scope_reason)")
+	tk, users, exchange := departingUserFlow(t)
+	first := scenariokit.ExchangeCode(t, tk, exchange)
+	if first.RefreshToken == "" {
+		t.Fatalf("no refresh_token: status=%d body=%v", first.StatusCode, first.Raw)
+	}
+	for _, gone := range []bool{true, false} {
+		users.gone.Store(gone)
+		got := postRefreshToken(t, tk, first.RefreshToken, exchange.ClientID, exchange.ClientSecret)
+		if got.StatusCode != http.StatusBadRequest || got.Raw["error"] != "invalid_grant" {
+			t.Fatalf("user gone=%t: status=%d body=%v want 400 invalid_grant", gone, got.StatusCode, got.Raw)
+		}
+	}
 }
 
 // TestScenario_REF_010_RefreshTokenParamRequired verifies that a

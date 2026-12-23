@@ -98,14 +98,13 @@ rows:
 
   - id: REF-009
     severity: P0
-    spec: RFC 6749 §5.2
+    spec: RFC 6749 §5.2 / §6
     behaviour: |
-      When findAccount returns nothing at refresh time the request is
-      rejected with 400 invalid_grant ("refresh token invalid
-      (referenced account not found)") and a grant.error audit event
-      is emitted.
-    status: out-of-scope
-    out_of_scope_reason: "UserStore is intentionally read-only on the public surface: the library never takes ownership of the embedder's users table, so it offers no write path into it and the embedder owns the user lifecycle end to end. Simulating \"findAccount returns nothing at refresh time\" requires either (a) UserStore.Delete (which the OP does not expose by design) or (b) a testkit injection seam that has not been built. Until a non-Delete seam is decided this row is not reachable from black-box scenarios."
+      When the user directory no longer holds the subject at refresh
+      time, the request is rejected with 400 invalid_grant and the
+      grant is closed: the refresh token stays refused even if the
+      user reappears.
+    status: active
 
   - id: REF-010
     severity: P1
