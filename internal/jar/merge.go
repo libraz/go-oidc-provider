@@ -41,6 +41,17 @@ var mergeJSONClaims = map[string]struct{}{
 	"authorization_details": {},
 }
 
+// mergeListClaims is the set of parameters whose wire form is a
+// space-separated list, so a request object may carry them as an array.
+//
+//nolint:gochecknoglobals // closed allow-list, intentional package state.
+var mergeListClaims = map[string]struct{}{
+	"scope":      {},
+	"prompt":     {},
+	"acr_values": {},
+	"ui_locales": {},
+}
+
 // MergeMode selects which parameter set [Merge] hands to the parser.
 type MergeMode int
 
@@ -131,6 +142,11 @@ func projectClaim(out url.Values, name string, raw any) error {
 		return nil
 	}
 	s, ok := stringifyClaim(raw)
+	if values, isArray := raw.([]any); isArray {
+		if _, isList := mergeListClaims[name]; isList {
+			s, ok = joinStringArray(values)
+		}
+	}
 	if !ok {
 		// A claim shape the projector cannot lower onto a query
 		// string is a programming bug on the RP side, not a
@@ -179,12 +195,9 @@ func CloneValues(in url.Values) url.Values {
 //   - json.Number: encoded as the canonical decimal form (matches
 //     [strconv.FormatInt] / [strconv.FormatFloat]).
 //   - bool: encoded as "true" / "false".
-//   - []any (only for "scope" / "acr_values" / "ui_locales"): joined
-//     on a single space — RPs that supply structured arrays must do so
-//     in a way the authorize parser already tolerates.
 //
 // Any other shape returns ok=false so the caller can surface a typed
-// error.
+// error. Arrays are the caller's: only [mergeListClaims] may carry one.
 func stringifyClaim(v any) (string, bool) {
 	switch x := v.(type) {
 	case string:
@@ -202,8 +215,6 @@ func stringifyClaim(v any) (string, bool) {
 		return strconv.FormatInt(x, 10), true
 	case int:
 		return strconv.Itoa(x), true
-	case []any:
-		return joinStringArray(x)
 	}
 	return "", false
 }
