@@ -592,3 +592,50 @@ func TestScenario_CG_011_SubSecondLifetimeRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestScenario_CG_012_AuthorizationDetailsBelongToHandler pins that a custom
+// grant receives authorization_details verbatim when its policy allows the
+// parameter, and that the request is refused when it does not.
+//
+// Spec: RFC 9396 §6, RFC 6749 §4.5.
+func TestScenario_CG_012_AuthorizationDetailsBelongToHandler(t *testing.T) {
+	t.Parallel()
+	const details = `[{"type":"handler_defined"}]`
+	for _, tc := range []struct {
+		name    string
+		allowed []string
+		want    int
+	}{
+		{"allowed", []string{"authorization_details"}, http.StatusOK},
+		{"not allowed", nil, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			handler := &recordingCustomGrant{
+				name:   "urn:example:grant-type:details",
+				policy: op.ParamPolicy{Allowed: tc.allowed},
+				response: op.CustomGrantResponse{
+					BoundAccessToken: &op.BoundAccessToken{Subject: "user-cg"},
+				},
+			}
+			tk, rp := newCGProvider(t, handler, []string{"read"}, nil)
+			status, body := postCustomGrant(t, tk, url.Values{
+				"grant_type": {handler.name}, "authorization_details": {details},
+			}, rp.ID, cgClientSecret)
+			if status != tc.want {
+				t.Fatalf("status=%d body=%v want %d", status, body, tc.want)
+			}
+			if status != http.StatusOK {
+				if body["error"] != "invalid_request" {
+					t.Errorf("error=%v want invalid_request", body["error"])
+				}
+				return
+			}
+			handler.mu.Lock()
+			defer handler.mu.Unlock()
+			if got := handler.gotForm["authorization_details"]; !slices.Equal(got, []string{details}) {
+				t.Errorf("handler saw %v want %q", got, details)
+			}
+		})
+	}
+}

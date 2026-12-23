@@ -802,3 +802,24 @@ rows:
       max_strikes. Polls below the limit, and polls of the already denied
       record, emit none.
     status: active
+
+  - id: DEV-106
+    severity: P1
+    spec: RFC 9396 §2 / RFC 8628 §3.1
+    behaviour: |
+      When the OP accepts RFC 9396 authorization_details elsewhere,
+      /device_authorization MUST refuse the parameter with 400 invalid_request
+      naming it, because the device_code record
+      has no place for it and the issued token could not honour it. An OP
+      with no registered type ignores it as an unknown parameter.
+    status: active
+
+  - id: DEV-107
+    severity: P1
+    spec: RFC 9396 §6 / RFC 8628 §3.4
+    behaviour: |
+      When the OP has a registered authorization_details type, a device_code
+      poll carrying the parameter MUST be refused with 400 invalid_request
+      naming it. The refusal does not advance the record, so the same
+      device_code stays redeemable without the parameter.
+    status: active

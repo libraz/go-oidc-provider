@@ -1302,3 +1302,24 @@ func TestScenario_TX_029_SubjectTokenClaimsReadStrictly(t *testing.T) {
 		})
 	}
 }
+
+// TestScenario_TX_030_AuthorizationDetailsRefused pins that a token exchange
+// carrying authorization_details is refused, not answered without them.
+//
+// Spec: RFC 9396 §6, RFC 8693 §2.1.
+func TestScenario_TX_030_AuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	p := newTXProviderOpts(t, txAllowAllPolicy{}, acceptAnyRARDetail())
+	form := url.Values{
+		"subject_token":         {p.mintSubjectToken(t, p.defaultSubjectClaims("tx-030"))},
+		"subject_token_type":    {txTokenTypeAT},
+		"authorization_details": {`[{"type":"` + rarType + `"}]`},
+	}
+	if status, body := p.postTokenExchange(t, form); status != http.StatusBadRequest || body["error"] != "invalid_request" {
+		t.Errorf("status=%d body=%v want 400 invalid_request", status, body)
+	}
+	form.Del("authorization_details")
+	if status, body := p.postTokenExchange(t, form); status != http.StatusOK {
+		t.Errorf("without the parameter: status=%d body=%v want 200", status, body)
+	}
+}

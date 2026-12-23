@@ -1896,3 +1896,48 @@ func TestScenario_DEV_105_PollAbuseLockoutAudited(t *testing.T) {
 		t.Errorf("extras=%v want strikes and max_strikes %v", extras, limit)
 	}
 }
+
+// TestScenario_DEV_106_AuthorizationDetailsRefused pins that an OP accepting
+// authorization_details elsewhere refuses the parameter at
+// /device_authorization, and that an OP without the feature ignores it.
+//
+// Spec: RFC 9396 §2, RFC 8628 §3.1.
+func TestScenario_DEV_106_AuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	form := url.Values{"scope": {"openid"}, "authorization_details": {`[{"type":"` + rarType + `"}]`}}
+
+	t.Run("enabled", func(t *testing.T) {
+		t.Parallel()
+		p := newDevProviderWithResources(t, []string{"openid"}, nil, testkit.WithOptions(acceptAnyRARDetail()))
+		status, body, _ := p.deviceAuthForm(t, form)
+		assertRARParameterRefused(t, status, body)
+	})
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
+		p := newDevProvider(t, []string{"openid"})
+		if status, body, _ := p.deviceAuthForm(t, form); status != http.StatusOK {
+			t.Errorf("status=%d body=%v want 200", status, body)
+		}
+	})
+}
+
+// TestScenario_DEV_107_PollAuthorizationDetailsRefused pins that a poll
+// carrying authorization_details is refused and leaves the device_code
+// redeemable.
+//
+// Spec: RFC 9396 §6, RFC 8628 §3.4.
+func TestScenario_DEV_107_PollAuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	p := newDevProviderWithResources(t, []string{"openid"}, nil, testkit.WithOptions(acceptAnyRARDetail()))
+	deviceCode := p.issueDeviceCode(t, "openid")
+	p.approveDeviceCode(t, deviceCode, "alice")
+
+	status, body := p.tokenForm(t, url.Values{
+		"grant_type": {devURNDeviceCode}, "device_code": {deviceCode},
+		"authorization_details": {`[{"type":"` + rarType + `"}]`},
+	})
+	assertRARParameterRefused(t, status, body)
+	if status, body = p.redeem(t, deviceCode); status != http.StatusOK {
+		t.Errorf("redemption after the refusal: status=%d body=%v want 200", status, body)
+	}
+}

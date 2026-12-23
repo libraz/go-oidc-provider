@@ -113,6 +113,7 @@ type jbgConfig struct {
 	disabled  bool // omit WithJWTBearerGrant
 	plainOnly bool // trust only the plain-profile issuer
 	offline   bool // register the resource-bearing clients for offline_access
+	rar       bool // register an authorization_details type
 }
 
 // jbgFixture is a provider that trusts one local signing key as an
@@ -160,6 +161,9 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 			Issuers:        issuers,
 			ResolveSubject: f.resolveSubject,
 		}))
+	}
+	if cfg.rar {
+		opts = append(opts, acceptAnyRARDetail())
 	}
 	f.tk = testkit.NewProvider(t, testkit.WithClock(f.clock), testkit.WithOptions(opts...))
 
@@ -1264,4 +1268,21 @@ func TestScenario_JBG_020_OfflineAccessIgnored(t *testing.T) {
 			assertion: f.sign(t, f.plainClaims("alice"), ""), extra: url.Values{"scope": {"offline_access"}},
 		}), http.StatusBadRequest, "invalid_scope", "scope")
 	})
+}
+
+// TestScenario_JBG_021_AuthorizationDetailsRefused pins that a jwt-bearer
+// request carrying authorization_details is refused with the assertion left
+// unspent.
+//
+// Spec: RFC 9396 §6, RFC 7521 §4.1.
+func TestScenario_JBG_021_AuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	f := newJBGFixture(t, jbgConfig{rar: true})
+	assertion := f.sign(t, f.plainClaims("alice"), "")
+	resp := f.post(t, jbgReq{assertion: assertion, extra: url.Values{
+		"authorization_details": {`[{"type":"` + rarType + `"}]`},
+	}})
+	assertRARParameterRefused(t, resp.status, resp.body)
+	f.expectError(t, resp, http.StatusBadRequest, "invalid_request", "authorization_details")
+	f.expectOK(t, f.post(t, jbgReq{assertion: assertion}))
 }

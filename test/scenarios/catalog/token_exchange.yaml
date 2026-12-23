@@ -310,3 +310,12 @@ rows:
       it repeats a member. A claim in another letter case (SUB) is not the
       registered claim and does not change the exchanged subject.
     status: active
+
+  - id: TX-030
+    severity: P1
+    spec: RFC 9396 §6 / RFC 8693 §2.1
+    behaviour: |
+      A token exchange carrying authorization_details MUST be refused with
+      400 invalid_request: the exchange cannot grant them, and the issued
+      token must not silently lack them.
+    status: active

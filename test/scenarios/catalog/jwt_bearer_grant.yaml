@@ -298,3 +298,12 @@ rows:
       registered for offline_access is still answered 400 invalid_scope when
       it requests it.
     status: active
+
+  - id: JBG-021
+    severity: P1
+    spec: RFC 9396 §6 / RFC 7521 §4.1
+    behaviour: |
+      When the OP has a registered authorization_details type, a jwt-bearer
+      request carrying the parameter MUST be refused with 400 invalid_request
+      naming it, before the assertion's jti is spent.
+    status: active

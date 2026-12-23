@@ -1799,6 +1799,63 @@ func TestScenario_CIBA_049_IDTokenStampsApprovalAuthContext(t *testing.T) {
 	}
 }
 
+// TestScenario_CIBA_053_AuthorizationDetailsRefused pins that an OP accepting
+// authorization_details elsewhere refuses the parameter at /bc-authorize, and
+// that an OP without the feature ignores it.
+//
+// Spec: RFC 9396 §2, CIBA Core §7.1.
+func TestScenario_CIBA_053_AuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	form := url.Values{
+		"scope": {"openid"}, "login_hint": {cibaKnownLoginHint},
+		"authorization_details": {`[{"type":"` + rarType + `"}]`},
+	}
+
+	t.Run("enabled", func(t *testing.T) {
+		t.Parallel()
+		p := newCIBAProvider(t, []string{"openid"}, acceptAnyRARDetail())
+		status, body, _ := p.bcAuthorizeForm(t, form)
+		assertRARParameterRefused(t, status, body)
+	})
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
+		p := newCIBAProvider(t, []string{"openid"})
+		if status, body, _ := p.bcAuthorizeForm(t, form); status != http.StatusOK {
+			t.Errorf("status=%d body=%v want 200", status, body)
+		}
+	})
+}
+
+// TestScenario_CIBA_054_PollAuthorizationDetailsRefused pins that a poll
+// carrying authorization_details is refused and leaves the auth_req_id
+// redeemable.
+//
+// Spec: RFC 9396 §6, CIBA Core §10.1.
+func TestScenario_CIBA_054_PollAuthorizationDetailsRefused(t *testing.T) {
+	t.Parallel()
+	p := newCIBAProvider(t, []string{"openid"}, acceptAnyRARDetail())
+	scenariokit.SeedSubject(t, p.tk, cibaDefaultSubject)
+	status, body, _ := p.bcAuthorizeForm(t, url.Values{"scope": {"openid"}, "login_hint": {cibaKnownLoginHint}})
+	authReqID, _ := body["auth_req_id"].(string)
+	if status != http.StatusOK || authReqID == "" {
+		t.Fatalf("/bc-authorize status=%d body=%v", status, body)
+	}
+	if err := p.tk.Store.CIBARequests().Approve(t.Context(), authReqID, cibaDefaultSubject, "", time.Time{}); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+
+	form := url.Values{
+		"grant_type": {cibaURNGrant}, "auth_req_id": {authReqID},
+		"authorization_details": {`[{"type":"` + rarType + `"}]`},
+	}
+	status, body = postCustomGrant(t, p.tk, form, p.client.ID, cibaClientSecret)
+	assertRARParameterRefused(t, status, body)
+	form.Del("authorization_details")
+	if status, body = postCustomGrant(t, p.tk, form, p.client.ID, cibaClientSecret); status != http.StatusOK {
+		t.Errorf("redemption after the refusal: status=%d body=%v want 200", status, body)
+	}
+}
+
 // Compile-time guard: ensure the OOS sentinel sentinel is reachable
 // from this package even when no active row exercises it. This catches
 // a future rename of op.ErrUnknownCIBAUser at build time rather than

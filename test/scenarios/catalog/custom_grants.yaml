@@ -132,3 +132,13 @@ rows:
       one below the single second expires_in can carry, MUST be answered
       with 500 server_error and no token. Zero selects the default lifetime.
     status: active
+
+  - id: CG-012
+    severity: P1
+    spec: RFC 9396 §6 / RFC 6749 §4.5
+    behaviour: |
+      authorization_details on a custom grant belongs to the handler: a
+      handler whose ParamPolicy allows the parameter receives its value
+      verbatim, and without that the request is refused with 400
+      invalid_request.
+    status: active

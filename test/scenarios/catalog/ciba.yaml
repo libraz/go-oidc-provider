@@ -579,3 +579,24 @@ rows:
       be told to guess. Requests from the same client carrying
       login_hint or login_hint_token are unaffected.
     status: active
+
+  - id: CIBA-053
+    severity: P1
+    spec: RFC 9396 §2 / CIBA Core §7.1
+    behaviour: |
+      When the OP accepts RFC 9396 authorization_details elsewhere,
+      /bc-authorize MUST refuse the parameter with 400 invalid_request
+      naming it, because the auth_req_id record
+      has no place for it and the issued token could not honour it. An OP
+      with no registered type ignores it as an unknown parameter.
+    status: active
+
+  - id: CIBA-054
+    severity: P1
+    spec: RFC 9396 §6 / CIBA Core §10.1
+    behaviour: |
+      When the OP has a registered authorization_details type, a CIBA poll
+      carrying the parameter MUST be refused with 400 invalid_request naming
+      it. The refusal does not advance the record, so the same auth_req_id
+      stays redeemable without the parameter.
+    status: active

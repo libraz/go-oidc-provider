@@ -455,3 +455,22 @@ func TestScenario_RAR_031_RepeatedMemberRejected(t *testing.T) {
 		})
 	}
 }
+
+// acceptAnyRARDetail enables authorization_details with one type whose
+// validator accepts every element.
+func acceptAnyRARDetail() op.Option {
+	return op.WithAuthorizationDetailTypes(op.AuthorizationDetailType{
+		Type:     rarType,
+		Validate: func(context.Context, map[string]any, *store.Client) error { return nil },
+	})
+}
+
+// assertRARParameterRefused checks for a 400 invalid_request that names
+// authorization_details.
+func assertRARParameterRefused(t *testing.T, status int, body map[string]any) {
+	t.Helper()
+	desc, _ := body["error_description"].(string)
+	if status != http.StatusBadRequest || body["error"] != "invalid_request" || !strings.Contains(desc, "authorization_details") {
+		t.Errorf("status=%d body=%v want 400 invalid_request naming authorization_details", status, body)
+	}
+}
