@@ -39,13 +39,14 @@ type tombstoneRow struct {
 }
 
 func newTombstoneRow(t store.GrantTombstone) *tombstoneRow {
-	r := &tombstoneRow{}
+	r := &tombstoneRow{expiresAt: t.ExpiresAt}
 	r.merge(t)
 	return r
 }
 
 // merge widens the cutoff t's scope names, and ExpiresAt, to the later of
-// the two values, and latches Reason onto the first hint.
+// the two values, and latches Reason onto the first hint. A zero ExpiresAt
+// never expires, so it is the latest of all.
 func (r *tombstoneRow) merge(t store.GrantTombstone) {
 	cutoff := &r.revokedAt
 	if t.AccessTokensOnly {
@@ -54,7 +55,7 @@ func (r *tombstoneRow) merge(t store.GrantTombstone) {
 	if t.RevokedAt.After(*cutoff) {
 		*cutoff = t.RevokedAt
 	}
-	if t.ExpiresAt.After(r.expiresAt) {
+	if t.ExpiresAt.IsZero() || (!r.expiresAt.IsZero() && t.ExpiresAt.After(r.expiresAt)) {
 		r.expiresAt = t.ExpiresAt
 	}
 	if r.reason == "" && t.Reason != "" {

@@ -58,6 +58,9 @@ var transactionalCases = []subtest{
 	{"OpaqueAccessTokenRevokeByGrantCascadesInTx", txOpaqueAccessTokenRevokeByGrantCascadesInTx},
 	{"GrantTombstoneVisibleAndCommitted", txGrantTombstoneVisibleAndCommitted},
 	{"GrantTombstoneRollbackDiscardsTombstone", txGrantTombstoneRollbackDiscardsTombstone},
+	{"GrantLookupsSeeStagedWrites", txGrantLookupsSeeStagedWrites},
+	{"GrantDeleteMissing", txGrantDeleteMissing},
+	{"UseAfterCommitWithEmptyKeysReportsTxRequired", txEmptyKeysAfterCommit},
 }
 
 // --- harness helpers ---------------------------------------------------------

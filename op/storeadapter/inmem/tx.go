@@ -730,7 +730,8 @@ func (g *txGrants) Delete(ctx context.Context, id string) error {
 	st := g.tx.grStaging
 	_, inAdded := st.added[id]
 	_, inParent := st.parent.m[id]
-	if !inAdded && !inParent {
+	_, gone := st.deleted[id]
+	if !inAdded && (gone || !inParent) {
 		return store.ErrNotFound
 	}
 	delete(st.added, id)

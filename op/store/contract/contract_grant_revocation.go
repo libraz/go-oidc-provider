@@ -41,6 +41,8 @@ var grantRevocationCases = []subtest{
 	{"IsRevokedAfterTombstone", grantRevAfterTombstone},
 	{"RevokeJTIDenylistPrecedence", grantRevJTIPrecedence},
 	{"RevokeJTIIdempotent", grantRevJTIIdempotent},
+	{"RevokeJTIRepeatKeepsExpiry", grantRevJTIRepeatKeepsExpiry},
+	{"RevokeGrantNoExpiryIsWidest", grantRevNoExpiryIsWidest},
 	{"IsRevokedAbsent", grantRevAbsent},
 	{"AccessTokensOnlyScope", grantRevAccessTokensOnly},
 	{"GC", grantRevGC},
@@ -263,6 +265,46 @@ func grantRevJTIIdempotent(t *testing.T, f Factory) {
 	if !revoked {
 		t.Fatal("RevokeJTI idempotent: second call should leave the denylist row intact")
 	}
+}
+
+// grantRevJTIRepeatKeepsExpiry pins that a repeated RevokeJTI leaves the
+// first row's ExpiresAt alone, in either direction.
+func grantRevJTIRepeatKeepsExpiry(t *testing.T, f Factory) {
+	b := f(t)
+	gr := requireGrantRevocations(t, b.Store)
+	ctx := context.Background()
+	now := b.Now()
+	seedRevokedJTIs(t, gr, ctx,
+		store.RevokedJTI{JTI: "jti-shortened", GrantID: "grant-z", ExpiresAt: now.Add(2 * time.Hour)},
+		store.RevokedJTI{JTI: "jti-shortened", GrantID: "grant-z", ExpiresAt: now.Add(time.Minute)},
+		store.RevokedJTI{JTI: "jti-extended", GrantID: "grant-z", ExpiresAt: now.Add(time.Minute)},
+		store.RevokedJTI{JTI: "jti-extended", GrantID: "grant-z", ExpiresAt: now.Add(2 * time.Hour)},
+	)
+	if _, err := gr.GC(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatalf("GC: %v", err)
+	}
+	expectRevoked(t, gr, ctx, "grant-z", "jti-shortened", now, true, "a repeated RevokeJTI shortened the denylist row")
+	expectRevoked(t, gr, ctx, "grant-z", "jti-extended", now, false, "a repeated RevokeJTI extended the denylist row")
+}
+
+// grantRevNoExpiryIsWidest pins that a zero ExpiresAt, which means the
+// tombstone never expires, is the widest window whichever write carries it.
+func grantRevNoExpiryIsWidest(t *testing.T, f Factory) {
+	b := f(t)
+	gr := requireGrantRevocations(t, b.Store)
+	ctx := context.Background()
+	now := b.Now()
+	seedGrantTombstones(t, gr, ctx,
+		store.GrantTombstone{GrantID: "grant-forever-first", RevokedAt: now},
+		store.GrantTombstone{GrantID: "grant-forever-first", RevokedAt: now, ExpiresAt: now.Add(time.Hour)},
+		store.GrantTombstone{GrantID: "grant-forever-last", RevokedAt: now, ExpiresAt: now.Add(time.Hour)},
+		store.GrantTombstone{GrantID: "grant-forever-last", RevokedAt: now},
+	)
+	if _, err := gr.GC(ctx, now.Add(24*time.Hour)); err != nil {
+		t.Fatalf("GC: %v", err)
+	}
+	expectRevoked(t, gr, ctx, "grant-forever-first", "", now, true, "a bounded tombstone narrowed one without expiry")
+	expectRevoked(t, gr, ctx, "grant-forever-last", "", now, true, "a tombstone without expiry did not widen a bounded one")
 }
 
 func grantRevAbsent(t *testing.T, f Factory) {

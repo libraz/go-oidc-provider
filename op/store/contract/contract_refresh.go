@@ -242,6 +242,15 @@ func refreshRevokeByGrant(t *testing.T, f Factory) {
 	if err := b.Store.RefreshTokens().RevokeByGrant(ctx, "grant-absent"); err != nil {
 		t.Fatalf("RevokeByGrant absent: %v", err)
 	}
+
+	// An empty grant id names no grant, so tokens stored without one stay.
+	grantless := newRefresh(b.Now(), "grantless", nil)
+	grantless.GrantID = ""
+	seedRefreshTokens(t, b.Store, ctx, grantless)
+	if err := b.Store.RefreshTokens().RevokeByGrant(ctx, ""); err != nil {
+		t.Fatalf("RevokeByGrant with an empty grant id: %v", err)
+	}
+	assertRefreshLive(t, b.Store, grantless.ID)
 }
 
 // refreshRetryResponse exercises [store.RefreshRetryResponseStore], the

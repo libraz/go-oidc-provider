@@ -36,8 +36,24 @@ var accessTokenRegistryCases = []subtest{
 	{"RevokeByJTIMissingIsNotAnError", accessTokenRevokeByJTIMissing},
 	{"RevokeByGrantCountsRows", accessTokenRevokeByGrant},
 	{"RevokeByGrantMissingCountsZero", accessTokenRevokeByGrantMissing},
+	{"RevokeByGrantEmptyRevokesNothing", accessTokenRevokeByEmptyGrant},
 	{"GCDropsRecordsExpiredBeforeCutoff", accessTokenGC},
 	{"GCLeavesRecordsExpiringAtCutoff", accessTokenGCBoundary},
+}
+
+// accessTokenRevokeByEmptyGrant pins that an empty grant id names no grant:
+// a client_credentials token is registered without one, and a cascade that
+// lost its grant id must not retire every such token of the deployment.
+func accessTokenRevokeByEmptyGrant(t *testing.T, f Factory) {
+	b := f(t)
+	registry := requireAccessTokens(t, b.Store)
+	ctx := context.Background()
+	seedAccessTokens(t, registry, ctx, newAccessTokenRecord(b.Now(), "at-grantless", ""))
+	n, err := registry.RevokeByGrant(ctx, "")
+	if err != nil || n != 0 {
+		t.Fatalf("RevokeByGrant with an empty grant id = %d, %v; want 0, nil", n, err)
+	}
+	assertAccessTokenLive(t, registry, "at-grantless")
 }
 
 func requireAccessTokens(t *testing.T, s store.Store) store.AccessTokenRegistry {
