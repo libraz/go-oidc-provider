@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -14,7 +15,8 @@ import (
 // from the projection (most commonly an empty
 // [ConfidentialClient.Secret] reaching [HashClientSecret]) surfaces at
 // the option site with the seed's index in the description so the
-// caller can locate the offending entry.
+// caller can locate the offending entry. An ID that is empty or has
+// leading or trailing whitespace is refused there too.
 // Repeated calls append to the configured set so embedders MAY layer
 // builders (a base set plus a deployment-specific overlay); duplicate IDs in
 // the aggregate set are rejected by [New]. The configured Store MUST expose
@@ -99,8 +101,9 @@ func WithHighEntropyClientSecrets() Option {
 // captures the plaintext each seed carried, keyed by client ID. It is the
 // single validation path shared by [WithStaticClients] and
 // [SyncStaticClients]: a nil seed, a seed that fails its own projection
-// (an empty secret, a malformed field) and a duplicate ID within seeds
-// are rejected here.
+// (an empty secret, a malformed field), an ID that is empty or has
+// whitespace at either end, and a duplicate ID within seeds are rejected
+// here.
 func collectStaticClientSeeds(seeds []ClientSeed) (records []store.Client, plaintexts map[string]staticSeedSecrets, err error) {
 	records = make([]store.Client, 0, len(seeds))
 	for i, seed := range seeds {
@@ -110,6 +113,10 @@ func collectStaticClientSeeds(seeds []ClientSeed) (records []store.Client, plain
 		rec, seedErr := seed.seed()
 		if seedErr != nil {
 			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: "+seedErr.Error(), seedErr)
+		}
+		if rec.ID == "" || identifier.HasOuterSpace(rec.ID) {
+			return nil, nil, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
+				strconv.Quote(rec.ID)+" must not be empty or have leading or trailing whitespace", nil)
 		}
 		records = append(records, rec)
 		current, hasCurrent := staticClientPlaintext(seed)

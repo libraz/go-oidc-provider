@@ -79,10 +79,6 @@ func (c *config) validateStaticClients() error {
 	}
 	for i := range c.staticClients {
 		seed := c.staticClients[i]
-		if seed.ID == "" {
-			return newConfigurationError("WithStaticClients["+strconv.Itoa(i)+
-				"]: client_id must not be empty", nil)
-		}
 		if _, duplicate := seen[seed.ID]; duplicate {
 			return newConfigurationError("WithStaticClients["+strconv.Itoa(i)+
 				"]: duplicate client_id "+seed.ID, nil)
