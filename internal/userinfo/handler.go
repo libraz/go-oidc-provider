@@ -566,34 +566,28 @@ func resolveGrant(
 }
 
 // resolveRawSubject returns the OP-internal stable subject identifier
-// for the presented access token. JWT tokens minted under a configured
-// SubjectProjector carry the per-client pairwise value in "sub" and the
-// stable identifier on the originating grant, so the raw value is read
-// off the grant [resolveGrant] recovered from the token's own lineage.
-// Opaque records carry the same GrantID in persistent storage, allowing
-// both token formats to follow this path. A token without a GrantID
-// never gets here: [assembleClaims] refuses it first.
+// for the presented access token. The token's own "sub" is the value its
+// client was given, which a SubjectProjector may have derived even when
+// none is configured any more, so the internal value is read off the
+// grant [resolveGrant] recovered from the token's lineage. A token
+// without a GrantID never gets here: [assembleClaims] refuses it first.
 //
-// A missing or unrecoverable grant collapses onto invalid_token rather
-// than silently falling back to the pairwise value: the grant being
-// gone means the consent the token descends from has been revoked, and
-// continuing to serve userinfo would defeat that.
-//
-// When no SubjectProjector is configured the token's "sub" is already
-// the OP-internal value (mintAccessToken stamps raw == public on that
-// branch), so the grant is not consulted at all.
+// Without a grant record, a configured SubjectProjector collapses onto
+// invalid_token: the "sub" cannot be turned back into a user, and the
+// consent the token descends from is gone. Without a projector the "sub"
+// is taken as the internal value.
 func resolveRawSubject(
 	w http.ResponseWriter,
 	deps HandlerDeps,
 	claims *tokens.AccessTokenClaims,
 	grant *store.Grant,
 ) (string, bool) {
-	if deps.SubjectProjector == nil {
-		return claims.Subject, true
-	}
 	if grant == nil {
-		respondGenericInvalidToken(w)
-		return "", false
+		if deps.SubjectProjector != nil {
+			respondGenericInvalidToken(w)
+			return "", false
+		}
+		return claims.Subject, true
 	}
 	if grant.Subject == "" {
 		writeInternalError(w)
