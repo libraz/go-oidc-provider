@@ -87,8 +87,8 @@ type StaticClientSyncResult struct {
 // previous plaintext that does not verify cannot be hashed to match it: the
 // call returns an error and writes nothing; seed PreviousSecretHash instead.
 //
-// The seeds are validated for shape (nil, empty secret, duplicate IDs),
-// but the metadata checks that depend on the Provider's options run in
+// The seeds are validated for shape (nil, empty secret, a secret hash the
+// OP cannot verify, duplicate IDs), but the metadata checks that depend on the Provider's options run in
 // [New].
 //
 // The store must expose a writable client registry; otherwise the call

@@ -255,6 +255,12 @@ type ConfidentialClient struct {
 	// seed writes it verbatim, so the plaintext never enters the
 	// configuration at all.
 	//
+	// [New] and [SyncStaticClients] refuse a value the OP cannot verify:
+	// a plaintext, another scheme such as bcrypt, a truncated string, or
+	// Argon2id parameters below the accepted minimum. A client read from
+	// a store is not checked there; one with such a value fails every
+	// authentication with invalid_client.
+	//
 	// This is the required form under
 	// [WithHighEntropyClientSecrets]: Secret hashes with Argon2id,
 	// which that option refuses, and the refusal is deliberate — a
@@ -283,7 +289,8 @@ type ConfidentialClient struct {
 
 	// PreviousSecretHash is the stored encoding of the previous secret,
 	// produced through [NewClientSecret] or [HashHighEntropyClientSecret].
-	// It is the required form under [WithHighEntropyClientSecrets].
+	// It is the required form under [WithHighEntropyClientSecrets], and is
+	// checked like SecretHash.
 	//
 	// Mutually exclusive with PreviousSecret. Requires
 	// PreviousSecretExpiresAt.
@@ -374,7 +381,7 @@ func (c ConfidentialClient) secretHash(method AuthMethod) (string, error) {
 	case c.Secret != "" && c.SecretHash != "":
 		return "", newConfigurationError("ConfidentialClient "+c.ID+": Secret and SecretHash are mutually exclusive", nil)
 	case c.SecretHash != "":
-		return c.SecretHash, nil
+		return c.usableHash("SecretHash", c.SecretHash)
 	case c.Secret == "":
 		// Hashing "" would store a credential that authenticates an empty client_secret.
 		if method == AuthClientSecretBasic || method == AuthClientSecretPost {
@@ -395,6 +402,17 @@ func (c ConfidentialClient) secretHash(method AuthMethod) (string, error) {
 	return hash, nil
 }
 
+// usableHash returns the stored encoding supplied in field, or an error
+// when no presented secret could ever match it. The error omits the value,
+// which may be a plaintext put in the wrong field.
+func (c ConfidentialClient) usableHash(field, hash string) (string, error) {
+	if err := clientauth.CheckStoredSecret(hash); err != nil {
+		return "", newConfigurationError("ConfidentialClient "+c.ID+": "+field+
+			" is not an encoding the OP can verify; use op.NewClientSecret or op.HashHighEntropyClientSecret", err)
+	}
+	return hash, nil
+}
+
 // previousSecretHash resolves the stored encoding of the previous secret.
 // Both fields empty means no previous secret; otherwise exactly one must be
 // set and the expiry is required.
@@ -409,7 +427,7 @@ func (c ConfidentialClient) previousSecretHash() (string, error) {
 		return "", newConfigurationError("ConfidentialClient "+c.ID+": PreviousSecretExpiresAt is required with a previous secret", nil)
 	}
 	if c.PreviousSecretHash != "" {
-		return c.PreviousSecretHash, nil
+		return c.usableHash("PreviousSecretHash", c.PreviousSecretHash)
 	}
 	hash, err := HashClientSecret(c.PreviousSecret)
 	if err != nil {
