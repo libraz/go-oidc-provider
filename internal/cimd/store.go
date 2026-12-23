@@ -19,10 +19,17 @@ import (
 )
 
 // ErrUnavailable reports that a document could not be resolved because the
-// process-wide fetch capacity was exhausted. It is local pressure, not a
+// fetch capacity ([MaxInflight]) was exhausted. It is local pressure, not a
 // verdict on the client, so it is neither cached nor folded into
 // [store.ErrNotFound].
 var ErrUnavailable = errors.New("cimd: client metadata document resolution unavailable")
+
+// MaxInflight bounds the remote loads unregistered callers can hold at once:
+// half of the process-wide ceiling, so stalled client_id URLs always leave
+// room for registered clients. Every resolver a document's validation fetches
+// through takes the same limit, because gates with one limit share one budget
+// ([remotecache.SharedLoadGate]) and a document holds its slot meanwhile.
+const MaxInflight = remotecache.DefaultMaxInflight / 2
 
 // Config wires the decorator. Inner and Validate are required.
 type Config struct {
@@ -31,7 +38,8 @@ type Config struct {
 
 	// Validate turns a fetched document into a client record, rejecting it
 	// when the document breaks the draft's or the OP's rules. An error that
-	// implements ErrorCode() string supplies the audit error_code.
+	// implements ErrorCode() string supplies the audit error_code. It runs
+	// while the document holds its load slot; see [MaxInflight].
 	Validate func(raw []byte, url string) (*store.Client, error)
 
 	// Allow, when non-nil, is consulted with the client_id URL on every
@@ -103,7 +111,7 @@ func New(cfg Config) *Store {
 				return !errors.Is(err, remotecache.ErrOverloaded)
 			},
 		}),
-		loads: remotecache.SharedLoadGate(remotecache.DefaultMaxInflight),
+		loads: remotecache.SharedLoadGate(MaxInflight),
 	}
 }
 
