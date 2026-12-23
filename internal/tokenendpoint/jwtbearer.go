@@ -30,6 +30,7 @@ const (
 	jwtBearerReasonClientNotAllowed = "client_not_allowed"
 	jwtBearerReasonScope            = "scope"
 	jwtBearerReasonResource         = "resource"
+	jwtBearerReasonDetails          = "authorization_details"
 	jwtBearerReasonBinding          = "binding"
 	jwtBearerReasonKeySource        = "key_source_unavailable" //nolint:gosec // G101: audit reason, not a credential.
 	jwtBearerReasonVerifierFault    = "verifier_fault"         //nolint:gosec // G101: audit reason, not a credential.
@@ -90,7 +91,8 @@ func handleJWTBearer(w http.ResponseWriter, r *http.Request, deps Deps) {
 // acceptJWTBearerRequest runs every check that needs no verified assertion:
 // client authentication and grant registration, the public-client refusal,
 // the per-issuer client allow-list, the resource against the client's
-// registration, and the request's sender constraint.
+// registration, and the request's sender constraint. authorization_details
+// is refused, since the assertion conveys none to grant.
 func acceptJWTBearerRequest(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -117,6 +119,10 @@ func acceptJWTBearerRequest(
 	}
 	issuer, ok := admitAssertionIssuer(ctx, w, deps, client, raw)
 	if !ok {
+		return nil, false
+	}
+	if !rejectAuthorizationDetails(w, r, deps) {
+		emitJWTBearerRejected(ctx, deps, client.ID, issuer, jwtBearerReasonDetails)
 		return nil, false
 	}
 	req := &jwtBearerRequest{client: client, assertion: raw, issuer: issuer}

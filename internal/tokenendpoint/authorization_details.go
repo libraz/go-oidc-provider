@@ -10,12 +10,30 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
+// carriesAuthorizationDetails reports whether the request carries an
+// authorization_details the OP recognises. Without a registered type the
+// parameter is unknown and ignored (RFC 6749 §3.2), as is an empty value.
+func carriesAuthorizationDetails(r *http.Request, deps Deps) bool {
+	return len(deps.AuthorizationDetailTypes) > 0 && r.PostForm.Get("authorization_details") != ""
+}
+
+// rejectAuthorizationDetails is the gate for a grant that cannot carry
+// authorization_details: it refuses the parameter instead of issuing a token
+// that silently lacks them. Returns false when a response has been written.
+func rejectAuthorizationDetails(w http.ResponseWriter, r *http.Request, deps Deps) bool {
+	if !carriesAuthorizationDetails(r, deps) {
+		return true
+	}
+	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
+		"authorization_details is not supported for this grant_type")
+	return false
+}
+
 func parseTokenAuthorizationDetails(w http.ResponseWriter, r *http.Request, deps Deps, client *store.Client) ([]map[string]any, bool) {
-	raw := r.PostForm.Get("authorization_details")
-	if raw == "" || len(deps.AuthorizationDetailTypes) == 0 {
+	if !carriesAuthorizationDetails(r, deps) {
 		return nil, true
 	}
-	details, err := authorizationdetails.Check(r.Context(), raw, client, deps.AuthorizationDetailTypes)
+	details, err := authorizationdetails.Check(r.Context(), r.PostForm.Get("authorization_details"), client, deps.AuthorizationDetailTypes)
 	if err != nil {
 		code := errInvalidAuthzDetails
 		if errors.Is(err, authorizationdetails.ErrTooLarge) {

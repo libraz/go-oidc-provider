@@ -46,7 +46,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	in, ok := parseCIBARequest(w, r)
+	in, ok := parseCIBARequest(w, r, deps, client.ID)
 	if !ok {
 		return
 	}
@@ -117,11 +117,16 @@ type cibaInputs struct {
 // parseCIBARequest validates the required form fields. CIBA Core
 // §11 names auth_req_id as the only required parameter; the
 // grant_type / client authentication parameters are validated by
-// the shared dispatcher.
-func parseCIBARequest(w http.ResponseWriter, r *http.Request) (cibaInputs, bool) {
+// the shared dispatcher. authorization_details is refused: the record has
+// no place for them.
+func parseCIBARequest(w http.ResponseWriter, r *http.Request, deps Deps, clientID string) (cibaInputs, bool) {
 	in := cibaInputs{AuthReqID: r.PostForm.Get("auth_req_id")}
 	if in.AuthReqID == "" {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest, "auth_req_id is required")
+		return cibaInputs{}, false
+	}
+	if !rejectAuthorizationDetails(w, r, deps) {
+		emitCIBAReject(r.Context(), deps, clientID, errInvalidRequest)
 		return cibaInputs{}, false
 	}
 	return in, true
@@ -383,7 +388,7 @@ func emitCIBAIssued(ctx context.Context, deps Deps, in cibaIssuedExtras) {
 // emitCIBAReject logs a rejected poll. The audit name matches
 // [ciba.AuditTokenRejected]; reason is the wire error string the
 // OP returned ("authorization_pending", "slow_down",
-// "access_denied", "expired_token", or "invalid_grant").
+// "access_denied", "expired_token", "invalid_request", or "invalid_grant").
 func emitCIBAReject(ctx context.Context, deps Deps, clientID, reason string) {
 	emitCIBARejectWithExtras(ctx, deps, clientID, reason, nil)
 }

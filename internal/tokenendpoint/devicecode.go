@@ -43,7 +43,7 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	in, ok := parseDeviceCodeRequest(w, r)
+	in, ok := parseDeviceCodeRequest(w, r, deps, client.ID)
 	if !ok {
 		return
 	}
@@ -114,11 +114,16 @@ type deviceCodeInputs struct {
 // parseDeviceCodeRequest validates the required form fields. RFC 8628
 // §3.4 names device_code as the only required parameter; the
 // grant_type / client authentication parameters are validated by the
-// shared dispatcher.
-func parseDeviceCodeRequest(w http.ResponseWriter, r *http.Request) (deviceCodeInputs, bool) {
+// shared dispatcher. authorization_details is refused: the record has no
+// place for them.
+func parseDeviceCodeRequest(w http.ResponseWriter, r *http.Request, deps Deps, clientID string) (deviceCodeInputs, bool) {
 	in := deviceCodeInputs{DeviceCode: r.PostForm.Get("device_code")}
 	if in.DeviceCode == "" {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest, "device_code is required")
+		return deviceCodeInputs{}, false
+	}
+	if !rejectAuthorizationDetails(w, r, deps) {
+		emitDeviceCodeReject(r.Context(), deps, clientID, errInvalidRequest)
 		return deviceCodeInputs{}, false
 	}
 	return in, true
@@ -370,7 +375,7 @@ func emitDeviceCodeIssued(ctx context.Context, deps Deps, in deviceCodeIssuedExt
 // emitDeviceCodeReject logs a rejected poll. The audit name matches
 // [devicecode.AuditTokenRejected]; reason is the wire error string
 // the OP returned ("authorization_pending", "slow_down",
-// "access_denied", "expired_token", or "invalid_grant").
+// "access_denied", "expired_token", "invalid_request", or "invalid_grant").
 func emitDeviceCodeReject(ctx context.Context, deps Deps, clientID, reason string) {
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     devicecode.AuditTokenRejected,
