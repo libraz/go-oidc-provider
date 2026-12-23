@@ -1,6 +1,6 @@
 package scenarios_test
 
-// Catalog: test/scenarios/catalog/refresh.yaml (REF-024, REF-025)
+// Catalog: test/scenarios/catalog/refresh.yaml (REF-024 .. REF-027)
 // Spec: OIDC Core 1.0 §12.2 — a refreshed ID Token keeps the original sub
 
 import (
@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -136,5 +138,107 @@ func TestScenario_REF_025_SeedChangeKeepsSubPerChain(t *testing.T) {
 	}
 	if got := refresh(after, renewed); got.StatusCode != http.StatusOK || idTokenSub(t, got.Raw) != idTokenSub(t, renewed) {
 		t.Errorf("new chain: %d %v, want its own sub kept", got.StatusCode, got.Raw)
+	}
+}
+
+// issuedSubjectFixture signs a user in at a pairwise client and then moves
+// the client to another host, so a projection would now yield another sub.
+func issuedSubjectFixture(t *testing.T, format op.AccessTokenFormat) (tk *testkit.Provider, tokens scenariokit.TokenResponse, moved func()) {
+	t.Helper()
+	hash, err := op.HashClientSecret(opaqueClientSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	tk = testkit.NewProvider(t, testkit.WithOptions(
+		op.WithAccessTokenFormat(format), op.WithFeature(feature.Introspect), op.WithPairwiseSubject(pwPairwiseSalt),
+	))
+	rp := tk.RegisterClient(t, testkit.ClientFixture{
+		ID: opaqueClientID, SecretHash: hash, RedirectURIs: []string{opaqueCallback}, SubjectType: "pairwise",
+		Scopes: []string{"openid", "offline_access"}, TokenEndpointAuthMethod: "client_secret_basic",
+	})
+	tk.Store.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject})
+	tokens = runOpaqueCodeFlow(t, tk, rp, "openid offline_access", nil)
+	return tk, tokens, func() {
+		rp.RedirectURIs = []string{"https://moved.example.com/cb"}
+		if err := tk.Store.UpdateClient(t.Context(), rp); err != nil {
+			t.Fatalf("UpdateClient: %v", err)
+		}
+	}
+}
+
+// readSubjects returns the sub /userinfo and introspection report for an
+// access token.
+func readSubjects(t *testing.T, tk *testkit.Provider, accessToken string) map[string]any {
+	t.Helper()
+	status, info, challenge := getUserInfo(t, tk, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("/userinfo = %d %s", status, challenge)
+	}
+	return map[string]any{"userinfo": info["sub"], "introspection": introspectedSub(t, tk, accessToken)}
+}
+
+func introspectedSub(t *testing.T, tk *testkit.Provider, token string) any {
+	t.Helper()
+	status, body := postIntrospect(t, tk, token, opaqueClientID, opaqueClientSecret)
+	if status != http.StatusOK || body["active"] != true {
+		t.Fatalf("/introspect = %d %v, want an active token", status, body)
+	}
+	return body["sub"]
+}
+
+// TestScenario_REF_026_LiveTokenKeepsIssuedSub reads live tokens after the
+// client moved: every answer names the sub of the ID Token.
+//
+// Spec: OIDC Core 1.0 §5.3.2 / RFC 7662 §2.2.
+func TestScenario_REF_026_LiveTokenKeepsIssuedSub(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []op.AccessTokenFormat{op.AccessTokenFormatJWT, op.AccessTokenFormatOpaque} {
+		t.Run(format.String(), func(t *testing.T) {
+			t.Parallel()
+			tk, tokens, move := issuedSubjectFixture(t, format)
+			want := idTokenSub(t, tokens.Raw)
+			move()
+			got := readSubjects(t, tk, tokens.AccessToken)
+			got["refresh token introspection"] = introspectedSub(t, tk, tokens.RefreshToken)
+			for reader, sub := range got {
+				if sub != want {
+					t.Errorf("%s: sub = %v, want the ID Token's %v", reader, sub, want)
+				}
+			}
+		})
+	}
+}
+
+// TestScenario_REF_027_RecordWithoutSubIsDerived reads an opaque access
+// token whose record does not hold the sub it was issued with: the answer
+// follows the client's current metadata.
+//
+// Spec: OIDC Core 1.0 §8.1.
+func TestScenario_REF_027_RecordWithoutSubIsDerived(t *testing.T) {
+	t.Parallel()
+
+	tk, tokens, move := issuedSubjectFixture(t, op.AccessTokenFormatOpaque)
+	issued := idTokenSub(t, tokens.Raw)
+	rec, err := tk.Store.OpaqueAccessTokens().Find(t.Context(), tokens.AccessToken)
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	const token = "opaque-access-token-without-issued-sub"
+	old := *rec
+	old.ID, old.IssuedSubject = token, ""
+	if err := tk.Store.OpaqueAccessTokens().Save(t.Context(), &old); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	for reader, sub := range readSubjects(t, tk, token) {
+		if sub != issued {
+			t.Errorf("%s before the change: sub = %v, want %v", reader, sub, issued)
+		}
+	}
+	move()
+	got := readSubjects(t, tk, token)
+	if got["userinfo"] == issued || got["userinfo"] == scenariokit.DefaultSubject || got["userinfo"] != got["introspection"] {
+		t.Errorf("after the change: %v, want one new pairwise sub from both (issued %v)", got, issued)
 	}
 }

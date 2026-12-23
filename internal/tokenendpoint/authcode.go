@@ -538,7 +538,8 @@ func projectPublicSubject(ctx context.Context, deps Deps, raw string, client *st
 // rawSubject is the OP-internal stable user identifier; publicSubject
 // is the per-client value that egress representations ("sub" claim on
 // JWT access tokens, introspection response on opaque tokens) MUST
-// carry. Callers compute publicSubject via [projectPublicSubject] so
+// carry; the opaque row records it as IssuedSubject. Callers compute
+// publicSubject via [projectPublicSubject] so
 // every "sub" visible to the client / RS matches the id_token "sub"
 // (RFC 9068 §3). Stores retain the raw value so userinfo /
 // introspection / revocation lookups continue to key on the stable
@@ -589,7 +590,7 @@ func mintAccessToken(
 		if grantID == "" {
 			recorded = publicSubject
 		}
-		return mintOpaqueAccessToken(ctx, deps, recorded, clientID, grantID, scope, resource, now, authTime, binding, authorizationDetails, over)
+		return mintOpaqueAccessToken(ctx, deps, recorded, publicSubject, clientID, grantID, scope, resource, now, authTime, binding, authorizationDetails, over)
 	case store.AccessTokenFormatJWT:
 		fallthrough
 	default:
@@ -775,7 +776,7 @@ func mintJWTAccessToken(
 func mintOpaqueAccessToken(
 	ctx context.Context,
 	deps Deps,
-	subject, clientID, grantID string,
+	subject, issuedSubject, clientID, grantID string,
 	scope []string,
 	resource string,
 	now time.Time,
@@ -804,6 +805,7 @@ func mintOpaqueAccessToken(
 		ID:                    raw,
 		GrantID:               grantID,
 		Subject:               subject,
+		IssuedSubject:         issuedSubject,
 		ClientID:              clientID,
 		Scope:                 append([]string(nil), scope...),
 		Audience:              audience,

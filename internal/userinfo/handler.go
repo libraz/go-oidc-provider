@@ -52,15 +52,13 @@ type HandlerDeps struct {
 	// [store.ErrNotFound] when the subject does not exist.
 	UserStore store.UserStore
 
-	// SubjectProjector, when non-nil, converts the OP-internal raw
-	// subject into the per-client public OIDC "sub" value the userinfo
-	// response carries (OIDC Core §5.4: userinfo "sub" matches the
-	// corresponding id_token "sub"; §8.1: pairwise subjects are
-	// per-client opaque). The raw subject is recovered by pivoting
+	// SubjectProjector, when non-nil, says that an access token's "sub"
+	// is a per-client public value (OIDC Core §8.1) rather than the
+	// OP-internal subject. The raw subject is then recovered by pivoting
 	// through the access token's "gid" private claim to the owning
-	// grant — see [assembleClaims] / [resolveRawSubject]. UserStore
-	// lookup keys on the raw value so pairwise subjects do not become
-	// database keys.
+	// grant — see [resolveRawSubject] — so pairwise subjects do not
+	// become database keys. It is called only for an opaque record that
+	// does not hold the "sub" it was issued with.
 	SubjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
 
 	// Grants is the read-only grant lookup the handler consults to
@@ -207,11 +205,11 @@ func serveUserInfo(w http.ResponseWriter, r *http.Request, deps HandlerDeps) {
 		return
 	}
 	claims := access.Claims
-	out, client, ok := assembleClaims(r.Context(), w, deps, claims, access.AuthorizationRecorded)
+	out, ok := assembleClaims(r.Context(), w, deps, claims, access.AuthorizationRecorded)
 	if !ok {
 		return
 	}
-	dispatchUserInfoResponse(r, w, deps, claims.ClientID, out, client)
+	dispatchUserInfoResponse(r, w, deps, claims.ClientID, out)
 }
 
 // bearerDeps projects the handler's dependencies onto the shared bearer
@@ -259,31 +257,21 @@ func respondBearerRejected(w http.ResponseWriter, err error) {
 // than a body it may have registered to receive encrypted. A nil [HandlerDeps.Clients] (the
 // embedder did not wire a client store, e.g. legacy tests) collapses
 // onto the JSON shape because there is no metadata to consult.
-//
-// resolved is the [*store.Client] the pairwise subject projection already
-// fetched (see [assembleClaims]); when non-nil it is reused so the client
-// store is hit at most once per request. A nil resolved falls back to a
-// lazy [resolveClient] here, which is the non-pairwise path where the
-// projection did not need the client.
 func dispatchUserInfoResponse(
 	r *http.Request,
 	w http.ResponseWriter,
 	deps HandlerDeps,
 	clientID string,
 	body map[string]any,
-	resolved *store.Client,
 ) {
 	// "*/*" alone keeps the JSON default (OIDC Core §5.3.2).
 	wantsJWT := endpointsupport.PrefersJWT(r.Header.Get("Accept"), userInfoJWTContentType)
-	client, ok := resolved, resolved != nil
-	if !ok {
-		var err error
-		if client, ok, err = resolveClient(r.Context(), deps, clientID); err != nil {
-			// Serving JSON here would hand plaintext claims to a client
-			// that may have registered userinfo encryption.
-			writeInternalError(w)
-			return
-		}
+	client, ok, err := resolveClient(r.Context(), deps, clientID)
+	if err != nil {
+		// Serving JSON here would hand plaintext claims to a client
+		// that may have registered userinfo encryption.
+		writeInternalError(w)
+		return
 	}
 	if !ok {
 		// The client is gone, and with it the record of whether it had
@@ -471,29 +459,24 @@ func writeInternalError(w http.ResponseWriter) {
 // When the access token's "sub" carries the per-client pairwise value
 // (RFC 9068 §3 / OIDC Core §8.1 — minted that way so RS-visible and
 // id_token "sub" agree), the raw OP-internal subject is read off that
-// grant. UserStore lookup keys on the raw value; the response "sub" is
-// then re-projected so the client observes the pairwise value
-// end-to-end. The opaque-format path carries the same grant lineage in
-// its persistent record and projects it onto the synthetic claims
-// handed here.
-// The returned [*store.Client] is the AT-bound client resolved by the
-// pairwise subject projection, or nil when no projector is configured (the
-// non-pairwise path resolves the client lazily in
-// [dispatchUserInfoResponse]). Threading it out lets the caller reuse a
-// single [store.ClientStore.GetClient] per request in the pairwise config.
+// grant. UserStore lookup keys on the raw value. The response "sub" is the
+// token's own, never projected again: the client's metadata may have
+// changed since, and OIDC Core 1.0 §5.3.2 requires the ID Token's value.
+// The opaque-format path carries the same grant lineage and "sub" on the
+// synthetic claims handed here.
 func assembleClaims(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps HandlerDeps,
 	claims *tokens.AccessTokenClaims,
 	claimsRecorded bool,
-) (map[string]any, *store.Client, bool) {
+) (map[string]any, bool) {
 	if claims.GrantID == "" {
 		// A token with no grant lineage (client_credentials) names no
 		// end-user; its "sub" is a client_id and must never key a user
 		// lookup, whatever the subject configuration.
 		respondGenericInvalidToken(w)
-		return nil, nil, false
+		return nil, false
 	}
 	grant, err := resolveGrant(ctx, deps, claims)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -501,11 +484,11 @@ func assembleClaims(
 		// would fall back to scope-derived claim release and project a
 		// set the grant never authorised.
 		writeInternalError(w)
-		return nil, nil, false
+		return nil, false
 	}
 	rawSubject, ok := resolveRawSubject(w, deps, claims, grant)
 	if !ok {
-		return nil, nil, false
+		return nil, false
 	}
 	user, err := deps.UserStore.FindBySubject(ctx, rawSubject)
 	if err == nil && user == nil {
@@ -517,18 +500,14 @@ func assembleClaims(
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			respondGenericInvalidToken(w)
-			return nil, nil, false
+			return nil, false
 		}
 		writeInternalError(w)
-		return nil, nil, false
+		return nil, false
 	}
 	source := userclaims.Source(user)
-	publicSubject, client, ok := projectResponseSubject(ctx, w, deps, rawSubject, claims.ClientID)
-	if !ok {
-		return nil, nil, false
-	}
 	out, err := Build(Input{
-		Subject:           publicSubject,
+		Subject:           claims.Subject,
 		Scopes:            claims.Scope,
 		Source:            source,
 		CustomScopeClaims: deps.CustomScopeClaims,
@@ -536,9 +515,9 @@ func assembleClaims(
 	})
 	if err != nil {
 		writeInternalError(w)
-		return nil, nil, false
+		return nil, false
 	}
-	return out, client, true
+	return out, true
 }
 
 // resolveGrant loads the grant the presented access token descends
@@ -621,39 +600,6 @@ func resolveRawSubject(
 		return "", false
 	}
 	return grant.Subject, true
-}
-
-// projectResponseSubject converts the raw OP-internal subject into the
-// per-client public "sub" value. When a [HandlerDeps.SubjectProjector] is
-// configured it resolves the AT-bound client and returns it alongside the
-// projected subject so the caller can thread the same [*store.Client] into
-// the response-shape dispatch without a second [store.ClientStore.GetClient]
-// round-trip. The non-pairwise path (nil projector) returns a nil client
-// and the caller resolves lazily where it is actually needed.
-func projectResponseSubject(
-	ctx context.Context,
-	w http.ResponseWriter,
-	deps HandlerDeps,
-	rawSubject, clientID string,
-) (string, *store.Client, bool) {
-	if deps.SubjectProjector == nil {
-		return rawSubject, nil, true
-	}
-	client, ok, err := resolveClient(ctx, deps, clientID)
-	if err != nil {
-		writeInternalError(w)
-		return "", nil, false
-	}
-	if !ok {
-		respondGenericInvalidToken(w)
-		return "", nil, false
-	}
-	projected, err := deps.SubjectProjector(ctx, rawSubject, client)
-	if err != nil || projected == "" {
-		writeInternalError(w)
-		return "", nil, false
-	}
-	return projected, client, true
 }
 
 // tokenClaimsRequest returns the OIDC Core 1.0 §5.5 "claims" request of

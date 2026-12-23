@@ -10,7 +10,7 @@ import (
 // request performs.
 //
 // Three consumers ask the registry for the same client_id: the
-// deleted-client revocation probe, the pairwise subject projection, and
+// deleted-client revocation probe, the opaque-record resolver, and
 // the response-shape dispatch that decides between a JSON body and a
 // signed JWT. Each was written to resolve the client on its own, so the
 // number of backend reads depended on which combination happened to be

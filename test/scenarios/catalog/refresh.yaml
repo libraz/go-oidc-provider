@@ -274,3 +274,22 @@ rows:
       opened before the change answers 400 invalid_grant; a chain opened
       after it keeps the new sub.
     status: active
+
+  - id: REF-026
+    severity: P1
+    spec: OIDC Core §5.3.2; RFC 7662 §2.2
+    behaviour: |
+      After a change of the client's metadata that yields another sub,
+      /userinfo and introspection of a live access token (JWT and opaque),
+      and introspection of a live refresh token, still name the sub of the
+      ID Token issued with them.
+    status: active
+
+  - id: REF-027
+    severity: P2
+    spec: OIDC Core §8.1
+    behaviour: |
+      An opaque access token whose record does not hold the sub it was
+      issued with is answered at /userinfo and introspection with the sub
+      the client's current metadata yields, the same at both.
+    status: active

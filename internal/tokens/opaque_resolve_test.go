@@ -170,7 +170,8 @@ func TestResolveOpaqueAccessToken_ProjectsSubjectAndKeepsBothCnfMembers(t *testi
 // TestResolveOpaqueAccessToken_ProjectsOnlyGrantBackedSubjects pins the
 // rule that tells an OP-internal recorded subject from a public one:
 // only a token whose GrantID names a Grant record is projected, and a
-// grant store that cannot answer fails closed.
+// grant store that cannot answer fails closed. A record that holds the
+// subject it was issued with is never projected.
 func TestResolveOpaqueAccessToken_ProjectsOnlyGrantBackedSubjects(t *testing.T) {
 	t.Parallel()
 
@@ -181,12 +182,14 @@ func TestResolveOpaqueAccessToken_ProjectsOnlyGrantBackedSubjects(t *testing.T) 
 		seedGrant   bool
 		grants      func(st *inmem.Store) store.GrantStore
 		projector   bool
+		issued      string
 		wantSubject string
 		wantErr     error
 	}{
 		{name: "grant-backed token is projected", grantID: "g-1", seedGrant: true, projector: true, wantSubject: "rp:recorded"},
 		{name: "no GrantID keeps the recorded wire subject", projector: true, wantSubject: "recorded"},
 		{name: "GrantID without a Grant record keeps the recorded wire subject", grantID: "custom-chain", projector: true, wantSubject: "recorded"},
+		{name: "the issued subject wins over a projection", grantID: "g-1", seedGrant: true, projector: true, issued: "rp-before:recorded", wantSubject: "rp-before:recorded"},
 		{
 			name: "grant store fault fails closed", grantID: "g-1", seedGrant: true, projector: true,
 			grants:  func(*inmem.Store) store.GrantStore { return faultingGrants{} },
@@ -211,7 +214,7 @@ func TestResolveOpaqueAccessToken_ProjectsOnlyGrantBackedSubjects(t *testing.T) 
 				t.Fatalf("RegisterClient: %v", err)
 			}
 			if err := st.OpaqueAccessTokens().Save(t.Context(), &store.OpaqueAccessToken{
-				ID: "tok", GrantID: tc.grantID, Subject: "recorded", ClientID: "rp", ExpiresAt: now.Add(time.Hour),
+				ID: "tok", GrantID: tc.grantID, Subject: "recorded", IssuedSubject: tc.issued, ClientID: "rp", ExpiresAt: now.Add(time.Hour),
 			}); err != nil {
 				t.Fatalf("Save: %v", err)
 			}

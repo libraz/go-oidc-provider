@@ -33,15 +33,17 @@ func TestResolveOpaque_RefreshTokenSubjectPublicIsNotReprojected(t *testing.T) {
 	cases := []struct {
 		name          string
 		subjectPublic bool
+		issued        string
 		want          string
 	}{
-		{"internal subject is projected", false, "rp:user-1"},
-		{"public subject is reported verbatim", true, "user-1"},
+		{"internal subject is projected", false, "", "rp:user-1"},
+		{"public subject is reported verbatim", true, "", "user-1"},
+		{"issued subject wins over a projection", false, "rp-before:user-1", "rp-before:user-1"},
 	}
 	for i, tc := range cases {
-		id := []string{"rt-internal", "rt-public"}[i]
+		id := []string{"rt-internal", "rt-public", "rt-issued"}[i]
 		if err := st.RefreshTokens().Save(ctx, &store.RefreshToken{
-			ID: id, ClientID: "rp", Subject: "user-1", SubjectPublic: tc.subjectPublic,
+			ID: id, ClientID: "rp", Subject: "user-1", SubjectPublic: tc.subjectPublic, IssuedSubject: tc.issued,
 			Origin: store.RefreshOriginCustomGrant, Scope: []string{"api"},
 			ExpiresAt: now.Add(time.Hour), CreatedAt: now,
 		}); err != nil {

@@ -49,8 +49,8 @@ type OpaqueAccessTokenLookup struct {
 	Clients store.ClientStore
 
 	// SubjectProjector converts the recorded OP-internal subject into
-	// the per-client public subject. Nil means the recorded subject is
-	// already the public one.
+	// the per-client public subject, for a record without an
+	// IssuedSubject. Nil means the recorded subject is already public.
 	SubjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
 
 	// Grants tells an OP-internal recorded subject from an already
@@ -65,8 +65,8 @@ type OpaqueAccessTokenView struct {
 	// for a grant-backed token and the wire value otherwise.
 	Record *store.OpaqueAccessToken
 
-	// Subject is the per-client public subject, the value a JWT access
-	// token minted for the same grant carries in "sub".
+	// Subject is the per-client public subject the token was issued with,
+	// the value a JWT access token minted in its place carries in "sub".
 	Subject string
 
 	// Client is the issuing client, or nil when no registry is wired.
@@ -86,9 +86,10 @@ func (v *OpaqueAccessTokenView) Confirmation() map[string]string {
 // a check added here reaches every reader: the record must exist, not
 // be revoked, not be expired at now, and name a client the registry
 // still holds — the same client-deletion rule the JWT readers apply.
-// The returned view carries the public subject: a recorded subject is
-// projected only when its GrantID names a Grant record; no GrantID
-// (client_credentials) means the subject is already public.
+// The returned view carries the public subject the record was issued
+// with. A record that does not hold it has its internal subject projected
+// when its GrantID names a Grant record; no GrantID (client_credentials)
+// means the subject is already public.
 //
 // Audience and sender-constraint proof checks stay with the caller,
 // since each endpoint answers them against its own request.
@@ -120,7 +121,10 @@ func ResolveOpaqueAccessToken(
 			return nil, err
 		}
 	}
-	if opts.SubjectProjector != nil {
+	switch {
+	case rec.IssuedSubject != "":
+		view.Subject = rec.IssuedSubject
+	case opts.SubjectProjector != nil:
 		if view.Subject, err = publicOpaqueSubject(ctx, opts, rec, view.Client); err != nil {
 			return nil, err
 		}

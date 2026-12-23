@@ -364,10 +364,14 @@ func findGrant(ctx context.Context, deps Deps, grantID string) (*store.Grant, er
 // A record whose Subject is already the public value
 // ([store.RefreshToken.SubjectPublic], set by custom-grant and
 // token-exchange chains) is reported verbatim; projecting it again would
-// publish a subject no other surface issued for this chain.
+// publish a subject no other surface issued for this chain. Otherwise the
+// "sub" the chain was issued with wins over the client's current metadata.
 func refreshTokenSubject(ctx context.Context, deps Deps, rec *store.RefreshToken) (string, bool) {
 	if rec.SubjectPublic {
 		return rec.Subject, true
+	}
+	if rec.IssuedSubject != "" {
+		return rec.IssuedSubject, true
 	}
 	return projectIntrospectionSubject(ctx, deps, rec.Subject, rec.ClientID)
 }
