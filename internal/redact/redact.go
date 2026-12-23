@@ -282,11 +282,14 @@ func redactRecord(r slog.Record) slog.Record {
 }
 
 // redactAttr applies the redactor to a single attribute and recurses
-// into group values. The recursion is bounded by the caller-supplied
+// into group values whose own key is not sensitive. A [slog.LogValuer] is
+// resolved first, as the standard handlers do, so what it expands to is
+// redacted too. The recursion is bounded by the caller-supplied
 // nesting; slog itself bounds the depth, so a malicious input cannot
 // induce unbounded recursion here.
 func redactAttr(a slog.Attr) slog.Attr {
-	if a.Value.Kind() == slog.KindGroup {
+	a.Value = a.Value.Resolve()
+	if a.Value.Kind() == slog.KindGroup && !IsSensitive(a.Key) {
 		group := a.Value.Group()
 		out := make([]slog.Attr, len(group))
 		for i, child := range group {
@@ -344,7 +347,7 @@ func Mask(s string) string {
 func nextPairEnd(s string, i int) int {
 	for j := i; j < len(s); j++ {
 		switch s[j] {
-		case '&', '?', '#', ',', ';', ' ', '\t':
+		case '&', '?', '#', ',', ';', ' ', '\t', '\r', '\n':
 			return j
 		}
 	}
