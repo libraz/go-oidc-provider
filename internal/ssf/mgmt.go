@@ -664,19 +664,8 @@ func (h *Handlers) checkImmutable(s *store.SSFStream, obj mgmtObject) error {
 	if ok && iss != h.issuer {
 		return mgmtBadRequest("iss cannot be changed")
 	}
-	if raw, ok := obj["aud"]; ok {
-		var one string
-		var many []string
-		switch {
-		case json.Unmarshal(raw, &one) == nil:
-			many = []string{one}
-		case json.Unmarshal(raw, &many) == nil:
-		default:
-			return mgmtBadRequest("aud must be a string or an array of strings")
-		}
-		if len(many) != 1 || many[0] != s.ClientID {
-			return mgmtBadRequest("aud cannot be changed")
-		}
+	if err := checkAudience(obj, s.ClientID); err != nil {
+		return err
 	}
 	delivered, sent, err := mgmtStrings(obj, "events_delivered")
 	if err != nil {
@@ -691,6 +680,27 @@ func (h *Handlers) checkImmutable(s *store.SSFStream, obj mgmtObject) error {
 	}
 	if sent && !mgmtSameSet(supported, SupportedEvents()) {
 		return mgmtBadRequest("events_supported cannot be set by the receiver")
+	}
+	return nil
+}
+
+// checkAudience refuses an "aud" member that names anything but clientID.
+func checkAudience(obj mgmtObject, clientID string) error {
+	raw, ok := obj["aud"]
+	if !ok {
+		return nil
+	}
+	var one string
+	var many []string
+	switch {
+	case json.Unmarshal(raw, &one) == nil:
+		many = []string{one}
+	case json.Unmarshal(raw, &many) == nil:
+	default:
+		return mgmtBadRequest("aud must be a string or an array of strings")
+	}
+	if len(many) != 1 || many[0] != clientID {
+		return mgmtBadRequest("aud cannot be changed")
 	}
 	return nil
 }

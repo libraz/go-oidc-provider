@@ -19,38 +19,39 @@ func TestHandler_AuthnFailureAudited(t *testing.T) {
 	t.Parallel()
 
 	const publicID = "client-gm-public"
-	f := newFixture(t, func(d *grantmgmtendpoint.Deps) {
-		d.QueryEnabled, d.RevokeEnabled = true, true
-		d.AllowedClientAuthMethods = []clientauth.Method{clientauth.MethodSecretBasic, clientauth.MethodNone}
-	})
-	if err := f.store.RegisterClient(context.Background(), &store.Client{
-		ID: publicID, PublicClient: true, TokenEndpointAuthMethod: "none",
-	}); err != nil {
-		t.Fatalf("RegisterClient: %v", err)
-	}
-	f.seedGrant(t, "grant-audited")
-
 	cases := []struct {
-		name, method, url, clientID string
-		basic                       bool
+		name, method, query, clientID string
+		basic                         bool
 	}{
-		{"query with a wrong secret", http.MethodGet, f.endpoint + "/grant-audited", f.client.ID, true},
-		{"revoke with a wrong secret", http.MethodDelete, f.endpoint + "/grant-audited", f.client.ID, true},
-		{"query by a public client", http.MethodGet, f.endpoint + "/grant-audited?client_id=" + publicID, publicID, false},
+		{"query with a wrong secret", http.MethodGet, "", "", true},
+		{"revoke with a wrong secret", http.MethodDelete, "", "", true},
+		{"query by a public client", http.MethodGet, "?client_id=" + publicID, publicID, false},
 	}
-	//nolint:paralleltest // Each case reads the events the previous one left behind.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f.audit.mu.Lock()
-			f.audit.events = nil
-			f.audit.mu.Unlock()
+			t.Parallel()
 
-			req, err := http.NewRequestWithContext(context.Background(), tc.method, tc.url, http.NoBody)
+			f := newFixture(t, func(d *grantmgmtendpoint.Deps) {
+				d.QueryEnabled, d.RevokeEnabled = true, true
+				d.AllowedClientAuthMethods = []clientauth.Method{clientauth.MethodSecretBasic, clientauth.MethodNone}
+			})
+			if err := f.store.RegisterClient(context.Background(), &store.Client{
+				ID: publicID, PublicClient: true, TokenEndpointAuthMethod: "none",
+			}); err != nil {
+				t.Fatalf("RegisterClient: %v", err)
+			}
+			f.seedGrant(t, "grant-audited")
+			clientID := tc.clientID
+			if clientID == "" {
+				clientID = f.client.ID
+			}
+
+			req, err := http.NewRequestWithContext(context.Background(), tc.method, f.endpoint+"/grant-audited"+tc.query, http.NoBody)
 			if err != nil {
 				t.Fatalf("NewRequest: %v", err)
 			}
 			if tc.basic {
-				req.SetBasicAuth(tc.clientID, "wrong")
+				req.SetBasicAuth(clientID, "wrong")
 			}
 			resp, err := f.server.Client().Do(req)
 			if err != nil {
@@ -67,9 +68,9 @@ func TestHandler_AuthnFailureAudited(t *testing.T) {
 				t.Fatalf("got %d audit events, want 1: %+v", len(f.audit.events), f.audit.events)
 			}
 			ev := f.audit.events[0]
-			if ev.Name != endpointsupport.EventClientAuthnFailure || ev.ClientID != tc.clientID {
+			if ev.Name != endpointsupport.EventClientAuthnFailure || ev.ClientID != clientID {
 				t.Errorf("event=%q client=%q, want %q for %q",
-					ev.Name, ev.ClientID, endpointsupport.EventClientAuthnFailure, tc.clientID)
+					ev.Name, ev.ClientID, endpointsupport.EventClientAuthnFailure, clientID)
 			}
 			if got := ev.Extras["reason"]; got != "invalid_client_credentials" {
 				t.Errorf("reason=%v, want invalid_client_credentials", got)

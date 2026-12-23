@@ -40,7 +40,7 @@ func TestMetadataPath_ServesTheResourcePath(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://op.example.com"+tc.request, http.NoBody))
+			mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://op.example.com"+tc.request, http.NoBody))
 			if w.Code != http.StatusNoContent {
 				t.Errorf("GET %s = %d, want the metadata handler", tc.request, w.Code)
 			}

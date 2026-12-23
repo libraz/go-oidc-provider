@@ -1,4 +1,3 @@
-//nolint:testpackage // reaches the unexported signer.
 package userinfo
 
 import (

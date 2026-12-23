@@ -1,4 +1,3 @@
-//nolint:testpackage // drives the handler with Deps built by hand.
 package registrationendpoint
 
 import (
@@ -91,7 +90,7 @@ func TestRegister_SectorFetchOverloadIsAServerError(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Acquire: %v", err)
 		}
-		defer release()
+		t.Cleanup(release)
 	}
 	st := inmem.New()
 	var events eventNames

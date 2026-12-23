@@ -1,4 +1,3 @@
-//nolint:testpackage // drives the handler with Deps built by hand.
 package registrationendpoint
 
 import (
