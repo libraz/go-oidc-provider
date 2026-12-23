@@ -97,7 +97,7 @@ func TestServerErrorEvent_Redemption(t *testing.T) {
 			)
 			form := tc.form(t, f)
 			f.faults.arm(tc.call, errors.New(storeFaultText))
-			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			f.requireAnswer(t, "/token", form, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", tc.stage, f.client.ID, false)
 		})
 	}
@@ -161,7 +161,7 @@ func TestServerErrorEvent_ExtensionGrants(t *testing.T) {
 			if want == "" {
 				want = `{"error":"server_error"}`
 			}
-			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, want)
+			f.requireAnswer(t, "/token", form, http.StatusInternalServerError, want)
 			requireServerErrorEvent(t, f.events, "token", tc.stage, f.client.ID, tc.retryable)
 			requireOwnEvent(t, f.events, audit.CustomGrantFailed, tc.reason)
 		})
@@ -205,7 +205,7 @@ func TestServerErrorEvent_StoreDeadline(t *testing.T) {
 			f := newServerErrorFixture(t)
 			form := f.codeForm(f.codeFlow(t, "openid"))
 			f.faults.arm("user.find", tc.err)
-			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			f.requireAnswer(t, "/token", form, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", "user_lookup", f.client.ID, false)
 		})
 	}

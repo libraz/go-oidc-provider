@@ -467,6 +467,14 @@ func (f *serverErrorFixture) post(t *testing.T, path string, form url.Values, he
 	return resp
 }
 
+// requireAnswer posts form to path and compares the whole answer.
+func (f *serverErrorFixture) requireAnswer(t *testing.T, path string, form url.Values, wantStatus int, wantBody string) {
+	t.Helper()
+	resp := f.post(t, path, form, nil)
+	defer resp.Body.Close()
+	requireWire(t, resp, wantStatus, wantBody)
+}
+
 // requireWire compares the whole answer; the audit event must not change it.
 func requireWire(t *testing.T, resp *http.Response, wantStatus int, wantBody string) {
 	t.Helper()
@@ -585,9 +593,7 @@ func TestServerErrorEvent_InitiationEndpoints(t *testing.T) {
 
 			f := newServerErrorFixture(t, tc.opts...)
 			f.faults.arm(tc.call, errors.New(storeFaultText))
-			resp := f.post(t, tc.path, tc.form, nil)
-			defer resp.Body.Close()
-			requireWire(t, resp, http.StatusInternalServerError, tc.body)
+			f.requireAnswer(t, tc.path, tc.form, http.StatusInternalServerError, tc.body)
 			requireServerErrorEvent(t, f.events, tc.endpoint, tc.stage, f.client.ID, true)
 		})
 	}
@@ -656,7 +662,7 @@ func TestServerErrorEvent_ClientAuthentication(t *testing.T) {
 			)
 			f.faults.arm("client.get", errors.New(storeFaultText))
 			form := url.Values{"grant_type": {"client_credentials"}, "token": {"any"}}
-			requireWire(t, f.post(t, tc.path, form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			f.requireAnswer(t, tc.path, form, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, tc.endpoint, "client_authentication", "", true)
 			if tc.own != "" {
 				requireOwnEvent(t, f.events, tc.own, "")
@@ -769,7 +775,7 @@ func TestServerErrorEvent_TokenEndpoint(t *testing.T) {
 				cause = tc.err
 			}
 			f.faults.arm(tc.call, cause)
-			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			f.requireAnswer(t, "/token", form, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", tc.stage, f.client.ID, tc.retryable)
 
 			f.faults.arm("", nil)
@@ -791,7 +797,7 @@ func TestServerErrorEvent_TokenEndpointSigner(t *testing.T) {
 	f := newServerErrorFixture(t, op.WithKeyset(op.Keyset{{KeyID: "external", Signer: signer}}))
 	form := f.codeForm(f.codeFlow(t, "openid"))
 	signer.deny(errors.New(storeFaultText))
-	requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+	f.requireAnswer(t, "/token", form, http.StatusInternalServerError, `{"error":"server_error"}`)
 	requireServerErrorEvent(t, f.events, "token", "access_token_issue", f.client.ID, false)
 }
 
@@ -824,7 +830,9 @@ func TestServerErrorEvent_BearerAndLogoutEndpoints(t *testing.T) {
 		f := newServerErrorFixture(t)
 		bearer := "Bearer " + accessToken(t, f)
 		f.faults.arm("user.find", errors.New(storeFaultText))
-		requireWire(t, f.get(t, "/userinfo", bearer), http.StatusInternalServerError, plain)
+		resp := f.get(t, "/userinfo", bearer)
+		defer resp.Body.Close()
+		requireWire(t, resp, http.StatusInternalServerError, plain)
 		requireServerErrorEvent(t, f.events, "userinfo", "user_lookup", f.client.ID, true)
 	})
 
@@ -837,6 +845,7 @@ func TestServerErrorEvent_BearerAndLogoutEndpoints(t *testing.T) {
 		token := accessToken(t, f)
 		signer.deny(errors.New(storeFaultText))
 		resp := f.post(t, "/introspect", url.Values{"token": {token}}, http.Header{"Accept": {jintJWTAccept}})
+		defer resp.Body.Close()
 		requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
 		requireServerErrorEvent(t, f.events, "introspection", "response_sign", f.client.ID, true)
 	})
@@ -850,7 +859,9 @@ func TestServerErrorEvent_BearerAndLogoutEndpoints(t *testing.T) {
 		f.faults.arm("grant.find", errors.New(storeFaultText))
 		req := &http.Request{Header: http.Header{}}
 		req.SetBasicAuth(f.client.ID, serverErrorSecret)
-		requireWire(t, f.get(t, "/grant_management/some-grant", req.Header.Get("Authorization")),
+		resp := f.get(t, "/grant_management/some-grant", req.Header.Get("Authorization"))
+		defer resp.Body.Close()
+		requireWire(t, resp,
 			http.StatusInternalServerError, `{"error":"server_error","error_description":"could not resolve grant"}`)
 		requireServerErrorEvent(t, f.events, "grant_management", "grant_lookup", f.client.ID, true)
 	})
