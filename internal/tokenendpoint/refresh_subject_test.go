@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,5 +205,60 @@ func TestRefreshSubject_GraceRetryIsHeldToIt(t *testing.T) {
 	c.moveTo(t, "https://rp.example.com/cb")
 	if _, again := c.refresh(t, next); again == "" {
 		t.Error("the successor no longer refreshes: the refusal retired the chain")
+	}
+}
+
+// laggingRefreshStore answers its first Find with a miss, as a read replica
+// that has not received the record yet does.
+type laggingRefreshStore struct {
+	store.RefreshTokenStore
+	caughtUp *atomic.Bool
+}
+
+func (s laggingRefreshStore) Find(ctx context.Context, id string) (*store.RefreshToken, error) {
+	if !s.caughtUp.Swap(true) {
+		return nil, store.ErrNotFound
+	}
+	return s.RefreshTokenStore.Find(ctx, id)
+}
+
+// TestRefreshSubject_HoldsWhenThePreflightMissesTheRecord refuses a first use
+// that only Consume finds. With transactions the refusal rolls the Consume
+// back; without them the token is spent, as for every check made after it.
+func TestRefreshSubject_HoldsWhenThePreflightMissesTheRecord(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		transactional bool
+	}{
+		{name: "with transactions", transactional: true},
+		{name: "without transactions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newScopeClaimsHarness(t, nil, true)
+			saveScopeClaimsGrant(t, h, []string{"openid"})
+			if err := h.store.RefreshTokens().Save(context.Background(), &store.RefreshToken{
+				ID: "rt-lag", ClientID: scopeClaimsClientID, Subject: scopeClaimsSubject, GrantID: "grant-sc",
+				Scope: []string{"openid"}, ExpiresAt: h.clock.now.Add(time.Hour), CreatedAt: h.clock.now,
+				IssuedSubject: "sub-before-the-change", AuthorizationRecorded: true,
+			}); err != nil {
+				t.Fatalf("RefreshTokens.Save: %v", err)
+			}
+			h.deps.SubjectProjector = perClientSubject
+			h.deps.RefreshTokens = laggingRefreshStore{RefreshTokenStore: h.store.RefreshTokens(), caughtUp: &atomic.Bool{}}
+			if tc.transactional {
+				h.deps.Transactions = h.store
+			}
+
+			rec := h.post(t, refreshForm("rt-lag", ""))
+			if body := decodeRecorderJSON(t, rec); rec.Code != http.StatusBadRequest || body["error"] != "invalid_grant" {
+				t.Fatalf("refresh: %d %v, want 400 invalid_grant", rec.Code, body)
+			}
+			if spent := storedRefresh(t, h.store, "rt-lag").ConsumedAt != nil; spent == tc.transactional {
+				t.Errorf("spent = %t, want %t", spent, !tc.transactional)
+			}
+		})
 	}
 }

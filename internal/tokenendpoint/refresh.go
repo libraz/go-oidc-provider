@@ -207,12 +207,13 @@ func completeRefreshToken(
 	if !ok {
 		return rollback
 	}
-	// The preflight checked a first use; a grace retry's record bypassed it.
-	if exchanged.InGrace && !requireIssuedSubject(ctx, w, deps, client, &store.RefreshToken{
+	// The preflight misses a grace retry's record, and one its read lagged on.
+	if !requireIssuedSubject(ctx, w, deps, client, &store.RefreshToken{
 		Subject: exchanged.Subject, SubjectPublic: exchanged.SubjectPublic,
 		IssuedSubject: exchanged.IssuedSubject, GrantID: exchanged.GrantID,
 	}) {
-		return rollback
+		// Nothing issues, so a transactional Consume is undone.
+		return true
 	}
 	issueRefreshResponse(ctx, w, deps, client, exchanged, user, binding, authorizationDetails, transactional, rotation)
 	return false
