@@ -53,15 +53,9 @@ const (
 	ttlBucketOffline = "offline"
 )
 
-// Default token TTLs. These match the existing internal grant defaults
-// and are duplicated here so a caller that constructs [Deps] without
-// filling the TTL fields gets a sensible response shape without having
-// to import the grant packages. The refresh-token default is sourced
-// from [timex.RefreshTokenTTLDefault] so the value tracks the canonical
-// constant.
-const (
-	defaultIDTokenTTL = 10 * time.Minute
-)
+// defaultIDTokenTTL is the lifetime of every issued id_token. The OP
+// exposes no option to change it.
+const defaultIDTokenTTL = 10 * time.Minute
 
 // The wire grant_type values the built-in handlers implement. They are
 // named constants because three separate gates key on them — dispatch,
@@ -215,10 +209,6 @@ type Deps struct {
 	// AccessTokenTTL is the lifetime of issued access tokens. Zero or
 	// negative falls back to [timex.AccessTokenTTLDefault].
 	AccessTokenTTL time.Duration
-
-	// IDTokenTTL is the lifetime of issued id_tokens. Zero or negative
-	// falls back to [defaultIDTokenTTL].
-	IDTokenTTL time.Duration
 
 	// RefreshTokenTTL is the lifetime of issued refresh tokens. Zero or
 	// negative falls back to [timex.RefreshTokenTTLDefault].
@@ -619,9 +609,6 @@ func resolveDeps(d Deps) Deps {
 	if d.AccessTokenTTL <= 0 {
 		d.AccessTokenTTL = timex.AccessTokenTTLDefault
 	}
-	if d.IDTokenTTL <= 0 {
-		d.IDTokenTTL = defaultIDTokenTTL
-	}
 	if d.RefreshTokenTTL <= 0 {
 		d.RefreshTokenTTL = timex.RefreshTokenTTLDefault
 	}
@@ -645,7 +632,7 @@ func (d *Deps) idTokenClaims(subject, clientID string, now time.Time) tokens.IDT
 		Subject:   subject,
 		Audience:  []string{clientID},
 		IssuedAt:  now.Unix(),
-		ExpiresAt: tokens.ExpiresIn(now, d.IDTokenTTL),
+		ExpiresAt: tokens.ExpiresIn(now, defaultIDTokenTTL),
 	}
 }
 
