@@ -59,29 +59,29 @@ func validateKeyset(ks Keyset, alg SigningAlgorithm) error {
 	seen := make(map[string]struct{}, len(ks))
 	for i, k := range ks {
 		if k.KeyID == "" {
-			return newConfigurationError("keyset entry "+strconv.Itoa(i)+" is missing KeyID", nil)
+			return newConfigurationError("WithKeyset: keyset entry "+strconv.Itoa(i)+" is missing KeyID", nil)
 		}
 		if _, dup := seen[k.KeyID]; dup {
-			return newConfigurationError("duplicate KeyID "+k.KeyID, nil)
+			return newConfigurationError("WithKeyset: duplicate KeyID "+k.KeyID, nil)
 		}
 		seen[k.KeyID] = struct{}{}
 		if nilcheck.IsNil(k.Signer) {
-			return newConfigurationError("keyset entry "+k.KeyID+" has nil Signer", nil)
+			return newConfigurationError("WithKeyset: keyset entry "+k.KeyID+" has nil Signer", nil)
 		}
 		shape, keyAlg := signingKeyShape(k.Signer.Public())
 		switch {
 		case i == 0 && keyAlg != alg:
-			return newConfigurationError("keyset entry "+k.KeyID+" is "+shape+"; the OP signs with "+string(alg)+
+			return newConfigurationError("WithKeyset: keyset entry "+k.KeyID+" is "+shape+"; the OP signs with "+string(alg)+
 				", which requires "+signingKeyRequirement(alg)+" for the active key"+rs256Hint(keyAlg), nil)
 		case keyAlg == "":
-			return newConfigurationError("keyset entry "+k.KeyID+" is "+shape+
+			return newConfigurationError("WithKeyset: keyset entry "+k.KeyID+" is "+shape+
 				"; only ECDSA P-256 and RSA of 2048 bits or more are accepted", nil)
 		case keyAlg != alg && k.NotAfter.IsZero():
-			return newConfigurationError("keyset entry "+k.KeyID+" is "+shape+" but the OP signs with "+string(alg)+
+			return newConfigurationError("WithKeyset: keyset entry "+k.KeyID+" is "+shape+" but the OP signs with "+string(alg)+
 				"; a key of the other type must set NotAfter", nil)
 		}
 		if _, err := jose.PinSigner(k.Signer); err != nil {
-			return newConfigurationError("keyset entry "+k.KeyID+" presents an invalid public key", err)
+			return newConfigurationError("WithKeyset: keyset entry "+k.KeyID+" presents an invalid public key", err)
 		}
 	}
 	return nil
@@ -158,7 +158,7 @@ func validateActiveSigningKeyLive(ks Keyset, now time.Time) error {
 	if active.NotAfter.IsZero() || now.Before(active.NotAfter) {
 		return nil
 	}
-	return newConfigurationError("active keyset entry "+active.KeyID+
+	return newConfigurationError("WithKeyset: active keyset entry "+active.KeyID+
 		" has already reached its NotAfter deadline, so every token it signs "+
 		"would fail the OP's own verification; promote a live key to the first slot", nil)
 }
@@ -170,7 +170,7 @@ func validateActiveSigningKeyLive(ks Keyset, now time.Time) error {
 // it is not asked to.
 func validateActiveSigningKeySigns(ks Keyset, alg SigningAlgorithm) error {
 	if err := jose.ProveSigner(ks[0].Signer, jose.Algorithm(alg)); err != nil {
-		return newConfigurationError("active keyset entry "+ks[0].KeyID+" cannot sign with "+string(alg), err)
+		return newConfigurationError("WithKeyset: active keyset entry "+ks[0].KeyID+" cannot sign with "+string(alg), err)
 	}
 	return nil
 }

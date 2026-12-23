@@ -491,8 +491,8 @@ func TestNew_RejectsMissingSessionStore(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected configuration error for missing SessionStore")
 	}
-	if !strings.Contains(err.Error(), "SessionStore") {
-		t.Errorf("err = %v, want it to mention SessionStore", err)
+	if !strings.Contains(err.Error(), "Store.Sessions()") {
+		t.Errorf("err = %v, want it to mention Store.Sessions()", err)
 	}
 	if !op.IsServerError(err) {
 		t.Errorf("missing SessionStore must surface as server configuration error: %v", err)
@@ -523,7 +523,7 @@ func TestNew_RejectsMissingRequestTimeSubstores(t *testing.T) {
 		store store.Store
 		want  string
 	}{
-		{"consumed-jtis", noJTIsStore{}, "ConsumedJTIStore"},
+		{"consumed-jtis", noJTIsStore{}, "Store.ConsumedJTIs()"},
 		{"users", stubStore{}, "WithUserStore"},
 	} {
 		err := build(tc.store)

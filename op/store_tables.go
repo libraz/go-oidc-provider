@@ -8,10 +8,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// storeTableRow declares one substore the provider touches: the label its
-// schema failure is reported under, how to reach it, and the configuration
-// under which a mounted endpoint reads or writes it. A nil when means every
-// configuration.
+// storeTableRow declares one substore the provider touches: the name of
+// its accessor, which its startup errors are reported under, how to reach it,
+// and the configuration under which a mounted endpoint reads or writes it. A
+// nil when means every configuration.
 type storeTableRow struct {
 	label string
 	store func(store.Store) any

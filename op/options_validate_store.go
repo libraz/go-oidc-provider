@@ -9,21 +9,41 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// storeCapabilityReasons names the accessor and the cause reported when a
-// [storeTableManifest] substore the configuration needs is nil. DeviceCodes
-// and CIBARequests are absent: their grant validators report the gap first.
+// storeNeed is why a configuration needs a [storeTableManifest] substore to
+// be present. A nil when means whenever the manifest row itself applies.
+type storeNeed struct {
+	when    func(*config) bool
+	because string
+}
+
+// storeCapabilityReasons holds, by manifest label, the needs reported when
+// the store returns nil for that substore. DeviceCodes and CIBARequests are
+// absent: their grant validators report the gap first.
 //
 //nolint:gochecknoglobals // lookup table; declared once and read-only.
-var storeCapabilityReasons = map[string]struct{ desc, because string }{
-	"Clients": {"ClientStore", "every client lookup at the authorize / token endpoints requires it"},
-	"ConsumedJTIs": {
-		"ConsumedJTIStore",
-		"every client-authenticating endpoint's private_key_jwt verifier, and the JAR and DPoP replay gates, consume it",
+var storeCapabilityReasons = map[string][]storeNeed{
+	"Clients": {{because: "every client lookup at the authorize / token endpoints requires it"}},
+	"ConsumedJTIs": {{
+		because: "every client-authenticating endpoint's private_key_jwt verifier, and the JAR and DPoP replay gates, consume it",
+	}},
+	"AuthorizationCodes": {{because: "grant.AuthorizationCode is enabled"}},
+	"RefreshTokens": {{
+		when:    func(c *config) bool { return c.grantEnabled(grant.RefreshToken) },
+		because: "grant.RefreshToken is enabled",
+	}},
+	"Grants": {
+		{
+			when:    func(c *config) bool { return needsGrantStore(c.grants) },
+			because: "an interactive grant that issues consent records is enabled",
+		},
+		{
+			when:    func(c *config) bool { return c.grantManagementEnabled && !needsGrantStore(c.grants) },
+			because: "WithGrantManagement serves the grants it holds",
+		},
 	},
-	"AuthorizationCodes": {"AuthorizationCodeStore", "grant.AuthorizationCode is enabled"},
-	"Sessions":           {"SessionStore", "a grant that mounts the browser authorize endpoint is enabled"},
-	"Interactions":       {"InteractionStore", "a grant that mounts the browser authorize endpoint is enabled"},
-	"PushedAuthRequests": {"PushedAuthRequestStore", "feature.PAR is enabled"},
+	"Sessions":           {{because: "a grant that mounts the browser authorize endpoint is enabled"}},
+	"Interactions":       {{because: "a grant that mounts the browser authorize endpoint is enabled"}},
+	"PushedAuthRequests": {{because: "feature.PAR is enabled"}},
 }
 
 // validateStoreCapabilities enforces fail-fast detection of substores
@@ -66,46 +86,13 @@ func (c *config) validateStoreCapabilities() error {
 func (c *config) nilSubstoreErrors() []error {
 	var errs []error
 	for _, row := range storeTableManifest {
-		reason, ok := storeCapabilityReasons[row.label]
-		if !ok || (row.when != nil && !row.when(c)) {
+		if (row.when != nil && !row.when(c)) || !nilcheck.IsNil(row.store(c.store)) {
 			continue
 		}
-		if nilcheck.IsNil(row.store(c.store)) {
-			errs = append(errs, newConfigurationError("Store."+reason.desc+"() returned nil but "+
-				reason.because, nil))
-		}
-	}
-	for _, check := range []struct {
-		need    bool
-		got     any
-		desc    string
-		because string
-	}{
-		{
-			need:    c.grantEnabled(grant.RefreshToken),
-			got:     c.substores().RefreshTokens(),
-			desc:    "RefreshTokenStore",
-			because: "grant.RefreshToken is enabled",
-		},
-		{
-			need:    needsGrantStore(c.grants),
-			got:     c.substores().Grants(),
-			desc:    "GrantStore",
-			because: "an interactive grant that issues consent records is enabled",
-		},
-		{
-			need:    c.grantManagementEnabled && !needsGrantStore(c.grants),
-			got:     c.substores().Grants(),
-			desc:    "GrantStore",
-			because: "WithGrantManagement serves the grants it holds",
-		},
-	} {
-		if !check.need {
-			continue
-		}
-		if nilcheck.IsNil(check.got) {
-			errs = append(errs, newConfigurationError("Store."+check.desc+"() returned nil but "+
-				check.because, nil))
+		for _, need := range storeCapabilityReasons[row.label] {
+			if need.when == nil || need.when(c) {
+				errs = append(errs, newConfigurationError("Store."+row.label+"() returned nil but "+need.because, nil))
+			}
 		}
 	}
 	if grantsResolveEndUser(c.grants) && nilcheck.IsNil(c.effectiveUserStore()) {

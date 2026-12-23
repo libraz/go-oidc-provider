@@ -45,7 +45,7 @@ func TestValidateStoreCapabilities_ReportsEveryMissingSubstore(t *testing.T) {
 	if err == nil {
 		t.Fatal("validateStoreCapabilities: want error, got nil")
 	}
-	for _, want := range []string{"Store.ClientStore() returned nil", "Store.ConsumedJTIStore() returned nil"} {
+	for _, want := range []string{"Store.Clients() returned nil", "Store.ConsumedJTIs() returned nil"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not name %q; got:\n%v", want, err)
 		}

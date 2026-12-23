@@ -77,7 +77,7 @@ func TestNew_RefusesConfigurationThatCannotWork(t *testing.T) {
 					op.WithGrantManagement(op.GrantManagement{Actions: []op.GrantManagementAction{op.GrantActionQuery}}),
 				}
 			},
-			want: []string{"GrantStore", "WithGrantManagement"},
+			want: []string{"Store.Grants()", "WithGrantManagement"},
 		},
 		{
 			name: "protected resource path with an empty segment",

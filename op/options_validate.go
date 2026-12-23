@@ -97,7 +97,7 @@ func isLocalhostHTTPIssuer(issuer string) bool {
 // [ErrIssuerInvalid] reachable through errors.Is.
 func issuerInvalid(raw string, err error) error {
 	reason := strings.TrimPrefix(err.Error(), discovery.ErrIssuerInvalid.Error()+": ")
-	return newConfigurationError("issuer "+strconv.Quote(raw)+": "+reason, ErrIssuerInvalid)
+	return newConfigurationError("WithIssuer: issuer "+strconv.Quote(raw)+": "+reason, ErrIssuerInvalid)
 }
 
 // validateRequired enforces the boot contract (Issuer + Store + Keyset +

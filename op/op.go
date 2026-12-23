@@ -205,7 +205,7 @@ func New(opts ...Option) (*Provider, error) {
 		keys.WithSigningAlg(jose.Algorithm(cfg.issuingAlg())),
 	)
 	if err != nil {
-		return nil, newConfigurationError("keyset rejected by internal validator", err)
+		return nil, newConfigurationError("WithKeyset rejected by internal validator", err)
 	}
 	encSet, err := buildEncryptionSet(cfg)
 	if err != nil {
