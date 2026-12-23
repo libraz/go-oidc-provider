@@ -176,7 +176,7 @@ type Client struct {
 	// non-empty hash with a zero PreviousSecretExpiresAt is never accepted.
 	PreviousSecretHash string
 
-	// PreviousSecretExpiresAt is the instant after which PreviousSecretHash
+	// PreviousSecretExpiresAt is the instant at which PreviousSecretHash
 	// stops authenticating. It is compared at second precision.
 	PreviousSecretExpiresAt time.Time
 
@@ -313,7 +313,9 @@ type Client struct {
 	// Dynamic Client Registration 1.0 §2). The value is the JWE `alg`
 	// the client uses; the OP advertises the field in DCR responses
 	// and discovery's request_object_encryption_alg_values_supported
-	// so RPs can detect which algorithms are honoured.
+	// so RPs can detect which algorithms are honoured. Registration,
+	// client ID metadata documents and static-client validation refuse
+	// an algorithm the OP holds no decryption key for.
 	//
 	// The library does not enforce a per-client pin: the JAR verifier
 	// accepts any JWE whose protected header carries an `alg` from
