@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 )
 
 // The narrowest limit among the shipped store adapters. A longer value would
@@ -58,7 +60,7 @@ func (m *ClientMetadata) listMembers() []listMember {
 		{"request_uris", m.RequestURIs},
 		{"contacts", m.Contacts},
 		{"default_acr_values", m.DefaultACRValues},
-		{"scope", strings.Fields(m.Scope)},
+		{"scope", oidcscope.Parse(m.Scope)},
 	}
 }
 

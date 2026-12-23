@@ -16,6 +16,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -678,7 +679,7 @@ func validateRequestedScopes(scope string, iatAllowed []string, scopes *scopereg
 	if scope == "" {
 		return nil
 	}
-	for _, s := range strings.Fields(scope) {
+	for _, s := range oidcscope.Parse(scope) {
 		if len(iatAllowed) > 0 && !slices.Contains(iatAllowed, s) {
 			return errInvalidClientMetadata("scope outside IAT allowlist")
 		}

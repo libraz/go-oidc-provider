@@ -570,6 +570,14 @@ rows:
       stored and absent from the response.
     status: active
 
+  - id: DCR-VAL-19
+    severity: P1
+    spec: RFC 7591 §2 / RFC 6749 §3.3
+    behaviour: |
+      Only the space separates the values of scope. A tab or a line break
+      in it is refused with 400 invalid_client_metadata and never stored.
+    status: active
+
   - id: DCR-ERR-01
     severity: P0
     spec: RFC 7591 §3.2.2
