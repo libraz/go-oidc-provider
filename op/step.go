@@ -329,8 +329,8 @@ type PrimaryPasskey struct {
 type PasskeyCloneDetectionHandler interface {
 	// HandleCloneDetected is invoked once per clone-warning. The
 	// credentialID is the WebAuthn credential identifier that
-	// triggered the warning; signCount is the counter the
-	// authenticator reported (which did not strictly increase); the
+	// triggered the warning; signCount is the stored counter, which the
+	// value the authenticator reported did not exceed; the
 	// returned error is dropped — the wire response stays a chain-
 	// fatal failure regardless of whether the embedder's disable hook
 	// succeeds. Embedders that want to observe failures SHOULD log
