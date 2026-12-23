@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // FAPITLSConfig returns the [*tls.Config] FAPI 2.0 §6.1.2 mandates
@@ -49,10 +50,12 @@ func FAPITLSConfig() *tls.Config {
 //
 // The standard public metadata members "kty", "use", "key_ops",
 // "alg", "kid", "x5u", "x5c", "x5t", and "x5t#S256" are also
-// retained. All other members are discarded rather than relying on
-// a private-parameter denylist. Symmetric "oct" keys and unsupported
-// or missing key types are rejected because they cannot have a
-// public half.
+// retained, except that "key_ops" of a private key is rewritten to the
+// public counterparts: "sign" to "verify", "decrypt" to "encrypt" and
+// "unwrapKey" to "wrapKey". All other members are discarded rather than
+// relying on a private-parameter denylist. Symmetric "oct" keys and
+// unsupported or missing key types are rejected because they cannot have
+// a public half.
 //
 // The error path is intentionally narrow: failures identify the file
 // by its base name (via [filepath.Base]) so the operator can locate
@@ -146,5 +149,40 @@ func normalizePublicJWK(key map[string]json.RawMessage) (map[string]json.RawMess
 			publicKey[member] = value
 		}
 	}
+	if _, private := key["d"]; private {
+		if keyOps, ok := key["key_ops"]; ok {
+			publicKey["key_ops"] = publicKeyOps(keyOps)
+		}
+	}
 	return publicKey, ""
+}
+
+// publicKeyOps maps the operations a private key declares to those of its
+// public half (RFC 7517 §4.3). deriveKey, deriveBits and unregistered values
+// name no private half and stay. A value that is not an array of strings is
+// returned as it is, for the client's key check to refuse.
+func publicKeyOps(raw json.RawMessage) json.RawMessage {
+	var ops []string
+	if err := json.Unmarshal(raw, &ops); err != nil || ops == nil {
+		return raw
+	}
+	public := make([]string, 0, len(ops))
+	for _, operation := range ops {
+		switch operation {
+		case "sign":
+			operation = "verify"
+		case "decrypt":
+			operation = "encrypt"
+		case "unwrapKey":
+			operation = "wrapKey"
+		}
+		if !slices.Contains(public, operation) {
+			public = append(public, operation)
+		}
+	}
+	out, err := json.Marshal(public)
+	if err != nil {
+		return raw
+	}
+	return out
 }
