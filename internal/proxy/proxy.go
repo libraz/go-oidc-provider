@@ -64,6 +64,10 @@ func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
 			if err != nil {
 				return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
 			}
+			p, err = UnmapPrefix(p)
+			if err != nil {
+				return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
+			}
 			parsed = append(parsed, p.Masked())
 		}
 		t.cidrs = parsed
@@ -81,16 +85,31 @@ func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
 	return t, nil
 }
 
+// UnmapPrefix rewrites an IPv4-mapped IPv6 prefix ("::ffff:10.0.0.0/104") to
+// the IPv4 range it names, because peers are compared in unmapped form. A
+// mapped prefix wider than the IPv4 space names no such range and is refused.
+func UnmapPrefix(p netip.Prefix) (netip.Prefix, error) {
+	if !p.Addr().Is4In6() {
+		return p, nil
+	}
+	if p.Bits() < 96 {
+		return netip.Prefix{}, errors.New("IPv4-mapped prefix is shorter than /96")
+	}
+	return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96), nil
+}
+
 // hostAllowed reports whether the supplied X-Forwarded-Host value is in the
 // allowlist. When no allowlist is configured the function returns true so
 // the legacy behaviour (honour any XFH from a trusted proxy) is preserved.
 //
-// The comparison strips an optional port suffix (":8443") on hostnames and
-// bracketed IPv6 literals ("[::1]:443"), but a bare IPv6 literal without
-// brackets is uncommon in XFH and unsupported here — embedders that need
-// such values can register the literal verbatim in the allowlist.
+// An exact match wins, so an entry with a port or a bare IPv6 literal works
+// as registered. Otherwise the comparison strips an optional port suffix
+// (":8443") on hostnames and bracketed IPv6 literals ("[::1]:443").
 func (t *Trust) hostAllowed(xfh string) bool {
 	if t == nil || len(t.allowedHosts) == 0 {
+		return true
+	}
+	if _, ok := t.allowedHosts[strings.ToLower(xfh)]; ok {
 		return true
 	}
 	host := xfh
@@ -114,11 +133,13 @@ func (t *Trust) hostAllowed(xfh string) bool {
 func (t *Trust) IsConfigured() bool { return t != nil && len(t.cidrs) > 0 }
 
 // Contains reports whether the given remote address (as parsed by [Parse])
-// falls inside any configured CIDR.
+// falls inside any configured CIDR. The zone of a link-local peer is ignored:
+// a prefix cannot carry one, and [netip.Prefix.Contains] never matches it.
 func (t *Trust) Contains(addr netip.Addr) bool {
 	if t == nil {
 		return false
 	}
+	addr = addr.WithZone("")
 	for _, p := range t.cidrs {
 		if p.Contains(addr) {
 			return true

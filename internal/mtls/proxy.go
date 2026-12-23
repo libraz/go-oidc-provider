@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/libraz/go-oidc-provider/internal/proxy"
 )
 
 // ProxyConfig describes how the OP locates the client certificate on an
@@ -93,12 +95,17 @@ func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 // "/32" or "/128" only adds friction without changing the semantics.
 func parsePrefixOrAddr(raw string) (netip.Prefix, error) {
 	if p, err := netip.ParsePrefix(raw); err == nil {
+		p, err = proxy.UnmapPrefix(p)
+		if err != nil {
+			return netip.Prefix{}, err
+		}
 		return p.Masked(), nil
 	}
 	addr, err := netip.ParseAddr(raw)
 	if err != nil {
 		return netip.Prefix{}, fmt.Errorf("not a CIDR or IP literal: %w", err)
 	}
+	addr = addr.Unmap()
 	bits := 32
 	if addr.Is6() {
 		bits = 128
@@ -219,6 +226,7 @@ func remoteIsTrusted(remoteAddr string, prefixes []netip.Prefix) bool {
 	if !ok {
 		return false
 	}
+	addr = addr.WithZone("")
 	for _, p := range prefixes {
 		if p.Contains(addr) {
 			return true
