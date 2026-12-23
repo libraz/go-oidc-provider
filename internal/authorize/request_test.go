@@ -751,41 +751,6 @@ func TestRequest_Validate_LoopbackRedirectWildcardRequiresNativeOrPublicClient(t
 	}
 }
 
-func TestRequest_Validate_LoopbackRedirectWildcardDoesNotCoverLocalhostOrPathVariants(t *testing.T) {
-	t.Parallel()
-
-	client := goodClient()
-	client.RedirectURIs = []string{"http://127.0.0.1/cb", "http://[::1]/cb"}
-
-	cases := []string{
-		"http://localhost:49152/cb",
-		"http://127.0.0.1:49152/cb/extra",
-		"http://127.0.0.1:49152/other",
-		"http://127.0.0.1:49152/cb?x=1",
-		"http://127.0.0.2:49152/cb",
-		"http://[::1]:49152/cb/extra",
-	}
-	for _, uri := range cases {
-		t.Run(uri, func(t *testing.T) {
-			t.Parallel()
-			values := goodValues()
-			values.Set("redirect_uri", uri)
-			req, err := authorize.ParseValues(values)
-			if err != nil {
-				t.Fatalf("ParseValues: %v", err)
-			}
-			err = req.Validate(client, nil, authorize.Policy{
-				PKCERequired:         true,
-				NonceRequired:        true,
-				StateOrNonceRequired: true,
-			})
-			if !errors.Is(err, authorize.ErrRedirectURIInvalid) {
-				t.Fatalf("Validate(%q) err=%v want ErrRedirectURIInvalid", uri, err)
-			}
-		})
-	}
-}
-
 // TestRequest_Validate_LoopbackRedirectAnyPortRelaxesThePortOnly holds the
 // match to the port for a client the rule applies to: a bare "?" or "#" is a
 // different URI, as it is for a non-loopback redirect_uri.
@@ -807,6 +772,7 @@ func TestRequest_Validate_LoopbackRedirectAnyPortRelaxesThePortOnly(t *testing.T
 		"http://127.0.0.1:49152/cb#f",
 		"http://127.0.0.1:49152/cb?x=1",
 		"http://127.0.0.1:49152/cb/extra",
+		"http://[::1]:49152/cb/extra",
 		"http://127.0.0.1:49152/other",
 		"http://localhost:49152/cb",
 		"http://127.0.0.2:49152/cb",
