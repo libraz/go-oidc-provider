@@ -77,6 +77,12 @@
 //	                                                instead of the stored-handle lookup
 //	OpaqueAccessTokenChain-  Store.OpaqueAccess-    a refresh rotation retires every
 //	Revoker                  Tokens()               opaque access token of the grant
+//	ClientRegistryCAS        the ClientRegistry     concurrent RFC 7592 updates
+//	                                                presenting one registration
+//	                                                access token all succeed and the
+//	                                                last token written is the valid one
+//	SSFStreamStoreCAS        SSFStreams()           the later of two concurrent stream
+//	                                                changes overwrites the earlier
 //	IssuanceRevocation-      Store.GrantRevo-       an access-token-only tombstone also
 //	Checker                  cations()              refuses the grant's refresh and
 //	                                                code redemptions

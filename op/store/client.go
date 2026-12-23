@@ -422,6 +422,36 @@ type ClientRegistry interface {
 	DeleteClient(ctx context.Context, id string) error
 }
 
+// ClientRegistryCAS is an optional extension of [ClientRegistry] for a
+// backend that also stores the client's [RegistrationAccessToken]. An RFC
+// 7592 update replaces the client's metadata and rotates its token, and
+// with this extension the two become one compare-and-swap on the token the
+// request authenticated with: of several concurrent updates presenting one
+// token, exactly one applies.
+//
+// The library detects support via a runtime type assertion on the
+// [ClientRegistry]. Without it the update is an unconditional
+// [ClientRegistry.UpdateClient] followed by
+// [RegistrationAccessTokenStore.Put], so concurrent updates each report
+// success and only the last token written remains valid.
+//
+// Stable since v1.6.
+type ClientRegistryCAS interface {
+	ClientRegistry
+
+	// CompareAndSwapClient replaces the stored representation of c.ID with
+	// c and the client's registration access token with next, only while
+	// the stored token still has previous's HashedValue. previous is the
+	// record [RegistrationAccessTokenStore.GetByClientID] returned;
+	// previous.ClientID, next.ClientID and c.ID MUST be equal.
+	//
+	// The comparison and both writes MUST be one atomic operation. It MUST
+	// return [ErrNotFound] when the client or its token is absent, and
+	// [ErrConflict] when the stored token is not previous. Any error
+	// leaves both records unchanged.
+	CompareAndSwapClient(ctx context.Context, c *Client, previous, next *RegistrationAccessToken) error
+}
+
 // StaticClientReconciler is the atomic write capability required by
 // op.WithStaticClients. It is separate from [ClientRegistry] because dynamic
 // registration writes one client per request, while provider construction

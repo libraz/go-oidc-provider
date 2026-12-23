@@ -222,6 +222,8 @@ var singleWinnerCases = map[methodRef]string{
 	{iface: "SSFEventStore", method: "Enqueue"}:                             "RunSSF/EnqueueRacingVerificationsKeepOne",
 	{iface: "SSFStreamStore", method: "Create"}:                             "RunSSF/StreamCreateRacingClientHasOneWinner",
 	{iface: "SSFStreamStore", method: "Update"}:                             "RunSSF/UpdateRacingNoticesKeepOne",
+	{iface: "SSFStreamStoreCAS", method: "CompareAndSwap"}:                  "RunSSF/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "ClientRegistryCAS", method: "CompareAndSwapClient"}:            "ClientRegistryCAS/ConcurrentCompareAndSwapHasOneWinner",
 	{iface: "StaticClientReconciler", method: "ReconcileStaticClients"}:     "StaticClientReconciler/ConcurrentEquivalentReconcileSucceeds",
 }
 

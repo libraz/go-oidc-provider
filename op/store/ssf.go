@@ -178,6 +178,38 @@ type SSFStreamStore interface {
 	Delete(ctx context.Context, id string) error
 }
 
+// SSFStreamStoreCAS is an optional extension of [SSFStreamStore] for
+// writers that derive the new stream from one they read. A configuration
+// change racing a status change through [SSFStreamStore.Update] writes the
+// status it read back over the new one, which can re-enable a stream its
+// receiver disabled.
+//
+// The library detects support via a runtime type assertion. Without it a
+// change is applied through [SSFStreamStore.Update] and the later of two
+// concurrent writers wins whole.
+//
+// Stable since v1.6.
+type SSFStreamStoreCAS interface {
+	SSFStreamStore
+
+	// CompareAndSwap is [SSFStreamStore.Update] of next, applied only
+	// while the stored stream still has previous's UpdatedAt. previous is
+	// the stream a read of this store returned, and previous.ID and
+	// next.ID MUST be equal.
+	//
+	// UpdatedAt is the stream's version, so every writer MUST store a
+	// value later than the one it read: when the clock has not advanced
+	// past previous.UpdatedAt, the caller stamps the next representable
+	// microsecond instead.
+	//
+	// The comparison MUST be atomic with the write and with the queue
+	// changes Update describes. It MUST return [ErrNotFound] when no
+	// stream has the ID, [ErrConflict] when the stored UpdatedAt differs,
+	// and otherwise [ErrAlreadyExists] as Update does. Any of the three
+	// leaves the stream and its queue unchanged.
+	CompareAndSwap(ctx context.Context, previous, next *SSFStream, notice *SSFEvent) error
+}
+
 // SSFEventKind separates ordinary events from the control events a
 // transmitter sends about the stream itself.
 //

@@ -39,9 +39,10 @@ type ssfRaceState struct {
 
 // allSSFCases is every case [RunSSF] runs.
 func allSSFCases() []factorCase[SSFBackend] {
-	out := make([]factorCase[SSFBackend], 0, len(ssfCases)+len(ssfRaceCases))
+	out := make([]factorCase[SSFBackend], 0, len(ssfCases)+len(ssfRaceCases)+len(ssfCASCases))
 	out = append(out, ssfCases...)
-	return append(out, ssfRaceCases...)
+	out = append(out, ssfRaceCases...)
+	return append(out, ssfCASCases...)
 }
 
 // ssfStreamCreateRace pins the one-stream-per-receiver rule under

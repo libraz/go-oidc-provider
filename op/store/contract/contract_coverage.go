@@ -49,6 +49,7 @@ var allStoreInterfaces = []reflect.Type{
 	typeOf[store.AuthorizationCodeStore](),
 	typeOf[store.CIBARequestStore](),
 	typeOf[store.ClientRegistry](),
+	typeOf[store.ClientRegistryCAS](),
 	typeOf[store.ClientStore](),
 	typeOf[store.ConsumedJTIStore](),
 	typeOf[store.DeviceCodeStore](),
@@ -79,6 +80,7 @@ var allStoreInterfaces = []reflect.Type{
 	typeOf[store.SharedSignalsStore](),
 	typeOf[store.SSFEventStore](),
 	typeOf[store.SSFStreamStore](),
+	typeOf[store.SSFStreamStoreCAS](),
 	typeOf[store.StaticClientReconciler](),
 	typeOf[store.Store](),
 	typeOf[store.TOTPStore](),
@@ -91,7 +93,7 @@ var allStoreInterfaces = []reflect.Type{
 
 // singleWinnerNames are the spellings the store package uses for a
 // write whose contract constrains what concurrent callers leave behind:
-// redemption (Consume), replacement (CompareAndSwap), conditional
+// redemption (Consume), replacement (CompareAndSwap, CompareAndSwapClient), conditional
 // removal (DeleteIfUnchanged), first-writer-wins marking (Mark), a
 // single-use success (Accept), counters that must record every
 // increment (IncrementUses, IncrementPollViolation,
@@ -115,6 +117,7 @@ var singleWinnerNames = []string{
 	"ApproveByUserCode",
 	"ClaimDue",
 	"CompareAndSwap",
+	"CompareAndSwapClient",
 	"Consume",
 	"DeleteIfUnchanged",
 	"Deny",

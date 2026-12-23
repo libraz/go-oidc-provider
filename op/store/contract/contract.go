@@ -80,6 +80,7 @@ var runGroups = []struct {
 }{
 	{"ClientStore", clientStoreCases},
 	{"ClientRegistry", clientRegistryCases},
+	{"ClientRegistryCAS", clientRegistryCASCases},
 	{"StaticClientReconciler", staticClientReconcilerCases},
 	{"AuthorizationCodeStore", authCodeCases},
 	{"RefreshTokenStore", refreshCases},
