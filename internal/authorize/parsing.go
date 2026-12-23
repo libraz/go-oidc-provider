@@ -168,6 +168,20 @@ func parseMultiValues(v url.Values) (map[string]string, error) {
 	return out, nil
 }
 
+// CheckDuplicates reports the first authorization parameter that appears
+// more than once in v. A PAR or JAR request is resolved from the raw values
+// before [ParseValues] sees them, so callers run this first (RFC 6749 §3.1).
+func CheckDuplicates(v url.Values) error {
+	if _, err := parseSingleValues(v); err != nil {
+		return err
+	}
+	if _, err := parseMultiValues(v); err != nil {
+		return err
+	}
+	_, err := singleValue(v, "max_age")
+	return err
+}
+
 // ExtractValues returns the [url.Values] the parser should consume.
 // GET requests use the decoded query string; POST requests use the parsed
 // form. A list with a malformed pair is refused on both: serving the

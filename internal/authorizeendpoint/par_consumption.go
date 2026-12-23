@@ -89,6 +89,10 @@ func resolvePARIfNeeded(
 		renderAuthorizeError(w, r, deps, errPARDisabled)
 		return nil, true
 	}
+	if queryClientID == "" {
+		renderAuthorizeError(w, r, deps, authorize.ErrClientIDRequired)
+		return nil, true
+	}
 	rec, err := requireFound(deps.PARs.Find(ctx, uri))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -104,7 +108,7 @@ func resolvePARIfNeeded(
 		renderAuthorizeError(w, r, deps, authorize.ErrInvalidRequestURI)
 		return nil, true
 	}
-	if queryClientID != "" && rec.ClientID != queryClientID {
+	if rec.ClientID != queryClientID {
 		renderAuthorizeError(w, r, deps, errPARClientMismatch)
 		return nil, true
 	}

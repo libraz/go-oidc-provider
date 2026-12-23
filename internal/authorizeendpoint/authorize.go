@@ -155,6 +155,10 @@ func resolveAuthorizeRequest(
 	deps resolved,
 	values url.Values,
 ) (*authorize.Request, bool) {
+	if err := authorize.CheckDuplicates(values); err != nil {
+		writeAuthorizeParseError(w, r, deps, err)
+		return nil, false
+	}
 	queryClientID := values.Get("client_id")
 	if parReq, handled := resolvePARIfNeeded(r.Context(), w, r, deps, queryClientID, values); handled {
 		return nil, false

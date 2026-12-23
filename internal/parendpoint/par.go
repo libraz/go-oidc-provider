@@ -38,6 +38,10 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	values := stripAuthFields(r.PostForm)
+	if err := authorize.CheckDuplicates(values); err != nil {
+		writeAuthorizeError(w, err)
+		return
+	}
 	// RFC 9126 §3 forbids "request_uri" inside a /par body — the
 	// endpoint is the *issuer* of those URIs. The check runs before
 	// JAR consumption because [jar.Merge] silently strips the form
