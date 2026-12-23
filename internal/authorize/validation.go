@@ -130,11 +130,10 @@ func (req *Request) validateRedirectTarget(client *store.Client) error {
 }
 
 // redirectURIMatches reports whether requested names a registered entry the
-// OP may redirect or post to. A target the browser would run as script never
-// matches, even when the client record lists it: an embedder's ClientStore
-// is not known to have validated its entries.
+// OP may redirect or post to. A target [SafeRedirectTarget] refuses never
+// matches, even when the client record lists it.
 func redirectURIMatches(client *store.Client, requested string) bool {
-	if !navigableRedirectTarget(requested) {
+	if !SafeRedirectTarget(requested) {
 		return false
 	}
 	for _, candidate := range client.RedirectURIs {
@@ -158,11 +157,13 @@ func LoopbackURIMatches(client *store.Client, registered, requested string) bool
 		(clientAllowsLoopbackWildcard(client) && loopbackRedirectMatchesAnyPort(registered, requested))
 }
 
-// navigableRedirectTarget reports whether raw is an absolute URI whose
-// scheme does not carry its own document or script. A value that does not
-// parse is refused too: browsers strip control characters before reading
-// the scheme, so "java\nscript:" would otherwise pass.
-func navigableRedirectTarget(raw string) bool {
+// SafeRedirectTarget reports whether raw is a URI the OP may send a browser
+// to: absolute, with a scheme that does not carry its own document or
+// script. A value that does not parse is refused too: browsers strip control
+// characters before reading the scheme, so "java\nscript:" would otherwise
+// pass. Being registered does not prove this: an embedder's ClientStore is
+// not known to have validated its entries.
+func SafeRedirectTarget(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false

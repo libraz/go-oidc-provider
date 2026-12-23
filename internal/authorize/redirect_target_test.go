@@ -53,10 +53,16 @@ func TestRequest_Validate_RefusesScriptRedirectTarget(t *testing.T) {
 		if authorize.IsRedirectSafe(err) {
 			t.Errorf("registered redirect_uri=%q: reported as redirect-safe", uri)
 		}
+		if authorize.SafeRedirectTarget(uri) {
+			t.Errorf("SafeRedirectTarget(%q) = true, want false", uri)
+		}
 	}
 	for _, uri := range []string{"https://rp.example.com/cb", "http://127.0.0.1/cb", "com.example.app:/cb"} {
 		if err := validateRedirect(t, uri, uri); err != nil {
 			t.Errorf("registered redirect_uri=%q: %v", uri, err)
+		}
+		if !authorize.SafeRedirectTarget(uri) {
+			t.Errorf("SafeRedirectTarget(%q) = false, want true", uri)
 		}
 	}
 }
