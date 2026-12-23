@@ -222,8 +222,8 @@ rows:
     spec: OP design
     behaviour: |
       A DynamicRegistration.ValidateMetadata hook that writes into the
-      metadata it is given does not affect the registration of any other
-      client.
+      metadata it is given leaves the registration of another client
+      unchanged.
     status: active
 
   - id: RP-LOG-01
