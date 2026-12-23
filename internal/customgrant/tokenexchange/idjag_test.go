@@ -609,6 +609,24 @@ func TestIDJAG_TTLCappedAtFiveMinutesNotBySubjectToken(t *testing.T) {
 	}
 }
 
+// TestIDJAG_SubSecondTTLIsPassedOnUnrounded pins that the dispatcher sees
+// the lifetime the policy stated, so its shared check can refuse it.
+func TestIDJAG_SubSecondTTLIsPassedOnUnrounded(t *testing.T) {
+	t.Parallel()
+	f := newIDJAGFixture(t, nil)
+	const stated = 500 * time.Millisecond
+	f.policy.decide = func(IDJAGRequest) (*IDJAGDecision, error) {
+		return &IDJAGDecision{ClientID: idjagRASID, TTL: stated}, nil
+	}
+	resp, err := f.h.Handle(context.Background(), f.request(t))
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if resp.AccessTokenTTL != stated {
+		t.Errorf("AccessTokenTTL = %v, want %v", resp.AccessTokenTTL, stated)
+	}
+}
+
 func TestIDJAG_CnfCarriesOneMethodFromTheBinding(t *testing.T) {
 	t.Parallel()
 	cert := fixtureLeafCert()

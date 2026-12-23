@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -84,12 +85,11 @@ var (
 	// server_error.
 	ErrEmptyBoundSubject = errors.New("custom_grant: BoundAccessToken has no subject and none can be derived from the response or request")
 
-	// ErrNegativeTTL signals the handler returned a negative
-	// AccessTokenTTL. Maps to server_error; a negative TTL would
-	// mint an already-expired token, which is almost always a bug
-	// the handler should be told about (the audit record carries
-	// the value).
-	ErrNegativeTTL = errors.New("custom_grant: handler returned negative AccessTokenTTL")
+	// ErrUnusableTTL signals the handler returned a lifetime that is
+	// negative, or positive but under the one second expires_in can
+	// carry. Maps to server_error: the client would discard the token
+	// on arrival, which is a bug of the handler.
+	ErrUnusableTTL = errors.New("custom_grant: handler returned a token lifetime below one second")
 
 	// ErrScopeNotAllowed signals the handler's response contained
 	// a scope outside the authenticated client's registered set.
@@ -392,7 +392,7 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 
 // validateResponse enforces the post-handler invariants the OP
 // guarantees regardless of handler bugs: exactly one of AccessToken /
-// BoundAccessToken is supplied, the lifetime is non-negative
+// BoundAccessToken is supplied, the lifetime is issuable
 // (truncated to the dispatcher's global cap on the way through),
 // Scope is a subset of the client's allowed set, Audience (on both
 // the response and the bound mint) is a subset of the client's
@@ -433,8 +433,8 @@ func (d *Dispatcher) validateAccessTokenShape(resp *Response) error {
 	if resp.AccessToken == "" && resp.BoundAccessToken == nil {
 		return ErrEmptyAccessToken
 	}
-	if resp.AccessTokenTTL < 0 {
-		return ErrNegativeTTL
+	if unusableTTL(resp.AccessTokenTTL) {
+		return ErrUnusableTTL
 	}
 	// The cap bounds access tokens; an issued token of another type
 	// (an ID-JAG) carries its own exp, which expires_in must match.
@@ -444,6 +444,12 @@ func (d *Dispatcher) validateAccessTokenShape(resp *Response) error {
 	return nil
 }
 
+// unusableTTL reports whether a stated lifetime cannot be issued. Zero is
+// usable: it means the handler stated none.
+func unusableTTL(ttl time.Duration) bool {
+	return ttl < 0 || timex.TruncatesToZeroSeconds(ttl)
+}
+
 // validateBoundAccessToken applies the TTL cap and audience subset
 // gate to a non-nil BoundAccessToken. Nil short-circuits to a no-op
 // so the caller can invoke it unconditionally.
@@ -451,8 +457,8 @@ func (d *Dispatcher) validateBoundAccessToken(client *store.Client, resp *Respon
 	if resp.BoundAccessToken == nil {
 		return nil
 	}
-	if resp.BoundAccessToken.TTL < 0 {
-		return ErrNegativeTTL
+	if unusableTTL(resp.BoundAccessToken.TTL) {
+		return ErrUnusableTTL
 	}
 	if d.maxAccessTTL > 0 && resp.BoundAccessToken.TTL > d.maxAccessTTL {
 		resp.BoundAccessToken.TTL = d.maxAccessTTL

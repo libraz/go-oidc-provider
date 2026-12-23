@@ -512,7 +512,7 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidTarget,
 			"response audience exceeds the client's registered resources")
 	case errors.Is(err, customgrant.ErrEmptyAccessToken),
-		errors.Is(err, customgrant.ErrNegativeTTL),
+		errors.Is(err, customgrant.ErrUnusableTTL),
 		errors.Is(err, customgrant.ErrPanic),
 		errors.Is(err, customgrant.ErrConflictingAccessTokenForms),
 		errors.Is(err, customgrant.ErrEmptyBoundSubject):

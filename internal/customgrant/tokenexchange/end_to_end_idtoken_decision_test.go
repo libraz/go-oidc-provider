@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -128,6 +129,27 @@ func TestTokenExchange_AccessTokenSubjectDefaultsToNoIDToken(t *testing.T) {
 	scope, _ := body["scope"].(string)
 	if !slicesContains(strings.Fields(scope), "openid") {
 		t.Fatalf("granted scope=%q no longer carries openid; the assertion above proves nothing", scope)
+	}
+}
+
+// TestTokenExchange_SubSecondGrantedTTLIsRefused pins that a policy's
+// lifetime reaches the shared lifetime check instead of being issued as
+// expires_in 0.
+func TestTokenExchange_SubSecondGrantedTTLIsRefused(t *testing.T) {
+	t.Parallel()
+
+	policy := fixedDecisionPolicy{decision: &op.TokenExchangeDecision{GrantedTTL: 500 * time.Millisecond}}
+	tk, rp := newExchangeProvider(t, policy)
+	accessToken := issueAccessToken(t, tk, rp)
+
+	status, body := postToken(t, tk, url.Values{
+		"grant_type":         {op.TokenExchangeGrantType},
+		"subject_token":      {accessToken},
+		"subject_token_type": {txTokenTypeAccessToken},
+		"audience":           {txResource},
+	})
+	if status != http.StatusInternalServerError || body["error"] != "server_error" {
+		t.Fatalf("status=%d body=%v, want 500 server_error", status, body)
 	}
 }
 

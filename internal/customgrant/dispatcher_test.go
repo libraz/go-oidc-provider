@@ -333,8 +333,8 @@ func TestDispatch_NegativeTTLRejected(t *testing.T) {
 		GrantType: grant,
 		Client:    newClient(grant),
 	})
-	if !errors.Is(err, ErrNegativeTTL) {
-		t.Fatalf("err = %v, want ErrNegativeTTL", err)
+	if !errors.Is(err, ErrUnusableTTL) {
+		t.Fatalf("err = %v, want ErrUnusableTTL", err)
 	}
 }
 

@@ -266,8 +266,8 @@ type BoundAccessToken struct {
 	Audience []string
 
 	// TTL is the access-token lifetime. Zero selects the global
-	// access-token TTL, a negative value is rejected with
-	// [ErrNegativeTTL], and a value above the [WithMaxAccessTTL] cap is
+	// access-token TTL, a negative or sub-second value is rejected with
+	// [ErrUnusableTTL], and a value above the [WithMaxAccessTTL] cap is
 	// truncated to it.
 	TTL time.Duration
 
