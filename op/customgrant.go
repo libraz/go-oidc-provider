@@ -303,6 +303,9 @@ type CustomGrantResponse struct {
 	// [BoundAccessToken] is set and leaves its own Subject empty, so a
 	// handler acting for a user states the subject once and both
 	// tokens carry it.
+	//
+	// A value that begins or ends with white space fails the request with
+	// server_error.
 	Subject Subject
 
 	// AuthTime is the wall-clock time the subject most recently
@@ -370,7 +373,8 @@ type BoundAccessToken struct {
 	// request carried into dispatch. With all three empty the OP
 	// returns server_error rather than sign a token missing a REQUIRED
 	// claim, so a handler whose grant has an end user MUST state it on
-	// one of the two Subject fields.
+	// one of the two Subject fields. A value that begins or ends with
+	// white space fails the request with server_error.
 	Subject Subject
 
 	// Audience is the "aud" claim. When empty, the OP uses

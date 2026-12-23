@@ -80,7 +80,8 @@ const (
 //
 // Implementations MUST:
 //
-//   - return a non-empty subject string on success;
+//   - return a non-empty subject without white space at either end on
+//     success; anything else surfaces as login_required;
 //   - return [ErrUnknownCIBAUser] when the hint does not resolve to
 //     a known end-user (the handler maps this to the unknown_user_id
 //     wire code);
