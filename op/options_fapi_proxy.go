@@ -31,7 +31,9 @@ import (
 // TrustedProxies entries may be IPv4 / IPv6 CIDR notation
 // ("10.0.0.0/8", "fd00::/8") or bare IP literals ("192.168.1.1");
 // bare literals are promoted to host-mask prefixes (/32 or /128). An
-// empty TrustedProxies falls back to the CIDRs given to
+// address with an IPv6 zone ("fe80::1%eth0") is refused.
+//
+// An empty TrustedProxies falls back to the CIDRs given to
 // [WithTrustedProxies], so one allow-list can serve both the forwarded
 // client address and the forwarded certificate; [New] fails when both
 // are empty, so a misconfiguration cannot silently widen the allow-list.

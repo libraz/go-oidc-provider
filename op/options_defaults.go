@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
-	"github.com/libraz/go-oidc-provider/internal/mtls"
+	"github.com/libraz/go-oidc-provider/internal/proxy"
 	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -358,7 +358,7 @@ func (c *config) warnPlainHTTPIssuer() {
 // warnEveryAddressTrusted reports a [WithTrustedProxies] prefix that
 // contains every address of its family. [WithMTLSProxy] refuses one.
 func (c *config) warnEveryAddressTrusted() {
-	prefixes, err := mtls.ParseTrustedProxies(c.trustedProxies)
+	prefixes, err := proxy.ParseCIDRs(c.trustedProxies)
 	if err != nil {
 		return // validateNetwork reported it.
 	}

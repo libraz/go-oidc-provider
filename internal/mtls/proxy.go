@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -76,7 +77,9 @@ type ProxyConfig struct {
 //
 // IPv4 / IPv6 mixed input is accepted. A single IP without a mask is
 // accepted and treated as a /32 (IPv4) or /128 (IPv6) prefix so the
-// embedder may pin a single proxy without computing the CIDR mask.
+// embedder may pin a single proxy without computing the CIDR mask. An
+// entry with an IPv6 zone is refused, because peers are compared without
+// their zone.
 func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 	out := make([]netip.Prefix, 0, len(cidrs))
 	for i, raw := range cidrs {
@@ -89,32 +92,21 @@ func ParseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// parsePrefixOrAddr handles both "10.0.0.0/8" and bare "10.0.0.1"
-// inputs. The bare form is promoted to a host-mask prefix because
-// embedders frequently pin a single proxy and forcing them to spell
-// "/32" or "/128" only adds friction without changing the semantics.
+// parsePrefixOrAddr adds the bare "10.0.0.1" form, promoted to a host
+// prefix, to the CIDR form of [proxy.ParseCIDR].
 func parsePrefixOrAddr(raw string) (netip.Prefix, error) {
-	if p, err := netip.ParsePrefix(raw); err == nil {
-		p, err = proxy.UnmapPrefix(p)
-		if err != nil {
-			return netip.Prefix{}, err
-		}
-		return p.Masked(), nil
+	if strings.Contains(raw, "/") {
+		return proxy.ParseCIDR(raw)
 	}
-	addr, err := netip.ParseAddr(raw)
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
 	if err != nil {
 		return netip.Prefix{}, fmt.Errorf("not a CIDR or IP literal: %w", err)
 	}
+	if addr.Zone() != "" {
+		return netip.Prefix{}, errors.New("an IPv6 zone is not supported; write the address without it")
+	}
 	addr = addr.Unmap()
-	bits := 32
-	if addr.Is6() {
-		bits = 128
-	}
-	p, err := addr.Prefix(bits)
-	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("derive host prefix: %w", err)
-	}
-	return p, nil
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
 // CertificateFromRequest returns the leaf client certificate associated

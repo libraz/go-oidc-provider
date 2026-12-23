@@ -52,7 +52,7 @@ func NewTrust(cidrs []string) (*Trust, error) {
 // back to r.Host. An empty list disables the XFH allowlist; pass the issuer
 // host explicitly to keep XFH honoured only for the canonical issuer.
 func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
-	parsed, err := parseTrustedCIDRs(cidrs)
+	parsed, err := ParseCIDRs(cidrs)
 	if err != nil {
 		return nil, err
 	}
@@ -70,30 +70,43 @@ func NewTrustWithHosts(cidrs, allowedHosts []string) (*Trust, error) {
 	return t, nil
 }
 
-func parseTrustedCIDRs(cidrs []string) ([]netip.Prefix, error) {
+// ParseCIDRs parses a trusted-proxy list with [ParseCIDR] and fails on the
+// first bad entry.
+func ParseCIDRs(cidrs []string) ([]netip.Prefix, error) {
 	parsed := make([]netip.Prefix, 0, len(cidrs))
 	for _, raw := range cidrs {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			return nil, errors.New("proxy: trusted CIDR must not be empty")
-		}
-		p, err := netip.ParsePrefix(raw)
+		p, err := ParseCIDR(raw)
 		if err != nil {
 			return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
 		}
-		p, err = UnmapPrefix(p)
-		if err != nil {
-			return nil, fmt.Errorf("proxy: invalid CIDR %q: %w", raw, err)
-		}
-		parsed = append(parsed, p.Masked())
+		parsed = append(parsed, p)
 	}
 	return parsed, nil
 }
 
-// UnmapPrefix rewrites an IPv4-mapped IPv6 prefix ("::ffff:10.0.0.0/104") to
+// ParseCIDR parses one "prefix/length" entry of a trusted-proxy list into the
+// masked, unmapped form peers are compared against. Surrounding space is
+// ignored; an empty, bare or zoned address is refused.
+func ParseCIDR(raw string) (netip.Prefix, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return netip.Prefix{}, errors.New("entry is empty")
+	}
+	p, err := netip.ParsePrefix(raw)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	p, err = unmapPrefix(p)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return p.Masked(), nil
+}
+
+// unmapPrefix rewrites an IPv4-mapped IPv6 prefix ("::ffff:10.0.0.0/104") to
 // the IPv4 range it names, because peers are compared in unmapped form. A
 // mapped prefix wider than the IPv4 space names no such range and is refused.
-func UnmapPrefix(p netip.Prefix) (netip.Prefix, error) {
+func unmapPrefix(p netip.Prefix) (netip.Prefix, error) {
 	if !p.Addr().Is4In6() {
 		return p, nil
 	}

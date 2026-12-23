@@ -17,6 +17,8 @@ var everyAddress = map[string]string{
 	"203.0.113.7/0":     "0.0.0.0/0",
 	"::ffff:0.0.0.0/96": "0.0.0.0/0",
 	"2001:db8::1/0":     "::/0",
+	"\t0.0.0.0/0":       "0.0.0.0/0",
+	"::/0\n":            "::/0",
 }
 
 // TestNew_RefusesAnMTLSProxyListHoldingEveryAddress pins the refusal for
@@ -62,6 +64,24 @@ func TestNew_RefusesAnMTLSProxyListHoldingEveryAddress(t *testing.T) {
 		}
 		check("private range", "", proxied("10.0.0.0/8", "fd00::/8"))
 		check("halves", "", proxied("0.0.0.0/1", "128.0.0.0/1"))
+	}
+}
+
+// TestNew_RefusesAZonedProxyEntry pins that neither list accepts an IPv6
+// zone, which peers are compared without.
+func TestNew_RefusesAZonedProxyEntry(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range []string{"::%eth0/0", "fe80::%eth0/10", "fe80::1%eth0"} {
+		for name, opt := range map[string]op.Option{
+			"WithMTLSProxy":      op.WithMTLSProxy(op.MTLSProxy{HeaderName: "X-Client-Cert", TrustedProxies: []string{entry}}),
+			"WithTrustedProxies": op.WithTrustedProxies(entry),
+		} {
+			_, err := op.New(append(validBaseOpts(t), op.WithFeature(feature.MTLS), opt)...)
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s(%q): err = %v, want a refusal naming the option", name, entry, err)
+			}
+		}
 	}
 }
 
