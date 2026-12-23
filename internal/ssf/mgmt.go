@@ -18,6 +18,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -25,7 +26,7 @@ import (
 
 // Receiver-input bounds.
 const (
-	mgmtMaxDescription = 256      // runes; longer descriptions are truncated
+	mgmtMaxText        = 256      // runes; a longer description or status reason is truncated
 	mgmtMaxAuthzHeader = 4 * 1024 // bytes
 )
 
@@ -439,6 +440,7 @@ func (h *Handlers) setStatus(w http.ResponseWriter, r *http.Request) {
 		mgmtWriteBodyError(w, err)
 		return
 	}
+	reason = mgmtTruncate(reason, mgmtMaxText)
 	ctx := r.Context()
 	s, ok := h.ownedStream(ctx, w, clientID, id)
 	if !ok {
@@ -498,6 +500,10 @@ func (h *Handlers) verify(w http.ResponseWriter, r *http.Request) {
 // ownedStream loads stream id and checks that clientID owns it. Another
 // receiver's stream is reported as missing so its existence never leaks.
 func (h *Handlers) ownedStream(ctx context.Context, w http.ResponseWriter, clientID, id string) (*store.SSFStream, bool) {
+	if !identifier.Storable(id) {
+		mgmtNotFound(w)
+		return nil, false
+	}
 	s, err := h.streams.Get(ctx, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -588,8 +594,13 @@ func dropNullMembers(obj mgmtObject) {
 	}
 }
 
-// mgmtString decodes member name as a string, reporting whether it was
-// present.
+// errMgmtNUL refuses a string with a NUL byte, which PostgreSQL does not store.
+func errMgmtNUL(name string) error {
+	return mgmtBadRequest(name + " must not contain a NUL character")
+}
+
+// mgmtString decodes member name as a string without a NUL byte, reporting
+// whether it was present.
 func mgmtString(obj mgmtObject, name string) (string, bool, error) {
 	raw, ok := obj[name]
 	if !ok {
@@ -599,10 +610,13 @@ func mgmtString(obj mgmtObject, name string) (string, bool, error) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return "", true, mgmtBadRequest(name + " must be a string")
 	}
+	if strings.ContainsRune(s, 0) {
+		return "", true, errMgmtNUL(name)
+	}
 	return s, true, nil
 }
 
-// mgmtStrings decodes member name as an array of strings.
+// mgmtStrings decodes member name as an array of strings without a NUL byte.
 func mgmtStrings(obj mgmtObject, name string) ([]string, bool, error) {
 	raw, ok := obj[name]
 	if !ok {
@@ -611,6 +625,9 @@ func mgmtStrings(obj mgmtObject, name string) ([]string, bool, error) {
 	var v []string
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, true, mgmtBadRequest(name + " must be an array of strings")
+	}
+	if slices.ContainsFunc(v, func(s string) bool { return strings.ContainsRune(s, 0) }) {
+		return nil, true, errMgmtNUL(name)
 	}
 	return v, true, nil
 }
@@ -736,7 +753,7 @@ func (h *Handlers) applyConfig(s *store.SSFStream, obj mgmtObject, replace bool)
 		return err
 	}
 	if ok || replace {
-		s.Description = mgmtTruncate(desc, mgmtMaxDescription)
+		s.Description = mgmtTruncate(desc, mgmtMaxText)
 	}
 	return h.applyDelivery(s, obj, replace)
 }

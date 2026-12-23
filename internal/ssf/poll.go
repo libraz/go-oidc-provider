@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -256,6 +257,9 @@ func pollSetErrs(raw json.RawMessage) (map[string]pollSetErr, error) {
 	}
 	out := make(map[string]pollSetErr, len(errs))
 	for jti, v := range errs {
+		if strings.ContainsRune(jti, 0) {
+			return nil, errMgmtNUL("setErrs")
+		}
 		var e pollSetErr
 		if len(v) == 0 || v[0] != '{' || json.Unmarshal(v, &e) != nil {
 			return nil, mgmtBadRequest("every setErrs value must be an object")
