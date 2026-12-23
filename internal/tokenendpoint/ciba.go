@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	cgrant "github.com/libraz/go-oidc-provider/internal/grants/ciba"
@@ -71,7 +72,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 		if errors.Is(err, errSubjectDeprovisioned) {
 			retireDeprovisionedCIBARequest(ctx, deps, client.ID, authorized.Subject, in.AuthReqID)
 		}
-		writeSubjectLookupError(w, err)
+		writeSubjectLookupError(ctx, w, deps, err)
 		return
 	}
 	issued, err := preparePolledResponse(ctx, deps, client, polledRedemption{
@@ -86,7 +87,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 		DiscardGrantOnFailure: true,
 	})
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageTokenIssue, err)
 		return
 	}
 	if !consumeCIBARequest(ctx, w, deps, in.AuthReqID, client.ID) {
@@ -217,7 +218,7 @@ func lookupCIBARequest(
 				"auth_req_id expired or already consumed")
 			return nil, false
 		}
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageCIBARequestLookup, err)
 		return nil, false
 	}
 	if rec.ClientID != clientID {
@@ -327,6 +328,7 @@ func consumeCIBARequest(
 	deps Deps,
 	authReqID, clientID string,
 ) bool {
+	deps.faults.spend()
 	consumed, err := deps.CIBARequests.Consume(ctx, authReqID)
 	if err == nil && consumed == nil {
 		// A nil record alongside a nil error violates the store contract;
@@ -348,7 +350,7 @@ func consumeCIBARequest(
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 				"auth_req_id is not in a consumable state")
 		default:
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageCIBARequestRedeem, err)
 		}
 		return false
 	}

@@ -215,7 +215,7 @@ func writeClientCredsAuthError(w http.ResponseWriter, err error) string {
 			"requested scope exceeds the client's registered set")
 		return clientCredsReasonScope
 	default:
-		endpointsupport.WriteServerError(w)
+		endpointsupport.WriteReportedServerError(w, "")
 		return clientCredsReasonIssuance
 	}
 }
@@ -262,7 +262,7 @@ func issueClientCredsResponse(
 	accessToken, err := mintAccessToken(ctx, deps, client.ID, client.ID, client.ID, "", scope, resource, now, 0, binding, authorizationDetails)
 	if err != nil {
 		emitClientCredsRejected(ctx, deps, client.ID, clientCredsReasonIssuance)
-		endpointsupport.WriteServerError(w)
+		endpointsupport.WriteReportedServerError(w, "")
 		return
 	}
 	deps.audit().Emit(ctx, audit.Event{

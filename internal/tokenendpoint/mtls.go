@@ -111,10 +111,9 @@ func writeMTLSError(w http.ResponseWriter, r *http.Request, deps Deps, err error
 	case errors.Is(err, mtls.ErrThumbprintMismatch):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 			"client certificate does not match the bound thumbprint")
+	case errors.Is(err, mtls.ErrCertMalformed), errors.Is(err, mtls.ErrCertUntrusted):
+		endpointsupport.WriteClientCertError(w, r, err, deps.audit(), endpointsupport.ServerFault{})
 	default:
-		// Malformed, untrusted and unexpected errors share the
-		// certificate-read mapping.
-		endpointsupport.WriteClientCertError(w, r, err, deps.audit(),
-			endpointsupport.ServerFault{Endpoint: auditevent.EndpointToken})
+		failToken(r.Context(), w, deps, auditevent.StageClientCertificateRead, err)
 	}
 }

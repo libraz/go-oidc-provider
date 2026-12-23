@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -163,6 +164,9 @@ func completeRefreshToken(
 	cascade *replayCascade,
 	rotation *rotationOutcome,
 ) (rollback bool) {
+	if !transactional {
+		deps.faults.spend()
+	}
 	exchanged, ok := exchangeRefresh(ctx, w, deps, client.ID, in, cascade)
 	if !ok {
 		return rollback
@@ -240,7 +244,7 @@ func requireLiveRefreshSubject(
 	if !grantIsOwnConsent(exchanged.Origin) {
 		lineage, err := findGrant(ctx, deps, exchanged.GrantID)
 		if err != nil {
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 			return nil, false
 		}
 		if lineage == nil {
@@ -258,7 +262,7 @@ func requireLiveRefreshSubject(
 				GrantID:   exchanged.GrantID,
 			})
 		}
-		writeSubjectLookupError(w, err)
+		writeSubjectLookupError(ctx, w, deps, err)
 		return nil, false
 	}
 	return user, true
@@ -287,6 +291,7 @@ func handleRefreshTokenTransaction(
 ) {
 	var cascade replayCascade
 	run := func() (*httpx.BufferedWriter, error) {
+		deps.faults.hold()
 		return runRefreshTokenTransaction(
 			ctx,
 			r,
@@ -314,8 +319,9 @@ func handleRefreshTokenTransaction(
 	// substore handles are free and a replayed chain is retired here — before
 	// the client is told anything, and in both settle directions.
 	cascade.run(ctx, deps)
+	reportHeldFault(ctx, deps)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshTransaction, err)
 		return
 	}
 	_ = staged.Commit(w)
@@ -376,6 +382,7 @@ func runRefreshTokenTransaction(
 	if rollback || staged.Status() >= http.StatusInternalServerError || staged.Status() == 0 {
 		return staged, nil
 	}
+	deps.faults.spend()
 	if err := tx.Commit(); err != nil {
 		if cascade.armed() {
 			// A replay stages nothing: Consume refused the presented token, so
@@ -442,7 +449,7 @@ func exchangeRefresh(
 ) (*refresh.Exchanged, bool) {
 	exchanger, err := newRefreshExchanger(deps)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageConfiguration, err)
 		return nil, false
 	}
 	exchanged, err := exchanger.Exchange(ctx, refresh.ExchangeInput{
@@ -454,7 +461,7 @@ func exchangeRefresh(
 		if errors.Is(err, refresh.ErrTokenReplayed) {
 			cascade.arm(in.Token)
 		}
-		writeRefreshExchangeError(w, err)
+		writeRefreshExchangeError(ctx, w, deps, err)
 		return nil, false
 	}
 	return exchanged, true
@@ -464,7 +471,7 @@ func exchangeRefresh(
 // codes. Replay *detection* lives inside [refresh.Exchanger]; the chain
 // cascade it implies is armed by [exchangeRefresh] and run at the request's
 // settle point, so this function only has to surface the right wire code.
-func writeRefreshExchangeError(w http.ResponseWriter, err error) {
+func writeRefreshExchangeError(ctx context.Context, w http.ResponseWriter, deps Deps, err error) {
 	switch {
 	case errors.Is(err, refresh.ErrTokenMissing),
 		errors.Is(err, refresh.ErrTokenExpired),
@@ -475,6 +482,6 @@ func writeRefreshExchangeError(w http.ResponseWriter, err error) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidScope,
 			"requested scope exceeds the original grant")
 	default:
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshTokenRedeem, err)
 	}
 }

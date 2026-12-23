@@ -535,6 +535,9 @@ type Deps struct {
 	// RP's `use=enc` key (OIDC Core 1.0 §10.2). A nil value disables
 	// outbound id_token encryption.
 	ClientEncJWKs *clientencjwks.Resolver
+
+	// faults follows the request being served; [Handler] sets it.
+	faults *faultSink
 }
 
 // Handler returns the HTTP handler the OP mounts at its token endpoint.
@@ -543,7 +546,9 @@ type Deps struct {
 func Handler(deps Deps) http.Handler {
 	resolved := resolveDeps(deps)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serve(w, r, resolved)
+		perRequest := resolved
+		perRequest.faults = &faultSink{}
+		serve(w, r, perRequest)
 	})
 }
 

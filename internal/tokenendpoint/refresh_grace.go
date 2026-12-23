@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -28,7 +29,7 @@ func serveGraceRetry(
 ) {
 	response, found, err := loadRefreshRetryResponse(ctx, deps, exchanged.ConsumedID)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshResponseLookup, err)
 		return
 	}
 	if !found {
@@ -112,12 +113,12 @@ func reissueGraceAccessToken(
 	now := deps.now().UTC()
 	authCtx, err := refreshAuthContext(ctx, deps, exchanged)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return
 	}
 	accessToken, _, err := mintRefreshAccessToken(ctx, deps, client, exchanged, authCtx, binding, response.AuthorizationDetails, now)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageAccessTokenIssue, err)
 		return
 	}
 	response.AccessToken = accessToken

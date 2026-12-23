@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/devicecode"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	dcgrant "github.com/libraz/go-oidc-provider/internal/grants/devicecode"
@@ -68,7 +69,7 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 		if errors.Is(err, errSubjectDeprovisioned) {
 			retireDeprovisionedDeviceCode(ctx, deps, client.ID, authorized.Subject, in.DeviceCode)
 		}
-		writeSubjectLookupError(w, err)
+		writeSubjectLookupError(ctx, w, deps, err)
 		return
 	}
 	issued, err := preparePolledResponse(ctx, deps, client, polledRedemption{
@@ -83,7 +84,7 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 		Origin:  store.RefreshOriginDeviceCode,
 	})
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageTokenIssue, err)
 		return
 	}
 	if !consumeDeviceCode(ctx, w, deps, in.DeviceCode, client.ID) {
@@ -209,7 +210,7 @@ func lookupDeviceCode(
 				"device_code expired or already consumed")
 			return nil, false
 		}
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageDeviceCodeLookup, err)
 		return nil, false
 	}
 	if rec.ClientID != clientID {
@@ -313,6 +314,7 @@ func consumeDeviceCode(
 	deps Deps,
 	deviceCode, clientID string,
 ) bool {
+	deps.faults.spend()
 	consumed, err := deps.DeviceCodes.Consume(ctx, deviceCode)
 	if err == nil && consumed == nil {
 		// A nil record alongside a nil error violates the store contract;
@@ -331,7 +333,7 @@ func consumeDeviceCode(
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
 				"device_code is not in a consumable state")
 		default:
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageDeviceCodeRedeem, err)
 		}
 		return false
 	}

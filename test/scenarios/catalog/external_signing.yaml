@@ -119,7 +119,9 @@ rows:
     spec: RFC 6749 §5.2
     behaviour: |
       An external signer that times out or fails MUST surface as a 500
-      server_error at /token with no token issued.
+      server_error at /token with no token issued, and as one
+      endpoint.server_error audit event that names the endpoint and the
+      stage that failed, without the text of the signer's error.
     status: active
 
   - id: ESK-031

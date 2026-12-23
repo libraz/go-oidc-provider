@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -64,7 +65,7 @@ func preflightRefreshBeforeConsume(
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, true
 		}
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshTokenLookup, err)
 		return nil, false
 	}
 	if rec.ConsumedAt != nil {
@@ -174,7 +175,7 @@ func preflightRefreshAuthorizationDetails(
 
 	grant, err := chainGrant(ctx, deps, rec.Origin, rec.GrantID)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return nil, false
 	}
 	granted := chainAuthorizationDetails(grant, rec.ClientID, rec.AuthorizationDetails, rec.AuthorizationRecorded)
@@ -209,7 +210,7 @@ func revalidateRefreshAuthorizationDetails(
 	}
 	grant, err := findGrant(ctx, deps, exchanged.GrantID)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return false
 	}
 	granted := chainAuthorizationDetails(grant, exchanged.ClientID, exchanged.AuthorizationDetails, exchanged.AuthorizationRecorded)

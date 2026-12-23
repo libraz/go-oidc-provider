@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/authcode"
@@ -74,7 +75,7 @@ func handleAuthorizationCode(w http.ResponseWriter, r *http.Request, deps Deps) 
 				GrantID:   exchanged.GrantID,
 			})
 		}
-		writeSubjectLookupError(w, err)
+		writeSubjectLookupError(ctx, w, deps, err)
 		return
 	}
 	issueAuthCodeResponse(ctx, w, deps, client, in.Code, exchanged, user, binding, authorizationDetails)
@@ -164,9 +165,10 @@ func exchangeAuthCode(
 		Clock: deps.Clock,
 	})
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageConfiguration, err)
 		return nil, false
 	}
+	deps.faults.spend()
 	exchanged, err := exchanger.Exchange(ctx, authcode.ExchangeInput{
 		Code:         in.Code,
 		ClientID:     in.ClientID,
@@ -244,7 +246,7 @@ func writeAuthCodeExchangeError(
 		})
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "PKCE verification failed")
 	default:
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageCodeRedeem, err)
 	}
 }
 
@@ -343,11 +345,11 @@ func issueAuthCodeResponse(
 	now := deps.now().UTC()
 	authCtx, err := codeAuthContext(ctx, deps, exchanged)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return
 	}
 	if err := requireAuthTimeForIDToken(client, exchanged.Scope, authCtx.AuthTime); err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "required auth_time is unavailable")
+		failTokenDescribed(ctx, w, deps, auditevent.StageAuthTimeRead, err, "required auth_time is unavailable")
 		return
 	}
 	authorizationDetails, ok := reduceAuthorizationDetails(w, requestedAuthorizationDetails, authCtx.AuthorizationDetails)
@@ -356,12 +358,12 @@ func issueAuthCodeResponse(
 	}
 	publicSubject, err := projectPublicSubject(ctx, deps, exchanged.Subject, client)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageSubjectProject, err)
 		return
 	}
 	chainID, err := refresh.NewChainID()
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRandomGenerate, err)
 		return
 	}
 	accessToken, err := mintAccessToken(
@@ -380,7 +382,7 @@ func issueAuthCodeResponse(
 		accessTokenOverrides{Authorization: &authCtx, ChainID: chainID},
 	)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageAccessTokenIssue, err)
 		return
 	}
 	var idToken string
@@ -401,13 +403,13 @@ func issueAuthCodeResponse(
 		})
 		if err != nil {
 			revokeOrphanedOpaqueAccessToken(ctx, deps, exchanged.GrantID, accessToken)
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageIDTokenIssue, err)
 			return
 		}
 		idToken, err = maybeEncryptIDToken(ctx, deps, client, idToken)
 		if err != nil {
 			revokeOrphanedOpaqueAccessToken(ctx, deps, exchanged.GrantID, accessToken)
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageIDTokenEncrypt, err)
 			return
 		}
 	}
@@ -425,7 +427,7 @@ func issueAuthCodeResponse(
 	refreshToken, err := issueRefreshToken(ctx, deps, refreshIn)
 	if err != nil {
 		revokeOrphanedOpaqueAccessToken(ctx, deps, exchanged.GrantID, accessToken)
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshTokenIssue, err)
 		return
 	}
 	if !refuseIssuanceUnderClosedGrant(ctx, w, deps, issuedUnderGrant{

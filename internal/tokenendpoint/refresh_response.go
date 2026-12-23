@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -48,11 +48,11 @@ func issueRefreshResponse(
 	now := deps.now().UTC()
 	authCtx, err := refreshAuthContext(ctx, deps, exchanged)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
 		return
 	}
 	if err := requireAuthTimeForIDToken(client, exchanged.Scope, authCtx.AuthTime); err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "required auth_time is unavailable")
+		failTokenDescribed(ctx, w, deps, auditevent.StageAuthTimeRead, err, "required auth_time is unavailable")
 		return
 	}
 	if !retirePriorOpaqueAccessTokens(ctx, w, deps, client, exchanged, transactional) {
@@ -66,12 +66,12 @@ func issueRefreshResponse(
 	}
 	exchanged, err = refreshIssuanceChain(deps, exchanged)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRandomGenerate, err)
 		return
 	}
 	accessToken, publicSubject, err := mintRefreshAccessToken(ctx, deps, client, exchanged, authCtx, binding, authorizationDetails, now)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageAccessTokenIssue, err)
 		return
 	}
 	var idTokenExtra map[string]any
@@ -91,13 +91,13 @@ func issueRefreshResponse(
 		Extra:    idTokenExtra,
 	})
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageIDTokenIssue, err)
 		return
 	}
 	if idToken != "" {
 		idToken, err = maybeEncryptIDToken(ctx, deps, client, idToken)
 		if err != nil {
-			endpointsupport.WriteServerError(w)
+			failToken(ctx, w, deps, auditevent.StageIDTokenEncrypt, err)
 			return
 		}
 	}
@@ -111,7 +111,7 @@ func issueRefreshResponse(
 		GrantID:              chainGrantIDForResponse(deps, exchanged),
 	}
 	if err := rotateOrKeepRefreshToken(ctx, deps, client, exchanged, publicSubject, authCtx, authorizationDetails, binding, &response, rotation); err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageRefreshTokenIssue, err)
 		return
 	}
 	issued := refreshIssuedUnderGrant(exchanged)

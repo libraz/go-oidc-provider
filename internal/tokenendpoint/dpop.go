@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
@@ -78,12 +79,18 @@ func authenticateWithDPoP(
 	grantType string,
 ) (*dpopOutcome, *store.Client, bool) {
 	var client *store.Client
-	checked, ok := dpopGate(deps).Authenticate(ctx, w, r, func() bool {
+	gate := dpopGate(deps)
+	gate.OnServerError = func(ctx context.Context, err error) {
+		endpointsupport.ReportServerError(ctx, deps.audit(),
+			endpointsupport.DPoPFault(auditevent.EndpointToken, client, err))
+	}
+	checked, ok := gate.Authenticate(ctx, w, r, func() bool {
 		var authOK bool
 		client, _, authOK = authenticate(ctx, w, r, deps)
 		if !authOK {
 			return false
 		}
+		deps.faults.identify(client.ID)
 		return clientPermitsGrant(w, client, grantType)
 	})
 	if !ok {

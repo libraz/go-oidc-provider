@@ -29,7 +29,7 @@ func requireIssuedSubject(ctx context.Context, w http.ResponseWriter, deps Deps,
 	}
 	current, err := chainPublicSubject(ctx, deps, client, rec.Subject, rec.SubjectPublic)
 	if err != nil {
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageSubjectProject, err)
 		return false
 	}
 	if current == rec.IssuedSubject {

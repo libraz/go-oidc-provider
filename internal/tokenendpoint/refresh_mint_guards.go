@@ -54,7 +54,7 @@ func retirePriorOpaqueAccessTokens(
 				"retryable":     transactional,
 			},
 		})
-		endpointsupport.WriteServerError(w)
+		endpointsupport.WriteReportedServerError(w, "")
 		return false
 	}
 	return true

@@ -427,6 +427,7 @@ func TestServerErrorEvent_DPoPReplayStore(t *testing.T) {
 		{"/par", "par", ""},
 		{"/device_authorization", "device_authorization", ""},
 		{"/bc-authorize", "backchannel_authentication", ""},
+		{"/token", "token", "client_credentials"},
 	} {
 		t.Run(tc.endpoint, func(t *testing.T) {
 			t.Parallel()
@@ -464,6 +465,19 @@ func TestServerErrorEvent_OwnEventStandsAlone(t *testing.T) {
 		f.faults.arm("client.get", errors.New(storeFaultText))
 		requireWire(t, f.post(t, "/par", url.Values{}, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
 		requireNoServerErrorEvent(t, f.events, audit.ClientAuthnFailure)
+	})
+
+	t.Run("token exchange", func(t *testing.T) {
+		t.Parallel()
+
+		events := scenariokit.NewAuditCapture()
+		env := newGLEnv(t, op.WithAuditLogger(events.Logger()))
+		subjectToken := env.subjectToken(t)
+		env.users.fault.Store(true)
+		if status, body := env.exchange(t, subjectToken); status != http.StatusInternalServerError || body["error"] != "server_error" {
+			t.Fatalf("exchange = %d %v, want 500 server_error", status, body)
+		}
+		requireNoServerErrorEvent(t, events, audit.CustomGrantFailed)
 	})
 }
 
@@ -517,6 +531,84 @@ func (f *serverErrorFixture) get(t *testing.T, path, authorization string) *http
 		t.Fatalf("GET %s: %v", path, err)
 	}
 	return resp
+}
+
+// TestServerErrorEvent_TokenEndpoint fails one store call per grant type.
+// Whether the client may present its credential again depends on how far the
+// redemption got.
+func TestServerErrorEvent_TokenEndpoint(t *testing.T) {
+	t.Parallel()
+
+	refreshForm := func(t *testing.T, f *serverErrorFixture) url.Values {
+		t.Helper()
+		first := f.token(t, f.codeForm(f.codeFlow(t, "openid offline_access")))
+		if first.RefreshToken == "" {
+			t.Fatalf("no refresh token: %v", first.Raw)
+		}
+		return url.Values{"grant_type": {"refresh_token"}, "refresh_token": {first.RefreshToken}}
+	}
+	for _, tc := range []struct {
+		name, call, stage string
+		err               error
+		retryable         bool
+		form              func(*testing.T, *serverErrorFixture) url.Values
+	}{
+		{
+			name: "authorization code, after the code is spent", call: "user.find", stage: "user_lookup",
+			form: func(t *testing.T, f *serverErrorFixture) url.Values {
+				t.Helper()
+				return f.codeForm(f.codeFlow(t, "openid"))
+			},
+		},
+		{
+			name: "device code lookup", call: "device.find", stage: "device_code_lookup", retryable: true,
+			form: func(*testing.T, *serverErrorFixture) url.Values {
+				return url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {"any"}}
+			},
+		},
+		{name: "refresh token lookup", call: "refresh.find", stage: "refresh_token_lookup", retryable: true, form: refreshForm},
+		{name: "refresh transaction does not open", call: "tx.begin", stage: "refresh_transaction", retryable: true, form: refreshForm},
+		{name: "refresh transaction does not commit", call: "tx.commit", stage: "refresh_transaction", form: refreshForm},
+		{
+			name: "refresh transaction loses the commit race twice", call: "tx.commit", stage: "refresh_transaction",
+			err: store.ErrConflict, form: refreshForm,
+		},
+		{name: "refresh rolls back", call: "refresh.rotate", stage: "refresh_token_issue", retryable: true, form: refreshForm},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, op.WithDeviceCodeGrant(op.DeviceCodeGrant{}))
+			form := tc.form(t, f)
+			cause := errors.New(storeFaultText)
+			if tc.err != nil {
+				cause = tc.err
+			}
+			f.faults.arm(tc.call, cause)
+			requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+			requireServerErrorEvent(t, f.events, "token", tc.stage, f.client.ID, tc.retryable)
+
+			f.faults.arm("", nil)
+			resp := f.post(t, "/token", form, nil)
+			defer resp.Body.Close()
+			if served := resp.StatusCode == http.StatusOK; tc.call != "device.find" && tc.retryable && !served {
+				t.Errorf("the repeated request = %d, but the event called it retryable", resp.StatusCode)
+			}
+		})
+	}
+}
+
+// TestServerErrorEvent_TokenEndpointSigner makes the signer of a redeemed
+// code refuse.
+func TestServerErrorEvent_TokenEndpointSigner(t *testing.T) {
+	t.Parallel()
+
+	signer := newExternalSigner(t, op.AlgES256)
+	f := newServerErrorFixture(t, op.WithKeyset(op.Keyset{{KeyID: "external", Signer: signer}}))
+	form := f.codeForm(f.codeFlow(t, "openid"))
+	signer.deny(errors.New(storeFaultText))
+	requireWire(t, f.post(t, "/token", form, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+	requireServerErrorEvent(t, f.events, "token", "access_token_issue", f.client.ID, false)
 }
 
 // failingLogoutUI returns templates that pass the checks of op.New, where the

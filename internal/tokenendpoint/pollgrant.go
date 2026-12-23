@@ -3,10 +3,12 @@ package tokenendpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/pollgrant"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
@@ -142,7 +144,8 @@ func applyPollOutcome(
 	case pollinterval.OutcomeInvalid:
 		fallthrough
 	default:
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StagePollEvaluate,
+			fmt.Errorf("tokenendpoint: unknown poll outcome %d", decision.Decision))
 		return false
 	}
 }

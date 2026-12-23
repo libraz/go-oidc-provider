@@ -27,6 +27,14 @@ type FailureStage string
 const (
 	// StageAccessTokenCheck is the lookup behind an access token.
 	StageAccessTokenCheck FailureStage = "access_token_check"
+	// StageAccessTokenIssue is the signature or write of an access token.
+	StageAccessTokenIssue FailureStage = "access_token_issue"
+	// StageAuthTimeRead is the auth_time an ID Token must carry.
+	StageAuthTimeRead FailureStage = "auth_time_read"
+	// StageCIBARequestLookup is a read of a backchannel request.
+	StageCIBARequestLookup FailureStage = "ciba_request_lookup"
+	// StageCIBARequestRedeem is the consumption of a backchannel request.
+	StageCIBARequestRedeem FailureStage = "ciba_request_redeem"
 	// StageCIBARequestSave is the write of a backchannel request.
 	StageCIBARequestSave FailureStage = "ciba_request_save"
 	// StageClaimsBuild is the assembly of a claim set.
@@ -37,22 +45,46 @@ const (
 	StageClientKeysFetch FailureStage = "client_keys_fetch"
 	// StageClientLookup is a read of the client record.
 	StageClientLookup FailureStage = "client_lookup"
+	// StageCodeRedeem is the consumption of an authorization code.
+	StageCodeRedeem FailureStage = "code_redeem"
 	// StageConfiguration is a dependency the handler was built without.
 	StageConfiguration FailureStage = "configuration"
 	// StageDPoPProofCheck is the check or the replay mark of a DPoP proof.
 	StageDPoPProofCheck FailureStage = "dpop_proof_check"
+	// StageDeviceCodeLookup is a read of a device code.
+	StageDeviceCodeLookup FailureStage = "device_code_lookup"
+	// StageDeviceCodeRedeem is the consumption of a device code.
+	StageDeviceCodeRedeem FailureStage = "device_code_redeem"
 	// StageDeviceCodeSave is the write of a device code.
 	StageDeviceCodeSave FailureStage = "device_code_save"
+	// StageGrantClosureCheck is the read that tells whether a grant is revoked.
+	StageGrantClosureCheck FailureStage = "grant_closure_check"
 	// StageGrantLookup is a read of the grant record.
 	StageGrantLookup FailureStage = "grant_lookup"
+	// StageIDTokenEncrypt is the encryption of an ID Token.
+	StageIDTokenEncrypt FailureStage = "id_token_encrypt"
+	// StageIDTokenIssue is the signature of an ID Token.
+	StageIDTokenIssue FailureStage = "id_token_issue"
 	// StagePageRender is the run of the embedder's page template.
 	StagePageRender FailureStage = "page_render"
+	// StagePollEvaluate is the judgement of a poll.
+	StagePollEvaluate FailureStage = "poll_evaluate"
 	// StagePushedRequestEncode is the encoding of a pushed request.
 	StagePushedRequestEncode FailureStage = "pushed_request_encode"
 	// StagePushedRequestSave is the write of a pushed request.
 	StagePushedRequestSave FailureStage = "pushed_request_save"
 	// StageRandomGenerate is the read of the random source.
 	StageRandomGenerate FailureStage = "random_generate"
+	// StageRefreshResponseLookup is a read of the answer kept for a repeated refresh.
+	StageRefreshResponseLookup FailureStage = "refresh_response_lookup"
+	// StageRefreshTokenIssue is the write of a refresh token.
+	StageRefreshTokenIssue FailureStage = "refresh_token_issue"
+	// StageRefreshTokenLookup is a read of a refresh token.
+	StageRefreshTokenLookup FailureStage = "refresh_token_lookup"
+	// StageRefreshTokenRedeem is the consumption of a refresh token.
+	StageRefreshTokenRedeem FailureStage = "refresh_token_redeem"
+	// StageRefreshTransaction is the start or commit of a refresh transaction.
+	StageRefreshTransaction FailureStage = "refresh_transaction"
 	// StageResponseEncode is the encoding of a response body.
 	StageResponseEncode FailureStage = "response_encode"
 	// StageResponseEncrypt is the encryption of a response to the client.
@@ -67,6 +99,10 @@ const (
 	StageSSFStreamLookup FailureStage = "ssf_stream_lookup"
 	// StageSSFStreamSave is a write or deletion of a shared signals stream.
 	StageSSFStreamSave FailureStage = "ssf_stream_save"
+	// StageSubjectProject is the derivation of the client's subject identifier.
+	StageSubjectProject FailureStage = "subject_project"
+	// StageTokenIssue is the issue of the tokens for a polled request.
+	StageTokenIssue FailureStage = "token_issue"
 	// StageUserLookup is a read of the user record.
 	StageUserLookup FailureStage = "user_lookup"
 )

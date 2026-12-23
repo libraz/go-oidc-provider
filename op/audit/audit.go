@@ -398,13 +398,19 @@ const (
 	//   - "endpoint": backchannel_authentication, device_authorization,
 	//     end_session, grant_management, introspection, jwks, par,
 	//     shared_signals, token, userinfo.
-	//   - "failure_stage": access_token_check, ciba_request_save,
-	//     claims_build, client_certificate_read, client_keys_fetch,
-	//     client_lookup, configuration, device_code_save, dpop_proof_check,
-	//     grant_lookup, page_render, pushed_request_encode,
-	//     pushed_request_save, random_generate, response_encode,
-	//     response_encrypt, response_sign, ssf_event_lookup, ssf_event_save,
-	//     ssf_stream_lookup, ssf_stream_save, user_lookup.
+	//   - "failure_stage": access_token_check, access_token_issue,
+	//     auth_time_read, ciba_request_lookup, ciba_request_redeem,
+	//     ciba_request_save, claims_build, client_certificate_read,
+	//     client_keys_fetch, client_lookup, code_redeem, configuration,
+	//     device_code_lookup, device_code_redeem, device_code_save,
+	//     dpop_proof_check, grant_closure_check, grant_lookup,
+	//     id_token_encrypt, id_token_issue, page_render, poll_evaluate,
+	//     pushed_request_encode, pushed_request_save, random_generate,
+	//     refresh_response_lookup, refresh_token_issue,
+	//     refresh_token_lookup, refresh_token_redeem, refresh_transaction,
+	//     response_encode, response_encrypt, response_sign,
+	//     ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
+	//     ssf_stream_save, subject_project, token_issue, user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code or an
 	//     auth_req_id) may already be used up, true otherwise.

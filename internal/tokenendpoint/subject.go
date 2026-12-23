@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -43,12 +44,12 @@ func lookupLiveSubject(ctx context.Context, deps Deps, subject string) (*store.U
 // writeSubjectLookupError answers a failed [lookupLiveSubject]: a
 // deprovisioned subject is invalid_grant, any other fault is
 // server_error so no token is minted on a directory the OP cannot read.
-func writeSubjectLookupError(w http.ResponseWriter, err error) {
+func writeSubjectLookupError(ctx context.Context, w http.ResponseWriter, deps Deps, err error) {
 	if errors.Is(err, errSubjectDeprovisioned) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "grant subject no longer exists")
 		return
 	}
-	endpointsupport.WriteServerError(w)
+	failToken(ctx, w, deps, auditevent.StageUserLookup, err)
 }
 
 // deprovisionedRedemption describes a redemption refused because its

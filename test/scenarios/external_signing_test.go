@@ -231,17 +231,17 @@ func TestScenario_ESK_024_ReplacedKeyIssuesNothing(t *testing.T) {
 
 // eskDeniedToken redeems a code after the external signer starts to fail with
 // cause, and returns the token response.
-func eskDeniedToken(t *testing.T, cause error) scenariokit.TokenResponse {
+func eskDeniedToken(t *testing.T, cause error, extra ...testkit.Option) scenariokit.TokenResponse {
 	t.Helper()
 	signer := newExternalSigner(t, op.AlgES256)
-	return eskTokenAfter(t, op.AlgES256, signer, func() { signer.deny(cause) })
+	return eskTokenAfter(t, op.AlgES256, signer, func() { signer.deny(cause) }, extra...)
 }
 
 // eskTokenAfter runs a flow that signs with signer, obtains another code, and
 // redeems it after change.
-func eskTokenAfter(t *testing.T, alg op.SigningAlgorithm, signer *externalSigner, change func()) scenariokit.TokenResponse {
+func eskTokenAfter(t *testing.T, alg op.SigningAlgorithm, signer *externalSigner, change func(), extra ...testkit.Option) scenariokit.TokenResponse {
 	t.Helper()
-	f := sigAlgRunFlow(t, alg, signWithExternal(signer))
+	f := sigAlgRunFlow(t, alg, append(extra, signWithExternal(signer))...)
 	pkce := scenariokit.NewPKCEPair("")
 	flow := scenariokit.RunCodeFlow(t, f.tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
 		ClientID: sigAlgClientID, RedirectURI: sigAlgCallback, Scope: "openid", PKCE: pkce,
@@ -254,10 +254,12 @@ func eskTokenAfter(t *testing.T, alg op.SigningAlgorithm, signer *externalSigner
 }
 
 // TestScenario_ESK_030_SignerTimeoutMapsToServerError checks that a signer
-// that times out yields server_error and no token.
+// that times out yields server_error, no token, and an audit event that names
+// the stage and not the cause.
 func TestScenario_ESK_030_SignerTimeoutMapsToServerError(t *testing.T) {
 	t.Parallel()
-	got := eskDeniedToken(t, errors.New("kms: request timed out"))
+	events := scenariokit.NewAuditCapture()
+	got := eskDeniedToken(t, errors.New(storeFaultText), testkit.WithOptions(op.WithAuditLogger(events.Logger())))
 	if got.StatusCode != http.StatusInternalServerError || got.Raw["error"] != "server_error" {
 		t.Errorf("status %d, body %v; want 500 server_error", got.StatusCode, got.Raw)
 	}
@@ -266,6 +268,7 @@ func TestScenario_ESK_030_SignerTimeoutMapsToServerError(t *testing.T) {
 			t.Errorf("the refused response carries %s", member)
 		}
 	}
+	requireServerErrorEvent(t, events, "token", "access_token_issue", sigAlgClientID, false)
 }
 
 // TestScenario_ESK_031_SignerPermissionDenialDoesNotLeak checks that the

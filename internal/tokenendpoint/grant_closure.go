@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -61,7 +62,7 @@ func refuseIssuanceUnderClosedGrant(
 	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, issued.GrantID)
 	if err != nil {
 		// A substore outage is not a revocation; keep it distinguishable for monitoring.
-		endpointsupport.WriteServerError(w)
+		failToken(ctx, w, deps, auditevent.StageGrantClosureCheck, err)
 		return false
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, description)
