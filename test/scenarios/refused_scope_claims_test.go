@@ -37,11 +37,11 @@ func releasedAfterConsent(t *testing.T, approved string, extra url.Values, opts 
 	scopes := []string{"openid", "profile", "email", "crm"}
 	tk := testkit.NewProvider(t, testkit.WithOptions(append(opts,
 		op.WithUI(op.DriverUI{Driver: approvingDriver{approved: approved}}),
-		op.WithScope(op.Scope{Name: "crm", Title: "CRM", Public: true, Claims: []string{"tier", "email_verified"}}),
+		op.WithScope(op.Scope{Name: "crm", Title: "CRM", Public: true, Claims: []string{"tier", "email_verified", "nick#ja", "name#fr"}}),
 	)...))
 	tk.Store.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject, Claims: map[string]any{
 		"email": "alice@example.com", "email#work": "alice@corp.example", "email_verified": true,
-		"name": "Alice", "name#ja": "アリス", "tier": "gold",
+		"name": "Alice", "name#ja": "アリス", "name#fr": "Alix", "nick#ja": "アリ", "tier": "gold",
 	}})
 	tk.RegisterClient(t, testkit.ClientFixture{ID: id, PublicClient: true, RedirectURIs: []string{callback}, Scopes: scopes})
 	pkce := scenariokit.NewPKCEPair("")
@@ -62,7 +62,7 @@ func releasedAfterConsent(t *testing.T, approved string, extra url.Values, opts 
 func requireReleased(t *testing.T, released map[string]map[string]any, want ...string) {
 	t.Helper()
 	for where, claims := range released {
-		for _, name := range []string{"email", "email#work", "email_verified", "name", "name#ja", "tier"} {
+		for _, name := range []string{"email", "email#work", "email_verified", "name", "name#fr", "name#ja", "nick#ja", "tier"} {
 			if _, got := claims[name]; got != slices.Contains(want, name) {
 				t.Errorf("%s: %s released = %t, want %t", where, name, got, !got)
 			}
@@ -76,16 +76,18 @@ func requireReleased(t *testing.T, released map[string]map[string]any, want ...s
 // Spec: OIDC Core 1.0 §5.5.
 func TestScenario_CL_71_RejectedClaimsExcludedFromProjection(t *testing.T) {
 	t.Parallel()
-	const members = `{"email":{"essential":true},"email#work":null,"email_verified":null,"name":null,"name#ja":null,"tier":null}`
+	const members = `{"email":{"essential":true},"email#work":null,"email_verified":null,"name":null,"name#fr":null,"name#ja":null,"nick#ja":null,"tier":null}`
 	asked := url.Values{"claims": {`{"id_token":` + members + `,"userinfo":` + members + `}`}}
 	for name, tc := range map[string]struct {
 		approved string
 		want     []string
 	}{
-		"all approved":       {"openid profile email crm", []string{"email", "email#work", "email_verified", "name", "name#ja", "tier"}},
-		"two scopes refused": {"openid profile", []string{"name", "name#ja"}},
+		"all approved":       {"openid profile email crm", []string{"email", "email#work", "email_verified", "name", "name#fr", "name#ja", "nick#ja", "tier"}},
+		"two scopes refused": {"openid profile", []string{"name", "name#fr", "name#ja"}},
 		// crm releases email_verified as well, so that one stays.
-		"claim of an approved scope too": {"openid profile crm", []string{"email_verified", "name", "name#ja", "tier"}},
+		"claim of an approved scope too": {"openid profile crm", []string{"email_verified", "name", "name#fr", "name#ja", "nick#ja", "tier"}},
+		// crm lists name#fr itself, whose base name profile releases.
+		"base name of a refused scope":   {"openid crm", []string{"email_verified", "name#fr", "nick#ja", "tier"}},
 		"every scope but openid refused": {"openid", nil},
 	} {
 		t.Run(name, func(t *testing.T) {

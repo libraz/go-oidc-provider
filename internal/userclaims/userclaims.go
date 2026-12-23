@@ -11,16 +11,33 @@
 package userclaims
 
 import (
+	"strings"
+
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
+
+// Names is a set of claim names that scopes list.
+type Names map[string]struct{}
+
+// Cover reports whether a claims request for name falls under n: n lists the
+// name itself, or its base name. "name#ja" is the claim "name" in one language
+// (OIDC Core 1.0 §5.2), and a scope may list either form.
+func (n Names) Cover(name string) bool {
+	if _, ok := n[name]; ok {
+		return true
+	}
+	base, _, _ := strings.Cut(name, "#")
+	_, ok := n[base]
+	return ok
+}
 
 // ScopeClaimNames returns the set of claim names the scopes authorise.
 // The merge favours custom for scope names also present in the standard
 // mapping; that lets embedders override (rare, but explicitly supported by
 // OIDC Core 1.0 §5.4).
-func ScopeClaimNames(scopes []string, custom map[string][]string) map[string]struct{} {
-	out := make(map[string]struct{})
+func ScopeClaimNames(scopes []string, custom map[string][]string) Names {
+	out := make(Names)
 	for _, scope := range scopes {
 		if extras, ok := custom[scope]; ok {
 			for _, name := range extras {

@@ -1,8 +1,6 @@
 package authorizeendpoint
 
 import (
-	"strings"
-
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/userclaims"
 )
@@ -20,11 +18,7 @@ func dropRefusedClaims(req *authorize.Request, intent *authorize.CompletionInten
 	keep := func(specs map[string]authorize.ClaimSpec) map[string]authorize.ClaimSpec {
 		out := make(map[string]authorize.ClaimSpec, len(specs))
 		for name, spec := range specs {
-			// "name#ja" is the claim "name" in one language (OIDC Core §5.2).
-			base, _, _ := strings.Cut(name, "#")
-			_, isRefused := refused[base]
-			_, isApproved := approved[base]
-			if !isRefused || isApproved {
+			if !refused.Cover(name) || approved.Cover(name) {
 				out[name] = spec
 			}
 		}
