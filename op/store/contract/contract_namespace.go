@@ -243,7 +243,8 @@ func namespaceDisjoint(t *testing.T, f Factory) {
 func namespaceConsumeIsScoped(t *testing.T, f Factory) {
 	b := f(t)
 	if b.Store.AuthorizationCodes() == nil || b.Store.PushedAuthRequests() == nil {
-		t.Skip("backend does not implement both AuthorizationCodeStore and PushedAuthRequestStore")
+		t.Skip("backend does not host both AuthorizationCodeStore and PushedAuthRequestStore, " +
+			"so it has no pair to confuse; op.New refuses a configuration that needs the missing one")
 	}
 	ctx := context.Background()
 	if err := b.Store.AuthorizationCodes().Save(ctx, newAuthCode(b.Now(), sharedNamespaceID)); err != nil {
