@@ -3,6 +3,8 @@ package cimd
 import (
 	"net/url"
 	"strings"
+
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 )
 
 // maxClientIDBytes is the longest client_id URL the resolver accepts. It
@@ -13,11 +15,11 @@ const maxClientIDBytes = 255
 // validClientIDURL reports whether id satisfies the draft's client_id URL
 // rules as this OP tightens them: https (http only when allowHTTP), an ASCII
 // host, a path other than "/", no dot segments, fragment, userinfo or query,
-// and at most [maxClientIDBytes] bytes. The raw string is inspected rather
+// no outer white space, and at most [maxClientIDBytes] bytes. The raw string is inspected rather
 // than a re-serialised form because the id is compared byte-for-byte with the
 // document's client_id.
 func validClientIDURL(id string, allowHTTP bool) bool {
-	if id == "" || len(id) > maxClientIDBytes {
+	if id == "" || len(id) > maxClientIDBytes || identifier.HasOuterSpace(id) {
 		return false
 	}
 	// "?" and "#" cannot appear unescaped anywhere but as the query and
