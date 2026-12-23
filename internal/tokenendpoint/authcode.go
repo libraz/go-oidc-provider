@@ -734,13 +734,15 @@ func mintJWTAccessToken(
 	}
 	if deps.RevocationStrategy == store.RevocationStrategyJTIRegistry && deps.AccessTokens != nil {
 		if err := deps.AccessTokens.Register(ctx, store.AccessTokenRecord{
-			JTI:       jti,
-			GrantID:   grantID,
-			Subject:   rawSubject,
-			ClientID:  clientID,
-			Scopes:    append([]string(nil), scope...),
-			IssuedAt:  now,
-			ExpiresAt: time.Unix(expiresAt, 0).UTC(),
+			JTI:      jti,
+			GrantID:  grantID,
+			Subject:  rawSubject,
+			ClientID: clientID,
+			Scopes:   append([]string(nil), scope...),
+			IssuedAt: now,
+			// A verifier reads a missing row as "not revoked", so the row
+			// outlives the leeway it accepts the token for past exp.
+			ExpiresAt: time.Unix(expiresAt, 0).Add(revocation.ClockSkewAllowance).UTC(),
 		}); err != nil {
 			return "", err
 		}
