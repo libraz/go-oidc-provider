@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -12,29 +13,31 @@ import (
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
-// requestObjectEncryptionCases pairs an OP configuration with whether a
-// client may state that it encrypts request objects with RSA-OAEP-256.
-func requestObjectEncryptionCases(t *testing.T) map[string]struct {
-	opts     []op.Option
-	accepted bool
-} {
+type requestObjectEncryptionCase struct {
+	opts []op.Option
+	// decrypts lists the algorithms the OP's keys can decrypt.
+	decrypts []string
+}
+
+func requestObjectEncryptionCases(t *testing.T) map[string]requestObjectEncryptionCase {
 	t.Helper()
-	keyset := func(key any) op.Option {
-		return op.WithEncryptionKeyset(op.EncryptionKeyset{{KeyID: "enc-1", PrivateKey: key}})
-	}
-	return map[string]struct {
-		opts     []op.Option
-		accepted bool
-	}{
-		"no decryption key":       {nil, false},
-		"key of another family":   {[]op.Option{keyset(mustECDSA(t, elliptic.P256()))}, false},
-		"key that can decrypt it": {[]op.Option{keyset(mustRSA(t))}, true},
+	rsaKey := op.EncryptionKey{KeyID: "enc-rsa", PrivateKey: mustRSA(t)}
+	ecKey := op.EncryptionKey{KeyID: "enc-ec", PrivateKey: mustECDSA(t, elliptic.P256())}
+	ecAlgs := []string{"ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A256KW"}
+	return map[string]requestObjectEncryptionCase{
+		"no key":  {nil, nil},
+		"EC key":  {[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{ecKey})}, ecAlgs},
+		"RSA key": {[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{rsaKey})}, []string{"RSA-OAEP-256"}},
+		"both": {
+			[]op.Option{op.WithEncryptionKeyset(op.EncryptionKeyset{rsaKey, ecKey})},
+			append([]string{"RSA-OAEP-256"}, ecAlgs...),
+		},
 	}
 }
 
 // TestIntegration_DCR_RequestObjectEncryptionNeedsAnOPKey lets a client
-// register request object encryption only with an algorithm the OP holds a
-// decryption key for, the set discovery advertises.
+// register request object encryption with exactly the algorithms the OP
+// holds a decryption key for, and with none when it holds no key.
 func TestIntegration_DCR_RequestObjectEncryptionNeedsAnOPKey(t *testing.T) {
 	t.Parallel()
 
@@ -50,22 +53,24 @@ func TestIntegration_DCR_RequestObjectEncryptionNeedsAnOPKey(t *testing.T) {
 			}
 			srv := httptest.NewServer(provider)
 			t.Cleanup(srv.Close)
-			issued, err := provider.IssueInitialAccessToken(context.Background(), op.InitialAccessTokenSpec{})
-			if err != nil {
-				t.Fatalf("IssueInitialAccessToken: %v", err)
-			}
-			created := postJSON(t, srv.URL+"/oidc/register", issued.Value, map[string]any{
-				"redirect_uris":                 []string{"https://rp.test.invalid/callback"},
-				"jwks_uri":                      "https://rp.test.invalid/jwks.json",
-				"request_object_encryption_alg": "RSA-OAEP-256",
-				"request_object_encryption_enc": "A256GCM",
-			})
-			if tc.accepted {
-				if created.status != http.StatusCreated {
-					t.Errorf("status=%d body=%s, want 201", created.status, created.raw)
+			for _, alg := range op.SupportedEncryptionAlgs() {
+				issued, err := provider.IssueInitialAccessToken(context.Background(), op.InitialAccessTokenSpec{})
+				if err != nil {
+					t.Fatalf("IssueInitialAccessToken: %v", err)
 				}
-			} else if created.status != http.StatusBadRequest || created.body["error"] != "invalid_client_metadata" {
-				t.Errorf("status=%d body=%s, want 400 invalid_client_metadata", created.status, created.raw)
+				created := postJSON(t, srv.URL+"/oidc/register", issued.Value, map[string]any{
+					"redirect_uris":                 []string{"https://rp.test.invalid/callback"},
+					"jwks_uri":                      "https://rp.test.invalid/jwks.json",
+					"request_object_encryption_alg": alg,
+					"request_object_encryption_enc": "A256GCM",
+				})
+				if slices.Contains(tc.decrypts, alg) {
+					if created.status != http.StatusCreated {
+						t.Errorf("%s: status=%d body=%s, want 201", alg, created.status, created.raw)
+					}
+				} else if created.status != http.StatusBadRequest || created.body["error"] != "invalid_client_metadata" {
+					t.Errorf("%s: status=%d body=%s, want 400 invalid_client_metadata", alg, created.status, created.raw)
+				}
 			}
 		})
 	}
@@ -92,8 +97,9 @@ func TestCIMD_RequestObjectEncryptionNeedsAnOPKey(t *testing.T) {
 			}
 			resp := flow.do(t, req)
 			_ = resp.Body.Close()
-			if started := resp.StatusCode == http.StatusFound; started != tc.accepted {
-				t.Errorf("/authorize status=%d, want the sign-in to start: %t", resp.StatusCode, tc.accepted)
+			accepted := slices.Contains(tc.decrypts, "RSA-OAEP-256")
+			if started := resp.StatusCode == http.StatusFound; started != accepted {
+				t.Errorf("/authorize status=%d, want the sign-in to start: %t", resp.StatusCode, accepted)
 			}
 			if doc.hits.Load() == 0 {
 				t.Error("the metadata document was never fetched")
