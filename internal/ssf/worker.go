@@ -17,6 +17,8 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
@@ -39,7 +41,8 @@ const (
 	workerExpiryInterval = time.Hour
 )
 
-// workerMaxErrCodeLen bounds the RFC 8935 err code copied into audit.
+// workerMaxErrCodeLen bounds the RFC 8935 err code copied into audit; a longer
+// one is left out.
 const workerMaxErrCodeLen = 64
 
 // workerBackoff is the delay before retry n+1 after n failed pushes; one
@@ -412,15 +415,16 @@ func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOu
 	return out
 }
 
-// workerErrCode extracts the err member of an RFC 8935 §2.3 error body.
+// workerErrCode extracts the err member of an RFC 8935 §2.3 error body, with
+// each character an error code cannot hold replaced.
 func workerErrCode(body []byte) string {
 	var parsed struct {
 		Err string `json:"err"`
 	}
-	if json.Unmarshal(body, &parsed) != nil || len(parsed.Err) > workerMaxErrCodeLen {
+	if !jsontext.IsUnicode(body) || json.Unmarshal(body, &parsed) != nil || len(parsed.Err) > workerMaxErrCodeLen {
 		return ""
 	}
-	return parsed.Err
+	return httpx.EchoValue(parsed.Err)
 }
 
 // retry reschedules ev on the backoff schedule, or abandons it once the

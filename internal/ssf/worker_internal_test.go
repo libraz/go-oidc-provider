@@ -238,6 +238,11 @@ func TestWorker_StatusClassification(t *testing.T) {
 	}{
 		{name: "202 delivered", status: http.StatusAccepted, want: workerEventDelivered},
 		{name: "400 rejected", status: http.StatusBadRequest, body: `{"err":"invalid_audience","description":"x"}`, want: workerEventRejected, err: "invalid_audience"},
+		{name: "err bounded", status: http.StatusBadRequest, body: `{"err":"a\nb\u202e\"é"}`, want: workerEventRejected, err: "a?b???"},
+		{name: "err at the limit", status: http.StatusBadRequest, body: `{"err":"` + strings.Repeat("e", workerMaxErrCodeLen) + `"}`, want: workerEventRejected, err: strings.Repeat("e", workerMaxErrCodeLen)},
+		{name: "err over the limit", status: http.StatusBadRequest, body: `{"err":"` + strings.Repeat("e", workerMaxErrCodeLen+1) + `"}`, want: workerEventRejected},
+		{name: "err not Unicode", status: http.StatusBadRequest, body: `{"err":"a\ud800"}`, want: workerEventRejected},
+		{name: "err not UTF-8", status: http.StatusBadRequest, body: "{\"err\":\"a\xff\"}", want: workerEventRejected},
 		{name: "200 retried", status: http.StatusOK, want: workerEventRetried},
 		{name: "204 retried", status: http.StatusNoContent, want: workerEventRetried},
 		{name: "302 not followed", status: http.StatusFound, want: workerEventRetried},
@@ -284,8 +289,8 @@ func TestWorker_StatusClassification(t *testing.T) {
 			if ex["status"] != tc.status {
 				t.Errorf("status extra = %v, want %d", ex["status"], tc.status)
 			}
-			if tc.err != "" && ex["err"] != tc.err {
-				t.Errorf("err extra = %v, want %q", ex["err"], tc.err)
+			if got, _ := ex["err"].(string); got != tc.err {
+				t.Errorf("err extra = %q, want %q", got, tc.err)
 			}
 
 			if tc.want == workerEventRetried {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,11 +73,14 @@ func TestMgmtRefusesNonUnicode(t *testing.T) {
 		"state":       {http.MethodPost, mgmtVerifyPath, fmt.Sprintf(`{"stream_id":%q,"state":"a`+"\xff"+`b"}`, s.ID)},
 		"description": {http.MethodPatch, mgmtStreamsPath, fmt.Sprintf(`{"stream_id":%q,"description":"a`+"\xff"+`b"}`, s.ID)},
 		"escape":      {http.MethodPost, mgmtVerifyPath, fmt.Sprintf(`{"stream_id":%q,"state":"a\ud800b"}`, s.ID)},
+		"poll ack":    {http.MethodPost, pollTarget(s.ID), `{"ack":["a\ud800"]}`},
+		"poll byte":   {http.MethodPost, pollTarget(s.ID), "{\"setErrs\":{\"\xff\":{\"err\":\"x\"}}}"},
 		"unknown":     {http.MethodPatch, mgmtStreamsPath, fmt.Sprintf(`{"stream_id":%q,"other":"a`+"\xff"+`b"}`, s.ID)},
 	} {
-		w := f.do(t, mgmtScopeManage, tc.method, tc.target, tc.body)
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("%s: status %d, want 400 (%s)", name, w.Code, w.Body.String())
+		w := f.do(t, append(slices.Clone(mgmtScopeManage), mgmtScopeRead...), tc.method, tc.target, tc.body)
+		if w.Code != http.StatusBadRequest || mgmtDecode(t, w)["error"] != "invalid_request" ||
+			!strings.Contains(w.Body.String(), "UTF-8") {
+			t.Errorf("%s: status %d, want 400 invalid_request for the body's text (%s)", name, w.Code, w.Body.String())
 		}
 	}
 	if got := f.stream(t, s.ID); got.Description != "kept" {
