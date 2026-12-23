@@ -189,9 +189,8 @@ func (v *Verifier) now() time.Time {
 	return timex.OrSystem(v.Clock).Now()
 }
 
-// codeExpired reports whether now has reached rec's expiry: a code is no
-// longer redeemable at ExpiresAt itself, the rule every store applies. A
-// zero ExpiresAt never expires.
+// codeExpired reports whether rec's code has lapsed at now, by the rule
+// [timex.Expired] applies to every artifact the OP issues.
 func codeExpired(rec *store.EmailOTPRecord, now time.Time) bool {
-	return !rec.ExpiresAt.IsZero() && !now.Before(rec.ExpiresAt)
+	return timex.Expired(rec.ExpiresAt, now)
 }
