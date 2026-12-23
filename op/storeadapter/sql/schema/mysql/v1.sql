@@ -1,7 +1,6 @@
 -- v1 schema for github.com/libraz/go-oidc-provider/op/storeadapter/sql
 -- when configured with oidcsql.MySQL(). Targets MySQL 8.0.20+ (so the
--- INSERT ... AS new ON DUPLICATE KEY UPDATE alias is available) and
--- MariaDB 10.5+.
+-- INSERT ... AS new ON DUPLICATE KEY UPDATE alias is available).
 -- Reference for the complete current schema. Databases are created and
 -- upgraded by Store.Migrate or the files under schema/migrations/mysql.
 --
@@ -89,8 +88,8 @@ CREATE TABLE IF NOT EXISTS oidc_authorization_codes (
     resource TEXT NOT NULL,
     code_challenge VARCHAR(255) NOT NULL DEFAULT '',
     code_challenge_method VARCHAR(16) NOT NULL DEFAULT '',
-    nonce VARCHAR(255) NOT NULL DEFAULT '',
-    state VARCHAR(255) NOT NULL DEFAULT '',
+    nonce TEXT NOT NULL DEFAULT (''),
+    state TEXT NOT NULL DEFAULT (''),
     dpop_jkt VARCHAR(64) NOT NULL DEFAULT '',
     auth_time BIGINT NOT NULL DEFAULT 0,
     acr VARCHAR(255) NOT NULL DEFAULT '',
@@ -131,7 +130,7 @@ CREATE TABLE IF NOT EXISTS oidc_refresh_tokens (
     authorization_recorded TINYINT(1) NOT NULL DEFAULT 0,
     dpop_jkt VARCHAR(64) NOT NULL DEFAULT '',
     mtls_cert_thumbprint VARCHAR(64) NOT NULL DEFAULT '',
-    nonce VARCHAR(255) NOT NULL DEFAULT '',
+    nonce TEXT NOT NULL DEFAULT (''),
     revoked TINYINT(1) NOT NULL DEFAULT 0,
     expires_at BIGINT NOT NULL,
     consumed_at BIGINT NULL,
@@ -170,7 +169,7 @@ CREATE TABLE IF NOT EXISTS oidc_opaque_access_tokens (
     client_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     audience TEXT NOT NULL,
     scope JSON NOT NULL,
-    acr VARCHAR(64) NOT NULL DEFAULT '',
+    acr VARCHAR(255) NOT NULL DEFAULT '',
     amr JSON NOT NULL,
     auth_time BIGINT NOT NULL DEFAULT 0,
     authorization_details JSON NULL,
@@ -210,7 +209,7 @@ CREATE TABLE IF NOT EXISTS oidc_grants (
     scope JSON NOT NULL,
     claims JSON NOT NULL,
     auth_time BIGINT NOT NULL DEFAULT 0,
-    acr VARCHAR(64) NOT NULL DEFAULT '',
+    acr VARCHAR(255) NOT NULL DEFAULT '',
     amr JSON NOT NULL,
     authorization_details JSON NOT NULL,
     updated_at BIGINT NOT NULL,
@@ -229,7 +228,7 @@ CREATE TABLE IF NOT EXISTS oidc_sessions (
     subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     auth_time BIGINT NOT NULL DEFAULT 0,
     amr JSON NOT NULL,
-    acr VARCHAR(64) NOT NULL DEFAULT '',
+    acr VARCHAR(255) NOT NULL DEFAULT '',
     expires_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
     created_at BIGINT NOT NULL,
@@ -284,7 +283,7 @@ CREATE TABLE IF NOT EXISTS oidc_users (
     subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
     claims JSON NOT NULL,
     updated_at BIGINT NOT NULL,
-    username VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+    username VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NULL,
     password_hash VARBINARY(512) NULL,
     UNIQUE KEY oidc_users_username (username)
 );
@@ -324,7 +323,7 @@ CREATE TABLE IF NOT EXISTS oidc_op_metadata (
 CREATE TABLE IF NOT EXISTS oidc_device_codes (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     client_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-    user_code VARCHAR(64) NOT NULL,
+    user_code VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
     scope JSON NOT NULL,
     resource JSON NOT NULL,
@@ -333,12 +332,14 @@ CREATE TABLE IF NOT EXISTS oidc_device_codes (
     poll_interval BIGINT NOT NULL DEFAULT 0,
     status SMALLINT NOT NULL DEFAULT 0,
     auth_time BIGINT NOT NULL DEFAULT 0,
-    deny_reason VARCHAR(64) NOT NULL DEFAULT '',
+    deny_reason TEXT NOT NULL DEFAULT (''),
     user_code_strikes SMALLINT NOT NULL DEFAULT 0,
     poll_violations SMALLINT NOT NULL DEFAULT 0,
     last_polled_at BIGINT NULL,
     expires_at BIGINT NOT NULL,
     issued_at BIGINT NOT NULL,
+    acr VARCHAR(255) NOT NULL DEFAULT '',
+    amr JSON NULL,
     UNIQUE KEY oidc_device_codes_user_code (user_code),
     INDEX idx_oidc_device_codes_expires (expires_at)
 );
@@ -363,11 +364,12 @@ CREATE TABLE IF NOT EXISTS oidc_ciba_requests (
     poll_interval BIGINT NOT NULL DEFAULT 0,
     status SMALLINT NOT NULL DEFAULT 0,
     auth_time BIGINT NOT NULL DEFAULT 0,
-    deny_reason VARCHAR(64) NOT NULL DEFAULT '',
+    deny_reason TEXT NOT NULL DEFAULT (''),
     poll_violations SMALLINT NOT NULL DEFAULT 0,
     last_polled_at BIGINT NULL,
     expires_at BIGINT NOT NULL,
     issued_at BIGINT NOT NULL,
+    amr JSON NULL,
     INDEX idx_oidc_ciba_requests_expires (expires_at)
 );
 

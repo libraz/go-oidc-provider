@@ -60,44 +60,33 @@ func (s *iatStore) GetByHash(ctx context.Context, hash string) (*store.InitialAc
 	return &t, nil
 }
 
+// IncrementUses counts a use with one conditional UPDATE, so concurrent
+// callers queue on the row and none is refused while uses remain. The read
+// shares the transaction and reports the count this call reached.
 func (s *iatStore) IncrementUses(ctx context.Context, id string) (int, error) {
-	// Atomic compare-and-swap loop: read current uses + max_uses,
-	// compute the new value, conditional update on (id, uses=current).
-	// On failure ([RowsAffected] == 0) re-read and retry; in the
-	// hot path the loop terminates after one iteration. The loop
-	// caps at a small number of attempts to surface starvation rather
-	// than busy-looping forever.
-	const maxAttempts = 8
-	for range maxAttempts {
-		var maxUses, uses int
-		err := s.runner().QueryRowContext(ctx, s.parent.queries.iatIncrementUsesRead, id).Scan(&maxUses, &uses)
-		if errors.Is(err, databasesql.ErrNoRows) {
-			return 0, store.ErrNotFound
-		}
+	var uses int
+	err := s.parent.inInternalTx(ctx, "iats.IncrementUses", func(tx *internalTx) error {
+		res, err := tx.ExecContext(ctx, s.parent.queries.iatIncrementUses, id)
 		if err != nil {
-			return 0, wrapErr("iats.IncrementUses.read", err)
-		}
-		ceiling := maxUses
-		if ceiling == 0 {
-			ceiling = 1
-		}
-		if uses >= ceiling {
-			return uses, store.ErrConflict
-		}
-		nextUses := uses + 1
-		res, err := s.runner().ExecContext(ctx, s.parent.queries.iatIncrementUsesUpdate, nextUses, id, uses)
-		if err != nil {
-			return 0, wrapErr("iats.IncrementUses.update", err)
+			return wrapErr("iats.IncrementUses.update", err)
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, wrapErr("iats.IncrementUses.RowsAffected", err)
+			return wrapErr("iats.IncrementUses.RowsAffected", err)
 		}
-		if n == 1 {
-			return nextUses, nil
+		err = tx.QueryRowContext(ctx, s.parent.queries.iatUses, id).Scan(&uses)
+		if errors.Is(err, databasesql.ErrNoRows) {
+			return store.ErrNotFound
 		}
-	}
-	return 0, store.ErrConflict
+		if err != nil {
+			return wrapErr("iats.IncrementUses.read", err)
+		}
+		if n == 0 {
+			return store.ErrConflict
+		}
+		return nil
+	})
+	return uses, err
 }
 
 func (s *iatStore) Delete(ctx context.Context, id string) error {

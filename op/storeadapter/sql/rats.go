@@ -29,6 +29,27 @@ func (s *ratStore) Put(ctx context.Context, t *store.RegistrationAccessToken) er
 	return nil
 }
 
+// rotate replaces previous with next in one conditional update, reporting
+// [store.ErrConflict] when the stored token is no longer previous.
+func (s *ratStore) rotate(ctx context.Context, previous, next *store.RegistrationAccessToken) error {
+	n, err := execCount(ctx, s.runner(), "rats.rotate", s.parent.queries.ratRotate,
+		next.HashedValue, encodeNullableStrings(next.AllowedScopes), timeToInt64(next.CreatedAt),
+		previous.ClientID, previous.HashedValue)
+	if err != nil || n > 0 {
+		return err
+	}
+	// MySQL counts changed rather than matched rows, so a rotation onto the
+	// token already stored also lands here.
+	stored, err := s.GetByClientID(ctx, previous.ClientID)
+	if err != nil {
+		return err
+	}
+	if stored.HashedValue != previous.HashedValue {
+		return store.ErrConflict
+	}
+	return nil
+}
+
 func (s *ratStore) GetByClientID(ctx context.Context, clientID string) (*store.RegistrationAccessToken, error) {
 	var (
 		t       store.RegistrationAccessToken

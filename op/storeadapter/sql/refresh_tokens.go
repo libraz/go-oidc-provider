@@ -50,7 +50,7 @@ func (s *refreshStore) Save(ctx context.Context, t *store.RefreshToken) error {
 	if s.tx != nil {
 		return s.saveRotation(ctx, s.runner(), t)
 	}
-	return s.inInternalTx(ctx, "refreshes.Save", func(tx *internalTx) error {
+	return s.parent.inInternalTx(ctx, "refreshes.Save", func(tx *internalTx) error {
 		return s.saveRotation(ctx, tx, t)
 	})
 }
@@ -61,56 +61,17 @@ func (s *refreshStore) Save(ctx context.Context, t *store.RefreshToken) error {
 // identifier from the hash-on-store schema.
 func (s *refreshStore) SaveRotationWithRetry(ctx context.Context, t *store.RefreshToken, sealed []byte) error {
 	if t == nil || t.ParentID == nil || len(sealed) == 0 {
+		if err := requireOpen(ctx, s.tx); err != nil {
+			return err
+		}
 		return errors.New("oidcsql: retryable refresh rotation requires successor, parent, and sealed response")
 	}
 	if s.tx != nil {
 		return s.saveRotationWithRetry(ctx, s.runner(), t, sealed)
 	}
-	return s.inInternalTx(ctx, "refreshes.SaveRotationWithRetry", func(tx *internalTx) error {
+	return s.parent.inInternalTx(ctx, "refreshes.SaveRotationWithRetry", func(tx *internalTx) error {
 		return s.saveRotationWithRetry(ctx, tx, t, sealed)
 	})
-}
-
-// lockConflictAttempts bounds how often [refreshStore.inInternalTx]
-// re-runs a transaction the engine aborted for a lock conflict.
-const lockConflictAttempts = 4
-
-// inInternalTx runs fn in a transaction of the adapter's own and commits
-// it, re-running the whole transaction when the engine aborted it for a
-// lock conflict ([isLockConflict]).
-//
-// A rotation locks the parent row and inserts beneath it while
-// RevokeChain marks rows and reads their children, so InnoDB picks one
-// of them as a deadlock victim. Neither caller can act on that error: the
-// replay cascade would leave the chain alive and the client would see a
-// failed refresh for a valid token. The aborted transaction left nothing
-// behind, so the re-run starts from what the winner committed — a
-// rotation then reads its parent revoked, and the walk reaches the
-// successor the rotation committed. A caller-owned transaction is the
-// caller's to retry. label prefixes the begin and commit errors.
-func (s *refreshStore) inInternalTx(ctx context.Context, label string, fn func(*internalTx) error) error {
-	var err error
-	for range lockConflictAttempts {
-		if err = s.internalTxOnce(ctx, label, fn); !isLockConflict(err) {
-			return err
-		}
-	}
-	return err
-}
-
-func (s *refreshStore) internalTxOnce(ctx context.Context, label string, fn func(*internalTx) error) error {
-	tx, err := s.parent.beginInternalTx(ctx, label+".begin")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return wrapErr(label+".commit", err)
-	}
-	return nil
 }
 
 func (s *refreshStore) saveRotationWithRetry(ctx context.Context, run runner, t *store.RefreshToken, sealed []byte) error {
@@ -474,12 +435,12 @@ func (s *refreshStore) Consume(ctx context.Context, id string) (*store.RefreshTo
 // caller-owned [store.Tx] to control that scope explicitly.
 //
 // A walk racing a rotation can be aborted as a deadlock victim; the
-// auto-wrapped walk is then re-run (see [refreshStore.inInternalTx]).
+// auto-wrapped walk is then re-run (see [Store.inInternalTx]).
 func (s *refreshStore) RevokeChain(ctx context.Context, rootID string) error {
 	if s.tx != nil {
 		return s.revokeChainBFS(ctx, rootID)
 	}
-	return s.inInternalTx(ctx, "refreshes.RevokeChain", func(tx *internalTx) error {
+	return s.parent.inInternalTx(ctx, "refreshes.RevokeChain", func(tx *internalTx) error {
 		txStore := &refreshStore{parent: s.parent, tx: tx.tx}
 		return txStore.revokeChainBFS(ctx, rootID)
 	})
@@ -547,14 +508,10 @@ func (s *refreshStore) revokeChainBFS(ctx context.Context, rootID string) error 
 
 // RevokeByGrant marks every refresh token whose grant_id equals
 // grantID as consumed + revoked. The library calls it from the
-// code-replay cascade. A missing grant is not an error.
+// code-replay cascade. A missing grant is not an error, and an empty
+// grantID is a no-op: it names the tokens that descend from no grant.
 func (s *refreshStore) RevokeByGrant(ctx context.Context, grantID string) error {
-	now := s.parent.clock.Now()
-	if _, err := s.runner().ExecContext(ctx,
-		s.parent.queries.refreshRevokeByGrant, timeToInt64(now), grantID); err != nil {
-		return wrapErr("refreshes.RevokeByGrant", err)
-	}
-	return nil
+	return s.revokeMatching(ctx, "refreshes.RevokeByGrant", s.parent.queries.refreshRevokeByGrant, grantID)
 }
 
 // RevokeByClient implements [store.RevokeByClient]. The dynamic
@@ -563,13 +520,29 @@ func (s *refreshStore) RevokeByGrant(ctx context.Context, grantID string) error 
 // refresh tokens are stamped consumed + revoked. A missing client
 // is not an error.
 func (s *refreshStore) RevokeByClient(ctx context.Context, clientID string) error {
-	if clientID == "" {
-		return nil
+	return s.revokeMatching(ctx, "refreshes.RevokeByClient", s.parent.queries.refreshRevokeByClient, clientID)
+}
+
+// revokeMatching runs a set-wide revocation until a pass finds nothing
+// left to revoke. Under READ COMMITTED an UPDATE that waited on a rotation's
+// parent row does not see the successor that rotation committed, so one pass
+// can leave it live; once a parent is revoked, [refreshStore.saveRotation]
+// refuses further successors, which bounds the loop.
+func (s *refreshStore) revokeMatching(ctx context.Context, label, query, key string) error {
+	if key == "" {
+		return requireOpen(ctx, s.tx)
 	}
-	now := s.parent.clock.Now()
-	if _, err := s.runner().ExecContext(ctx,
-		s.parent.queries.refreshRevokeByClient, timeToInt64(now), clientID); err != nil {
-		return wrapErr("refreshes.RevokeByClient", err)
+	now := timeToInt64(s.parent.clock.Now())
+	sweep := func(run runner) error {
+		for {
+			n, err := execCount(ctx, run, label, query, now, key)
+			if err != nil || n == 0 {
+				return err
+			}
+		}
 	}
-	return nil
+	if s.tx != nil {
+		return sweep(s.runner())
+	}
+	return s.parent.inInternalTx(ctx, label, func(tx *internalTx) error { return sweep(tx) })
 }

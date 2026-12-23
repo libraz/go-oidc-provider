@@ -194,9 +194,8 @@ func TestSQLite_SessionStore_ConcurrentRotate(t *testing.T) {
 
 // TestSQLite_SessionStore_ExpiredReturnsNotFound pins the
 // expired-session contract against the SQL adapter via the shared
-// [contract.AssertExpiredSessionReturnsNotFound] helper. The strict-
-// less-than expiry boundary is checked at one source site
-// (op/storeadapter/patterns.IsExpiredStrict) and observed identically
+// [contract.AssertExpiredSessionReturnsNotFound] helper. The bound is checked at one source site
+// (op/storeadapter/patterns.IsExpiredInclusive) and observed identically
 // across every backend.
 func TestSQLite_SessionStore_ExpiredReturnsNotFound(t *testing.T) {
 	t.Parallel()

@@ -191,8 +191,8 @@ func TestMySQL_UsernameCollation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read the username column's collation from information_schema: %v", err)
 		}
-		if collation != "utf8mb4_bin" {
-			t.Errorf("oidc_users.username collation = %q, want utf8mb4_bin", collation)
+		if collation != "utf8mb4_0900_bin" {
+			t.Errorf("oidc_users.username collation = %q, want utf8mb4_0900_bin", collation)
 		}
 	})
 }

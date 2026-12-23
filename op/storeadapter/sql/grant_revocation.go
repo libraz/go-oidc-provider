@@ -48,7 +48,13 @@ func (s *grantRevocationStore) runner() runner { return pickRunner(s.parent, s.t
 // no-op so cascade call sites can shed guard branches.
 func (s *grantRevocationStore) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
 	if t.GrantID == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
+	}
+	if t.RevokedAt.IsZero() {
+		if err := requireOpen(ctx, s.tx); err != nil {
+			return err
+		}
+		return errors.New("oidcsql: grant tombstone requires RevokedAt")
 	}
 	revokedAt, accessRevokedAt := timeToInt64(t.RevokedAt), int64(0)
 	if t.AccessTokensOnly {
@@ -68,7 +74,7 @@ func (s *grantRevocationStore) RevokeGrant(ctx context.Context, t store.GrantTom
 // JTI is a no-op.
 func (s *grantRevocationStore) RevokeJTI(ctx context.Context, r store.RevokedJTI) error {
 	if r.JTI == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
 	}
 	if _, err := s.runner().ExecContext(ctx, s.parent.queries.revokedJTIInsert,
 		r.JTI, r.GrantID, timeToInt64(r.ExpiresAt)); err != nil {
@@ -107,7 +113,7 @@ func (s *grantRevocationStore) IsRevoked(ctx context.Context, grantID, jti strin
 		}
 	}
 	if grantID == "" {
-		return false, nil
+		return false, requireOpen(ctx, s.tx)
 	}
 	revokedAt, accessRevokedAt, err := s.findTombstone(ctx, grantID)
 	if err != nil {
@@ -120,7 +126,7 @@ func (s *grantRevocationStore) IsRevoked(ctx context.Context, grantID, jti strin
 // the whole-grant cutoff refuses issuance.
 func (s *grantRevocationStore) IsIssuanceRevoked(ctx context.Context, grantID string, issuedAt time.Time) (bool, error) {
 	if grantID == "" {
-		return false, nil
+		return false, requireOpen(ctx, s.tx)
 	}
 	revokedAt, _, err := s.findTombstone(ctx, grantID)
 	if err != nil {

@@ -72,6 +72,9 @@ func (s *accessTokenStore) RevokeByJTI(ctx context.Context, jti string) error {
 }
 
 func (s *accessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (int, error) {
+	if grantID == "" {
+		return 0, requireOpen(ctx, s.tx)
+	}
 	n, err := execCount(ctx, s.runner(), "accessTokens.RevokeByGrant", s.parent.queries.accessTokenRevokeByGrant, grantID)
 	if err != nil {
 		return 0, err
@@ -85,7 +88,7 @@ func (s *accessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (i
 // until their individual expiry.
 func (s *accessTokenStore) RevokeByClient(ctx context.Context, clientID string) error {
 	if clientID == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
 	}
 	if _, err := s.runner().ExecContext(ctx, s.parent.queries.accessTokenRevokeByClient, clientID); err != nil {
 		return wrapErr("accessTokens.RevokeByClient", err)

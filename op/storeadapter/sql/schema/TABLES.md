@@ -355,6 +355,8 @@ Substore: `Store.DeviceCodes()`
 - `last_polled_at`
 - `expires_at`
 - `issued_at`
+- `acr` (v1.6.0)
+- `amr` (v1.6.0)
 
 ### `oidc_ciba_requests`
 
@@ -379,6 +381,7 @@ Substore: `Store.CIBARequests()`
 - `last_polled_at`
 - `expires_at`
 - `issued_at`
+- `amr` (v1.6.0)
 
 ### `oidc_totp_secrets`
 

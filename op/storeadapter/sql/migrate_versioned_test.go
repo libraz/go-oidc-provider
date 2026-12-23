@@ -130,15 +130,15 @@ func TestMigrate_EmptyDatabaseReachesTheChainSchema(t *testing.T) {
 	}
 	assertShape(t, "Migrate does not reach the migration chain's schema",
 		excludeTable(sqliteSchemaShape(t, db), s.versionTable()), chainShape(t, s))
-	assertVersionRows(t, db, "oidc_schema_migrations", "(6, false)")
+	assertVersionRows(t, db, "oidc_schema_migrations", "(7, false)")
 }
 
-// A file before the recorded version is never re-run: each of 000002, 000005
-// and 000006 adds a column, which fails a second time.
+// A file before the recorded version is never re-run: each of 000002, 000005,
+// 000006 and 000007 adds a column, which fails a second time.
 func TestMigrate_AppliesOnlyLaterFiles(t *testing.T) {
 	t.Parallel()
 
-	for k := 1; k <= 5; k++ {
+	for k := 1; k <= 6; k++ {
 		t.Run(fmt.Sprintf("recorded_%d", k), func(t *testing.T) {
 			t.Parallel()
 
@@ -150,7 +150,7 @@ func TestMigrate_AppliesOnlyLaterFiles(t *testing.T) {
 			}
 			assertShape(t, "Migrate from a recorded version does not reach the chain's schema",
 				excludeTable(sqliteSchemaShape(t, db), s.versionTable()), chainShape(t, s))
-			assertVersionRows(t, db, s.versionTable(), "(6, false)")
+			assertVersionRows(t, db, s.versionTable(), "(7, false)")
 		})
 	}
 }
@@ -164,7 +164,7 @@ func TestMigrate_TwiceKeepsOneRow(t *testing.T) {
 			t.Fatalf("Migrate %d: %v", i+1, err)
 		}
 	}
-	assertVersionRows(t, db, s.versionTable(), "(6, false)")
+	assertVersionRows(t, db, s.versionTable(), "(7, false)")
 }
 
 // A complete database without a version table is recorded at this release;
@@ -179,7 +179,7 @@ func TestMigrate_RecordsCompleteUnversionedDatabase(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 	assertShape(t, "Migrate changed the adapter's tables", excludeTable(sqliteSchemaShape(t, db), s.versionTable()), before)
-	assertVersionRows(t, db, s.versionTable(), "(6, false)")
+	assertVersionRows(t, db, s.versionTable(), "(7, false)")
 }
 
 // A partial database without a version table is refused unchanged. The
@@ -339,7 +339,7 @@ func TestMigrate_ConcurrentCallsAgree(t *testing.T) {
 			t.Errorf("Migrate %d: %v", i, err)
 		}
 	}
-	assertVersionRows(t, dbs[0], "oidc_schema_migrations", "(6, false)")
+	assertVersionRows(t, dbs[0], "oidc_schema_migrations", "(7, false)")
 	assertShape(t, "concurrent Migrate calls do not reach the chain's schema",
 		excludeTable(sqliteSchemaShape(t, dbs[0]), "oidc_schema_migrations"), chainShape(t, stores[0]))
 }
@@ -365,7 +365,7 @@ func TestMigrate_VersionTableFollowsPrefix(t *testing.T) {
 			if err := s.Migrate(t.Context()); err != nil {
 				t.Fatalf("Migrate: %v", err)
 			}
-			assertVersionRows(t, db, tc.table, "(6, false)")
+			assertVersionRows(t, db, tc.table, "(7, false)")
 			var n int
 			if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND (name LIKE '%schema\_migrations' ESCAPE '\' OR name LIKE '%versions')`).Scan(&n); err != nil {
 				t.Fatalf("count version tables: %v", err)
@@ -407,7 +407,7 @@ func TestMigrate_SingleConnectionPools(t *testing.T) {
 			if err := s.ValidateSchema(ctx); err != nil {
 				t.Fatalf("ValidateSchema after Migrate: %v", err)
 			}
-			assertVersionRows(t, db, s.versionTable(), "(6, false)")
+			assertVersionRows(t, db, s.versionTable(), "(7, false)")
 		})
 	}
 }
@@ -499,7 +499,7 @@ func TestMigrate_Pairwise(t *testing.T) {
 				}
 				assertShape(t, "Migrate does not reach the chain's schema",
 					excludeTable(excludeTable(sqliteSchemaShape(t, db), vt), "users"), chainShape(t, s))
-				wantRow := "(6, false)"
+				wantRow := "(7, false)"
 				if row.initial == newer {
 					wantRow = "(99, false)"
 				}

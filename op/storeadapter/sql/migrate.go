@@ -84,6 +84,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	defer sess.release()
 	conn := sess.conn
 	m := &migrator{s: s, conn: conn, begin: sess.begin, r: connRunner{conn: conn}, table: s.versionTable()}
+	if err := s.checkServer(ctx, m.r); err != nil {
+		return err
+	}
 	unlock, err := m.lock(ctx)
 	if err != nil {
 		return err
@@ -118,6 +121,16 @@ func (m *migrator) run(ctx context.Context) error {
 		return err
 	}
 	if !recorded && hasTables {
+		// SQLite takes no lock around run, and another Migrate commits its
+		// first file and the version together: tables seen after a version
+		// was not may be that file's rather than an unversioned database's.
+		_, _, now, err := m.currentVersion(ctx)
+		if err != nil {
+			return err
+		}
+		if now {
+			return m.run(ctx)
+		}
 		return m.baseline(ctx, latest)
 	}
 	files := m.s.Migrations()
@@ -217,13 +230,13 @@ func (m *migrator) baseline(ctx context.Context, latest int64) error {
 
 // unrecordedError refuses a database with the adapter's tables, no version
 // and a schema that fails the checks. It names the version to record only when
-// the estimate can be trusted: on MySQL an index or collation problem may
+// the estimate can be trusted: on MySQL an index, collation or length problem may
 // belong to a release the estimate skips.
 func (m *migrator) unrecordedError(report schemaReport, verr error) error {
 	head := fmt.Sprintf("oidcsql: Migrate changed nothing: the database has the adapter's tables but no version table %s, "+
 		"and the schema does not match this release:", m.table)
 	version, stem, number, ok := report.gap.applied()
-	if ok && (m.s.dialect.name != "mysql" || !report.indexOrCollation) {
+	if ok && (m.s.dialect.name != "mysql" || !report.undated) {
 		return fmt.Errorf("%s\n%w\nIf the schema is at release %s (migration %s), record it with: "+
 			"INSERT INTO %s (version, dirty) VALUES (%d, false); and run Migrate again. "+
 			"The release is estimated from missing columns and tables only", head, verr, version, migrationNumber(stem), m.table, number)

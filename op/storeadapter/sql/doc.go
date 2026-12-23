@@ -1,7 +1,7 @@
 // Package oidcsql is the SQL storage adapter for go-oidc-provider. It
 // implements every substore declared in
 // [github.com/libraz/go-oidc-provider/op/store] against a [database/sql]
-// handle, supports SQLite, MySQL 8.0+ and PostgreSQL 14+, and is
+// handle, supports SQLite, MySQL 8.0.20+ and PostgreSQL 14+, and is
 // published as a sub-module so its driver dependencies do not bleed
 // into the host module's go.sum. The package is named oidcsql rather
 // than after its directory so it does not shadow [database/sql].
@@ -14,14 +14,14 @@
 // a *sql.DB with the driver of your choice and pass it to [New]
 // together with the matching dialect:
 //
-//	db, _ := sql.Open("sqlite", "file:oidc.db?_pragma=journal_mode(WAL)")
+//	db, _ := sql.Open("sqlite", "file:oidc.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 //	store, err := oidcsql.New(db, oidcsql.SQLite())
 //
 // The adapter does not import any specific driver itself; the embedder
 // chooses which driver registers with database/sql. The default test
 // suite uses modernc.org/sqlite (CGO-free); the testcontainers-gated
 // suite (run with `go test -tags=testcontainers ./...`) boots
-// MySQL 8.0 and PostgreSQL 16 containers via Docker and runs the
+// MySQL 8.4 and PostgreSQL 16 containers via Docker and runs the
 // same contract harness against them, exercising the canonical
 // drivers github.com/go-sql-driver/mysql and
 // github.com/jackc/pgx/v5/stdlib. Production embedders may substitute

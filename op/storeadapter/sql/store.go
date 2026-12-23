@@ -381,9 +381,9 @@ type schemaReport struct {
 	problems   []error
 	gap        releaseGap
 	tableFound bool
-	// indexOrCollation is set when an existing table lacks an index or has a
-	// non-binary collation, problems [releaseGap] does not date.
-	indexOrCollation bool
+	// undated is set when an existing table lacks an index or has a column of
+	// another collation or length, problems [releaseGap] does not date.
+	undated bool
 }
 
 // err joins the problems into the error [Store.ValidateSchema] returns, nil
@@ -395,6 +395,9 @@ func (r schemaReport) err() error {
 // inspectSchema runs the [Store.ValidateSchema] checks on the tables with the
 // given WithNaming keys, reading the catalog through r.
 func (s *Store) inspectSchema(ctx context.Context, r runner, keys ...string) (schemaReport, error) {
+	if err := s.checkServer(ctx, r); err != nil {
+		return schemaReport{}, err
+	}
 	required := ddlColumns(s.dialect)
 	var report schemaReport
 	var tableMissing bool
@@ -428,13 +431,13 @@ func (s *Store) inspectSchema(ctx context.Context, r runner, keys ...string) (sc
 	return report, nil
 }
 
-// checkExistingTable runs the column, collation and index checks on a table
+// checkExistingTable runs the column, column-definition and index checks on a table
 // that exists and adds what they find to report.
 func (s *Store) checkExistingTable(ctx context.Context, r runner, key, table string, cols map[string]bool, required []string, report *schemaReport) error {
 	if err := s.checkColumns(key, table, cols, required, &report.gap); err != nil {
 		report.problems = append(report.problems, err)
 	}
-	collationProblems, err := s.checkBinaryCollations(ctx, r, key, table)
+	columnProblems, err := s.checkMySQLColumns(ctx, r, key, table)
 	if err != nil {
 		return err
 	}
@@ -442,10 +445,10 @@ func (s *Store) checkExistingTable(ctx context.Context, r runner, key, table str
 	if err != nil {
 		return err
 	}
-	if len(collationProblems) > 0 || len(indexProblems) > 0 {
-		report.indexOrCollation = true
+	if len(columnProblems) > 0 || len(indexProblems) > 0 {
+		report.undated = true
 	}
-	report.problems = append(append(report.problems, collationProblems...), indexProblems...)
+	report.problems = append(append(report.problems, columnProblems...), indexProblems...)
 	return nil
 }
 
@@ -466,50 +469,79 @@ func (s *Store) ddlReference() string {
 	return "Store.Schema(), which carries the configured table names"
 }
 
-// checkBinaryCollations reports each [binaryCollationColumns] column of
-// table whose MySQL collation compares case- or accent-insensitively.
-// It checks nothing outside MySQL, where every comparison is byte-wise.
-func (s *Store) checkBinaryCollations(ctx context.Context, r runner, key, table string) ([]error, error) {
-	if s.dialect.name != "mysql" || len(binaryCollationColumns[key]) == 0 {
+// checkMySQLColumns reports each [binaryCollationColumns] column of table
+// with another collation than the one the schema pins, and each
+// [widenedColumns] column still at its earlier length. Column names show
+// neither, and both fail or misjudge a request rather than the startup.
+// It checks nothing outside MySQL, where no migration made such a change.
+func (s *Store) checkMySQLColumns(ctx context.Context, r runner, key, table string) ([]error, error) {
+	if s.dialect.name != "mysql" || len(binaryCollationColumns[key])+len(widenedColumns[key]) == 0 {
 		return nil, nil
 	}
-	rows, err := r.QueryContext(ctx, mysqlCollationQuery, s.catalogTableName(table))
+	rows, err := r.QueryContext(ctx, mysqlColumnQuery, s.catalogTableName(table))
 	if err != nil {
-		return nil, fmt.Errorf("oidcsql: inspect collations for %s: %w", table, err)
+		return nil, fmt.Errorf("oidcsql: inspect columns of %s: %w", table, err)
 	}
 	defer func() { _ = rows.Close() }()
 	collations := map[string]string{}
+	lengths := map[string]int64{}
 	for rows.Next() {
 		var name string
 		var collation databasesql.NullString
-		if err := rows.Scan(&name, &collation); err != nil {
-			return nil, fmt.Errorf("oidcsql: scan collations for %s: %w", table, err)
+		var length databasesql.NullInt64
+		if err := rows.Scan(&name, &collation, &length); err != nil {
+			return nil, fmt.Errorf("oidcsql: scan columns of %s: %w", table, err)
 		}
-		collations[name] = collation.String
+		collations[name], lengths[name] = collation.String, length.Int64
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("oidcsql: iterate collations for %s: %w", table, err)
+		return nil, fmt.Errorf("oidcsql: iterate columns of %s: %w", table, err)
 	}
 	var problems []error
 	for _, col := range binaryCollationColumns[key] {
 		c, ok := collations[col]
-		if !ok || c == "utf8mb4_bin" || c == "utf8mb4_0900_bin" {
+		want := pinnedCollation(col)
+		if !ok || c == want || (c == "utf8mb4_0900_bin" && want == "utf8mb4_bin") {
 			continue
 		}
-		problems = append(problems, fmt.Errorf("oidcsql: column %s of %s has collation %s, not utf8mb4_bin; apply migration %s",
-			col, table, c, collationMigration(key)))
+		problems = append(problems, fmt.Errorf("oidcsql: column %s of %s has collation %s, not %s; apply migration %s",
+			col, table, c, want, collationMigration(key, col)))
+	}
+	for _, col := range widenedColumns[key] {
+		if have, ok := lengths[col.name]; ok && have < col.length {
+			problems = append(problems, fmt.Errorf("oidcsql: column %s of %s holds %d characters, not the %d the OP may write; apply migration %s",
+				col.name, table, have, col.length, schemaReleases[releaseIndex(widenRelease)].migration))
+		}
 	}
 	return problems, nil
+}
+
+// pinnedCollation returns the collation the MySQL schema pins on a
+// [binaryCollationColumns] column. A username is typed by a person, and
+// utf8mb4_bin ignores the trailing spaces that utf8mb4_0900_bin compares.
+func pinnedCollation(column string) string {
+	if column == "username" {
+		return "utf8mb4_0900_bin"
+	}
+	return "utf8mb4_bin"
 }
 
 // collationPinRelease is the release whose migration pins utf8mb4_bin on the
 // identifier columns of every table that existed before it.
 const collationPinRelease = "v1.3.0"
 
+// widenRelease is the release whose migration widens [widenedColumns] and
+// pins the collations of user_code and username.
+const widenRelease = "v1.6.0"
+
 // collationMigration names the migration that pins the binary collation on
-// the table's identifier columns: the one that created the table, or
-// [collationPinRelease]'s for a table created before it.
-func collationMigration(key string) string {
+// one identifier column: [widenRelease]'s for user_code and username, otherwise the
+// one that created the table, or [collationPinRelease]'s for a table created
+// before it.
+func collationMigration(key, column string) string {
+	if column == "user_code" || column == "username" {
+		return schemaReleases[releaseIndex(widenRelease)].migration
+	}
 	i := releaseIndex(collationPinRelease)
 	if j := releaseIndex(tableAddedIn(key)); j > i {
 		i = j
@@ -631,8 +663,8 @@ func missingTableError(table, scope, hint string) error {
 	return fmt.Errorf("oidcsql: schema for %s is missing%s%s", table, scope, hint)
 }
 
-// mysqlCollationQuery reads the collation of each column of one MySQL table.
-const mysqlCollationQuery = "SELECT column_name, collation_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?"
+// mysqlColumnQuery reads the collation and length of each column of one MySQL table.
+const mysqlColumnQuery = "SELECT column_name, collation_name, character_maximum_length FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?"
 
 // catalogTableName returns the name the catalog records for table. The
 // adapter never quotes identifiers, so PostgreSQL folds a mixed-case
@@ -802,7 +834,10 @@ func (s *Store) CIBARequests() store.CIBARequestStore { return s.cibaRequestsImp
 // [store.StaticClientReconciler] instead. The resolution fails silently at
 // runtime if the receiver loses any of the embedded ClientStore methods, so
 // the assignment below pins the satisfaction at build time.
-var _ store.ClientRegistry = (*Store)(nil)
+var (
+	_ store.ClientRegistry    = (*Store)(nil)
+	_ store.ClientRegistryCAS = (*Store)(nil)
+)
 
 // GetClient implements [store.ClientStore]. ClientRegistry embeds
 // ClientStore, so the *Store receiver MUST expose this method directly
@@ -822,6 +857,23 @@ func (s *Store) RegisterClient(ctx context.Context, c *store.Client) error {
 // UpdateClient replaces the stored representation of c.ID with c.
 func (s *Store) UpdateClient(ctx context.Context, c *store.Client) error {
 	return s.clientsImpl.Update(ctx, c)
+}
+
+// CompareAndSwapClient implements [store.ClientRegistryCAS]. The token's
+// conditional update runs first, so its row lock admits one of several
+// concurrent swaps and the losers see the hash the winner stored.
+func (s *Store) CompareAndSwapClient(
+	ctx context.Context, c *store.Client, previous, next *store.RegistrationAccessToken,
+) error {
+	if c == nil || previous == nil || next == nil || c.ID != previous.ClientID || c.ID != next.ClientID {
+		return errors.New("oidcsql: client swap requires a client and two tokens of one client id")
+	}
+	return s.inInternalTx(ctx, "clients.CompareAndSwapClient", func(tx *internalTx) error {
+		if err := newRATStore(s, tx.tx).rotate(ctx, previous, next); err != nil {
+			return err
+		}
+		return (&clientStore{parent: s, tx: tx.tx}).Update(ctx, c)
+	})
 }
 
 // DeleteClient removes the client identified by id.

@@ -9,6 +9,11 @@ so a migration tool can read them directly; take the files from it rather than
 from the repository when the names differ from the defaults. `TABLES.md` lists
 what each table holds and when the OP uses it.
 
+On MySQL the adapter supports 8.0.20 or newer and is tested on 8.4. MariaDB
+does not parse the row alias in the adapter's upserts, so `Store.Migrate` and
+`Store.ValidateSchema` refuse it, as they refuse an older MySQL. A server that
+reports another vendor's version string is not refused, and not tested.
+
 ## Upgrading between releases
 
 Apply each release's file in order (`Store.Migrate`, or your tool from the
@@ -20,6 +25,7 @@ compatibility](#deployment-order-and-writer-compatibility).
 - [v1.3.0](#v130): apply `000004` (MySQL only); apply the `MODIFY` statements before provisioning identifiers that differ only in case or accents.
 - [v1.4.0](#v140): apply `000005` before starting a binary that uses the new columns; old and new writers may then run side by side.
 - [v1.5.0](#v150): apply `000006`; adds the client previous-secret columns, the SSF tables and a sessions index.
+- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables, and on MySQL widens eight columns and pins two collations.
 
 There are two ways to apply them, and a database can move from the first to the
 second without a reset.
@@ -114,7 +120,9 @@ fails either check with the migration that adds it, for example
 `oidcsql: schema for oidc_clients is missing required columns:
 previous_secret_hash, previous_secret_expires_at; apply migration 000006_v1.5.0
 (schema/migrations/mysql/000006_v1.5.0.up.sql)`. On MySQL both also check that
-the identifier columns use a binary collation. Both also check that every
+the identifier columns use the collation the schema pins, that the columns
+v1.6.0 widens have their new length, and that the server is a supported one
+(`Store.Migrate` checks the server before it changes anything). Both also check that every
 column `schema/<dialect>/v1.sql` leads an index with leads an index of the
 table, under any index name: an index of your own, or a composite one with the
 same leading column, passes. A missing one fails with `oidcsql: <table> has no
@@ -294,6 +302,49 @@ until Shared Signals is enabled.
 `idx_oidc_sessions_subject` on `oidc_sessions(subject)` serves the delete of
 every session of one subject, which `Provider.ForgetSubject` issues; without it
 the `DELETE` scans the table.
+
+## v1.6.0
+
+File: `000007_v1.6.0.up.sql`.
+
+Every dialect gains `acr` and `amr` on `oidc_device_codes` and `amr` on
+`oidc_ciba_requests`. They hold how the user who approved the request
+authenticated, for the token endpoint to issue. Existing rows read as an
+approval that stated neither.
+
+On MySQL the file also changes existing columns. No row changes value:
+
+- `nonce` and `state` on the authorization codes, `nonce` on the refresh
+  tokens, and `deny_reason` on the device codes and CIBA requests become
+  `TEXT`. The client or the application chooses these values and the OP sets
+  no length limit on them, so a long one failed the write on MySQL only.
+  A MySQL `TEXT` holds 65,535 bytes.
+- `acr` on the opaque access tokens, grants and sessions grows from 64 to 255
+  characters, the length it already has on the authorization codes and refresh
+  tokens.
+- `username` on the users table moves to `utf8mb4_0900_bin`. `utf8mb4_bin`
+  ignores trailing spaces when it compares, so `alice` and `alice ` were one
+  username. A login typed with a trailing space matched before and does not
+  after. Once both spellings exist as users, the change cannot be undone.
+- `user_code` on the device codes moves to `utf8mb4_bin`, so it matches bytes
+  as every other identifier does.
+
+Both collation changes make more values distinct, never fewer, so no existing
+rows can collide.
+
+On MySQL 8.4 the statements for the device codes, CIBA requests, authorization
+codes, refresh tokens and users copy the table: reads continue, and writes to
+that table wait until its copy ends. The three that only lengthen `acr`, on the
+opaque access tokens, grants and sessions, run in place and let writes through.
+Run the file in a quiet period, purge expired rows first, and make sure no
+long transaction is open. SQLite and PostgreSQL only add columns.
+
+If the MySQL file stops part-way, `amr` on `oidc_device_codes` shows that
+statement 1 is done and `amr` on `oidc_ciba_requests` that statement 2 is;
+statements 3 to 8 can be run again.
+
+v1.5 and v1.6 binaries may run side by side once `000007` is applied. An
+approval written or redeemed by a v1.5 node carries no `acr` or `amr`.
 
 ## Deployment order and writer compatibility
 

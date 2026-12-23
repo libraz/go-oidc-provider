@@ -270,7 +270,7 @@ func emailOTPRetentionElapsed(rec *store.EmailOTPRecord, now time.Time) bool {
 	if horizon.IsZero() {
 		horizon = rec.ExpiresAt
 	}
-	return patterns.IsExpiredStrict(horizon, now)
+	return patterns.IsExpiredInclusive(horizon, now)
 }
 
 var _ store.EmailOTPStore = (*emailOTPStore)(nil)

@@ -22,7 +22,7 @@ func (s *interactionStore) runner() runner { return pickRunner(s.parent, s.tx) }
 
 func (s *interactionStore) Save(ctx context.Context, i *store.Interaction) error {
 	_, err := s.runner().ExecContext(ctx, s.parent.queries.interactionSave,
-		i.ID, i.ClientID, i.Step, i.RawState,
+		i.ID, i.ClientID, i.Step, nonNilBytes(i.RawState),
 		timeToInt64(i.ExpiresAt), timeToInt64(i.CreatedAt), timeToInt64(i.UpdatedAt))
 	if err != nil {
 		return wrapErr("interactions.Save", err)
@@ -38,9 +38,9 @@ func (s *interactionStore) CompareAndSwap(
 		return errors.New("oidcsql: invalid interaction compare-and-swap")
 	}
 	n, err := execCount(ctx, s.runner(), "interactions.CompareAndSwap", s.parent.queries.interactionCompareAndSwap,
-		next.ClientID, next.Step, next.RawState,
+		next.ClientID, next.Step, nonNilBytes(next.RawState),
 		timeToInt64(next.ExpiresAt), timeToInt64(next.CreatedAt), timeToInt64(next.UpdatedAt),
-		previous.ID, previous.RawState, timeToInt64(s.parent.clock.Now()))
+		previous.ID, nonNilBytes(previous.RawState), timeToInt64(s.parent.clock.Now()))
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (s *interactionStore) DeleteIfUnchanged(
 	n, err := execCount(ctx, s.runner(), "interactions.DeleteIfUnchanged",
 		s.parent.queries.interactionDeleteIfUnchanged,
 		previous.ID,
-		previous.RawState,
+		nonNilBytes(previous.RawState),
 		timeToInt64(s.parent.clock.Now()),
 	)
 	if err != nil {

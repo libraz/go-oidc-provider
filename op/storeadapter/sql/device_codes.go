@@ -51,7 +51,8 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 			code.DPoPJKT, code.MTLSCertS256, int64(code.Interval), int64(status),
 			timeToInt64(code.AuthTime), code.DenyReason,
 			int64(code.UserCodeStrikes), int64(code.PollViolations),
-			timePtrToInt64Ptr(code.LastPolledAt), timeToInt64(code.ExpiresAt), timeToInt64(code.IssuedAt))
+			timePtrToInt64Ptr(code.LastPolledAt), timeToInt64(code.ExpiresAt), timeToInt64(code.IssuedAt),
+			code.ACR, encodeStrings(code.AMR))
 		return err
 	})
 	if err != nil {
@@ -99,9 +100,20 @@ func (s *deviceCodeStore) FindByUserCode(ctx context.Context, userCode string) (
 }
 
 func (s *deviceCodeStore) Approve(ctx context.Context, deviceCode, subject string, authTime time.Time) error {
+	return s.ApproveWithAuthContext(ctx, deviceCode, subject, "", nil, authTime)
+}
+
+func (s *deviceCodeStore) ApproveByUserCode(ctx context.Context, userCode, subject string, authTime time.Time) error {
+	return s.ApproveByUserCodeWithAuthContext(ctx, userCode, subject, "", nil, authTime)
+}
+
+// ApproveWithAuthContext implements [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveWithAuthContext(
+	ctx context.Context, deviceCode, subject, acr string, amr []string, authTime time.Time,
+) error {
 	idDigest := patterns.Digest(deviceCode)
 	res, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeApprove,
-		int64(store.DeviceCodeStatusApproved), subject, timeToInt64(authTime),
+		int64(store.DeviceCodeStatusApproved), subject, acr, encodeStrings(amr), timeToInt64(authTime),
 		idDigest, int64(store.DeviceCodeStatusPending), s.now())
 	if err != nil {
 		return wrapErr("deviceCodes.Approve", err)
@@ -109,9 +121,13 @@ func (s *deviceCodeStore) Approve(ctx context.Context, deviceCode, subject strin
 	return s.afterTransition(ctx, s.parent.queries.deviceCodeFind, idDigest, res)
 }
 
-func (s *deviceCodeStore) ApproveByUserCode(ctx context.Context, userCode, subject string, authTime time.Time) error {
+// ApproveByUserCodeWithAuthContext implements
+// [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveByUserCodeWithAuthContext(
+	ctx context.Context, userCode, subject, acr string, amr []string, authTime time.Time,
+) error {
 	res, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeApproveByUser,
-		int64(store.DeviceCodeStatusApproved), subject, timeToInt64(authTime),
+		int64(store.DeviceCodeStatusApproved), subject, acr, encodeStrings(amr), timeToInt64(authTime),
 		userCode, int64(store.DeviceCodeStatusPending), s.now())
 	if err != nil {
 		return wrapErr("deviceCodes.ApproveByUserCode", err)
@@ -202,9 +218,9 @@ func (s *deviceCodeStore) Consume(ctx context.Context, deviceCode string) (*stor
 		func() error {
 			return consumeUpdate(ctx, s.runner(), s.parent.queries.deviceCodeConsume, "deviceCodes.Consume", idDigest,
 				int64(store.DeviceCodeStatusConsumed), int64(store.DeviceCodeStatusApproved), s.now(),
-				func() bool {
-					replay, _, findErr := scan()
-					return findErr == nil && replay.Status == store.DeviceCodeStatusConsumed
+				func() (bool, error) {
+					replay, _, err := scan()
+					return err == nil && replay.Status == store.DeviceCodeStatusConsumed, err
 				})
 		})
 	if err != nil {
@@ -240,8 +256,7 @@ func (s *deviceCodeStore) increment(ctx context.Context, key, updateQ, readQ str
 // the caller to swap), the raw stored digest, and ErrNotFound when no
 // row matches. Expiry is NOT applied here: the find queries omit the
 // SQL expiry guard so every caller applies the same Go isExpired
-// helper, keeping the strict-less-than boundary byte-equivalent with
-// the inmem reference rather than depending on the dialect's own
+// helper, rather than depending on the dialect's own
 // comparison.
 func (s *deviceCodeStore) scanOne(ctx context.Context, query string, args ...any) (*store.DeviceCode, string, error) {
 	var (
@@ -249,6 +264,7 @@ func (s *deviceCodeStore) scanOne(ctx context.Context, query string, args ...any
 		stored     string
 		scope      []byte
 		resource   []byte
+		amr        []byte
 		interval   int64
 		status     int64
 		authTime   int64
@@ -261,7 +277,7 @@ func (s *deviceCodeStore) scanOne(ctx context.Context, query string, args ...any
 	err := s.runner().QueryRowContext(ctx, query, args...).Scan(
 		&stored, &c.ClientID, &c.UserCode, &c.Subject, &scope, &resource,
 		&c.DPoPJKT, &c.MTLSCertS256, &interval, &status, &authTime, &c.DenyReason,
-		&strikes, &violations, &lastPolled, &expires, &issued,
+		&strikes, &violations, &lastPolled, &expires, &issued, &c.ACR, &amr,
 	)
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return nil, "", store.ErrNotFound
@@ -275,6 +291,9 @@ func (s *deviceCodeStore) scanOne(ctx context.Context, query string, args ...any
 	}
 	res, err := decodeStrings(resource)
 	if err != nil {
+		return nil, "", err
+	}
+	if c.AMR, err = decodeStrings(amr); err != nil {
 		return nil, "", err
 	}
 	c.ID = stored

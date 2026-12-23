@@ -316,23 +316,26 @@ func TestMigrationHint(t *testing.T) {
 func TestCollationMigration(t *testing.T) {
 	t.Parallel()
 
-	for key, want := range map[string]string{
-		"clients":     "000004_v1.3.0",
-		"users":       "000004_v1.3.0",
-		"ssf_streams": "000006_v1.5.0",
+	for _, tc := range []struct{ key, column, want string }{
+		{"clients", "id", "000004_v1.3.0"},
+		{"users", "username", "000007_v1.6.0"},
+		{"ssf_streams", "client_id", "000006_v1.5.0"},
+		{"device_codes", "client_id", "000004_v1.3.0"},
+		{"device_codes", "user_code", "000007_v1.6.0"},
 	} {
-		if got := collationMigration(key); got != want {
-			t.Errorf("collationMigration(%s) = %q, want %q", key, got, want)
+		if got := collationMigration(tc.key, tc.column); got != tc.want {
+			t.Errorf("collationMigration(%s, %s) = %q, want %q", tc.key, tc.column, got, tc.want)
 		}
 	}
 }
 
 // TestBinaryCollationColumns_MatchMySQLDDL binds binaryCollationColumns to
-// the columns the MySQL DDL declares COLLATE utf8mb4_bin, so ValidateSchema
+// the columns the MySQL DDL gives a binary collation, so ValidateSchema
 // checks exactly the columns the schema pins.
 func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 	t.Parallel()
 
+	binaryCollation := regexp.MustCompile(`COLLATE utf8mb4(_0900)?_bin\b`)
 	names := defaultNames()
 	want := map[string][]string{}
 	text := string(MySQL().schema)
@@ -353,14 +356,14 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 		}
 		for _, line := range strings.Split(body, "\n") {
 			fields := strings.Fields(line)
-			if len(fields) == 0 || strings.HasPrefix(fields[0], "--") || !strings.Contains(line, "COLLATE utf8mb4_bin") {
+			if len(fields) == 0 || strings.HasPrefix(fields[0], "--") || !binaryCollation.MatchString(line) {
 				continue
 			}
 			want[key] = append(want[key], fields[0])
 		}
 	}
 	if len(want) == 0 {
-		t.Fatal("no COLLATE utf8mb4_bin columns parsed from the MySQL DDL; the schema shape changed and this test stopped checking anything")
+		t.Fatal("no binary-collation columns parsed from the MySQL DDL; the schema shape changed and this test stopped checking anything")
 	}
 	if !reflect.DeepEqual(binaryCollationColumns, want) {
 		t.Fatalf("binaryCollationColumns = %v, want the MySQL DDL's %v", binaryCollationColumns, want)

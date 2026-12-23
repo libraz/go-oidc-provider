@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -119,6 +120,13 @@ func (l *txLifecycle) rollback() error {
 	return nil
 }
 
+// migrationConnectRetries and migrationConnectInterval give a process that
+// is creating the same SQLite file about five seconds to finish.
+const (
+	migrationConnectRetries  = 100
+	migrationConnectInterval = 50 * time.Millisecond
+)
+
 // migrationSession is Migrate's dedicated connection, held together with the
 // transaction gate for the whole run.
 type migrationSession struct {
@@ -129,12 +137,26 @@ type migrationSession struct {
 
 // openMigrationSession takes the transaction gate, then a dedicated
 // connection; transactions opened through begin run under that slot.
+//
+// A DSN that switches a new SQLite file to WAL fails to connect while
+// another process uses the file, in part without honouring busy_timeout,
+// so processes starting together retry the connection.
 func (s *Store) openMigrationSession(ctx context.Context) (*migrationSession, error) {
 	release, err := s.acquireTxGate(ctx)
 	if err != nil {
 		return nil, err
 	}
 	conn, err := s.db.Conn(ctx)
+	for range migrationConnectRetries {
+		if !isLockConflict(err) || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(migrationConnectInterval):
+		}
+		conn, err = s.db.Conn(ctx)
+	}
 	if err != nil {
 		release()
 		return nil, err
@@ -255,6 +277,48 @@ func (t *sqlTx) Rollback() error {
 	return nil
 }
 
+// lockConflictAttempts bounds how often [Store.inInternalTx]
+// re-runs a transaction the engine aborted for a lock conflict.
+const lockConflictAttempts = 4
+
+// inInternalTx runs fn in a transaction of the adapter's own and commits
+// it, re-running the whole transaction when the engine aborted it for a
+// lock conflict ([isLockConflict]).
+//
+// A rotation locks the parent row and inserts beneath it while
+// RevokeChain marks rows and reads their children, so InnoDB picks one
+// of them as a deadlock victim. Neither caller can act on that error: the
+// replay cascade would leave the chain alive and the client would see a
+// failed refresh for a valid token. The aborted transaction left nothing
+// behind, so the re-run starts from what the winner committed — a
+// rotation then reads its parent revoked, and the walk reaches the
+// successor the rotation committed. A caller-owned transaction is the
+// caller's to retry. label prefixes the begin and commit errors.
+func (s *Store) inInternalTx(ctx context.Context, label string, fn func(*internalTx) error) error {
+	var err error
+	for range lockConflictAttempts {
+		if err = s.internalTxOnce(ctx, label, fn); !isLockConflict(err) {
+			return err
+		}
+	}
+	return err
+}
+
+func (s *Store) internalTxOnce(ctx context.Context, label string, fn func(*internalTx) error) error {
+	tx, err := s.beginInternalTx(ctx, label+".begin")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return wrapErr(label+".commit", err)
+	}
+	return nil
+}
+
 // pickRunner returns the runner the substore should use. tx wins when
 // the substore was constructed with a non-nil transaction; otherwise
 // the parent Store's *sql.DB is returned. This helper is the sole
@@ -266,6 +330,17 @@ func pickRunner(store *Store, tx *databasesql.Tx) runner {
 		return txRunner{tx: tx}
 	}
 	return dbRunner{db: store.db}
+}
+
+// requireOpen reports [errTxClosed] when tx has settled. Calls that answer
+// without a statement of their own, an empty key above all, go through it
+// so the settled handle is refused there as everywhere else.
+func requireOpen(ctx context.Context, tx *databasesql.Tx) error {
+	if tx == nil {
+		return nil
+	}
+	var one int
+	return wrapErr("tx.requireOpen", txRunner{tx: tx}.QueryRowContext(ctx, "SELECT 1").Scan(&one))
 }
 
 // errTxClosed is what a substore bound to a settled transaction

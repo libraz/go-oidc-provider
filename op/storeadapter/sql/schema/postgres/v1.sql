@@ -325,7 +325,9 @@ CREATE TABLE IF NOT EXISTS oidc_device_codes (
     poll_violations SMALLINT NOT NULL DEFAULT 0,
     last_polled_at BIGINT,
     expires_at BIGINT NOT NULL,
-    issued_at BIGINT NOT NULL
+    issued_at BIGINT NOT NULL,
+    acr TEXT NOT NULL DEFAULT '',
+    amr JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 CREATE UNIQUE INDEX IF NOT EXISTS oidc_device_codes_user_code ON oidc_device_codes(user_code);
 CREATE INDEX IF NOT EXISTS idx_oidc_device_codes_expires ON oidc_device_codes(expires_at);
@@ -354,7 +356,8 @@ CREATE TABLE IF NOT EXISTS oidc_ciba_requests (
     poll_violations SMALLINT NOT NULL DEFAULT 0,
     last_polled_at BIGINT,
     expires_at BIGINT NOT NULL,
-    issued_at BIGINT NOT NULL
+    issued_at BIGINT NOT NULL,
+    amr JSONB NOT NULL DEFAULT '[]'::jsonb
 );
 CREATE INDEX IF NOT EXISTS idx_oidc_ciba_requests_expires ON oidc_ciba_requests(expires_at);
 

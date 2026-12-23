@@ -123,7 +123,8 @@ func (s *Store) PutUser(ctx context.Context, u *store.User) error {
 // SQL counterpart of [inmem.Store.PutUserWithPassword] and is exposed
 // on the concrete *Store path so embedders seed accounts without
 // touching the schema directly. Like [Store.PutUser], it is for a
-// deployment with no users table of its own.
+// deployment with no users table of its own. A username another subject
+// holds reports [store.ErrAlreadyExists] and writes nothing.
 func (s *Store) PutUserWithPassword(ctx context.Context, u *store.User, username string, passwordHash []byte) error {
 	if u == nil {
 		return errors.New("oidcsql: PutUserWithPassword: user is nil")
@@ -142,12 +143,31 @@ func (s *Store) PutUserWithPassword(ctx context.Context, u *store.User, username
 	if len(passwordHash) == 0 {
 		hashArg = nil
 	}
-	_, err = s.db.ExecContext(ctx, s.queries.userPutWithPassword,
-		u.Subject, claims, timeToInt64(u.UpdatedAt), usernameArg, hashArg)
-	if err != nil {
-		return wrapErr("users.PutWithPassword", err)
+	updatedAt := timeToInt64(u.UpdatedAt)
+	_, err = s.db.ExecContext(ctx, s.queries.userInsertWithPassword, u.Subject, claims, updatedAt, usernameArg, hashArg)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !isDuplicate(err) {
+		return wrapErr("users.PutWithPassword.insert", err)
+	}
+	// Either the subject exists or another subject holds the username. An
+	// upsert cannot tell them apart on MySQL, where any unique key triggers
+	// it, and would rewrite the other subject's row.
+	n, err := execCount(ctx, s.db, "users.PutWithPassword.rewrite", s.queries.userRewriteWithPassword,
+		claims, updatedAt, usernameArg, hashArg, u.Subject)
+	if isDuplicate(err) {
+		return store.ErrAlreadyExists
+	}
+	if err != nil || n > 0 {
+		return err
+	}
+	// MySQL counts changed rather than matched rows, so rewriting the
+	// subject with what it holds also lands here.
+	if _, err := s.usersImpl.FindBySubject(ctx, u.Subject); !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return store.ErrAlreadyExists
 }
 
 // UserPasswords returns the SQL implementation of

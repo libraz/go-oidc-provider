@@ -51,8 +51,9 @@ func SQLite() Dialect {
 	}
 }
 
-// MySQL returns the [Dialect] value that targets MySQL 8.x or
-// MariaDB 10.5+ via github.com/go-sql-driver/mysql.
+// MySQL returns the [Dialect] value that targets MySQL 8.0.20 or newer via
+// github.com/go-sql-driver/mysql. MariaDB does not parse the row alias the
+// upserts use; [Store.Migrate] and [Store.ValidateSchema] refuse it.
 func MySQL() Dialect {
 	return Dialect{
 		name:           "mysql",
@@ -214,4 +215,10 @@ func (d Dialect) serializesTransactions() bool { return d.name == "sqlite" }
 // supplied) without losing the original RevokedAt.
 func (d Dialect) greatestExpr(a, b string) string {
 	return d.greatest + "(" + a + ", " + b + ")"
+}
+
+// latestExpiryExpr renders the later of two expiry columns, where 0 means
+// the row never expires and so outlasts every other value.
+func (d Dialect) latestExpiryExpr(a, b string) string {
+	return "CASE WHEN " + a + " = 0 OR " + b + " = 0 THEN 0 ELSE " + d.greatestExpr(a, b) + " END"
 }

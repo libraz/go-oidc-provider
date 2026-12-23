@@ -47,7 +47,7 @@ func (s *cibaRequestStore) Save(ctx context.Context, req *store.CIBARequest) err
 			req.BindingMessage, req.UserCode, req.DPoPJKT, req.MTLSCertS256,
 			int64(req.Interval), int64(status), timeToInt64(req.AuthTime), req.DenyReason,
 			int64(req.PollViolations), timePtrToInt64Ptr(req.LastPolledAt),
-			timeToInt64(req.ExpiresAt), timeToInt64(req.IssuedAt))
+			timeToInt64(req.ExpiresAt), timeToInt64(req.IssuedAt), encodeStrings(req.AMR))
 		return err
 	})
 	if err != nil {
@@ -80,9 +80,16 @@ func (s *cibaRequestStore) FindByAuthReqID(ctx context.Context, authReqID string
 }
 
 func (s *cibaRequestStore) Approve(ctx context.Context, authReqID, subject, acr string, authTime time.Time) error {
+	return s.ApproveWithAuthContext(ctx, authReqID, subject, acr, nil, authTime)
+}
+
+// ApproveWithAuthContext implements [store.CIBARequestStoreAuthContext].
+func (s *cibaRequestStore) ApproveWithAuthContext(
+	ctx context.Context, authReqID, subject, acr string, amr []string, authTime time.Time,
+) error {
 	idDigest := patterns.Digest(authReqID)
 	res, err := s.runner().ExecContext(ctx, s.parent.queries.cibaApprove,
-		int64(store.CIBARequestStatusApproved), subject, acr, timeToInt64(authTime),
+		int64(store.CIBARequestStatusApproved), subject, acr, encodeStrings(amr), timeToInt64(authTime),
 		idDigest, int64(store.CIBARequestStatusPending), subject, "", s.now())
 	if err != nil {
 		return wrapErr("ciba.Approve", err)
@@ -128,9 +135,9 @@ func (s *cibaRequestStore) Consume(ctx context.Context, authReqID string) (*stor
 		func() error {
 			return consumeUpdate(ctx, s.runner(), s.parent.queries.cibaConsume, "ciba.Consume", idDigest,
 				int64(store.CIBARequestStatusConsumed), int64(store.CIBARequestStatusApproved), s.now(),
-				func() bool {
-					replay, _, findErr := scan()
-					return findErr == nil && replay.Status == store.CIBARequestStatusConsumed
+				func() (bool, error) {
+					replay, _, err := scan()
+					return err == nil && replay.Status == store.CIBARequestStatusConsumed, err
 				})
 		})
 	if err != nil {
@@ -155,9 +162,8 @@ func (s *cibaRequestStore) afterTransition(ctx context.Context, idDigest string,
 
 // scanOne runs query with args and decodes a single CIBA row. Expiry
 // is NOT applied here: the find queries omit the SQL expiry guard so
-// every caller applies the same Go isExpired helper, keeping the
-// strict-less-than boundary byte-equivalent with the inmem reference
-// rather than depending on the dialect's own comparison.
+// every caller applies the same Go isExpired helper, rather
+// than depending on the dialect's own comparison.
 func (s *cibaRequestStore) scanOne(ctx context.Context, query string, args ...any) (*store.CIBARequest, string, error) {
 	var (
 		c          store.CIBARequest
@@ -165,6 +171,7 @@ func (s *cibaRequestStore) scanOne(ctx context.Context, query string, args ...an
 		scope      []byte
 		resource   []byte
 		acrValues  []byte
+		amr        []byte
 		interval   int64
 		status     int64
 		authTime   int64
@@ -177,7 +184,7 @@ func (s *cibaRequestStore) scanOne(ctx context.Context, query string, args ...an
 		&stored, &c.ClientID, &c.Subject, &scope, &resource, &acrValues, &c.ACR,
 		&c.BindingMessage, &c.UserCode, &c.DPoPJKT, &c.MTLSCertS256,
 		&interval, &status, &authTime, &c.DenyReason, &violations,
-		&lastPolled, &expires, &issued,
+		&lastPolled, &expires, &issued, &amr,
 	)
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return nil, "", store.ErrNotFound
@@ -195,6 +202,9 @@ func (s *cibaRequestStore) scanOne(ctx context.Context, query string, args ...an
 	}
 	acr, err := decodeStrings(acrValues)
 	if err != nil {
+		return nil, "", err
+	}
+	if c.AMR, err = decodeStrings(amr); err != nil {
 		return nil, "", err
 	}
 	c.ID = stored

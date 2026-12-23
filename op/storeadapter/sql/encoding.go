@@ -184,15 +184,11 @@ func int64PtrToTimePtr(n *int64) *time.Time {
 	return &t
 }
 
-// isExpired reports whether t is strictly before clock.Now(). The
-// zero time is treated as "no expiry" so records may opt out of
-// expiry by leaving the field unset. The body delegates to
-// [patterns.IsExpiredStrict] so the strict-less-than boundary
-// semantic stays byte-equivalent with the inmem reference adapter
-// — the contract harness pins the equivalence and the shared helper
-// guarantees a single call site can never drift.
+// isExpired reports whether t is at or before clock.Now(), the liveness
+// check [patterns.IsExpiredInclusive] shares between the adapters. The
+// zero time means "no expiry".
 func isExpired(t time.Time, clock Clock) bool {
-	return patterns.IsExpiredStrict(t, clock.Now())
+	return patterns.IsExpiredInclusive(t, clock.Now())
 }
 
 // consumeStamp resolves the timestamp a redemption writes onto the

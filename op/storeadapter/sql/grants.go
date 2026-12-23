@@ -193,7 +193,7 @@ func (s *grantStore) Delete(ctx context.Context, id string) error {
 // removed in one shot. A missing client is not an error.
 func (s *grantStore) RevokeByClient(ctx context.Context, clientID string) error {
 	if clientID == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
 	}
 	if _, err := s.runner().ExecContext(ctx, s.parent.queries.grantDeleteByClient, clientID); err != nil {
 		return wrapErr("grants.RevokeByClient", err)

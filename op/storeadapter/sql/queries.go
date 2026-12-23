@@ -123,22 +123,24 @@ type queries struct {
 	jtiGC            string
 
 	// users
-	userFindBySubject      string
-	userFindByUsername     string
-	userReadPasswordHash   string
-	userUpdatePasswordHash string
-	userPut                string
-	userPutWithPassword    string
+	userFindBySubject       string
+	userFindByUsername      string
+	userReadPasswordHash    string
+	userUpdatePasswordHash  string
+	userPut                 string
+	userInsertWithPassword  string
+	userRewriteWithPassword string
 
 	// initial access tokens
-	iatPut                 string
-	iatGetByHash           string
-	iatIncrementUsesRead   string
-	iatIncrementUsesUpdate string
-	iatDelete              string
+	iatPut           string
+	iatGetByHash     string
+	iatIncrementUses string
+	iatUses          string
+	iatDelete        string
 
 	// registration access tokens
 	ratPut           string
+	ratRotate        string
 	ratGetByClientID string
 	ratDelete        string
 
@@ -219,6 +221,7 @@ type queries struct {
 	ssfStreamGetByClient    string
 	ssfStreamListActive     string
 	ssfStreamUpdate         string
+	ssfStreamSwap           string
 	ssfStreamExists         string
 	ssfStreamLockState      string
 	ssfStreamDelete         string
@@ -372,17 +375,16 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 	counterCeiling := strconv.Itoa(math.MaxUint8)
 	const grantCols = "id, subject, client_id, scope, claims, auth_time, acr, amr, authorization_details, created_at, updated_at"
 	const sessionCols = "id, subject, auth_time, amr, acr, chooser_group_id, expires_at, created_at, updated_at"
-	const deviceCodeCols = "id, client_id, user_code, subject, scope, resource, dpop_jkt, mtls_cert_thumbprint, poll_interval, status, auth_time, deny_reason, user_code_strikes, poll_violations, last_polled_at, expires_at, issued_at"
+	const deviceCodeCols = "id, client_id, user_code, subject, scope, resource, dpop_jkt, mtls_cert_thumbprint, poll_interval, status, auth_time, deny_reason, user_code_strikes, poll_violations, last_polled_at, expires_at, issued_at, acr, amr"
 	// liveGuard keeps a row whose expires_at has not passed; zero opts out
-	// of expiry. sweepGuard is its complement and selects the rows a GC
-	// pass may delete, so the two never overlap.
-	const liveGuard = "(expires_at = 0 OR expires_at >= ?)"
+	// of expiry. sweepGuard selects the rows a GC pass may delete for a
+	// cutoff, which excludes the cutoff itself, so the two never overlap.
+	const liveGuard = "(expires_at = 0 OR expires_at > ?)"
 	const sweepGuard = "expires_at > 0 AND expires_at < ?"
 	// notExpiredGuard tails every device-code and CIBA state-transition
 	// query so an expired-but-not-yet-collected row behaves identically
-	// to a missing one (ErrNotFound), matching the strict-less-than
-	// expiry semantic the inmem reference and contract harness pin. A
-	// zero expires_at opts out of expiry.
+	// to a missing one (ErrNotFound), with the bound of
+	// [isExpired]. A zero expires_at opts out of expiry.
 	const notExpiredGuard = " AND " + liveGuard
 	const authCodeCols = "id, client_id, grant_id, subject, redirect_uri, scope, resource, code_challenge, code_challenge_method, nonce, state, dpop_jkt, auth_time, acr, amr, authorization_details, claims, authorization_recorded, expires_at, consumed_at, created_at"
 	const refreshFindCols = "id, client_id, subject, subject_public, grant_id, scope, resource, origin, auth_time, acr, amr, authorization_details, access_token_extra, claims, authorization_recorded, chain_id, parent_id, consumed_at, expires_at, created_at, dpop_jkt, mtls_cert_thumbprint, nonce, revoked"
@@ -399,7 +401,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 	const ratCols = "client_id, hashed_value, allowed_scopes, created_at"
 	const recoveryCols = "subject, slot_index, code_hash, consumed_at, generated_at"
 	const lockoutCols = "subject, failed_count, record_version, first_failure_at, locked_until"
-	const cibaCols = "id, client_id, subject, scope, resource, acr_values, acr, binding_message, user_code, dpop_jkt, mtls_cert_thumbprint, poll_interval, status, auth_time, deny_reason, poll_violations, last_polled_at, expires_at, issued_at"
+	const cibaCols = "id, client_id, subject, scope, resource, acr_values, acr, binding_message, user_code, dpop_jkt, mtls_cert_thumbprint, poll_interval, status, auth_time, deny_reason, poll_violations, last_polled_at, expires_at, issued_at, amr"
 
 	q := queries{
 		// clients
@@ -474,10 +476,10 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 			"SELECT id FROM " + n.refreshes + " WHERE parent_id = ?" + d.forUpdate(),
 		),
 		refreshRevokeByGrant: d.rebind(
-			"UPDATE " + n.refreshes + " SET consumed_at = COALESCE(consumed_at, ?), revoked = 1 WHERE grant_id = ?",
+			"UPDATE " + n.refreshes + " SET consumed_at = COALESCE(consumed_at, ?), revoked = 1 WHERE grant_id = ? AND (revoked = 0 OR consumed_at IS NULL)",
 		),
 		refreshRevokeByClient: d.rebind(
-			"UPDATE " + n.refreshes + " SET consumed_at = COALESCE(consumed_at, ?), revoked = 1 WHERE client_id = ?",
+			"UPDATE " + n.refreshes + " SET consumed_at = COALESCE(consumed_at, ?), revoked = 1 WHERE client_id = ? AND (revoked = 0 OR consumed_at IS NULL)",
 		),
 		refreshRetrySave: d.rebind(
 			"UPDATE " + n.refreshes + " SET retry_response = ? WHERE id = ?",
@@ -595,7 +597,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 				d.upsertOnConflict("grant_id",
 					"revoked_at="+d.greatestExpr(d.excludedRef("revoked_at"), d.existingRef(n.grantTombstones, "revoked_at"))+
 						", access_revoked_at="+d.greatestExpr(d.excludedRef("access_revoked_at"), d.existingRef(n.grantTombstones, "access_revoked_at"))+
-						", expires_at="+d.greatestExpr(d.excludedRef("expires_at"), d.existingRef(n.grantTombstones, "expires_at"))),
+						", expires_at="+d.latestExpiryExpr(d.excludedRef("expires_at"), d.existingRef(n.grantTombstones, "expires_at"))),
 		),
 		grantTombstoneFind: d.rebind(
 			"SELECT revoked_at, access_revoked_at FROM " + n.grantTombstones + " WHERE grant_id = ?",
@@ -719,6 +721,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 						", step="+d.excludedRef("step")+
 						", raw_state="+d.excludedRef("raw_state")+
 						", expires_at="+d.excludedRef("expires_at")+
+						", created_at="+d.excludedRef("created_at")+
 						", updated_at="+d.excludedRef("updated_at")),
 		),
 		interactionFind: d.rebind(
@@ -775,14 +778,11 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 					"claims="+d.excludedRef("claims")+
 						", updated_at="+d.excludedRef("updated_at")),
 		),
-		userPutWithPassword: d.rebind(
-			insertInto(n.users, "subject, claims, updated_at, username, password_hash") +
-				d.upsertAlias() +
-				d.upsertOnConflict("subject",
-					"claims="+d.excludedRef("claims")+
-						", updated_at="+d.excludedRef("updated_at")+
-						", username="+d.excludedRef("username")+
-						", password_hash="+d.excludedRef("password_hash")),
+		userInsertWithPassword: d.rebind(
+			insertInto(n.users, "subject, claims, updated_at, username, password_hash"),
+		),
+		userRewriteWithPassword: d.rebind(
+			"UPDATE " + n.users + " SET claims = ?, updated_at = ?, username = ?, password_hash = ? WHERE subject = ?",
 		),
 
 		// initial access tokens
@@ -793,11 +793,12 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 			"SELECT " + iatCols +
 				" FROM " + n.iats + " WHERE hashed_value = ?",
 		),
-		iatIncrementUsesRead: d.rebind(
-			"SELECT max_uses, uses FROM " + n.iats + " WHERE id = ?",
+		iatIncrementUses: d.rebind(
+			"UPDATE " + n.iats + " SET uses = uses + 1 WHERE id = ?" +
+				" AND uses < CASE WHEN max_uses = 0 THEN 1 ELSE max_uses END",
 		),
-		iatIncrementUsesUpdate: d.rebind(
-			"UPDATE " + n.iats + " SET uses = ? WHERE id = ? AND uses = ?",
+		iatUses: d.rebind(
+			"SELECT uses FROM " + n.iats + " WHERE id = ?",
 		),
 		iatDelete: d.rebind(
 			"DELETE FROM " + n.iats + " WHERE id = ?",
@@ -810,6 +811,12 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 					"hashed_value="+d.excludedRef("hashed_value")+
 						", allowed_scopes="+d.excludedRef("allowed_scopes")+
 						", created_at="+d.excludedRef("created_at")),
+		),
+		// ratRotate is the compare-and-swap of [ratStore.rotate]: the hash
+		// the update presented is part of the predicate.
+		ratRotate: d.rebind(
+			"UPDATE " + n.rats + " SET hashed_value = ?, allowed_scopes = ?, created_at = ?" +
+				" WHERE client_id = ? AND hashed_value = ?",
 		),
 		ratGetByClientID: d.rebind(
 			"SELECT " + ratCols + " FROM " + n.rats + " WHERE client_id = ?",
@@ -840,11 +847,11 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 			"SELECT " + deviceCodeCols + " FROM " + n.deviceCodes + " WHERE user_code = ?",
 		),
 		deviceCodeApprove: d.rebind(
-			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, auth_time = ?" +
+			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, acr = ?, amr = ?, auth_time = ?" +
 				" WHERE id = ? AND status = ?" + notExpiredGuard,
 		),
 		deviceCodeApproveByUser: d.rebind(
-			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, auth_time = ?" +
+			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, acr = ?, amr = ?, auth_time = ?" +
 				" WHERE user_code = ? AND status = ?" + notExpiredGuard,
 		),
 		deviceCodeDeny: d.rebind(
@@ -905,7 +912,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		cibaApprove: d.rebind(
 			// An existing subject is an immutable binding. Empty is the
 			// only value that may be populated by approval.
-			"UPDATE " + n.cibaRequests + " SET status = ?, subject = ?, acr = ?, auth_time = ?" +
+			"UPDATE " + n.cibaRequests + " SET status = ?, subject = ?, acr = ?, amr = ?, auth_time = ?" +
 				" WHERE id = ? AND status = ? AND (subject = ? OR subject = ?)" + notExpiredGuard,
 		),
 		cibaDeny: d.rebind(
@@ -1125,6 +1132,9 @@ func addSSFQueries(q *queries, d Dialect, n nameMap) {
 	q.ssfStreamListActive = d.rebind("SELECT " + streamCols + " FROM " + n.ssfStreams + " WHERE status IN (?, ?)")
 	q.ssfStreamUpdate = d.rebind(
 		"UPDATE " + n.ssfStreams + " SET " + updateSetList(ssfStreamColumns, "id", "client_id") + " WHERE id = ?",
+	)
+	q.ssfStreamSwap = d.rebind(
+		"UPDATE " + n.ssfStreams + " SET " + updateSetList(ssfStreamColumns, "id", "client_id") + " WHERE id = ? AND updated_at = ?",
 	)
 	q.ssfStreamExists = d.rebind("SELECT 1 FROM " + n.ssfStreams + " WHERE id = ?")
 	q.ssfStreamLockState = d.rebind("SELECT status, delivery_method FROM " + n.ssfStreams + " WHERE id = ?" + d.forUpdate())

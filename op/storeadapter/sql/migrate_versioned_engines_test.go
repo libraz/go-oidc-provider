@@ -26,7 +26,7 @@ const versionTable = "oidc_schema_migrations"
 
 // latestVersion is the number of migration files, and so the version a
 // finished Migrate records.
-const latestVersion = 6
+const latestVersion = 7
 
 // versionedEngine is one engine under test: a source of fresh databases and
 // the engine-specific SQL the tests need.
@@ -49,6 +49,11 @@ type versionedEngine struct {
 	// table; both take the table name as their one argument.
 	versionColumnsQuery string
 	constraintsQuery    string
+	// columnsQuery lists every column as "table column type".
+	columnsQuery string
+	// indexedTextQuery lists index parts over TEXT columns, on an engine where
+	// such an index covers only a prefix.
+	indexedTextQuery string
 	// lock holds the advisory lock Migrate takes on a session of its own and
 	// returns the release.
 	lock func(t *testing.T, db *databasesql.DB) func()
@@ -296,6 +301,11 @@ func mysqlEngine(t *testing.T) versionedEngine {
 			slices.Sort(out)
 			return out
 		},
+		columnsQuery: `SELECT CONCAT(table_name, ' ', column_name, ' ', data_type) FROM information_schema.columns
+			WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position`,
+		indexedTextQuery: `SELECT CONCAT(s.table_name, '.', s.column_name) FROM information_schema.statistics s
+			JOIN information_schema.columns c USING (table_schema, table_name, column_name)
+			WHERE s.table_schema = DATABASE() AND c.data_type = 'text'`,
 		createVersionTable:  "CREATE TABLE `" + versionTable + "` (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)",
 		placeholders:        "?, ?",
 		versionColumns:      []string{"version bigint NO", "dirty tinyint(1) NO"},
@@ -360,7 +370,9 @@ func postgresEngine(t *testing.T) versionedEngine {
 			t.Cleanup(func() { _ = other.Close() })
 			return other
 		},
-		shape:               postgresSchemaShape,
+		shape: postgresSchemaShape,
+		columnsQuery: `SELECT table_name || ' ' || column_name || ' ' || data_type FROM information_schema.columns
+			WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position`,
 		createVersionTable:  "CREATE TABLE " + versionTable + " (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)",
 		placeholders:        "$1, $2",
 		versionColumns:      []string{"version bigint NO", "dirty boolean NO"},
@@ -416,15 +428,15 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 		}
 		assertSameShape(t, "Migrate does not reach the migration chain's schema",
 			e.shape(t, db, versionTable), e.chainShape(t, s))
-		assertVersionRows(t, db, "(6, false)")
+		assertVersionRows(t, db, "(7, false)")
 	})
 
 	// A file before the recorded version is never re-run: each of 000002,
-	// 000005 and 000006 adds a column, which fails a second time.
+	// 000005, 000006 and 000007 adds a column, which fails a second time.
 	t.Run("applies only later files", func(t *testing.T) {
 		t.Parallel()
 
-		for k := 1; k <= 5; k++ {
+		for k := 1; k <= 6; k++ {
 			t.Run(fmt.Sprintf("recorded_%d", k), func(t *testing.T) {
 				t.Parallel()
 
@@ -437,8 +449,28 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 				}
 				assertSameShape(t, "Migrate from a recorded version does not reach the chain's schema",
 					e.shape(t, db, versionTable), e.chainShape(t, s))
-				assertVersionRows(t, db, "(6, false)")
+				assertVersionRows(t, db, "(7, false)")
 			})
+		}
+	})
+
+	t.Run("keeps the rows of the previous level", func(t *testing.T) {
+		t.Parallel()
+
+		db := e.openDB(t)
+		s := e.newStore(t, db)
+		e.applyThrough(t, s, db, latestVersion-1)
+		filled := fillEveryTable(t, db, e.columnsQuery, e.name == "postgres")
+		e.recordVersion(t, db, latestVersion-1, false)
+		if err := e.migrate(t, s); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+		filled.assertUnchanged(t, db)
+		assertUsernamesExact(t, s)
+		if e.indexedTextQuery != "" {
+			if indexed := queryLines(t, db, e.indexedTextQuery); len(indexed) > 0 {
+				t.Fatalf("indexes over TEXT columns: %v", indexed)
+			}
 		}
 	})
 
@@ -452,7 +484,7 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 				t.Fatalf("Migrate %d: %v", i+1, err)
 			}
 		}
-		assertVersionRows(t, db, "(6, false)")
+		assertVersionRows(t, db, "(7, false)")
 	})
 
 	t.Run("refuses a dirty version", func(t *testing.T) {
@@ -520,7 +552,7 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 				t.Errorf("Migrate %d: %v", i, err)
 			}
 		}
-		assertVersionRows(t, db, "(6, false)")
+		assertVersionRows(t, db, "(7, false)")
 		assertSameShape(t, "concurrent Migrate calls do not reach the chain's schema",
 			e.shape(t, db, versionTable), e.chainShape(t, stores[0]))
 	})
@@ -553,7 +585,7 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 		if err := e.migrate(t, s); err != nil {
 			t.Fatalf("Migrate after the lock was released: %v", err)
 		}
-		assertVersionRows(t, db, "(6, false)")
+		assertVersionRows(t, db, "(7, false)")
 	})
 }
 
@@ -579,5 +611,5 @@ func TestMigrate_MySQLWithoutMultiStatements(t *testing.T) {
 	if err := s.ValidateSchema(ctx); err != nil {
 		t.Errorf("ValidateSchema after Migrate: %v", err)
 	}
-	assertVersionRows(t, db, "(6, false)")
+	assertVersionRows(t, db, "(7, false)")
 }

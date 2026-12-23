@@ -66,9 +66,34 @@ var defaultConfigTables = []string{
 	"sessions", "interactions", "authn_lockouts",
 }
 
+// textLength is what information_schema reports for a MySQL TEXT column.
+const textLength = 65535
+
+// widenedColumn is a MySQL column a migration made longer.
+type widenedColumn struct {
+	name   string
+	length int64
+}
+
+// widenedColumns lists, by WithNaming key, the MySQL columns [widenRelease]
+// widened, with the length the schema gives them. [Store.ValidateSchema]
+// rejects a shorter one: the write of a longer value would fail at the
+// request that carries it.
+//
+//nolint:gochecknoglobals // schema invariant table; read-only.
+var widenedColumns = map[string][]widenedColumn{
+	"authorization_codes":  {{"nonce", textLength}, {"state", textLength}},
+	"refresh_tokens":       {{"nonce", textLength}},
+	"device_codes":         {{"deny_reason", textLength}},
+	"ciba_requests":        {{"deny_reason", textLength}},
+	"opaque_access_tokens": {{"acr", 255}},
+	"grants":               {{"acr", 255}},
+	"sessions":             {{"acr", 255}},
+}
+
 // binaryCollationColumns lists, by WithNaming key, the identifier columns
-// the MySQL DDL pins to utf8mb4_bin. [Store.ValidateSchema] rejects any
-// other collation on them, since a case- or accent-folding one lets two
+// the MySQL DDL pins to a binary collation. [Store.ValidateSchema] rejects
+// any other collation on them, since a case- or accent-folding one lets two
 // distinct identifiers resolve to one row.
 //
 //nolint:gochecknoglobals // schema invariant table; read-only.
@@ -84,7 +109,7 @@ var binaryCollationColumns = map[string][]string{
 	"interactions":               {"client_id"},
 	"users":                      {"subject", "username"},
 	"registration_access_tokens": {"client_id"},
-	"device_codes":               {"client_id", "subject"},
+	"device_codes":               {"client_id", "user_code", "subject"},
 	"ciba_requests":              {"client_id", "subject"},
 	"totp_secrets":               {"subject"},
 	"passkeys":                   {"subject"},
@@ -245,6 +270,10 @@ var schemaReleases = []schemaRelease{
 			"tls_client_auth_san_ip", "tls_client_auth_san_email",
 		}},
 	}, []string{"ssf_streams", "ssf_events"}},
+	{"v1.6.0", "000007_v1.6.0", []tableColumns{
+		{"device_codes", []string{"acr", "amr"}},
+		{"ciba_requests", []string{"amr"}},
+	}, nil},
 }
 
 // columnAddedIn returns the release that added column to the table with

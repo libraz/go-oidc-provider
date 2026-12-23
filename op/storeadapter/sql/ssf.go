@@ -25,7 +25,10 @@ func (s *Store) SSFStreams() store.SSFStreamStore { return s.ssfStreamsImpl }
 // table.
 func (s *Store) SSFEvents() store.SSFEventStore { return s.ssfEventsImpl }
 
-var _ store.SharedSignalsStore = (*Store)(nil)
+var (
+	_ store.SharedSignalsStore = (*Store)(nil)
+	_ store.SSFStreamStoreCAS  = (*ssfStreamStore)(nil)
+)
 
 // ssfStreamStore is the SQL-backed [store.SSFStreamStore]. The unique
 // client_id index is what makes Create's one-stream-per-receiver check
@@ -78,6 +81,23 @@ func (s *ssfStreamStore) ListActive(ctx context.Context) ([]*store.SSFStream, er
 // rewrite after every Enqueue that read the earlier state and before every
 // Enqueue that reads the new one.
 func (s *ssfStreamStore) Update(ctx context.Context, st *store.SSFStream, notice *store.SSFEvent) error {
+	return s.replace(ctx, nil, st, notice)
+}
+
+// CompareAndSwap implements [store.SSFStreamStoreCAS] as an Update whose
+// row write also requires the updated_at previous was read with.
+func (s *ssfStreamStore) CompareAndSwap(
+	ctx context.Context, previous, next *store.SSFStream, notice *store.SSFEvent,
+) error {
+	if previous == nil || next == nil || previous.ID != next.ID {
+		return errors.New("oidcsql: SSF stream swap requires two streams of one id")
+	}
+	return s.replace(ctx, previous, next, notice)
+}
+
+// replace is the shared body of Update and, for a non-nil previous,
+// CompareAndSwap.
+func (s *ssfStreamStore) replace(ctx context.Context, previous, st *store.SSFStream, notice *store.SSFEvent) error {
 	if st == nil {
 		return errors.New("oidcsql: nil SSF stream")
 	}
@@ -87,15 +107,7 @@ func (s *ssfStreamStore) Update(ctx context.Context, st *store.SSFStream, notice
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// The SET list skips id and client_id, so the WHERE id is the only
-	// key bound after the assigned values.
-	args := ssfStreamArgs(st)
-	args = append(args[2:], st.ID)
-	res, err := tx.ExecContext(ctx, q.ssfStreamUpdate, args...)
-	if err != nil {
-		return wrapErr("ssf_streams.Update", err)
-	}
-	if err := requireRow(ctx, tx, res, "ssf_streams.Update", q.ssfStreamExists, st.ID); err != nil {
+	if err := s.writeRow(ctx, tx, previous, st); err != nil {
 		return err
 	}
 	ordinary := string(store.SSFEventKindEvent)
@@ -114,6 +126,45 @@ func (s *ssfStreamStore) Update(ctx context.Context, st *store.SSFStream, notice
 		}
 	}
 	return wrapErr("ssf_streams.Update.Commit", tx.Commit())
+}
+
+// writeRow rewrites the stream's row, for a non-nil previous only while it
+// still carries previous's updated_at.
+func (s *ssfStreamStore) writeRow(ctx context.Context, tx *internalTx, previous, st *store.SSFStream) error {
+	q := s.parent.queries
+	// The SET list skips id and client_id, so only the WHERE keys are bound
+	// after the assigned values.
+	args := ssfStreamArgs(st)
+	args = append(args[2:], st.ID)
+	query := q.ssfStreamUpdate
+	if previous != nil {
+		query = q.ssfStreamSwap
+		args = append(args, timeToInt64(previous.UpdatedAt))
+	}
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return wrapErr("ssf_streams.Update", err)
+	}
+	if previous == nil {
+		return requireRow(ctx, tx, res, "ssf_streams.Update", q.ssfStreamExists, st.ID)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return wrapErr("ssf_streams.CompareAndSwap.RowsAffected", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	stored, err := scanSSFStream(tx.QueryRowContext(ctx, q.ssfStreamGet, st.ID))
+	if err != nil {
+		return err
+	}
+	// MySQL counts changed rather than matched rows, so rewriting the row
+	// with what it holds also lands here.
+	if !stored.UpdatedAt.Equal(int64ToTime(timeToInt64(previous.UpdatedAt))) {
+		return store.ErrConflict
+	}
+	return nil
 }
 
 func (s *ssfStreamStore) Delete(ctx context.Context, id string) error {

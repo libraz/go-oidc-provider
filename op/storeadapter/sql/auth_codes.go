@@ -149,10 +149,15 @@ func (s *authCodeStore) Consume(ctx context.Context, id string) (*store.Authoriz
 	}
 	if n == 0 {
 		// Lost the compare-and-swap to a concurrent Consume.
-		if replay, findErr := s.find(ctx, id); findErr == nil && replay.ConsumedAt != nil {
-			return replay, store.ErrAlreadyConsumed
+		replay, err := s.find(ctx, id)
+		if err != nil {
+			return nil, err
 		}
-		return nil, store.ErrAlreadyConsumed
+		if replay.ConsumedAt == nil {
+			// A repeatable read still sees the row as it was before.
+			return nil, store.ErrAlreadyConsumed
+		}
+		return replay, store.ErrAlreadyConsumed
 	}
 	rec.ConsumedAt = &now
 	return rec, nil

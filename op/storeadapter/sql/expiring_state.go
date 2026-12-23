@@ -167,14 +167,15 @@ func recordPollUpdate(
 
 // consumeUpdate runs the approved → consumed compare-and-swap. A lost
 // race reports ErrAlreadyConsumed when replayConsumed finds the record
-// consumed and ErrConflict otherwise.
+// consumed and ErrConflict otherwise; a failed look is reported as it is,
+// since neither answer is known to hold.
 func consumeUpdate(
 	ctx context.Context,
 	r runner,
 	query, op, key string,
 	consumed, approved int64,
 	now int64,
-	replayConsumed func() bool,
+	replayConsumed func() (bool, error),
 ) error {
 	n, err := execCount(ctx, r, op, query, consumed, key, approved, now)
 	if err != nil {
@@ -183,7 +184,11 @@ func consumeUpdate(
 	if n > 0 {
 		return nil
 	}
-	if replayConsumed() {
+	replay, err := replayConsumed()
+	if err != nil {
+		return err
+	}
+	if replay {
 		return store.ErrAlreadyConsumed
 	}
 	return store.ErrConflict

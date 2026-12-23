@@ -41,6 +41,9 @@ func (s *opaqueAccessTokenStore) Save(ctx context.Context, tok *store.OpaqueAcce
 		return errors.New("oidcsql: nil opaque access token")
 	}
 	if tok.ID == "" {
+		if err := requireOpen(ctx, s.tx); err != nil {
+			return err
+		}
 		return errors.New("oidcsql: OpaqueAccessToken requires a non-empty ID")
 	}
 	hash := s.digest(tok.ID)
@@ -74,6 +77,9 @@ func (s *opaqueAccessTokenStore) Save(ctx context.Context, tok *store.OpaqueAcce
 // inspect them.
 func (s *opaqueAccessTokenStore) Find(ctx context.Context, id string) (*store.OpaqueAccessToken, error) {
 	if id == "" {
+		if err := requireOpen(ctx, s.tx); err != nil {
+			return nil, err
+		}
 		return nil, store.ErrNotFound
 	}
 	hash := s.digest(id)
@@ -140,7 +146,7 @@ func (s *opaqueAccessTokenStore) Find(ctx context.Context, id string) (*store.Op
 // stays aligned with RFC 7009 §2.2.
 func (s *opaqueAccessTokenStore) RevokeByID(ctx context.Context, id string) error {
 	if id == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
 	}
 	if _, err := s.runner().ExecContext(ctx,
 		s.parent.queries.opaqueAccessTokenRevokeByID, s.digest(id)); err != nil {
@@ -155,7 +161,7 @@ func (s *opaqueAccessTokenStore) RevokeByID(ctx context.Context, id string) erro
 // shape).
 func (s *opaqueAccessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (int, error) {
 	if grantID == "" {
-		return 0, nil
+		return 0, requireOpen(ctx, s.tx)
 	}
 	n, err := execCount(ctx, s.runner(), "opaqueAccessTokens.RevokeByGrant",
 		s.parent.queries.opaqueAccessTokenRevokeByGrant, grantID)
@@ -168,7 +174,7 @@ func (s *opaqueAccessTokenStore) RevokeByGrant(ctx context.Context, grantID stri
 // RevokeByChain implements [store.OpaqueAccessTokenChainRevoker].
 func (s *opaqueAccessTokenStore) RevokeByChain(ctx context.Context, grantID, chainID string) (int, error) {
 	if grantID == "" || chainID == "" {
-		return 0, nil
+		return 0, requireOpen(ctx, s.tx)
 	}
 	n, err := execCount(ctx, s.runner(), "opaqueAccessTokens.RevokeByChain",
 		s.parent.queries.opaqueAccessTokenRevokeByChain, grantID, chainID)
@@ -183,7 +189,7 @@ func (s *opaqueAccessTokenStore) RevokeByChain(ctx context.Context, grantID, cha
 // so opaque bearer rows belonging to the deleted client become inactive.
 func (s *opaqueAccessTokenStore) RevokeByClient(ctx context.Context, clientID string) error {
 	if clientID == "" {
-		return nil
+		return requireOpen(ctx, s.tx)
 	}
 	if _, err := s.runner().ExecContext(ctx,
 		s.parent.queries.opaqueAccessTokenRevokeByClient, clientID); err != nil {

@@ -326,7 +326,9 @@ CREATE TABLE IF NOT EXISTS oidc_device_codes (
     poll_violations INTEGER NOT NULL DEFAULT 0,
     last_polled_at INTEGER,
     expires_at INTEGER NOT NULL,
-    issued_at INTEGER NOT NULL
+    issued_at INTEGER NOT NULL,
+    acr TEXT NOT NULL DEFAULT '',
+    amr TEXT NOT NULL DEFAULT '[]'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS oidc_device_codes_user_code ON oidc_device_codes(user_code);
 CREATE INDEX IF NOT EXISTS idx_oidc_device_codes_expires ON oidc_device_codes(expires_at);
@@ -355,7 +357,8 @@ CREATE TABLE IF NOT EXISTS oidc_ciba_requests (
     poll_violations INTEGER NOT NULL DEFAULT 0,
     last_polled_at INTEGER,
     expires_at INTEGER NOT NULL,
-    issued_at INTEGER NOT NULL
+    issued_at INTEGER NOT NULL,
+    amr TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_oidc_ciba_requests_expires ON oidc_ciba_requests(expires_at);
 
