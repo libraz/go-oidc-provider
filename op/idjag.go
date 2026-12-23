@@ -74,7 +74,8 @@ type IDJAGDecision struct {
 	// an empty value answers server_error.
 	ClientID string
 
-	// Scope is the granted scope, in the audience's namespace. An entry
+	// Scope is the granted scope, in the audience's namespace. It is not
+	// held to [IDJAGRequest.Scope], because the policy decides. An entry
 	// that is empty or holds a space, which would read as two scopes,
 	// answers server_error.
 	Scope []string

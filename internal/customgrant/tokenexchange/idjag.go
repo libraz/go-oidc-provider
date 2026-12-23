@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -200,7 +199,7 @@ func unusableDecision(decision *IDJAGDecision, requested []string) string {
 	case !identifier.Text(decision.Email):
 		return "email_unusable"
 	case slices.ContainsFunc(decision.Scope, func(s string) bool {
-		return s == "" || strings.Contains(s, " ") || !identifier.Text(s)
+		return !oidcscope.OneScope(s) || !identifier.Text(s)
 	}):
 		return "scope_unusable"
 	case !resourceSubset(decision.Resource, requested):
