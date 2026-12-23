@@ -157,5 +157,5 @@ in-flight or v1.x work:
 | 20–29 | MFA, authentication rules, and user-store projection           |
 | 30–39 | advanced grants, subject modes, encrypted tokens, resource servers, native apps, federation; 37 holds the UI overflow |
 | 40–49 | governance: first-party, DCR, back-channel logout              |
-| 50–59 | operations: FAPI helpers, metrics, tracing, DPoP nonce, production wiring, message signing, mTLS behind a proxy |
+| 50–59 | operations: FAPI helpers, metrics, DPoP nonce, production wiring, message signing, mTLS behind a proxy |
 | 60–69 | scopes, claims, and compliance-adjacent examples               |
