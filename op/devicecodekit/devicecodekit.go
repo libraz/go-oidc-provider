@@ -99,6 +99,10 @@ const (
 	DenyReasonUserRevokedDevice = "user_revoked_device"
 )
 
+// maxReasonLen is the longest reason in characters: the VARCHAR(64) the sql
+// store adapter gives the reason of a grant tombstone on MySQL.
+const maxReasonLen = 64
+
 // Sentinel errors the helpers surface so callers can dispatch on
 // [errors.Is]. Each sentinel collapses a class of substore failures
 // onto a stable comparison handle so a UI layer can render a single
@@ -873,9 +877,10 @@ func mapStoreErr(err error) error {
 // DenyUserCode transitions a Pending device authorization to Denied
 // using only the human user_code as the record key. A malformed, unknown or
 // expired code is [ErrUnknownDeviceCode], one that is no longer pending
-// [ErrAlreadyDecided].
+// [ErrAlreadyDecided]. A reason [Revoke] would refuse is [ErrInvalidArgument],
+// and the authorization stays pending.
 func DenyUserCode(ctx context.Context, deps *Deps, userCode, reason string) error {
-	if !deps.hasDeviceCodes() {
+	if !deps.hasDeviceCodes() || !identifier.Fits(reason, maxReasonLen) {
 		return ErrInvalidArgument
 	}
 	canonical, err := devicecode.NormaliseUserCode(userCode)
@@ -998,7 +1003,9 @@ func recordStrikeWith(ctx context.Context, deps *Deps, clientID string, incremen
 //
 // Errors:
 //   - [ErrInvalidArgument] when deps or deps.DeviceCodes is nil, or
-//     when deviceCodeID is empty.
+//     when deviceCodeID is empty, or when reason is longer than 64
+//     characters, has a NUL byte or is not valid UTF-8. Nothing is
+//     written.
 //   - [ErrUnknownDeviceCode] when the substore reports no matching
 //     live record.
 //   - [ErrMissingRevocationBackend] when the selected JWT strategy has
@@ -1018,7 +1025,7 @@ func Revoke(ctx context.Context, deps *Deps, deviceCodeID, reason string) error 
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
 	}
-	if deviceCodeID == "" {
+	if deviceCodeID == "" || !identifier.Fits(reason, maxReasonLen) {
 		return ErrInvalidArgument
 	}
 	// Resolve the record so the audit event can carry client_id and the
