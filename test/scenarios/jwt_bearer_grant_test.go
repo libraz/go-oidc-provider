@@ -120,6 +120,8 @@ type jbgConfig struct {
 
 	profile    profile.Profile // activate this profile; zero means none
 	issuerKeys json.RawMessage // the issuers' JWKS; nil means the fixture's ES256 key
+
+	mtlsTokenAlias string // publish this mTLS alias of the token endpoint
 }
 
 // jbgFixture is a provider that trusts one local signing key as an
@@ -178,6 +180,11 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 	}
 	if cfg.profile != 0 {
 		opts = append(opts, op.WithProfile(cfg.profile))
+	}
+	if cfg.mtlsTokenAlias != "" {
+		opts = append(opts, op.WithDiscoveryMetadata(op.DiscoveryMetadata{
+			MTLSEndpointAliases: map[string]string{"token_endpoint": cfg.mtlsTokenAlias},
+		}))
 	}
 	f.tk = testkit.NewProvider(t, testkit.WithClock(f.clock), testkit.WithOptions(opts...))
 

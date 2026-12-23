@@ -488,6 +488,20 @@ func TestScenario_IDJAG_002_AudienceIsTheIssuerOnly(t *testing.T) {
 	}
 }
 
+// TestIDJAG_MTLSAliasIsNoAudience names the token endpoint's mTLS alias, which
+// the plain profile accepts as it accepts the endpoint itself.
+func TestIDJAG_MTLSAliasIsNoAudience(t *testing.T) {
+	t.Parallel()
+
+	const alias = "https://mtls.op.testkit.invalid/oidc/token"
+	f := newJBGFixture(t, jbgConfig{mtlsTokenAlias: alias})
+	plain := f.plainClaims("alice")
+	plain["aud"] = alias
+	f.expectOK(t, f.post(t, jbgReq{assertion: f.sign(t, plain, "")}))
+	resp := f.post(t, jbgReq{assertion: f.idjagFor(t, func(c map[string]any) { c["aud"] = alias })})
+	f.expectError(t, resp, http.StatusBadRequest, "invalid_grant", "claims")
+}
+
 func TestScenario_IDJAG_003_ClientIDAndIssuedAtRequired(t *testing.T) {
 	t.Parallel()
 
@@ -953,6 +967,12 @@ func TestScenario_IDJAG_014_PolicyOutcomesMapToErrors(t *testing.T) {
 		{
 			"client_id that is not UTF-8", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
 				return &op.IDJAGDecision{ClientID: "rp\xff"}, nil
+			},
+			http.StatusInternalServerError, "server_error",
+		},
+		{
+			"lifetime below one second", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
+				return &op.IDJAGDecision{ClientID: ijgRASClient, TTL: 999 * time.Millisecond}, nil
 			},
 			http.StatusInternalServerError, "server_error",
 		},
