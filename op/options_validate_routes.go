@@ -189,10 +189,10 @@ func (c *config) activeRouteReservations() []routeReservation {
 		}
 	}
 	for i := range c.protectedResources {
-		routes = append(routes, routeReservation{
-			name: "WithProtectedResources[" + strconv.Itoa(i) + "]",
-			path: protectedresource.WellKnownPath(c.protectedResources[i].Resource),
-		})
+		// The option has already derived the path of every resource.
+		if mount, err := protectedresource.MetadataPath(c.protectedResources[i].Resource); err == nil {
+			routes = append(routes, routeReservation{name: "WithProtectedResources[" + strconv.Itoa(i) + "]", path: mount})
+		}
 	}
 	return routes
 }

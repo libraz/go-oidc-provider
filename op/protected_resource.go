@@ -1,10 +1,7 @@
 package op
 
 import (
-	"net/url"
-	"path"
 	"strconv"
-	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/protectedresource"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -99,25 +96,14 @@ func WithProtectedResources(resources ...ProtectedResource) Option {
 			if err := resourceindicator.Validate(r.Resource); err != nil {
 				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: invalid resource "+strconv.Quote(r.Resource), err)
 			}
-			if !routableResourcePath(r.Resource) {
+			if _, err := protectedresource.MetadataPath(r.Resource); err != nil {
 				return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: resource "+strconv.Quote(r.Resource)+
-					" must not have an empty or dot path segment; the metadata path derived from it could not be requested", nil)
+					" must not have an empty or dot path segment; the metadata path derived from it could not be requested", err)
 			}
 		}
 		c.protectedResources = append(c.protectedResources, resources...)
 		return nil
 	})
-}
-
-// routableResourcePath reports whether the path of resource survives the
-// path cleaning [http.ServeMux] applies to a request.
-func routableResourcePath(resource string) bool {
-	u, err := url.Parse(resource)
-	if err != nil {
-		return false
-	}
-	p := strings.TrimRight(u.EscapedPath(), "/")
-	return p == "" || path.Clean(p) == p
 }
 
 // validateProtectedResources rejects two registered resources that
@@ -140,7 +126,11 @@ func (c *config) validateProtectedResources() error {
 		}
 		seen[canon] = struct{}{}
 
-		mount := protectedresource.WellKnownPath(r.Resource)
+		mount, err := protectedresource.MetadataPath(r.Resource)
+		if err != nil {
+			// Unreachable: the option site already derived every path.
+			return newConfigurationError("WithProtectedResources["+strconv.Itoa(i)+"]: metadata path of "+strconv.Quote(r.Resource), err)
+		}
 		if prev, dup := paths[mount]; dup {
 			return newConfigurationError("WithProtectedResources: resources "+strconv.Quote(prev)+" and "+
 				strconv.Quote(r.Resource)+" map to the same metadata path "+strconv.Quote(mount)+

@@ -307,7 +307,11 @@ func mountProtectedResourceMetadata(mux *routeMux, cfg *config, publicCORS *cors
 		if err != nil {
 			return newConfigurationError("protected-resource metadata failed to marshal for "+pr.Resource, err)
 		}
-		mux.Handle(protectedresource.WellKnownPath(pr.Resource), publicCORS.Handler(handler))
+		mount, err := protectedresource.MetadataPath(pr.Resource)
+		if err != nil {
+			return newConfigurationError("protected-resource metadata path for "+pr.Resource, err)
+		}
+		mux.Handle(mount, publicCORS.Handler(handler))
 	}
 	return nil
 }
