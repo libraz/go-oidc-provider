@@ -3,6 +3,7 @@ package op
 import (
 	"log/slog"
 	"slices"
+	"strings"
 
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 	"github.com/libraz/go-oidc-provider/internal/redact"
@@ -309,14 +310,6 @@ func (c *config) emitPartialWiringWarnings() {
 			"option", "WithAllowLocalhostRedirectURIs",
 		)
 	}
-	if c.allowLocalhostIssuer {
-		log.Warn(
-			"WithAllowLocalhostIssuerForDev is a development option: it admits the "+
-				"textual \"localhost\" host in the issuer, whose resolution can be "+
-				"hijacked; never enable this in production",
-			"option", "WithAllowLocalhostIssuerForDev",
-		)
-	}
 	if featureEnabled(c.features, feature.PKCE) {
 		log.Warn(
 			"WithFeature(feature.PKCE) has no effect: PKCE with S256 is always "+
@@ -325,6 +318,7 @@ func (c *config) emitPartialWiringWarnings() {
 			"option", "WithFeature",
 		)
 	}
+	c.warnPlainHTTPIssuer()
 	c.warnUserStoreMismatch()
 	c.infoMissingStoreCapabilities()
 	c.warnSessionDurabilityMismatch()
@@ -333,6 +327,28 @@ func (c *config) emitPartialWiringWarnings() {
 	c.warnNoLogger()
 	c.warnUnenabledSeedGrants()
 	c.logPrivateNetworkReach()
+}
+
+// warnPlainHTTPIssuer reports an issuer served without TLS. Validation
+// admits one only on a loopback host.
+func (c *config) warnPlainHTTPIssuer() {
+	if c.allowLocalhostIssuer {
+		c.startupLog().Warn(
+			"WithAllowLocalhostIssuerForDev is a development option: it admits the "+
+				"textual \"localhost\" host in the issuer, whose resolution can be "+
+				"hijacked; never enable this in production",
+			"option", "WithAllowLocalhostIssuerForDev",
+		)
+		return
+	}
+	if strings.HasPrefix(c.issuer, "http://") {
+		c.startupLog().Warn(
+			"the issuer uses plain http on a loopback address, so tokens and "+
+				"credentials travel without TLS; use it for local development "+
+				"only and an https issuer everywhere else",
+			"option", "WithIssuer",
+		)
+	}
 }
 
 // warnSessionDurabilityMismatch reports an explicit Durable posture on a
