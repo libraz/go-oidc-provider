@@ -117,8 +117,9 @@ func WithACRValuesSupported(values ...string) Option {
 // claims_parameter_supported: true; the authorize / par endpoints
 // honour any incoming payload by persisting it on the originating
 // grant; the userinfo and id_token issuance paths project the
-// requested claims when the user store has matching values. This option
-// flips the discovery advertisement off, makes the authorize /
+// requested claims when the user store has matching values. A claim is
+// left out when the user refused the requested scope that releases it.
+// This option flips the discovery advertisement off, makes the authorize /
 // par parsers silently drop the parameter (no invalid_request), and
 // disables the userinfo / id_token projection.
 //

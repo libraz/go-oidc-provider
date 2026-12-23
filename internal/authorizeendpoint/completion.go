@@ -192,6 +192,7 @@ func resumeInteractionCompletion(
 		return
 	}
 	req := state.Library.ToRequest()
+	dropRefusedClaims(req, intent, deps.CustomScopeClaims)
 	if err := refreshCompletionSession(w, r, deps, intent); err != nil {
 		if errors.Is(err, errSessionAuthnUnavailable) {
 			failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageSessionLookup, err)

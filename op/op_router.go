@@ -679,6 +679,7 @@ func mountAuthorizeHandlers(
 		UserByUsername:           cfg.usernameLookup(),
 		AllowPrivateNetworkJAR:   cfg.allowPrivateNetworkJAR,
 		ClaimsParameterEnabled:   cfg.claimsParameterSupported(),
+		CustomScopeClaims:        customScopeClaims(cfg.scopes),
 		ACRValuesSupported:       cfg.acrValuesSupportedCopy(),
 		ACRResolver:              newACRResolver(cfg),
 		ACRSatisfier:             newACRSatisfier(cfg, orchestrator),

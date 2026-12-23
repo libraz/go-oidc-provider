@@ -347,6 +347,10 @@ type Deps struct {
 	// onto the grant for downstream projection.
 	ClaimsParameterEnabled bool
 
+	// CustomScopeClaims maps a custom scope to the claim names it releases;
+	// see [userclaims.ScopeClaimNames].
+	CustomScopeClaims map[string][]string
+
 	// ACRValuesSupported is the OP-side allowlist of Authentication
 	// Context Class Reference values published in discovery via
 	// `acr_values_supported`. Empty means the OP did not advertise the

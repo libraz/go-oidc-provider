@@ -1318,12 +1318,6 @@ func TestScenario_CL_70_UngrantedClaimPromptNoneConsentRequired(t *testing.T) {
 	t.Skip("out-of-scope: CL-70 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_CL_71_RejectedClaimsExcludedFromProjection is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_71_RejectedClaimsExcludedFromProjection(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-71 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_CL_80_ClaimsCarriedInJAR checks that a §5.5 claims
 // payload nested inside a signed Request Object (RFC 9101 §6.1) reaches
 // the projector identically to a wire-form claims parameter. The OP's

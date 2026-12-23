@@ -156,11 +156,10 @@ rows:
     severity: P1
     spec: OIDC Core §5.4
     behaviour: |
-      Scope-derived claims that consent rejected (the rejectedClaims
-      concept) are excluded from both id_token and userinfo
-      projections.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 has no consent rejection / rejectedClaims plumbing; the consent endpoint accepts an approved-scopes set but does not surface a per-claim 'rejected' projection back into the issuer pipeline. The 'rejected claims excluded from id_token and userinfo' assertion has no v1.0 wire seam."
+      The claims of a scope the user refused are left out of both the ID
+      Token and UserInfo, also when the OP puts that scope's claims into
+      the ID Token.
+    status: active
 
   - id: IDT-20
     severity: P0

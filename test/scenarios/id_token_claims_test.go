@@ -820,12 +820,6 @@ func TestScenario_IDT_16_TokenEndpointUsesSameComposition(t *testing.T) {
 	}
 }
 
-// TestScenario_IDT_17_RejectedClaimsExcluded is OOS — see catalog out_of_scope_reason.
-func TestScenario_IDT_17_RejectedClaimsExcluded(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: IDT-17 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_IDT_20_AtHashRequiredWhenIDTokenAndATIssued is OOS — see catalog out_of_scope_reason.
 func TestScenario_IDT_20_AtHashRequiredWhenIDTokenAndATIssued(t *testing.T) {
 	t.Parallel()
