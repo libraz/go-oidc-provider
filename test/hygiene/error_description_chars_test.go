@@ -14,21 +14,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
 const modulePath = "github.com/libraz/go-oidc-provider/"
 
-// descriptionExits are the places a description leaves the library from: the
-// parameter or the struct field that carries it.
+// descriptionMember names the member on the wire. A value that Go code puts
+// beside this name leaves the library: a JSON field with that tag, a map
+// entry, an auth-param, or the argument after the name in a call.
+const descriptionMember = "error_description"
+
+// descriptionExits are where a description leaves the library. The logout page
+// shows its text without naming the member.
 var descriptionExits = []string{
-	"param " + modulePath + "internal/httpx.WriteError 3",
-	"param " + modulePath + "internal/authorizeendpoint.emitAuthorizeError 5",
-	"param " + modulePath + "internal/authorizeendpoint.renderBrowserError 5",
+	descriptionMember,
 	"param " + modulePath + "internal/endsession.writeLogoutError 2",
-	"field " + modulePath + "internal/endpointsupport.BearerError.Description",
-	"field " + modulePath + "op/rs.Error.Description",
 }
 
 // describedElsewhere lists the computed values a description may hold without
@@ -50,12 +53,9 @@ var describedElsewhere = map[string]string{
 func TestErrorDescriptions_StayInTheAllowedSet(t *testing.T) {
 	t.Parallel()
 
-	w := loadDescriptionWalk(t)
-	for _, exit := range descriptionExits {
-		if w.sources[exit] == nil {
-			t.Errorf("no call or literal feeds %q; the exit was renamed", exit)
-		}
-		w.follow(exit)
+	w := walkDescriptions(t, nil)
+	for _, problem := range w.problems {
+		t.Error(problem)
 	}
 	for expr, reason := range describedElsewhere {
 		if !w.excused[expr] {
@@ -68,22 +68,85 @@ func TestErrorDescriptions_StayInTheAllowedSet(t *testing.T) {
 	t.Logf("followed %d texts and %d echoed values", w.texts, w.echoes)
 }
 
+// TestErrorDescriptions_WalkSeesJoinedValues joins a request value into real
+// sources, once per route a text takes to the wire, and expects the walk to
+// name it.
+func TestErrorDescriptions_WalkSeesJoinedValues(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ file, from, to, want string }{
+		"function held in a struct field": {
+			"internal/registrationendpoint/metadata_schemes.go",
+			`msgs.newErr("loopback http URL must not contain userinfo")`,
+			`msgs.newErr("loopback http URL must not contain userinfo: " + u.User.String())`,
+			"u.User.String()",
+		},
+		"challenge header without a body": {
+			"internal/userinfo/handler.go",
+			`"The request is missing a required parameter or is malformed"))`,
+			`"The request is missing a required parameter or is malformed" + err.Error()))`,
+			"err.Error()",
+		},
+		"JSON envelope": {
+			"internal/authorizeendpoint/jar_consumption.go",
+			"httpx.EchoValue(contentType)",
+			"httpx.EchoValue(contentType) + contentType",
+			"resp.Header.Get",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(repoRoot(t), filepath.FromSlash(tc.file))
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			if n := strings.Count(string(raw), tc.from); n != 1 {
+				t.Fatalf("%s holds %q %d times, want once; update the case", tc.file, tc.from, n)
+			}
+			w := walkDescriptions(t, map[string]string{path: strings.Replace(string(raw), tc.from, tc.to, 1)})
+			if len(w.problems) == 0 {
+				t.Fatalf("the walk stays silent about %s", tc.want)
+			}
+			for _, problem := range w.problems { // one for each route from the text to an exit
+				if !strings.Contains(problem, tc.want) {
+					t.Errorf("problem = %s, want one that names %s", problem, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// walkDescriptions follows every exit. replaced holds the text of the files
+// to read differently from disk.
+func walkDescriptions(tb testing.TB, replaced map[string]string) *descriptionWalk {
+	tb.Helper()
+	w := loadDescriptionWalk(tb, replaced)
+	for _, exit := range descriptionExits {
+		if w.sources[exit] == nil {
+			tb.Fatalf("nothing feeds %q; the exit was renamed", exit)
+		}
+		w.follow(exit)
+	}
+	return w
+}
+
 // descriptionWalk knows, for every slot a string can sit in, the expressions
 // that are put there. A slot is a parameter, a result, a struct field, a
 // variable or a named string type, spelled so that a package's own view of it
 // and an importer's agree.
 type descriptionWalk struct {
-	tb      testing.TB
-	fset    *token.FileSet
-	sources map[string][]source
-	pkg     string                  // the package being indexed
-	params  map[types.Object]string // parameters, by the slot of their function
-	done    map[string]bool
-	bodies  []body
-	path    []string // the slots between the exit and the current text
-	excused map[string]bool
-	texts   int
-	echoes  int
+	fset     *token.FileSet
+	sources  map[string][]source
+	heldBy   map[string][]string     // the slots a function was put into
+	params   map[types.Object]string // parameters, by the slot of their function
+	done     map[string]bool
+	bodies   []body
+	path     []string // the slots between the exit and the current text
+	excused  map[string]bool
+	problems []string
+	texts    int
+	echoes   int
 }
 
 // body is the span of one function, to name the place of an expression.
@@ -104,7 +167,7 @@ func (w *descriptionWalk) follow(slot string) {
 	w.done[slot] = true
 	w.path = append(w.path, strings.ReplaceAll(slot, modulePath, ""))
 	defer func() { w.path = w.path[:len(w.path)-1] }()
-	for _, s := range w.sources[slot] {
+	for _, s := range w.feeds(slot) {
 		w.check(s)
 	}
 }
@@ -138,7 +201,7 @@ func (w *descriptionWalk) check(s source) {
 		sub(e.X)
 	case *ast.Ident:
 		slot := w.objectSlot(s.info.Uses[e])
-		if named := namedString(s.info.TypeOf(e)); named != "" && w.sources[slot] == nil {
+		if named := namedString(s.info.TypeOf(e)); named != "" && w.feeds(slot) == nil {
 			slot = "type " + named // set through a pointer, as errors.As does
 		}
 		w.followOr(e, slot)
@@ -177,7 +240,7 @@ func (w *descriptionWalk) checkCall(call *ast.CallExpr, info *types.Info) {
 	switch fn.FullName() {
 	case modulePath + "internal/httpx.EchoValue", "strconv.Itoa":
 		w.echoes++
-	case modulePath + "internal/httpx.StripControls":
+	case modulePath + "internal/httpx.StripControls", modulePath + "internal/registrationendpoint.sanitizeDescription":
 		w.check(source{call.Args[0], info})
 	case "strings.Join":
 		w.check(source{call.Args[0], info})
@@ -189,7 +252,7 @@ func (w *descriptionWalk) checkCall(call *ast.CallExpr, info *types.Info) {
 
 // followOr follows slot, or rejects e when nothing in the library fills it.
 func (w *descriptionWalk) followOr(e ast.Expr, slot string) {
-	if w.sources[slot] == nil {
+	if w.feeds(slot) == nil {
 		w.reject(e)
 		return
 	}
@@ -200,7 +263,7 @@ func (w *descriptionWalk) checkText(e ast.Expr, text string) {
 	w.texts++
 	for _, r := range text {
 		if r < 0x20 || r > 0x7E || r == '"' || r == '\\' {
-			w.tb.Errorf("%s: %q holds %q, which error_description may not", w.fset.Position(e.Pos()), text, r)
+			w.problems = append(w.problems, fmt.Sprintf("%s: %q holds %q, which error_description may not", w.fset.Position(e.Pos()), text, r))
 			return
 		}
 	}
@@ -216,8 +279,8 @@ func (w *descriptionWalk) excuse(e ast.Expr) bool {
 }
 
 func (w *descriptionWalk) reject(e ast.Expr) {
-	w.tb.Errorf("%s: %q reaches error_description without httpx.EchoValue, through:\n\t%s",
-		w.fset.Position(e.Pos()), w.spell(e), strings.Join(w.path, "\n\t"))
+	w.problems = append(w.problems, fmt.Sprintf("%s: %q reaches error_description without httpx.EchoValue, through:\n\t%s",
+		w.fset.Position(e.Pos()), w.spell(e), strings.Join(w.path, "\n\t")))
 }
 
 // spell names an expression by its enclosing function and source text.
@@ -245,8 +308,95 @@ func (w *descriptionWalk) objectSlot(obj types.Object) string {
 
 // fill records that e is put into slot.
 func (w *descriptionWalk) fill(slot string, e ast.Expr, info *types.Info) {
-	if slot != "" {
-		w.sources[slot] = append(w.sources[slot], source{e, info})
+	if slot == "" {
+		return
+	}
+	w.sources[slot] = append(w.sources[slot], source{e, info})
+	if t := info.TypeOf(e); t != nil && holdsFunc(t) {
+		for _, fn := range w.functions(e, info) {
+			w.heldBy[fn] = append(w.heldBy[fn], slot)
+		}
+	}
+}
+
+// functions names what e calls or holds: a declared function, a literal, or
+// the slot a function value was put into. The arguments of a call are filed
+// under that name.
+func (w *descriptionWalk) functions(e ast.Expr, info *types.Info) []string {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.FuncLit:
+		return []string{literalSlot(e)}
+	case *ast.Ident, *ast.SelectorExpr:
+		id, isIdent := e.(*ast.Ident)
+		if !isIdent {
+			sel := e.(*ast.SelectorExpr)
+			if s, ok := info.Selections[sel]; ok && s.Kind() == types.FieldVal {
+				return []string{fieldSlot(s.Recv(), sel.Sel.Name)}
+			}
+			id = sel.Sel
+		}
+		if fn, ok := info.Uses[id].(*types.Func); ok {
+			return []string{"param " + fn.FullName()}
+		}
+		if slot := w.objectSlot(info.Uses[id]); slot != "" {
+			return []string{slot}
+		}
+	case *ast.IndexExpr:
+		return w.functions(e.X, info)
+	case *ast.CompositeLit:
+		var all []string
+		for _, el := range e.Elts {
+			if kv, ok := el.(*ast.KeyValueExpr); ok {
+				el = kv.Value
+			}
+			all = append(all, w.functions(el, info)...)
+		}
+		return all
+	case *ast.CallExpr:
+		if info.Types[e.Fun].IsType() {
+			return w.functions(e.Args[0], info)
+		}
+		if fn := calledFunc(e, info); fn != nil {
+			return []string{"result " + fn.FullName() + " 0"}
+		}
+	}
+	return nil
+}
+
+// feeds returns what is put into slot. A parameter also receives the
+// arguments of the calls made through every slot its function was put into.
+func (w *descriptionWalk) feeds(slot string) []source {
+	all := slices.Clone(w.sources[slot])
+	cut := strings.LastIndexByte(slot, ' ')
+	if cut < 0 {
+		return all
+	}
+	fn, index := slot[:cut], slot[cut:]
+	seen := map[string]bool{fn: true}
+	for next := []string{fn}; len(next) > 0; next = next[1:] {
+		for _, holder := range w.heldBy[next[0]] {
+			if !seen[holder] {
+				seen[holder] = true
+				next = append(next, holder)
+				all = append(all, w.sources[holder+index]...)
+			}
+		}
+	}
+	return all
+}
+
+func literalSlot(lit *ast.FuncLit) string { return fmt.Sprintf("literal %d", lit.Pos()) }
+
+// holdsFunc reports whether t is a function, or a list or table of functions.
+func holdsFunc(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return holdsFunc(u.Elem())
+	case *types.Map:
+		return holdsFunc(u.Elem())
+	default:
+		_, ok := u.(*types.Signature)
+		return ok
 	}
 }
 
@@ -298,7 +448,6 @@ func calledFunc(call *ast.CallExpr, info *types.Info) *types.Func {
 
 // index records what one package puts into each slot.
 func (w *descriptionWalk) index(files []*ast.File, info *types.Info) {
-	w.pkg = files[0].Name.Name
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
@@ -308,7 +457,7 @@ func (w *descriptionWalk) index(files []*ast.File, info *types.Info) {
 		ast.Inspect(file, func(n ast.Node) bool {
 			if lit, ok := n.(*ast.FuncLit); ok {
 				if sig, ok := info.TypeOf(lit).(*types.Signature); ok {
-					w.indexParams(sig, closureSlot(file.Name.Name, sig))
+					w.indexParams(sig, literalSlot(lit))
 				}
 			}
 			return true
@@ -344,20 +493,12 @@ func (w *descriptionWalk) indexParams(sig *types.Signature, prefix string) {
 	}
 }
 
-// closureSlot names the parameters of a function value by its types: a call
-// through a variable does not say which closure of the package it reaches.
-func closureSlot(pkg string, sig *types.Signature) string {
-	list := make([]string, 0, sig.Params().Len())
-	for i := range sig.Params().Len() {
-		list = append(list, types.TypeString(sig.Params().At(i).Type(), nil))
-	}
-	return "closure " + pkg + " (" + strings.Join(list, ", ") + ")"
-}
-
 // indexNode records the sources under n, whose enclosing function is name.
 func (w *descriptionWalk) indexNode(n ast.Node, sig *types.Signature, name string, info *types.Info) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.TypeSpec:
+			w.indexTags(info.Defs[n.Name].Type())
 		case *ast.FuncLit:
 			w.indexNode(n.Body, nil, "", info)
 			return false
@@ -384,6 +525,25 @@ func (w *descriptionWalk) indexNode(n ast.Node, sig *types.Signature, name strin
 		}
 		return true
 	})
+}
+
+// indexTags records the field of a struct that is encoded as the description.
+func (w *descriptionWalk) indexTags(typ types.Type) {
+	st, ok := typ.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for i := range st.NumFields() {
+		if name, _, _ := strings.Cut(reflect.StructTag(st.Tag(i)).Get("json"), ","); name == descriptionMember {
+			w.link(descriptionMember, fieldSlot(typ, st.Field(i).Name()))
+		}
+	}
+}
+
+// isDescriptionMember reports whether e is the constant naming the member.
+func isDescriptionMember(e ast.Expr, info *types.Info) bool {
+	v := info.Types[e].Value
+	return v != nil && v.Kind() == constant.String && constant.StringVal(v) == descriptionMember
 }
 
 // indexReturn records a return's values, the named results of a bare return,
@@ -413,14 +573,14 @@ func (w *descriptionWalk) indexCall(call *ast.CallExpr, info *types.Info) {
 		}
 		return
 	}
-	prefix := ""
-	if fn := calledFunc(call, info); fn != nil {
-		prefix = "param " + fn.FullName()
-	} else if sig, ok := info.TypeOf(call.Fun).Underlying().(*types.Signature); ok {
-		prefix = closureSlot(w.pkg, sig)
-	}
+	prefixes := w.functions(call.Fun, info)
 	for i, a := range call.Args {
-		w.fill(fmt.Sprintf("%s %d", prefix, i), a, info)
+		for _, prefix := range prefixes {
+			w.fill(fmt.Sprintf("%s %d", prefix, i), a, info)
+		}
+		if i > 0 && isDescriptionMember(call.Args[i-1], info) {
+			w.fill(descriptionMember, a, info)
+		}
 	}
 }
 
@@ -433,6 +593,11 @@ func (w *descriptionWalk) indexLiteral(lit *ast.CompositeLit, info *types.Info) 
 	}
 	st, ok := typ.Underlying().(*types.Struct)
 	if !ok {
+		for _, el := range lit.Elts {
+			if kv, ok := el.(*ast.KeyValueExpr); ok && isDescriptionMember(kv.Key, info) {
+				w.fill(descriptionMember, kv.Value, info)
+			}
+		}
 		return false
 	}
 	values := make(map[string]ast.Expr, len(lit.Elts))
@@ -451,6 +616,9 @@ func (w *descriptionWalk) indexLiteral(lit *ast.CompositeLit, info *types.Info) 
 	for name, v := range values {
 		w.fill(fieldSlot(typ, name), v, info)
 	}
+	if name := values["Name"]; name != nil && isDescriptionMember(name, info) { // an auth-param
+		w.fill(descriptionMember, values["Value"], info)
+	}
 	return false
 }
 
@@ -467,6 +635,10 @@ func (w *descriptionWalk) indexAssign(lhs, rhs []ast.Expr, info *types.Info) {
 		case *ast.SelectorExpr:
 			if sel, ok := info.Selections[l]; ok {
 				slot = fieldSlot(sel.Recv(), l.Sel.Name)
+			}
+		case *ast.IndexExpr:
+			if isDescriptionMember(l.Index, info) {
+				slot = descriptionMember
 			}
 		}
 		if slot == "" {
@@ -503,7 +675,7 @@ func (w *descriptionWalk) link(slot, from string) {
 
 // loadDescriptionWalk type-checks every package under internal/ and op/ of
 // the main module from source, with the compiler's export data for imports.
-func loadDescriptionWalk(tb testing.TB) *descriptionWalk {
+func loadDescriptionWalk(tb testing.TB, replaced map[string]string) *descriptionWalk {
 	tb.Helper()
 	cmd := exec.CommandContext(tb.Context(), "go", "list", "-export", "-deps", "-json=ImportPath,Dir,GoFiles,Export", "./internal/...", "./op/...")
 	cmd.Dir = repoRoot(tb)
@@ -531,7 +703,7 @@ func loadDescriptionWalk(tb testing.TB) *descriptionWalk {
 		}
 	}
 	w := &descriptionWalk{
-		tb: tb, fset: token.NewFileSet(), sources: map[string][]source{},
+		fset: token.NewFileSet(), sources: map[string][]source{}, heldBy: map[string][]string{},
 		params: map[types.Object]string{}, done: map[string]bool{}, excused: map[string]bool{},
 	}
 	conf := types.Config{Importer: importer.ForCompiler(w.fset, "gc", func(path string) (io.ReadCloser, error) {
@@ -540,7 +712,12 @@ func loadDescriptionWalk(tb testing.TB) *descriptionWalk {
 	for _, p := range own {
 		files := make([]*ast.File, 0, len(p.GoFiles))
 		for _, name := range p.GoFiles {
-			f, err := parser.ParseFile(w.fset, filepath.Join(p.Dir, name), nil, parser.SkipObjectResolution)
+			path := filepath.Join(p.Dir, name)
+			var src any
+			if text, ok := replaced[path]; ok {
+				src = text
+			}
+			f, err := parser.ParseFile(w.fset, path, src, parser.SkipObjectResolution)
 			if err != nil {
 				tb.Fatalf("parse: %v", err)
 			}
