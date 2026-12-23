@@ -175,6 +175,13 @@ type CustomGrantRequest struct {
 	// a one-element slice; [DupesAllowed] parameters may appear
 	// with up to [CustomGrantDupCap] values. The map is owned by
 	// the OP — handlers MUST NOT mutate it.
+	//
+	// A value arrives as the client sent it, with its bytes unchecked: it
+	// may hold a control character or invalid UTF-8, and its syntax is the
+	// handler's to check. The OP checks grant_type and the client
+	// authentication parameters itself (client_id, client_secret,
+	// client_assertion, client_assertion_type), so they never appear here.
+	// Neither does scope: the OP checks the scope of the response.
 	Form map[string][]string
 
 	// DPoP is the projection of the verified RFC 9449 proof when
