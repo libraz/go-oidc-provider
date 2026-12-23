@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -151,10 +152,25 @@ func (o *Orchestrator) advanceInteractions(ctx context.Context, st State, now ti
 	return st, interaction.Step{}, true, nil
 }
 
+// MaxPromptTypeLen is the longest [interaction.Prompt.Type], in characters:
+// the VARCHAR(64) the sql store adapter keeps the current step in on MySQL.
+const MaxPromptTypeLen = 64
+
+// checkPromptType refuses a prompt type the interaction record cannot hold.
+func checkPromptType(promptType string) error {
+	if !identifier.Fits(promptType, MaxPromptTypeLen) {
+		return ErrPromptType
+	}
+	return nil
+}
+
 // emitInteractionPrompt issues a fresh StateRef for a non-authn
 // interaction's prompt and stores the active interaction name on st so
 // the next submission routes back here.
 func (o *Orchestrator) emitInteractionPrompt(st State, ix Interaction, prompt interaction.Prompt, now time.Time) (State, interaction.Step, error) {
+	if err := checkPromptType(prompt.Type); err != nil {
+		return st, interaction.Step{}, fmt.Errorf("interaction %q: %w", ix.Name(), err)
+	}
 	ref, err := o.cfg.StateRefSigner.Issue(st.InteractionUID, tagInteractionPrefix+ix.Name(), st.StepCounter+1, now.Add(stateRefTTL))
 	if err != nil {
 		return st, interaction.Step{}, err

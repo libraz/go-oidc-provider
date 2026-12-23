@@ -56,7 +56,9 @@ const (
 // "select_account") lives in a different namespace; the prefix rule
 // keeps the two from colliding when a custom factor is added.
 type Prompt struct {
-	// Type is the prompt identifier. See the namespace rules above.
+	// Type is the prompt identifier. See the namespace rules above. It is
+	// at most 64 characters of valid UTF-8 without a NUL byte; a step that
+	// returns any other ends the sign-in with a server error.
 	Type string `json:"type"`
 
 	// Data is the typed payload for this prompt. The concrete type

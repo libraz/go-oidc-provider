@@ -530,6 +530,11 @@ var (
 	// a misbehaving authenticator cannot stall the chain.
 	ErrInvalidStep = errors.New("authn: invalid step")
 
+	// ErrPromptType is returned when an [Authenticator] or [Interaction]
+	// emits a prompt whose Type the interaction record cannot hold, see
+	// [MaxPromptTypeLen].
+	ErrPromptType = errors.New("authn: prompt type must be at most 64 characters of valid UTF-8 without a NUL byte")
+
 	// ErrSubjectMismatch is returned when a factor's
 	// [interaction.Result] names a subject other than the one an
 	// earlier factor or the account chooser already bound in this

@@ -152,6 +152,7 @@ var authnSentinelClasses = map[string]sentinelClass{
 	"authn.ErrInvalidStateRef":         {err: authn.ErrInvalidStateRef, class: wireStateRef},
 	"authn.ErrInvalidStep":             {err: authn.ErrInvalidStep, class: wireServerFault},
 	"authn.ErrNoEligibleAuthenticator": {err: authn.ErrNoEligibleAuthenticator, class: wireServerFault},
+	"authn.ErrPromptType":              {err: authn.ErrPromptType, class: wireServerFault},
 	"authn.ErrReauthNotPerformed":      {err: authn.ErrReauthNotPerformed, class: wireServerFault},
 	"authn.ErrRiskDenied":              {err: authn.ErrRiskDenied, class: wireRiskDenied},
 	"authn.ErrStateRefExpired":         {err: authn.ErrStateRefExpired, class: wireTranslated, via: "authn.ErrInvalidStateRef"},

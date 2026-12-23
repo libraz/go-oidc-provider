@@ -1264,6 +1264,9 @@ func (o *Orchestrator) handleFactorChoice(ctx context.Context, st State, in Inpu
 // verbatim so two distinct steps emit distinguishable signed payloads
 // — a StateRef issued for one step can never be replayed into another.
 func (o *Orchestrator) emitLoginFlowPrompt(st State, kind string, prompt interaction.Prompt, now time.Time) (State, interaction.Step, error) {
+	if err := checkPromptType(prompt.Type); err != nil {
+		return st, interaction.Step{}, fmt.Errorf("step %q: %w", kind, err)
+	}
 	ref, err := o.cfg.StateRefSigner.Issue(st.InteractionUID, tagLoginFlowPrefix+kind, st.StepCounter+1, now.Add(stateRefTTL))
 	if err != nil {
 		return st, interaction.Step{}, err

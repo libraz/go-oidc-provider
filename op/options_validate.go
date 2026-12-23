@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/csrf"
 	"github.com/libraz/go-oidc-provider/internal/discovery"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/proxy"
 	"github.com/libraz/go-oidc-provider/op/grant"
@@ -408,19 +409,28 @@ func checkRegistrationKindUnique(flow LoginFlow, kind StepKind) error {
 	return nil
 }
 
-// checkExternalStepKind enforces the non-empty and user-defined
-// invariants on an [ExternalStep] declaration. The label string is
+// checkExternalStepKind enforces the KindLabel invariants on an
+// [ExternalStep] declaration and the length of its prompt types. The label string is
 // inlined into the error message so the embedder can locate the
 // offending entry.
 func checkExternalStepKind(where string, ext ExternalStep) error {
 	if nilcheck.IsNil(ext.Authenticator) {
 		return newConfigurationError("WithLoginFlow: "+where+".Authenticator must not be nil", nil)
 	}
-	return checkUserDefinedKind(where, ext.KindLabel)
+	if err := checkUserDefinedKind(where, ext.KindLabel); err != nil {
+		return err
+	}
+	for _, p := range ext.Authenticator.Prompts() {
+		if !identifier.Fits(p, authn.MaxPromptTypeLen) {
+			return newConfigurationError("WithLoginFlow: "+where+".Authenticator.Prompts: "+strconv.Quote(p)+
+				" must be at most "+strconv.Itoa(authn.MaxPromptTypeLen)+" characters of valid UTF-8 without a NUL byte", nil)
+		}
+	}
+	return nil
 }
 
-// checkUserDefinedKind enforces the non-empty and user-defined invariants
-// on an embedder-chosen KindLabel.
+// checkUserDefinedKind enforces the non-empty, user-defined and length
+// invariants on an embedder-chosen KindLabel.
 func checkUserDefinedKind(where string, kind StepKind) error {
 	if kind == "" {
 		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must not be empty", nil)
@@ -431,12 +441,16 @@ func checkUserDefinedKind(where string, kind StepKind) error {
 	if !kind.IsUserDefined() {
 		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must use a dotted prefix (e.g., \"myorg.factor\") so it cannot collide with future built-ins", nil)
 	}
+	if !identifier.Fits(string(kind), maxKindLabelLen) {
+		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must be at most "+strconv.Itoa(maxKindLabelLen)+
+			" characters of valid UTF-8 without a NUL byte", nil)
+	}
 	return nil
 }
 
-// maxRedirectKindLen bounds a [StepRedirect] KindLabel, which becomes the
-// last path segment of its callback URL.
-const maxRedirectKindLen = 64
+// maxKindLabelLen bounds an embedder-chosen KindLabel, which names the step
+// in stored state and, for a [StepRedirect], ends the callback URL.
+const maxKindLabelLen = authn.MaxPromptTypeLen
 
 // checkRedirectStep enforces the [StepRedirect] declaration rules: a
 // Redirector, a user-defined KindLabel that is a safe path segment, and
@@ -450,8 +464,8 @@ func checkRedirectStep(where string, s StepRedirect) error {
 	}
 	// A dots-only label would be a "." or ".." path segment.
 	kind := string(s.KindLabel)
-	if len(kind) > maxRedirectKindLen || strings.IndexFunc(kind, notRedirectKindRune) >= 0 || strings.Trim(kind, ".") == "" {
-		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must be at most "+strconv.Itoa(maxRedirectKindLen)+
+	if strings.IndexFunc(kind, notRedirectKindRune) >= 0 || strings.Trim(kind, ".") == "" {
+		return newConfigurationError("WithLoginFlow: "+where+".KindLabel must be at most "+strconv.Itoa(maxKindLabelLen)+
 			" characters of [A-Za-z0-9._-]; it is the last path segment of the callback URL", nil)
 	}
 	if len(s.AllowedHosts) == 0 {

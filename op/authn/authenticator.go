@@ -162,7 +162,8 @@ type Authenticator interface {
 	AMR() string
 
 	// Prompts returns every [interaction.Prompt.Type] this authenticator
-	// may emit. The slice is treated as read-only by the orchestrator.
+	// may emit, each at most 64 characters. The slice is treated as
+	// read-only by the orchestrator.
 	Prompts() []string
 
 	// Begin starts the ceremony. The returned [interaction.Step] either

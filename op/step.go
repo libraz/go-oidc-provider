@@ -567,8 +567,8 @@ type ExternalStep struct {
 	// KindLabel is the [StepKind] discriminator the wrapper reports
 	// through [Step.Kind]. MUST satisfy [StepKind.IsUserDefined] so
 	// the value cannot collide with a built-in [StepKind]. The
-	// [LoginFlow] compiler rejects bare or built-in labels at
-	// construction time.
+	// [LoginFlow] compiler rejects bare or built-in labels, and one over
+	// 64 characters, at construction time.
 	KindLabel StepKind
 
 	// CountFailures puts the step under the cross-factor lockout
