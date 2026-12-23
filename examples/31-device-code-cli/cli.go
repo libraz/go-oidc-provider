@@ -56,13 +56,13 @@ type tokenResponse struct {
 // the access_token, the id_token has been decoded, and both have
 // been printed.
 func runCLIFlow(logger *slog.Logger) error {
-	provider, st, err := buildProvider()
+	handler, provider, _, err := buildServer(logger)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Addr:              opAddr,
-		Handler:           provider,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	listenErr := make(chan error, 1)
@@ -93,11 +93,13 @@ func runCLIFlow(logger *slog.Logger) error {
 	}
 	renderUserCodePanel(authz)
 
-	// Simulate the user walking over to a phone, opening the
-	// verification URI, signing in, and clicking "Allow" — after a
-	// short delay so the polling loop observes at least one
-	// authorization_pending response first.
-	go simulateBrowserApproval(ctx, st, authz, logger)
+	// The user walks over to a phone and approves while the CLI polls. A
+	// failed approval would otherwise only show as a poll timeout.
+	go func() {
+		if err := simulateBrowserApproval(ctx, issuer, authz.UserCode); err != nil {
+			logger.Warn("simulated approval failed", slog.String("err", err.Error()))
+		}
+	}()
 
 	tok, err := pollToken(ctx, authz)
 	if err != nil {

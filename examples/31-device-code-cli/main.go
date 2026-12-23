@@ -31,18 +31,21 @@
 //     POST, polling loop with §3.5 retry classification, user_code
 //     panel render, id_token decode, plus the discovery readiness
 //     poll the CLI uses before its first request.
-//   - device.go — the authentication-device simulator: a goroutine
-//     that mimics the user approving the user_code on a phone.
+//   - verification.go — the verification page the embedder serves at
+//     verification_uri: sign-in, code entry, and the approval POST.
+//   - device.go — the user's browser, driving that page over HTTP.
 //   - probe.go  — self-verify probe: httptest server + happy-path
-//     wire round-trip the example exits 1 on if it regresses.
+//     wire round-trip, plus the approvals the page must refuse; the
+//     example exits 1 if either regresses.
 //
 // What the run prints, in order:
 //
 //  1. An audit="true" record for
 //     event=device_code.verification.approved, then
 //     "self-verify: device-code round-trip OK" — the in-process
-//     probe asserted POST /device_authorization → Approve →
-//     POST /token (grant_type=device_code) yields an access_token.
+//     probe asserted POST /device_authorization → approval on the
+//     page → POST /token (grant_type=device_code) yields an
+//     access_token.
 //     The verification helpers write that record to the logger the
 //     example passes as devicecodekit.Deps.AuditLogger; a deployment
 //     points the field at whatever sink receives the OP's own audit
@@ -62,19 +65,15 @@
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: in-memory; use op/storeadapter/sql or composite.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
-//   - Verification page: this example fakes the user's browser
-//     approval by calling DeviceCodeStore.Approve directly. A real
-//     deployment renders a verification page (mounted by the
-//     embedder, not the library) that authenticates the user, asks
-//     them to type the user_code, displays the requested scopes,
-//     and calls Approve / Deny on the substore via an
-//     embedder-owned handler.
-//   - Brute-force lockout: pass a stable, opaque server-side ceremony
-//     key (for example, authenticated browser-session state) to
-//     devicecodekit.VerifyUserCodeByAttemptKey before normalizing or
-//     looking up the user_code. The helper charges malformed and unknown
-//     input against a bounded attempt budget. The embedder still owns
-//     HTTP-level controls such as per-IP rate limiting.
+//   - Verification page: replace the demo password and one-time code
+//     with your application's login, keep the session server-side in a
+//     shared store, and serve its cookie Secure with a __Host- prefix.
+//     Which scopes or clients need a second factor is your policy; the
+//     device grant enforces no acr.
+//   - Brute-force lockout: user_code guesses are charged to the login
+//     session through devicecodekit.VerifyUserCodeByAttemptKey. Signing
+//     in again starts a new budget, so rate-limit the login itself; the
+//     embedder also owns per-IP limits.
 package main
 
 import (
@@ -89,8 +88,8 @@ const (
 	issuer   = "http://" + opAddr
 	clientID = "cli-tool"
 
-	// demoSubject is the OP-internal stable identifier the simulated
-	// browser approval stamps on the device-code record. The id_token
+	// demoSubject is the OP-internal stable identifier the approval
+	// stamps on the device-code record. The id_token
 	// "sub" claim mirrors this value.
 	demoSubject = "user-alice"
 

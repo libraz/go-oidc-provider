@@ -2,12 +2,9 @@
 
 // probe.go — self-verify probe for example 31-device-code-cli.
 //
-// Drives the full device-code round-trip against an httptest-hosted
-// OP and asserts the wire shape (200 + non-empty device_code +
-// non-empty user_code from /device_authorization, 200 + non-empty
-// access_token from /token after user_code approval). Any regression in the
-// public API surface fails the example with exit code 1 before the
-// public listener binds.
+// Drives the full device-code round-trip over HTTP against an
+// httptest-hosted OP, verification page included, and exits 1 before the
+// public listener binds if any step regresses.
 
 package main
 
@@ -16,34 +13,22 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"time"
 
-	"github.com/libraz/go-oidc-provider/op/devicecodekit"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// selfVerify drives an in-process round-trip against an httptest
-// server. It:
-//
-//  1. Builds a fresh OP via [buildProvider].
-//  2. POSTs /device_authorization with client_id=cli-tool.
-//  3. Asserts 200 + non-empty device_code + non-empty user_code.
-//  4. Verifies and approves using user_code plus an opaque server-side
-//     ceremony key, mirroring a browser verification page that must not
-//     receive device_code. The approval is audited onto logger through
-//     [devicecodekit.Deps.AuditLogger].
-//  5. POSTs /token with grant_type=device_code.
-//  6. Asserts 200 + non-empty access_token.
-//
-// On any failure the function returns an error; main() prints
-// "✗ self-verify: <reason>" and exits 1 before any listener
-// binds.
+// selfVerify requests a code, checks that the page refuses every approval
+// that misses one of its obligations, then approves and redeems the code.
 func selfVerify(logger *slog.Logger) error {
-	provider, st, err := buildProvider()
+	handler, _, st, err := buildServer(logger)
 	if err != nil {
 		return err
 	}
-	srv := httptest.NewServer(provider)
+	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -56,25 +41,34 @@ func selfVerify(logger *slog.Logger) error {
 	if authz.DeviceCode == "" || authz.UserCode == "" {
 		return errors.New("device_authorization response missing device_code or user_code")
 	}
-	logger.Debug("self-verify authorized", slog.String("user_code", authz.UserCode))
 
-	deps := &devicecodekit.Deps{
-		DeviceCodes: st.DeviceCodes(),
-		AuditLogger: logger,
+	if err := refusedApprovals(ctx, srv.URL, authz.UserCode); err != nil {
+		return err
 	}
-	ceremonyKey, err := newVerificationCeremonyKey()
+	rec, err := st.DeviceCodes().FindByUserCode(ctx, canonicalUserCode(authz.UserCode))
 	if err != nil {
-		return fmt.Errorf("verification ceremony key: %w", err)
+		return fmt.Errorf("find device code: %w", err)
 	}
-	matched, err := devicecodekit.VerifyUserCodeByAttemptKey(ctx, deps, ceremonyKey, authz.UserCode)
+	if rec.Status != store.DeviceCodeStatusPending {
+		return errors.New("a refused approval decided the device code")
+	}
+
+	b, err := newBrowser(srv.URL)
 	if err != nil {
-		return fmt.Errorf("verify user_code: %w", err)
+		return err
 	}
-	if !matched {
-		return errors.New("verify user_code did not match")
+	if err := b.signIn(ctx, authz.UserCode, demoOTP); err != nil {
+		return fmt.Errorf("sign in: %w", err)
 	}
-	if err := devicecodekit.ApproveUserCode(ctx, deps, authz.UserCode, demoSubject, time.Now().UTC()); err != nil { //nolint:forbidigo // demo only: production embedders stamp authTime from their authentication device's clock seam.
-		return fmt.Errorf("approve user_code: %w", err)
+	if err := b.submitCode(ctx, authz.UserCode); err != nil {
+		return fmt.Errorf("submit user_code: %w", err)
+	}
+	// Only the token is missing here, so nothing else can be what refuses it.
+	if err := b.expect(ctx, http.StatusForbidden, verifyDecisionPath, url.Values{"decision": {"allow"}}); err != nil {
+		return fmt.Errorf("approval without a CSRF token: %w", err)
+	}
+	if err := b.expect(ctx, http.StatusOK, verifyDecisionPath, b.decision("allow")); err != nil {
+		return fmt.Errorf("approve: %w", err)
 	}
 
 	tok, err := postTokenOnce(ctx, srv.URL+tokenPath, authz.DeviceCode)
@@ -83,6 +77,34 @@ func selfVerify(logger *slog.Logger) error {
 	}
 	if tok.AccessToken == "" {
 		return errors.New("token response missing access_token")
+	}
+	return nil
+}
+
+// refusedApprovals sends the approvals the page must not honour.
+func refusedApprovals(ctx context.Context, base, userCode string) error {
+	b, err := newBrowser(base)
+	if err != nil {
+		return err
+	}
+	if err := b.expect(ctx, http.StatusUnauthorized, verifyDecisionPath, b.decision("allow")); err != nil {
+		return fmt.Errorf("approval without a session: %w", err)
+	}
+	if err := b.signIn(ctx, userCode, ""); err != nil {
+		return fmt.Errorf("sign in without a second factor: %w", err)
+	}
+	if err := b.expect(ctx, http.StatusConflict, verifyDecisionPath, b.decision("allow")); err != nil {
+		return fmt.Errorf("approval before the code was entered: %w", err)
+	}
+	if err := b.submitCode(ctx, userCode); err != nil {
+		return fmt.Errorf("submit user_code: %w", err)
+	}
+	if err := b.expect(ctx, http.StatusForbidden, verifyDecisionPath, b.decision("allow")); err != nil {
+		return fmt.Errorf("approval without a second factor: %w", err)
+	}
+	b.origin = "https://attacker.example"
+	if err := b.expect(ctx, http.StatusForbidden, verifyLoginPath, url.Values{}); err != nil {
+		return fmt.Errorf("cross-origin sign-in: %w", err)
 	}
 	return nil
 }

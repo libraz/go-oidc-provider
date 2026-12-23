@@ -4,14 +4,16 @@
 //
 // buildProvider seeds the demo end-user, enables
 // [op.WithDeviceCodeGrant], and registers the public CLI client.
-// Both the self-verify probe and the user-facing CLI flow call this
-// same helper, so any wiring change surfaces in both phases.
+// buildServer puts the verification page beside it; both the self-verify
+// probe and the CLI flow run against that same handler.
 
 package main
 
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
 	"github.com/libraz/go-oidc-provider/op"
@@ -21,16 +23,12 @@ import (
 )
 
 // buildProvider constructs a fresh [op.Provider] + paired
-// [inmem.Store] for one example run. Both the self-verify probe
-// and the CLI flow call this helper so they exercise an identical
-// configuration path; the only difference between the two phases
-// is the listener that sits in front of the handler.
+// [inmem.Store] for one example run.
 func buildProvider() (*op.Provider, *inmem.Store, error) {
 	keys := devkeys.MustEphemeral("device-code-1")
 	st := inmem.New()
-	// Seed the user record so the access token's sub/profile claims
-	// resolve cleanly. The simulated browser approval calls
-	// DeviceCodeStore.Approve with this subject directly.
+	// The verification page approves for this subject, and redemption
+	// refuses a subject the user store does not hold.
 	st.PutUser(context.Background(), &store.User{
 		Subject: demoSubject,
 		Claims: map[string]any{
@@ -68,4 +66,19 @@ func buildProvider() (*op.Provider, *inmem.Store, error) {
 		return nil, nil, fmt.Errorf("op.New: %w", err)
 	}
 	return provider, st, nil
+}
+
+// buildServer mounts the verification page beside the OP. The OP advertises
+// <issuer>/device as verification_uri and leaves serving it to the embedder.
+func buildServer(logger *slog.Logger) (http.Handler, *op.Provider, *inmem.Store, error) {
+	provider, st, err := buildProvider()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	page := newVerificationPage(st.DeviceCodes(), logger)
+	mux := http.NewServeMux()
+	mux.Handle(verifyPath, page)
+	mux.Handle(verifyPath+"/", page)
+	mux.Handle("/", provider)
+	return mux, provider, st, nil
 }

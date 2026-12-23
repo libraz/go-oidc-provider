@@ -1,86 +1,111 @@
 //go:build example
 
-// device.go — authentication-device simulator for example
-// 31-device-code-cli.
+// device.go — the user's browser for example 31-device-code-cli.
 //
-// In production, RFC 8628's user_code is approved on a *second*
-// device — the user opens verification_uri on a phone or laptop,
-// signs in, types the user_code, reviews scopes, and clicks
-// "Allow". The verification page lives in the embedder's
-// application (the library ships user_code-keyed helpers); the
-// approval is the result of an authenticated user action.
-//
-// This file fakes that ceremony with a goroutine that waits a
-// short delay (so the CLI's polling loop observes at least one
-// authorization_pending response first) and then calls
-// [devicecodekit.ApproveUserCode] with the demo subject. Production
-// embedders never call approval helpers from a goroutine.
+// In production the user opens verification_uri on a phone or laptop.
+// This file plays that browser over HTTP against the page in
+// verification.go: open the page, sign in, submit the user_code, choose
+// "Allow". It holds nothing but its cookie jar and the forms it was sent.
 
 package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"regexp"
+	"strings"
 	"time"
-
-	"github.com/libraz/go-oidc-provider/op/devicecodekit"
-	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// simulateBrowserApproval drives the same store seam an authentication
-// device's "approve" button would: it waits for [demoApprovalDelay] so
-// the polling loop observes at least one authorization_pending response
-// first, then verifies and approves by user_code only. The verification
-// attempt is additionally bound to a fresh opaque ceremony key rather than
-// the user_code itself, so malformed and unknown entries consume one bounded
-// browser-ceremony budget. Production embedders derive this key from their
-// authenticated browser session or other server-side ceremony state.
-func simulateBrowserApproval(ctx context.Context, st store.Store, authz *authorizationResponse, logger *slog.Logger) {
+// simulateBrowserApproval approves userCode after [demoApprovalDelay], so
+// the polling loop observes at least one authorization_pending response.
+func simulateBrowserApproval(ctx context.Context, base, userCode string) error {
 	select {
 	case <-ctx.Done():
-		return
+		return ctx.Err()
 	case <-time.After(demoApprovalDelay):
 	}
-	// AuditLogger is what makes the ceremony observable: the verification
-	// helpers emit their approve / deny / brute-force events onto it as
-	// audit="true" slog records. A deployment routes it to the same sink
-	// that receives op.WithAuditLogger; the demo reuses the run's logger
-	// so the records appear inline with the rest of the output.
-	deps := &devicecodekit.Deps{
-		DeviceCodes: st.DeviceCodes(),
-		AuditLogger: logger,
-	}
-	ceremonyKey, err := newVerificationCeremonyKey()
+	b, err := newBrowser(base)
 	if err != nil {
-		logger.Warn("create verification ceremony key failed", slog.String("err", err.Error()))
-		return
+		return err
 	}
-	matched, err := devicecodekit.VerifyUserCodeByAttemptKey(context.Background(), deps, ceremonyKey, authz.UserCode)
-	if err != nil || !matched {
-		if err == nil {
-			err = errors.New("user_code mismatch")
-		}
-		logger.Warn("simulated verification failed", slog.String("err", err.Error()))
-		return
+	if err := b.signIn(ctx, userCode, demoOTP); err != nil {
+		return err
 	}
-	if err := devicecodekit.ApproveUserCode(context.Background(), deps, authz.UserCode, demoSubject, time.Now().UTC()); err != nil { //nolint:forbidigo // demo only: production embedders stamp authTime from their authentication device's clock seam.
-		logger.Warn("simulated approval failed", slog.String("err", err.Error()))
-		return
+	if err := b.submitCode(ctx, userCode); err != nil {
+		return err
 	}
-	fmt.Printf("[browser] user approved user_code=%s subject=%s\n", authz.UserCode, demoSubject)
+	if err := b.expect(ctx, http.StatusOK, verifyDecisionPath, b.decision("allow")); err != nil {
+		return err
+	}
+	fmt.Printf("[browser] user approved user_code=%s subject=%s\n", userCode, demoSubject)
+	return nil
 }
 
-// newVerificationCeremonyKey models server-side browser-ceremony state. It
-// intentionally never uses user_code input: that short code is what the user
-// types and therefore cannot be the brute-force limiter's identity.
-func newVerificationCeremonyKey() (string, error) {
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
+// browser is a cookie jar plus the CSRF token of the last page it loaded.
+type browser struct {
+	client *http.Client
+	base   string
+	origin string
+	csrf   string
+}
+
+func newBrowser(base string) (*browser, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, err
 	}
-	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+	return &browser{client: &http.Client{Jar: jar}, base: base, origin: base}, nil
+}
+
+func (b *browser) signIn(ctx context.Context, userCode, otp string) error {
+	return b.expect(ctx, http.StatusOK, verifyLoginPath, url.Values{
+		"username": {"alice"}, "password": {demoPassword}, "otp": {otp}, "user_code": {userCode},
+	})
+}
+
+func (b *browser) submitCode(ctx context.Context, userCode string) error {
+	return b.expect(ctx, http.StatusOK, verifyCodePath, url.Values{"csrf": {b.csrf}, "user_code": {userCode}})
+}
+
+func (b *browser) decision(choice string) url.Values {
+	return url.Values{"csrf": {b.csrf}, "decision": {choice}}
+}
+
+var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+// expect posts form and requires the page to answer with status want.
+func (b *browser) expect(ctx context.Context, want int, path string, form url.Values) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", b.origin)
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != want {
+		return fmt.Errorf("POST %s: status %d, want %d: %s", path, resp.StatusCode, want, strings.TrimSpace(string(body)))
+	}
+	if want != http.StatusOK || path == verifyDecisionPath {
+		return nil
+	}
+	m := csrfField.FindSubmatch(body)
+	if m == nil {
+		return errors.New("page carries no CSRF token")
+	}
+	b.csrf = string(m[1])
+	return nil
 }
