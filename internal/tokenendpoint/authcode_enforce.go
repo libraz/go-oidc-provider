@@ -35,7 +35,7 @@ func enforcePKCEDowngradeGuard(
 		return true
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
-		"PKCE is required for public clients (RFC 9700 §2.1.1)")
+		"PKCE is required for public clients (RFC 9700 section 2.1.1)")
 	return false
 }
 
