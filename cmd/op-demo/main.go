@@ -196,8 +196,8 @@ func mainErr() error {
 		// of one OFCS test client. The matching private halves live
 		// in conformance/plans/fapi2-*.json so OFCS can sign
 		// private_key_jwt assertions.
-		fapiClient1JWKS = flag.String("fapi-client-jwks", "conformance/keys/fapi-client.jwks.json", "path to JWKS file for the primary FAPI test client (demo-fapi). Only consulted when -profile=fapi2-* or -profile=fapi-ciba.")
-		fapiClient2JWKS = flag.String("fapi-client-2-jwks", "conformance/keys/fapi-client-2.jwks.json", "path to JWKS file for the secondary FAPI test client (demo-fapi-2). Only consulted when -profile=fapi2-*.")
+		fapiClient1JWKS = flag.String("fapi-client-jwks", "../../conformance/keys/fapi-client.jwks.json", "path to JWKS file for the primary FAPI test client (demo-fapi). Only consulted when -profile=fapi2-* or -profile=fapi-ciba.")
+		fapiClient2JWKS = flag.String("fapi-client-2-jwks", "../../conformance/keys/fapi-client-2.jwks.json", "path to JWKS file for the secondary FAPI test client (demo-fapi-2). Only consulted when -profile=fapi2-*.")
 		// DCR opt-in. Off by default so non-DCR plans run with the
 		// smaller surface; turning it on mounts /register and prints
 		// a fresh Initial Access Token to stdout at startup so OFCS's
@@ -609,7 +609,7 @@ func commonOptions(cfg runConfig, opStore store.Store, users store.UserPasswordS
 // SAN-less CN=localhost certificate on the localhost.emobix.co.uk vhost
 // (see the call site). InsecureSkipVerify disables Go's built-in
 // verification — which bundles the hostname check — and
-// VerifyPeerCertificate reinstates full chain validation against pool
+// VerifyConnection reinstates full chain validation against pool
 // without a DNSName, so trust stays anchored to the pinned CA. A
 // production OP MUST verify the hostname and MUST NOT set this.
 func chainOnlyTLSConfig(pool *x509.CertPool) *tls.Config {
