@@ -3,8 +3,10 @@ package op
 import (
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 )
 
 // validateACRAdvertisement rejects an acr_values_supported entry the
@@ -38,6 +40,10 @@ func (c *config) validateBuiltinACRPolicy(levels ACRLevels) error {
 		lvl := levels[key]
 		if key == "" {
 			return newConfigurationError("ACRLevels: key must not be empty", nil)
+		}
+		if !identifier.Storable(key) {
+			return newConfigurationError("ACRLevels: key "+strconv.Quote(key)+
+				" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
 		}
 		if lvl < AAL1 || lvl > AAL3 {
 			return newConfigurationError("ACRLevels: key "+key+" must map to AAL1, AAL2 or AAL3", nil)

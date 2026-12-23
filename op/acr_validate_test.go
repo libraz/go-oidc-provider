@@ -53,6 +53,20 @@ func TestValidateACRAdvertisement(t *testing.T) {
 			wantError: "key must not be empty",
 		},
 		{
+			name:  "longest key",
+			extra: []op.Option{op.WithACRPolicy(op.ACRLevels{strings.Repeat("a", 255): op.AAL1})},
+		},
+		{
+			name:      "key too long",
+			extra:     []op.Option{op.WithACRPolicy(op.ACRLevels{strings.Repeat("a", 256): op.AAL1})},
+			wantError: "at most 255 characters",
+		},
+		{
+			name:      "key with a NUL byte",
+			extra:     []op.Option{op.WithACRPolicy(op.ACRLevels{"urn:\x00x": op.AAL1})},
+			wantError: "without a NUL byte",
+		},
+		{
 			name:      "AAL0 value",
 			extra:     []op.Option{op.WithACRPolicy(op.ACRLevels{"urn:x": op.AAL0})},
 			wantError: "urn:x",

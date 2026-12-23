@@ -41,7 +41,8 @@ type ACRPolicy interface {
 	// unmet_authentication_requirements; for a voluntary request it
 	// writes the canonical acr the session recorded (the level actually
 	// reached, none at [AAL0]). amr is governed by the per-factor RFC
-	// 8176 aggregation alone.
+	// 8176 aggregation alone. An acr or amr value over 255 characters, or
+	// with a NUL byte or invalid UTF-8, counts as ok = false.
 	Resolve(ctx context.Context, lc LoginContext, internal AAL) (acr string, amr []string, ok bool)
 
 	// Satisfies reports whether the supplied AAL plus completed-step
@@ -72,9 +73,10 @@ type ACRPolicy interface {
 // reached. A value found in neither is never satisfied. A nil or empty
 // map recognises the canonical URIs only.
 //
-// Keys must be non-empty, values must be [AAL1] through [AAL3], and a
-// key equal to a canonical URI must carry that URI's own level;
-// [New] rejects anything else. Do not mutate the map after passing it
+// Keys must be non-empty, valid UTF-8 without a NUL byte and at most 255
+// characters, values must be [AAL1] through [AAL3], and a key equal to a
+// canonical URI must carry that URI's own level; [New] rejects anything
+// else. Do not mutate the map after passing it
 // to [New].
 //
 // Resolve without requested values returns the canonical URI of the
