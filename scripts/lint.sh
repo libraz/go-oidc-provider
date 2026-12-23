@@ -19,20 +19,35 @@ go_max_procs="${GOMAXPROCS:-$lint_parallel}"
 log "lint parallelism: workers=$lint_parallel, GOMAXPROCS=$go_max_procs (override GOLANGCI_LINT_CONCURRENCY or GOMAXPROCS)"
 
 log "$($LINT version 2>/dev/null || true)"
-while IFS=$'\t' read -r mod pkgs tags; do
+failed=()
+# lint_module runs the linter over one module and records a finding instead of
+# stopping, so one run reports every module.
+lint_module() {
+  local mod="$1" workspace="$2"
+  shift 2
+  log "golangci-lint run $* ./... ($mod)"
+  (
+    cd "$mod" || exit 1
+    [ "$workspace" = auto ] || export GOWORK="$workspace"
+    GOMAXPROCS="$go_max_procs" "$LINT" run --concurrency "$lint_parallel" "$@" ./...
+  ) || failed+=("${mod#"$REPO_ROOT"/}")
+}
+
+# Read before linting: a failure inside a process substitution goes unseen.
+modules="$(analysed_modules)"
+while IFS=$'\t' read -r mod workspace tags; do
   if [ -n "$tags" ]; then
-    log "golangci-lint run --build-tags=$tags $pkgs ($mod)"
-    (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" "$LINT" run --concurrency "$lint_parallel" "--build-tags=$tags" "$pkgs")
+    lint_module "$mod" "$workspace" "--build-tags=$tags"
   else
-    log "golangci-lint run $pkgs ($mod)"
-    (cd "$mod" && GOMAXPROCS="$go_max_procs" "$LINT" run --concurrency "$lint_parallel" "$pkgs")
+    lint_module "$mod" "$workspace"
   fi
-done < <(public_modules)
+done <<<"$modules"
 
 # The build tools behind the repository's own gates. --config is explicit
 # because golangci-lint resolves a relative config against the directory
 # it runs in, and these modules sit two levels below the one that holds it.
-while IFS=$'\t' read -r mod pkgs; do
-  log "golangci-lint run $pkgs ($mod)"
-  (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" "$LINT" run --concurrency "$lint_parallel" --config "$REPO_ROOT/.golangci.yml" "$pkgs")
+while IFS=$'\t' read -r mod _; do
+  lint_module "$mod" off --config "$REPO_ROOT/.golangci.yml"
 done < <(tool_modules)
+
+[ "${#failed[@]}" -eq 0 ] || die "golangci-lint failed in ${#failed[@]} module(s): ${failed[*]}"

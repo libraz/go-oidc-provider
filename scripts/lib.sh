@@ -201,6 +201,37 @@ tool_modules() {
   done
 }
 
+# module_tags prints the comma-separated build tags the Go files of the module
+# in directory $1 carry, leaving out the modules nested below it.
+module_tags() {
+  local gomod found
+  local -a files=('*.go')
+  while IFS= read -r gomod; do
+    files+=(":(exclude)${gomod%/go.mod}")
+  done < <(cd "$1" && git ls-files '*/go.mod')
+  found="$(cd "$1" && { git grep -hE --untracked '^//go:build ' -- "${files[@]}" || true; } | sed 's,^//go:build ,,' | sort -u)"
+  case "$found" in
+    *[!A-Za-z0-9_$'\n']*) die "module_tags reads single build tags only, $1 has: $found" ;;
+  esac
+  printf '%s' "$found" | tr '\n' ','
+}
+
+# analysed_modules lists each public module once, as "<path>\t<workspace>\t<tags>",
+# for the static analysers. The tags are read off the tree, because an analyser
+# passes over a file whose tag it is not given and says nothing about it.
+# <workspace> is "off" for a module go.work does not list and "auto" otherwise.
+analysed_modules() {
+  local mod declared workspace tags seen=$'\n'
+  while IFS=$'\t' read -r mod _ declared; do
+    case "$seen" in *$'\n'"$mod"$'\n'*) continue ;; esac
+    seen+="$mod"$'\n'
+    workspace=auto
+    [ -z "$declared" ] || workspace=off
+    tags="$(module_tags "$mod")" || exit 1
+    printf '%s\t%s\t%s\n' "$mod" "$workspace" "$tags"
+  done < <(public_modules)
+}
+
 # is_verify_harness_module reports whether a module directory is one of the
 # entries verify_harness_modules emits.
 is_verify_harness_module() {
