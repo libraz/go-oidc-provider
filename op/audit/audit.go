@@ -500,7 +500,8 @@ const (
 	// grant tombstone), opaque access tokens, and refresh tokens.
 	// Consumed records retain their issuance-history state while the
 	// credential cascade runs; repeating the helper retries any partial
-	// cascade.
+	// cascade. When the record is gone the event has no client_id and its
+	// previous_status is "absent".
 	//
 	// Extras carry client_id, reason, previous_status,
 	// device_code_hash, and cascade_complete. Substore-specific extras

@@ -999,23 +999,36 @@ func recordStrikeWith(ctx context.Context, deps *Deps, clientID string, incremen
 // [Deps.RevocationStrategy], then independently retires opaque access
 // tokens and refresh-token chains when their substores are configured.
 // Every substore is attempted even if an earlier one fails. Repeating
-// Revoke is safe and retries a partial cascade against the retained
-// device-code record.
+// Revoke is safe and retries a partial cascade.
+//
+// The cascade needs no device-code record, so Revoke works at any time after
+// the approval, not only until the record expires. Without a live record the
+// result says what was found:
+//
+//   - nil, and the audit event, when the cascade revoked at least one access
+//     token or [Deps.Grants] still held the grant record.
+//   - [ErrUnknownDeviceCode], and no event, when there was neither. Set
+//     [Deps.Grants]: refresh tokens and JWT access tokens under the grant
+//     tombstone strategy are revoked, but their stores do not report it.
+//
+// Under the grant tombstone strategy a call with an unknown code writes one
+// tombstone, which is kept until the access-token lifetime ends.
 //
 // Errors:
 //   - [ErrInvalidArgument] when deps or deps.DeviceCodes is nil, or
 //     when deviceCodeID is empty, or when reason is longer than 64
 //     characters, has a NUL byte or is not valid UTF-8. Nothing is
 //     written.
-//   - [ErrUnknownDeviceCode] when the substore reports no matching
-//     live record.
+//   - [ErrUnknownDeviceCode] when there is no live record and nothing
+//     else of this device code was found.
 //   - [ErrMissingRevocationBackend] when the selected JWT strategy has
 //     no configured store.
 //   - Any substore transport error surfaces verbatim.
 //   - A joined wrapped error when one or more credential cascades fail.
 //     The device authorization is already non-issuable (or was already
-//     Consumed), the audit event records cascade_complete=false, and the
-//     caller can safely retry Revoke to finish the cascade.
+//     Consumed, or its record is gone), the audit event records
+//     cascade_complete=false, and the caller can retry Revoke at any time
+//     to finish the cascade.
 //
 // The reason argument is stamped onto the record's DenyReason field
 // and the audit event's "reason" extra. Embedders SHOULD use one of
@@ -1029,41 +1042,57 @@ func Revoke(ctx context.Context, deps *Deps, deviceCodeID, reason string) error 
 	if deviceCodeID == "" || !identifier.Fits(reason, maxReasonLen) {
 		return ErrInvalidArgument
 	}
-	// Resolve the record so the audit event can carry client_id and the
-	// pre-revocation lifecycle state. Revoke below is still the
-	// authoritative atomic transition: Consume may race this lookup.
-	rec, err := deps.DeviceCodes.FindByDeviceCode(ctx, deviceCodeID)
-	if err == nil && rec == nil {
-		// A nil record alongside a nil error violates the store contract.
-		err = store.ErrNotFound
-	}
+	rec, err := denyDeviceCode(ctx, deps, deviceCodeID, reason)
 	if err != nil {
-		return mapNotFound(err)
+		return err
 	}
-	if err := deps.DeviceCodes.Revoke(ctx, deviceCodeID, reason); err != nil {
-		return mapNotFound(err)
-	}
-
 	result, cascadeErr := revokeGrantCredentials(ctx, deps, devicecode.GrantID(deviceCodeID), reason)
 	extras := result.auditExtras()
 	extras["device_code_hash"] = fingerprintDeviceCode(deviceCodeID)
-	extras["previous_status"] = rec.Status.String()
 	extras["reason"] = reason
-	level := audit.LevelInfo
-	if cascadeErr != nil {
-		level = audit.LevelWarn
+	event := audit.Event{
+		Name:    devicecode.AuditRevoked,
+		Level:   audit.LevelInfo,
+		Message: "device_code revoked",
+		Extras:  extras,
 	}
-	deps.auditEmitter().Emit(ctx, audit.Event{
-		Name:     devicecode.AuditRevoked,
-		Level:    level,
-		Message:  "device_code revoked",
-		ClientID: rec.ClientID,
-		Extras:   extras,
-	})
+	switch {
+	case rec != nil:
+		event.ClientID = rec.ClientID
+		extras["previous_status"] = rec.Status.String()
+	case cascadeErr == nil && !result.foundAny():
+		return ErrUnknownDeviceCode
+	default:
+		extras["previous_status"] = statusAbsent
+	}
+	if cascadeErr != nil {
+		event.Level = audit.LevelWarn
+	}
+	deps.auditEmitter().Emit(ctx, event)
 	if cascadeErr != nil {
 		return fmt.Errorf("devicecodekit: cascade revoke grant credentials: %w", cascadeErr)
 	}
 	return nil
+}
+
+// statusAbsent is the previous_status of a device code whose record is gone.
+const statusAbsent = "absent"
+
+// denyDeviceCode ends the authorization and returns its record as it was
+// before, or nil when the store holds no live one. The store's Revoke is the
+// atomic transition; a Consume may race the lookup.
+func denyDeviceCode(ctx context.Context, deps *Deps, deviceCodeID, reason string) (*store.DeviceCode, error) {
+	rec, err := deps.DeviceCodes.FindByDeviceCode(ctx, deviceCodeID)
+	if err == nil && rec != nil {
+		err = deps.DeviceCodes.Revoke(ctx, deviceCodeID, reason)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil //nolint:nilnil // an absent record is an answer the caller handles
+	}
+	if err != nil {
+		return nil, err
+	}
+	return rec, nil
 }
 
 type revokeResult struct {
@@ -1078,6 +1107,14 @@ type revokeResult struct {
 	refreshComplete         bool
 	grantRecordAttempted    bool
 	grantRecordDeleted      bool
+	grantRecordHeld         bool
+}
+
+// foundAny reports whether the cascade retired something that was still
+// there. A refresh token or a tombstone does not count: neither store says
+// whether it changed anything.
+func (r revokeResult) foundAny() bool {
+	return r.jwtRegistryCount > 0 || r.opaqueCount > 0 || r.grantRecordHeld
 }
 
 // auditExtras renders the cascade outcome onto the device_code.revoked
@@ -1126,10 +1163,12 @@ func deleteGrantRecord(ctx context.Context, deps *Deps, grantID string, result *
 		return nil
 	}
 	result.grantRecordAttempted = true
-	if err := deps.Grants.Delete(ctx, grantID); err != nil && !errors.Is(err, store.ErrNotFound) {
+	err := deps.Grants.Delete(ctx, grantID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("delete grant record: %w", err)
 	}
 	result.grantRecordDeleted = true
+	result.grantRecordHeld = err == nil
 	return nil
 }
 

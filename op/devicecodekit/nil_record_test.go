@@ -28,7 +28,8 @@ func (nilRecordStore) FindByUserCode(context.Context, string) (*store.DeviceCode
 func TestNilRecordIsAnUnknownCode(t *testing.T) {
 	t.Parallel()
 
-	deps := &devicecodekit.Deps{DeviceCodes: nilRecordStore{inmem.New().DeviceCodes()}}
+	st := inmem.New()
+	deps := &devicecodekit.Deps{DeviceCodes: nilRecordStore{st.DeviceCodes()}, GrantRevocations: st.GrantRevocations()}
 	ctx := context.Background()
 	const userCode = "BCDF-GHJK"
 	calls := map[string]func() error{

@@ -643,7 +643,7 @@ func TestRevoke_UnknownDeviceCodeReturnsSentinel(t *testing.T) {
 	ctx := context.Background()
 	s := inmem.New()
 	emitter := &captureEmitter{}
-	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes()}
+	deps := &devicecodekit.Deps{DeviceCodes: s.DeviceCodes(), GrantRevocations: s.GrantRevocations(), Grants: s.Grants()}
 	deps.SetAuditEmitter(emitter)
 	err := devicecodekit.Revoke(ctx, deps, "no-such-device", "user_revoked_device")
 	if !errors.Is(err, devicecodekit.ErrUnknownDeviceCode) {
