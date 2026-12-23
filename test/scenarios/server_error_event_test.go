@@ -1,6 +1,7 @@
 package scenarios_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -40,6 +41,8 @@ type storeFaults struct {
 	call string
 	skip int
 	err  error
+	// said is the text of the last fault a call answered with.
+	said string
 }
 
 // arm makes call fail with err from now on; every other call works.
@@ -62,7 +65,35 @@ func (f *storeFaults) check(call string) error {
 		f.skip--
 		return nil
 	}
+	if f.err != nil {
+		f.said = f.err.Error()
+	}
 	return f.err
+}
+
+// text is the last fault a call answered with, empty when none did.
+func (f *storeFaults) text() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.said
+}
+
+// lockedBuffer is a log sink several goroutines may write to.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func (s faultStore) Clients() store.ClientStore {
@@ -420,10 +451,19 @@ const serverErrorSecret = "server-error-secret"
 func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture {
 	t.Helper()
 	backing, faults, events := inmem.New(), &storeFaults{}, scenariokit.NewAuditCapture()
+	operational := &lockedBuffer{}
+	// The cause of a fault the audit stream reports is in the operational log.
+	t.Cleanup(func() {
+		if faults.text() != "" && len(events.EventsByName(string(audit.EndpointServerError))) > 0 &&
+			!strings.Contains(operational.String(), faults.text()) {
+			t.Errorf("the operational log does not name the cause %q: %s", faults.text(), operational.String())
+		}
+	})
 	opts = append([]op.Option{
 		op.WithStore(faultStore{backing, faults}),
 		op.WithUserStore(faultUsers{backing.Users(), faults}),
 		op.WithAuditLogger(events.Logger()),
+		op.WithLogger(slog.New(slog.NewTextHandler(operational, nil))),
 	}, opts...)
 	tk := testkit.NewProvider(t, testkit.WithOptions(opts...))
 	tk.Store = backing

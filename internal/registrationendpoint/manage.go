@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -178,14 +179,12 @@ func rotateAndUpdate(
 ) (rotatedRegistration, bool) {
 	rawRAT, err := keys.RandomBase64URL(ratBytes)
 	if err != nil {
-		deps.logger().Error("dcr.rat.generate_failed", "err", err, "client_id", existing.ID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, existing.ID, err))
 		return rotatedRegistration{}, false
 	}
 	confidential := isConfidentialAuthMethod(m.TokenEndpointAuthMethod)
 	rawSecret, secretHash, err := secretMaterialForUpdate(existing, confidential, deps.HighEntropyClientSecrets)
 	if err != nil {
-		deps.logger().Error("dcr.client_secret.generate_failed", "err", err, "client_id", existing.ID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, existing.ID, err))
 		return rotatedRegistration{}, false
 	}
@@ -220,21 +219,15 @@ func persistUpdate(
 	ctx context.Context, deps Deps, existing, updated *store.Client, presented, next *store.RegistrationAccessToken,
 ) error {
 	if cas, ok := deps.Clients.(store.ClientRegistryCAS); ok {
-		err := cas.CompareAndSwapClient(ctx, updated, presented, next)
-		if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
-			deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
-		}
-		return err
+		return cas.CompareAndSwapClient(ctx, updated, presented, next)
 	}
 	if err := deps.Clients.UpdateClient(ctx, updated); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return store.ErrNotFound
 		}
-		deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
 		return updateNotStored(err)
 	}
 	if err := deps.RegistrationAccessTokens.Put(ctx, next); err != nil {
-		deps.logger().Error("dcr.rat.put_failed", "err", err, "client_id", existing.ID)
 		cleanup, cancel := detachCleanup(ctx)
 		defer cancel()
 		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
@@ -250,13 +243,14 @@ func persistUpdate(
 // nothing about the presented token, such as a backend's own conflict.
 var errUpdateNotStored = errors.New("registration: client update not stored")
 
-// updateNotStored returns [errUpdateNotStored], or the cancellation of a
-// request its caller gave up on.
+// updateNotStored returns [errUpdateNotStored] with the text of err, which
+// must not match by itself, or the cancellation of a request its caller gave
+// up on.
 func updateNotStored(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
-	return errUpdateNotStored
+	return fmt.Errorf("%w: %s", errUpdateNotStored, err.Error())
 }
 
 // applyMetadataToClient returns the record PUT /register/{client_id}
@@ -431,7 +425,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	snapshot, snapshotErr := snapshotDeletedClient(ctx, deps, client)
 	// The stream goes before the client; see [deleteSSFStream]. A failure
 	// leaves the registration in place for the RP to retry.
-	if err := deleteSSFStream(ctx, deps, clientID); err != nil {
+	if err := deleteSSFStream(ctx, deps, clientID, true); err != nil {
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageSSFStreamDelete, clientID, err))
 		return
 	}
@@ -447,7 +441,6 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	//                             can authenticate to it. Logged so the
 	//                             operator garbage-collects on schedule.
 	if err := deps.Clients.DeleteClient(ctx, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
-		deps.logger().Error("dcr.client.delete_failed", "err", err, "client_id", clientID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageClientDelete, clientID, err))
 		return
 	}
@@ -468,13 +461,14 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// A backend that does not implement the optional interface is
 	// skipped; see [cascadeRevokeByClient].
 	cascadeRevokeByClient(cleanup, deps, clientID)
-	_ = deleteSSFStream(cleanup, deps, clientID) // reported by the helper
+	_ = deleteSSFStream(cleanup, deps, clientID, false) // reported by the helper
 	if snapshotErr != nil && (deps.OnClientDeletedSnapshot != nil || deps.Backchannel != nil && backchannel.TellsOfDeletion(client)) {
 		deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
 			Name:     string(auditevent.AuditDCRCascadeSubjectSnapshotFailed),
 			Level:    audit.LevelError,
 			Message:  "dynamic client deletion skipped its back-channel logout and snapshot hook",
 			ClientID: clientID,
+			Cause:    snapshotErr,
 		})
 	}
 	notifyClientDeleted(ctx, deps, clientID, snapshot)
@@ -522,7 +516,6 @@ func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client)
 	}
 	page, err := deps.GrantSubjects.ListSubjectsByClient(ctx, client.ID, "", deps.MaxDeleteSubjects)
 	if err != nil {
-		deps.logger().Error("dcr.client.subject_snapshot_failed", "err", err, "client_id", client.ID)
 		return backchannel.ClientDeletionSnapshot{}, err
 	}
 	if page.NextCursor != "" {

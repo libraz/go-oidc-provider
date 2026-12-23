@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -306,9 +307,8 @@ func TestHandleDeviceCode_RecordPollFault_EmitsWarn(t *testing.T) {
 	if found.ClientID != f.client.ID {
 		t.Errorf("event client_id = %q, want %q", found.ClientID, f.client.ID)
 	}
-	gotErr, _ := found.Extras["error"].(string)
-	if gotErr == "" {
-		t.Errorf("extras.error empty; want stringified store error")
+	if want := map[string]any{"failure_stage": "device_code_save", "retryable": true}; !reflect.DeepEqual(found.Extras, want) {
+		t.Errorf("extras = %v, want %v", found.Extras, want)
 	}
 }
 

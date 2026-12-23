@@ -111,6 +111,9 @@ func main() {
 		op.WithFirstPartyClients("first-party-app"),
 		// Every skip leaves a consent.granted.first_party record here.
 		op.WithAuditLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil))),
+		// The audit record names the step that failed inside the OP; the
+		// error behind it goes here.
+		op.WithLogger(slog.Default()),
 	)
 	if err != nil {
 		log.Fatalf("op.New: %v", err)

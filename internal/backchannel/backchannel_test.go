@@ -787,9 +787,7 @@ func TestCoordinator_RecordsFailureWhenDelivererErrors(t *testing.T) {
 	if events[0].ClientID != "rp" {
 		t.Fatalf("client_id = %q, want rp", events[0].ClientID)
 	}
-	if msg, _ := events[0].Extras["error"].(string); !strings.Contains(msg, "rp unavailable") {
-		t.Fatalf("extras.error = %q, want to contain underlying cause", msg)
-	}
+	assertFailedStage(t, events[0].Extras, "delivery")
 }
 
 func TestCoordinator_ClientStoreFaultIsAuditedAndAggregated(t *testing.T) {
@@ -860,9 +858,7 @@ func TestCoordinator_ClientStoreFaultIsAuditedAndAggregated(t *testing.T) {
 	if event.ClientID != "rp-fault" || event.Extras["retryable"] != true {
 		t.Fatalf("failure evidence = %+v", event)
 	}
-	if event.Extras["error"] == "" {
-		t.Fatal("failure evidence omitted backend reason")
-	}
+	assertFailedStage(t, event.Extras, "client_lookup")
 }
 
 func TestCoordinator_GrantAudienceAndClientLookupsAreBounded(t *testing.T) {

@@ -3,6 +3,7 @@ package registrationendpoint
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -46,6 +47,7 @@ func TestProbeRevokeByClient_FailureEmitsCatalogEvent(t *testing.T) {
 		"client-1",
 		cascadeFailureStore{err: injected},
 		auditevent.AuditDCRCascadeGrantRevokeFailed,
+		auditevent.StageGrantRevoke,
 	)
 
 	events := recorder.snapshot()
@@ -62,7 +64,8 @@ func TestProbeRevokeByClient_FailureEmitsCatalogEvent(t *testing.T) {
 	if event.Level != audit.LevelError {
 		t.Errorf("level = %v, want error", event.Level)
 	}
-	if event.Extras["error"] != injected.Error() {
-		t.Errorf("error extra = %v, want %q", event.Extras["error"], injected)
+	want := map[string]any{"failure_stage": "grant_revoke", "retryable": false}
+	if !reflect.DeepEqual(event.Extras, want) {
+		t.Errorf("extras = %v, want %v", event.Extras, want)
 	}
 }

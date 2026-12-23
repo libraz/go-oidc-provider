@@ -84,7 +84,7 @@
 //   - [WithLogger]: where operational logs go; without it, construction-time
 //     diagnostics go to [slog.Default] and request-time logs and audit records
 //     are discarded, which New warns about ([WithAuditLogger] keeps the audit
-//     stream on its own).
+//     stream on its own, which does not name the cause of an internal fault).
 //   - [WithMountPrefix], [WithTrustedProxies]: where the OP mounts and which
 //     reverse proxies it trusts.
 //   - [WithUI]: your own login and consent pages in place of the built-in

@@ -105,7 +105,7 @@ func (f *faultyAccessTokenRegistry) GC(ctx context.Context, cutoff time.Time) (i
 //  1. resp.StatusCode == 200, body empty, Cache-Control: no-store —
 //     RFC 7009 §2.2 wire compliance preserved.
 //  2. capture.findEvent("token.revoke_failed") != nil with matching
-//     client_id and the error string carried in Extras["err"] —
+//     client_id and the failed stage in Extras["failure_stage"] —
 //     proves the silent-swallow path is observable to operators.
 func TestHandler_RefreshToken_StoreFault_EmitsAudit(t *testing.T) {
 	t.Parallel()
@@ -210,9 +210,7 @@ func TestHandler_RefreshToken_StoreFault_EmitsAudit(t *testing.T) {
 	if got, _ := extras["surface"].(string); got != "refresh_chain" {
 		t.Errorf("extras.surface=%q want refresh_chain", got)
 	}
-	if got, _ := extras["err"].(string); !strings.Contains(got, errStoreFault.Error()) {
-		t.Errorf("extras.err=%q want it to contain %q", got, errStoreFault.Error())
-	}
+	assertFailedStage(t, extras, "token_revoke")
 	if got, _ := auditRec["level"].(string); !strings.EqualFold(got, "ERROR") {
 		t.Errorf("audit level=%q want ERROR", got)
 	}
@@ -316,9 +314,7 @@ func TestHandler_JWTAccessToken_StoreFault_EmitsAudit(t *testing.T) {
 	if got, _ := extras["surface"].(string); got != "jwt_access_token" {
 		t.Errorf("extras.surface=%q want jwt_access_token", got)
 	}
-	if got, _ := extras["err"].(string); !strings.Contains(got, errStoreFault.Error()) {
-		t.Errorf("extras.err=%q want it to contain %q", got, errStoreFault.Error())
-	}
+	assertFailedStage(t, extras, "token_revoke")
 }
 
 func TestHandler_RefreshToken_Success_EmitsRevokedAudit(t *testing.T) {
@@ -445,3 +441,15 @@ func (c *revokeAuditCapture) findEvent(name string) map[string]any {
 }
 
 func (c *revokeAuditCapture) dump() string { return c.buf.String() }
+
+// assertFailedStage checks that extras name the failed stage and carry no
+// error text.
+func assertFailedStage(t *testing.T, extras map[string]any, stage string) {
+	t.Helper()
+	if extras["failure_stage"] != stage || extras["retryable"] != true {
+		t.Errorf("extras=%v want failure_stage %q, retryable", extras, stage)
+	}
+	if _, ok := extras["err"]; ok {
+		t.Errorf("extras=%v carry the error text", extras)
+	}
+}

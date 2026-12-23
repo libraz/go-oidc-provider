@@ -209,7 +209,7 @@ func writeCallbackPersistFailure(w http.ResponseWriter, r *http.Request, deps re
 // writeCallbackServerError reports err and answers a fixed 500. deps carries
 // the failure; see [resolved.failing].
 func writeCallbackServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
-	reportServerError(r, deps, desc, err)
+	reportServerError(r, deps, err)
 	writeCallbackFailure(w, r, deps, http.StatusInternalServerError, errServerError, desc)
 }
 

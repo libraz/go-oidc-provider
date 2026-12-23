@@ -174,7 +174,6 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, m ClientMetadata, ver iatVerification) {
 	clientID, err := keys.RandomBase64URL(clientIDBytes)
 	if err != nil {
-		deps.logger().Error("dcr.client_id.generate_failed", "err", err)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, "", err))
 		return
 	}
@@ -183,14 +182,12 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 	if confidential {
 		rawSecret, secretHash, err = newClientSecret(deps.HighEntropyClientSecrets)
 		if err != nil {
-			deps.logger().Error("dcr.client_secret.generate_failed", "err", err)
 			failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, "", err))
 			return
 		}
 	}
 	rat, err := keys.RandomBase64URL(ratBytes)
 	if err != nil {
-		deps.logger().Error("dcr.rat.generate_failed", "err", err)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, "", err))
 		return
 	}
@@ -199,7 +196,6 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 	client.ClientIDIssuedAt = now.Unix()
 	client.Source = store.ClientSourceDynamic
 	if err := deps.Clients.RegisterClient(ctx, client); err != nil {
-		deps.logger().Error("dcr.client.register_failed", "err", err, "client_id", clientID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageClientSave, "", err))
 		return
 	}
@@ -210,7 +206,6 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		CreatedAt:     now,
 	}
 	if err := deps.RegistrationAccessTokens.Put(ctx, ratRec); err != nil {
-		deps.logger().Error("dcr.rat.put_failed", "err", err, "client_id", clientID)
 		// Best-effort rollback of the client record so a partial
 		// state does not leak into the registry. Errors here are
 		// logged but not surfaced to the caller; the original 500

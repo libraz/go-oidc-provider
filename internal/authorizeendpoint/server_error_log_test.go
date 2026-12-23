@@ -35,7 +35,7 @@ func TestInteraction_StoreFaultIsLoggedAndWireUnchanged(t *testing.T) {
 
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	h := newHarness(t, func(d *authorizeendpoint.Deps) { d.Logger = logger })
+	h := newHarness(t, func(d *authorizeendpoint.Deps) { d.Audit = audit.LogCause(logger, audit.Discard()) })
 	start := startInteractionFlow(t, h)
 
 	h.deps.Interactions = findFaultInteractions{
@@ -74,8 +74,8 @@ func TestInteraction_StoreFaultIsLoggedAndWireUnchanged(t *testing.T) {
 	if got, _ := rec["error"].(string); got != "no such column: login_state" {
 		t.Errorf("err=%q", got)
 	}
-	if rec["description"] != "interaction store unavailable" {
-		t.Errorf("description=%v", rec["description"])
+	if rec["event"] != string(auditevent.AuditEndpointServerError) || rec["endpoint"] != "interaction" {
+		t.Errorf("record = %v, want the event and endpoint of the audit record", rec)
 	}
 }
 

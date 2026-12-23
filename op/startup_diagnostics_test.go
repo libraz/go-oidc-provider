@@ -146,20 +146,22 @@ func TestNew_SeedGrantWarningNamesDefaultedGrants(t *testing.T) {
 	})
 }
 
-const noLoggerMarker = "request-time operational logs and audit records are discarded"
+const noLoggerMarker = "the causes of internal faults among them"
 
 // TestNew_WarnsWhenNoLoggerConfigured pins the warning that request-time
-// logs and audit records are discarded, and its absence once either logger
-// option is set.
+// logs are discarded without WithLogger, that it names the audit records only
+// when they are lost too, and its absence with WithLogger.
 func TestNew_WarnsWhenNoLoggerConfigured(t *testing.T) { //nolint:paralleltest // swaps the process-wide slog default.
 	cases := []struct {
 		name string
 		opt  func() op.Option
 		want bool
+		// auditLost reports whether the warning also names the audit records.
+		auditLost bool
 	}{
-		{name: "no logger", want: true},
+		{name: "no logger", want: true, auditLost: true},
 		{name: "WithLogger", opt: func() op.Option { return op.WithLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))) }},
-		{name: "WithAuditLogger", opt: func() op.Option { return op.WithAuditLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))) }},
+		{name: "WithAuditLogger", want: true, opt: func() op.Option { return op.WithAuditLogger(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))) }},
 	}
 	for _, tc := range cases { //nolint:paralleltest // swaps the process-wide slog default.
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,6 +179,9 @@ func TestNew_WarnsWhenNoLoggerConfigured(t *testing.T) { //nolint:paralleltest /
 			}
 			if tc.want && !strings.Contains(lines[0], `"level":"WARN"`) {
 				t.Fatalf("not a WARN: %s", lines[0])
+			}
+			if tc.want && strings.Contains(lines[0], "audit records are discarded") != tc.auditLost {
+				t.Errorf("audit records named as lost = %v, want %v: %s", !tc.auditLost, tc.auditLost, lines[0])
 			}
 		})
 	}

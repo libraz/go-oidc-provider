@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -204,6 +205,14 @@ type Failure struct {
 	Surface string
 	// Err is the substore error.
 	Err error
+}
+
+// Stage names the failed step for an audit record.
+func (f Failure) Stage() auditevent.FailureStage {
+	if f.Surface == SurfaceGrantIssuance {
+		return auditevent.StageGrantRevoke
+	}
+	return auditevent.StageTokenRevoke
 }
 
 // Outcome reports what a teardown could not do. The zero value means

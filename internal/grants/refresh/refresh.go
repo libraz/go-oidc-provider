@@ -893,40 +893,45 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 func (e *Exchanger) reportRetirement(ctx context.Context, r revocation.Retirement) {
 	switch {
 	case r.RootUnresolved:
-		// A store fault resolving the presented token is reported by its
-		// own error text; a genuinely empty walk keeps the symbolic reason.
-		reason := "chain_root_lookup_failed"
+		// Only a store fault has a stage; a walk that found nothing has none.
+		var stage auditevent.FailureStage
 		if r.RootErr != nil {
-			reason = r.RootErr.Error()
+			stage = auditevent.StageRefreshTokenLookup
 		}
 		e.emitChainRevokeFailed(ctx,
-			"refresh chain root lookup failed after replay detection", reason)
+			"refresh chain root lookup failed after replay detection", "chain_root_lookup_failed", stage, r.RootErr)
 	case r.ChainErr != nil:
 		e.emitChainRevokeFailed(ctx,
-			"refresh chain revoke failed after replay detection", r.ChainErr.Error())
+			"refresh chain revoke failed after replay detection", "chain_revoke_failed", auditevent.StageTokenRevoke, r.ChainErr)
 	}
 	switch {
 	case r.GrantUnresolved:
 		e.emitChainRevokeFailed(ctx,
-			"refresh grant lookup failed after replay detection", "grant_lookup_failed")
+			"refresh grant lookup failed after replay detection", "grant_lookup_failed", "", nil)
 	case r.GrantErr != nil:
 		e.emitChainRevokeFailed(ctx,
-			"refresh grant revoke failed after replay detection", r.GrantErr.Error())
+			"refresh grant revoke failed after replay detection", "grant_revoke_failed", auditevent.StageGrantRevoke, r.GrantErr)
 	}
 }
 
 // emitChainRevokeFailed raises the warn-level signal that one rung of the
-// post-replay cascade did not run. reason carries either a transport error or
-// the name of the resolution step that produced nothing, so an operator can
-// tell an unreachable backend from an unresolvable chain.
-func (e *Exchanger) emitChainRevokeFailed(ctx context.Context, message, reason string) {
+// post-replay cascade did not run. reason names the rung; stage and cause are
+// set only when the store failed it, so an operator can tell an unreachable backend from
+// an unresolvable chain.
+func (e *Exchanger) emitChainRevokeFailed(
+	ctx context.Context, message, reason string, stage auditevent.FailureStage, cause error,
+) {
+	extras := map[string]any{}
+	if stage != "" {
+		extras = auditevent.FailureExtras(stage, false)
+	}
+	extras["reason"] = reason
 	e.audit.Emit(ctx, audit.Event{
 		Name:    auditRefreshChainRevokeFailed,
 		Level:   audit.LevelWarn,
 		Message: message,
-		Extras: map[string]any{
-			"reason": reason,
-		},
+		Extras:  extras,
+		Cause:   cause,
 	})
 }
 

@@ -111,6 +111,10 @@ type Event struct {
 	// regression that drops a token here is masked rather than
 	// leaking.
 	Extras map[string]any
+
+	// Cause is the error behind a failure event. [LogCause] writes it to
+	// the operational log; it is never part of the audit record.
+	Cause error
 }
 
 // Emitter is the audit-sink contract. Handler code calls Emit

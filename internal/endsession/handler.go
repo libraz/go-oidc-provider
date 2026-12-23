@@ -584,6 +584,7 @@ func resolveByClientID(
 				Message:  "client registry lookup failed; the request is refused but the client was not judged",
 				ClientID: id,
 				Extras:   map[string]any{"reason": "store_unavailable"},
+				Cause:    err,
 			})
 		}
 		reportLogoutFault(ctx, deps, auditevent.StageClientLookup, "", err)

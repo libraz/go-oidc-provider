@@ -46,6 +46,200 @@ var serverErrorSites = map[string]string{
 func TestServerErrorSitesReachTheAuditStream(t *testing.T) {
 	t.Parallel()
 
+	found := opFuncSites(t, serverErrorAnswer)
+	for site, pos := range found {
+		if _, ok := serverErrorSites[site]; !ok {
+			t.Errorf("%s:%d: %s answers 500 or 503 by itself; use endpointsupport.FailServerError, "+
+				"or list the function here with the way its failure is reported",
+				pos.Filename, pos.Line, site)
+		}
+	}
+	for site := range serverErrorSites {
+		if _, ok := found[site]; !ok {
+			t.Errorf("%s is listed but answers no 500 or 503", site)
+		}
+	}
+}
+
+// auditErrorTextSites lists the functions that raise an audit event and
+// also turn an error into text, with the reason none of it is an internal
+// error's. An audit event names a failure by auditevent.FailureExtras: the
+// text of a store's or signer's error may hold identifiers or credentials.
+var auditErrorTextSites = map[string]string{
+	"internal/authorizeendpoint/interaction.go serveInteractionDelete":       "a fixed text, for the answer",
+	"internal/registrationendpoint/manage.go handleUpdate":                   "the answer to the client, not the event",
+	"internal/customgrant/tokenexchange/handler.go translatePolicyErr":       "known: the policy's own error reaches the event",
+	"internal/customgrant/tokenexchange/idjag.go checkIDJAGDecision":         "known: the policy's own error reaches the event",
+	"internal/registrationendpoint/register.go writeMetadataValidationError": "the answer to the client, not the event",
+}
+
+// TestAuditEventsCarryNoErrorText finds the functions that put an error, or
+// its text, into a map of event members, and those that raise an event and
+// read an error's text, and compares them with the list.
+func TestAuditEventsCarryNoErrorText(t *testing.T) {
+	t.Parallel()
+
+	found := opFuncSites(t, auditErrorText)
+	for site, pos := range found {
+		if _, ok := auditErrorTextSites[site]; !ok {
+			t.Errorf("%s:%d: %s may put an error's text into an audit event; use auditevent.FailureExtras, "+
+				"or list the function here with where the text goes",
+				pos.Filename, pos.Line, site)
+		}
+	}
+	for site := range auditErrorTextSites {
+		if _, ok := found[site]; !ok {
+			t.Errorf("%s is listed but reads no error text", site)
+		}
+	}
+}
+
+// auditCauselessSites lists the functions that raise a failure event without
+// a cause, with the reason there is no error to log.
+var auditCauselessSites = map[string]string{
+	"internal/backchannel/coordinator.go emitFanOutShed": "a limit was reached, nothing failed",
+}
+
+// TestFailureEventsCarryTheirCause finds the failure events raised without
+// Event.Cause, the only way the error behind one reaches the operational
+// log. A failure event is one at error level, or one with a failure stage.
+func TestFailureEventsCarryTheirCause(t *testing.T) {
+	t.Parallel()
+
+	found := opFuncSites(t, causelessEvent)
+	for site, pos := range found {
+		if _, ok := auditCauselessSites[site]; !ok {
+			t.Errorf("%s:%d: %s raises a failure event without Cause, so its error is recorded nowhere",
+				pos.Filename, pos.Line, site)
+		}
+	}
+	for site := range auditCauselessSites {
+		if _, ok := found[site]; !ok {
+			t.Errorf("%s is listed but raises no failure event without a cause", site)
+		}
+	}
+}
+
+// causelessEvent returns the position of the first audit.Event literal in
+// body that reports a failure and sets no Cause.
+func causelessEvent(body *ast.BlockStmt) token.Pos {
+	staged := map[string]bool{}
+	pos := token.NoPos
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if name, ok := n.Lhs[0].(*ast.Ident); ok && isFailureExtras(n.Rhs[0], staged) {
+				staged[name.Name] = true
+			}
+		case *ast.CompositeLit:
+			fields := eventFields(n)
+			level, _ := fields["Level"].(*ast.SelectorExpr)
+			failed := isFailureExtras(fields["Extras"], staged) || level != nil && level.Sel.Name == "LevelError"
+			if fields["Cause"] == nil && failed && !pos.IsValid() {
+				pos = n.Pos()
+			}
+		}
+		return true
+	})
+	return pos
+}
+
+// isFailureExtras reports whether expr is a set of event members that names
+// a failure stage: built in place, or held by a variable in staged.
+func isFailureExtras(expr ast.Expr, staged map[string]bool) bool {
+	switch expr := expr.(type) {
+	case *ast.Ident:
+		return staged[expr.Name]
+	case *ast.CallExpr:
+		return calleeName(expr.Fun) == "FailureExtras"
+	case *ast.CompositeLit:
+		for _, elt := range expr.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if key, ok := kv.Key.(*ast.BasicLit); ok && key.Value == `"failure_stage"` {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// eventFields returns the fields lit sets when it is an audit.Event.
+func eventFields(lit *ast.CompositeLit) map[string]ast.Expr {
+	if sel, ok := lit.Type.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Event" {
+		return nil
+	}
+	fields := map[string]ast.Expr{}
+	for _, elt := range lit.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			if key, ok := kv.Key.(*ast.Ident); ok {
+				fields[key.Name] = kv.Value
+			}
+		}
+	}
+	return fields
+}
+
+// auditErrorText returns the position in body of an error put into a map, or
+// of an error's text read by a function that raises an event.
+func auditErrorText(body *ast.BlockStmt) token.Pos {
+	member, text, raises := token.NoPos, token.NoPos, false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if strings.HasPrefix(strings.ToLower(calleeName(n.Fun)), "emit") {
+				raises = true
+			}
+			if isErrorText(n) {
+				text = n.Pos()
+			}
+		case *ast.CompositeLit:
+			if _, ok := n.Type.(*ast.MapType); !ok {
+				return true
+			}
+			for _, elt := range n.Elts {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok && isErrorValue(kv.Value) {
+					member = kv.Pos()
+				}
+			}
+		case *ast.AssignStmt:
+			for i, lhs := range n.Lhs {
+				if _, ok := lhs.(*ast.IndexExpr); ok && i < len(n.Rhs) && isErrorValue(n.Rhs[i]) {
+					member = n.Pos()
+				}
+			}
+		}
+		return true
+	})
+	if member.IsValid() || !raises {
+		return member
+	}
+	return text
+}
+
+// isErrorText reports whether call is err.Error(). A logger's Error takes
+// arguments.
+func isErrorText(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Error" && len(call.Args) == 0
+}
+
+// isErrorValue reports whether expr is an error by its name, or its text.
+func isErrorValue(expr ast.Expr) bool {
+	switch expr := expr.(type) {
+	case *ast.CallExpr:
+		return isErrorText(expr)
+	case *ast.Ident:
+		return expr.Name == "err" || expr.Name == "cause" || strings.HasSuffix(expr.Name, "Err")
+	default:
+		return false
+	}
+}
+
+// opFuncSites runs match over every function of the OP's own packages and
+// returns the positions it found, keyed by file and function name.
+func opFuncSites(t *testing.T, match func(*ast.BlockStmt) token.Pos) map[string]token.Position {
+	t.Helper()
 	root := repoRoot(t)
 	found := map[string]token.Position{}
 	for _, dir := range []string{"internal", "op"} {
@@ -77,7 +271,7 @@ func TestServerErrorSitesReachTheAuditStream(t *testing.T) {
 				if !ok || fn.Body == nil {
 					continue
 				}
-				if pos := serverErrorAnswer(fn.Body); pos.IsValid() {
+				if pos := match(fn.Body); pos.IsValid() {
 					found[filepath.ToSlash(rel)+" "+fn.Name.Name] = fset.Position(pos)
 				}
 			}
@@ -87,18 +281,7 @@ func TestServerErrorSitesReachTheAuditStream(t *testing.T) {
 			t.Fatalf("walk %s: %v", dir, err)
 		}
 	}
-	for site, pos := range found {
-		if _, ok := serverErrorSites[site]; !ok {
-			t.Errorf("%s:%d: %s answers 500 or 503 by itself; use endpointsupport.FailServerError, "+
-				"or list the function here with the way its failure is reported",
-				pos.Filename, pos.Line, site)
-		}
-	}
-	for site := range serverErrorSites {
-		if _, ok := found[site]; !ok {
-			t.Errorf("%s is listed but answers no 500 or 503", site)
-		}
-	}
+	return found
 }
 
 // serverErrorAnswer returns the position of the first call in body that

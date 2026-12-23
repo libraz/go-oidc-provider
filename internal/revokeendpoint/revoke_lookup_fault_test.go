@@ -167,9 +167,7 @@ func TestHandler_RefreshTokenLookup_StoreFault_EmitsAudit(t *testing.T) {
 	if got, _ := extras["surface"].(string); got != "refresh_token_lookup" {
 		t.Errorf("extras.surface=%q want refresh_token_lookup", got)
 	}
-	if got, _ := extras["err"].(string); !strings.Contains(got, errLookupFault.Error()) {
-		t.Errorf("extras.err=%q want it to contain %q", got, errLookupFault.Error())
-	}
+	assertFailedStage(t, extras, "refresh_token_lookup")
 }
 
 // TestHandler_OpaqueAccessTokenLookup_StoreFault_EmitsAudit is the
@@ -252,9 +250,7 @@ func TestHandler_OpaqueAccessTokenLookup_StoreFault_EmitsAudit(t *testing.T) {
 	if got, _ := extras["surface"].(string); got != "opaque_access_token_lookup" {
 		t.Errorf("extras.surface=%q want opaque_access_token_lookup", got)
 	}
-	if got, _ := extras["err"].(string); !strings.Contains(got, errLookupFault.Error()) {
-		t.Errorf("extras.err=%q want it to contain %q", got, errLookupFault.Error())
-	}
+	assertFailedStage(t, extras, "access_token_check")
 }
 
 // secondFindFaultRefreshStore lets the first Find call through to the
@@ -387,7 +383,5 @@ func TestHandler_ChainRootLookup_StoreFault_EmitsAudit(t *testing.T) {
 	if got, _ := extras["surface"].(string); got != "refresh_chain_walk" {
 		t.Errorf("extras.surface=%q want refresh_chain_walk", got)
 	}
-	if got, _ := extras["err"].(string); !strings.Contains(got, errLookupFault.Error()) {
-		t.Errorf("extras.err=%q want it to contain %q", got, errLookupFault.Error())
-	}
+	assertFailedStage(t, extras, "token_revoke")
 }

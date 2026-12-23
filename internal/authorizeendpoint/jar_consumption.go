@@ -213,7 +213,7 @@ func fetchJARRequestURI(
 		return body, 0, err
 	})
 	if errors.Is(err, remotecache.ErrOverloaded) {
-		reportServerError(r, deps.failing(auditevent.StageRequestObjectFetch, client.ID), "request_uri fetch capacity is exhausted; retry later", err)
+		reportServerError(r, deps.failing(auditevent.StageRequestObjectFetch, client.ID), err)
 		renderBrowserError(w, r, deps.Driver, http.StatusServiceUnavailable, errServerError,
 			"request_uri fetch capacity is exhausted; retry later", state)
 		return "", false
@@ -432,7 +432,7 @@ func isPreregisteredRequestURI(c *store.Client, uri string) bool {
 func writeJAREnvelopeError(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, err error, state string) {
 	status, code := jar.WireError(err)
 	if status != http.StatusBadRequest {
-		reportServerError(r, deps.failing(endpointsupport.RequestObjectFailureStage(err), clientID), jar.Description(err), err)
+		reportServerError(r, deps.failing(endpointsupport.RequestObjectFailureStage(err), clientID), err)
 		renderBrowserError(w, r, deps.Driver, status, code, jar.Description(err), state)
 		return
 	}

@@ -77,6 +77,8 @@ type pollSpec struct {
 	// warn-level audit event emitted when persisting the poll observation fails.
 	observationFailedEvent   string
 	observationFailedMessage string
+	// observationStage names the write in that event.
+	observationStage auditevent.FailureStage
 	// recordPoll persists the poll instant and the (possibly raised) interval.
 	recordPoll func(ctx context.Context, now time.Time, interval time.Duration) error
 	// reject emits the grant's rejected-poll audit event for a wire code.
@@ -116,9 +118,8 @@ func applyPollOutcome(
 			Level:    audit.LevelWarn,
 			Message:  spec.observationFailedMessage,
 			ClientID: clientID,
-			Extras: map[string]any{
-				"error": err.Error(),
-			},
+			Extras:   auditevent.FailureExtras(spec.observationStage, true),
+			Cause:    err,
 		})
 	}
 	reject := func(code, description string) bool {

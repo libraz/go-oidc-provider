@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 )
 
@@ -57,15 +58,16 @@ func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, even
 		return
 	}
 	for _, f := range out.Failures {
+		// The code, refresh token or poll the request came with is used up.
+		extras := auditevent.FailureExtras(f.Stage(), false)
+		extras["surface"] = surface + "_" + f.Surface
+		extras["grant_id"] = grantID
 		deps.audit().Emit(ctx, audit.Event{
 			Name:    event,
 			Level:   audit.LevelWarn,
 			Message: "credential teardown failed",
-			Extras: map[string]any{
-				"surface":  surface + "_" + f.Surface,
-				"grant_id": grantID,
-				"err":      f.Err.Error(),
-			},
+			Extras:  extras,
+			Cause:   f.Err,
 		})
 	}
 }

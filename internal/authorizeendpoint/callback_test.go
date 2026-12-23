@@ -139,8 +139,8 @@ func newCallbackHarness(t *testing.T, customise ...func(*authorizeendpoint.Deps)
 		d.Interactions = ch.interactions
 		d.CallbackPath = callbackBasePath
 		d.CallbackKinds = []string{callbackKind}
-		d.Audit = ch.emitter
 		d.Logger = slog.New(slog.NewJSONHandler(ch.logs, nil))
+		d.Audit = audit.LogCause(d.Logger, ch.emitter)
 		for _, c := range customise {
 			c(d)
 		}

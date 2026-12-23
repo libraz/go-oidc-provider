@@ -318,7 +318,7 @@ func TestHandler_GroupLogoutNotifiesEachRPOncePerSubject(t *testing.T) {
 // detaching gave up: the handler no longer sees the fan-out outcome,
 // so the audit chain is the only thing that can report a relying party
 // the OP failed to notify. The record carries the client and the
-// cause, and it reaches the same emitter the handler's own events use,
+// failed stage, and it reaches the same emitter the handler's own events use,
 // which is what feeds the back-channel logout metric.
 func TestHandler_DetachedDeliveryFailureStaysObservable(t *testing.T) {
 	t.Parallel()
@@ -347,7 +347,7 @@ func TestHandler_DetachedDeliveryFailureStaysObservable(t *testing.T) {
 	if ev.SessionID != sessionID {
 		t.Errorf("failure event session_id=%q want %q", ev.SessionID, sessionID)
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, errDeliveryRefused.Error()) {
-		t.Errorf("failure event error=%q does not carry the delivery cause", got)
+	if ev.Extras["failure_stage"] != "delivery" || ev.Extras["retryable"] != true {
+		t.Errorf("failure event extras=%v want the delivery stage, retryable", ev.Extras)
 	}
 }

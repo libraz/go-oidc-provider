@@ -164,6 +164,7 @@ func applyCIBAPollDecision(
 	spec := pollSpec{
 		observationFailedEvent:   ciba.AuditPollObservationFailed,
 		observationFailedMessage: "ciba poll observation persistence failed; slow_down ladder may read stale LastPolledAt",
+		observationStage:         auditevent.StageCIBARequestSave,
 		recordPoll: func(ctx context.Context, at time.Time, interval time.Duration) error {
 			return deps.CIBARequests.RecordPoll(ctx, authReqID, at, interval)
 		},

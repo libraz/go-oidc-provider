@@ -1263,9 +1263,15 @@ func TestExchange_ReplayReportsTheFaultThatHidTheRecord(t *testing.T) {
 	if !errors.Is(err, refresh.ErrTokenReplayed) {
 		t.Fatalf("replay err=%v want ErrTokenReplayed", err)
 	}
-	if !hasChainRevokeFailure(em.snapshot(), "synthetic find fault") {
-		t.Fatalf("expected the find fault as the chain_revoke_failed reason, got %+v", em.snapshot())
+	for _, ev := range em.snapshot() {
+		if ev.Name == "refresh.chain_revoke_failed" && ev.Extras["reason"] == "chain_root_lookup_failed" {
+			if ev.Extras["failure_stage"] != "refresh_token_lookup" || ev.Extras["retryable"] != false {
+				t.Errorf("extras = %v, want the refresh_token_lookup stage, not retryable", ev.Extras)
+			}
+			return
+		}
 	}
+	t.Fatalf("no chain_revoke_failed event for the find fault, got %+v", em.snapshot())
 }
 
 func TestExchange_Replay_EmitsReplayDetectedAuditEvent(t *testing.T) {

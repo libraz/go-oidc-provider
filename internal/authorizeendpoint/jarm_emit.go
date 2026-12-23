@@ -399,7 +399,7 @@ func tryJARMErrorResponse(
 // response is finished, so only a plain /authorize request can be repeated.
 func failJARM(w http.ResponseWriter, r *http.Request, deps resolved, req *authorize.Request, err error) {
 	deps.spent = deps.endpoint != auditevent.EndpointAuthorize || req.PARRequestURI != ""
-	reportServerError(r, deps.failing(auditevent.StageAuthorizationResponse, req.ClientID), "authorization response unavailable", err)
+	reportServerError(r, deps.failing(auditevent.StageAuthorizationResponse, req.ClientID), err)
 	writeJARMFailure(w)
 }
 

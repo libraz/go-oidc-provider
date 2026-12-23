@@ -152,8 +152,8 @@ func (h *Handlers) pollAbandon(ctx context.Context, s *store.SSFStream, ev *stor
 			"stream_id": s.ID,
 			"jti":       ev.JTI,
 			"reason":    workerReasonClaims,
-			"error":     cause.Error(),
 		},
+		Cause: cause,
 	})
 	return nil
 }

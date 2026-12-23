@@ -3,7 +3,6 @@ package backchannel_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -204,9 +203,7 @@ func TestCoordinator_DetachedDeliveryFailureIsAudited(t *testing.T) {
 	if ev.ClientID != "rp-a" {
 		t.Errorf("failure event client_id=%q want rp-a", ev.ClientID)
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, boom.Error()) {
-		t.Errorf("failure event error=%q does not carry the delivery cause", got)
-	}
+	assertFailedStage(t, ev.Extras, "delivery")
 }
 
 // TestCoordinator_DetachedFanOutIsBoundedByBudget pins the bound that
@@ -248,9 +245,7 @@ func TestCoordinator_DetachedFanOutIsBoundedByBudget(t *testing.T) {
 	if ev == nil {
 		t.Fatalf("abandoned delivery not audited: %#v", rec.snapshot())
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, context.DeadlineExceeded.Error()) {
-		t.Errorf("failure event error=%q does not name the elapsed budget", got)
-	}
+	assertFailedStage(t, ev.Extras, "delivery_timeout")
 }
 
 // TestCoordinator_DetachedFanOutSurvivesRequestCancellation covers the
@@ -386,9 +381,7 @@ func TestCoordinator_DetachedResolutionFailureIsAudited(t *testing.T) {
 	if ev == nil {
 		t.Fatalf("detached resolution failure not audited: %#v", rec.snapshot())
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, boom.Error()) {
-		t.Errorf("resolve_failed error=%q does not carry the store fault", got)
-	}
+	assertFailedStage(t, ev.Extras, "grant_lookup")
 }
 
 // TestCoordinator_DetachedDeliveryKeepsSSRFDenyList pins that moving
@@ -422,9 +415,7 @@ func TestCoordinator_DetachedDeliveryKeepsSSRFDenyList(t *testing.T) {
 	if ev == nil {
 		t.Fatalf("deny-listed target did not produce a failure record: %#v", rec.snapshot())
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, backchannel.ErrPrivateNetworkBlocked.Error()) {
-		t.Errorf("failure event error=%q does not name the deny-list refusal", got)
-	}
+	assertFailedStage(t, ev.Extras, "delivery_blocked")
 	if findEvent(rec.snapshot(), "logout.back_channel.delivered") != nil {
 		t.Error("deny-listed target was reported as delivered")
 	}
@@ -519,7 +510,17 @@ func TestCoordinator_NotifyClientDeletedIsBoundedByBudget(t *testing.T) {
 	if ev == nil {
 		t.Fatalf("abandoned delivery not audited: %#v", rec.snapshot())
 	}
-	if got, _ := ev.Extras["error"].(string); !strings.Contains(got, context.DeadlineExceeded.Error()) {
-		t.Errorf("failure event error=%q does not name the elapsed budget", got)
+	assertFailedStage(t, ev.Extras, "delivery_timeout")
+}
+
+// assertFailedStage checks that extras name the failed stage and carry no
+// error text.
+func assertFailedStage(t *testing.T, extras map[string]any, stage string) {
+	t.Helper()
+	if extras["failure_stage"] != stage || extras["retryable"] != true {
+		t.Errorf("extras=%v want failure_stage %q, retryable", extras, stage)
+	}
+	if _, ok := extras["error"]; ok {
+		t.Errorf("extras=%v carry the error text", extras)
 	}
 }

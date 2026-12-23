@@ -73,8 +73,11 @@ func TestRevokeChainForCode_JWTStoreFault_EmitsAudit(t *testing.T) {
 	if got := ev.Extras["grant_id"]; got != grantID {
 		t.Fatalf("extras.grant_id=%v want %q", got, grantID)
 	}
-	if got := ev.Extras["err"]; got != "simulated grant revocation fault" {
-		t.Fatalf("extras.err=%v want simulated grant revocation fault", got)
+	if ev.Extras["failure_stage"] != "token_revoke" || ev.Extras["retryable"] != false {
+		t.Fatalf("extras=%v want the token_revoke stage, not retryable", ev.Extras)
+	}
+	if _, ok := ev.Extras["err"]; ok {
+		t.Fatalf("extras=%v carry the error text", ev.Extras)
 	}
 }
 

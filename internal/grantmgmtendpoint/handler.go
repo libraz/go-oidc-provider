@@ -268,10 +268,8 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 			Message:  "grant management grant revoke failed",
 			ActorID:  g.Subject,
 			ClientID: client.ID,
-			Extras: map[string]any{
-				"failure_stage": failureStageGrantRevoke,
-				"retryable":     true,
-			},
+			Extras:   auditevent.FailureExtras(failureStageGrantRevoke, true),
+			Cause:    err,
 		})
 		endpointsupport.FailServerError(r.Context(), w, deps.audit(), endpointsupport.ServerFault{
 			Endpoint: auditevent.EndpointGrantManagement, Stage: auditevent.StageGrantRevoke,

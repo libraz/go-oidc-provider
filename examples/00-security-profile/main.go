@@ -147,7 +147,7 @@ func buildProvider(issuer string, auditLogger *slog.Logger, extra ...op.Option) 
 		return nil, err
 	}
 
-	opts := make([]op.Option, 0, 8+len(extra))
+	opts := make([]op.Option, 0, 9+len(extra))
 	opts = append(opts,
 		op.WithIssuer(issuer),
 		op.WithStore(st),
@@ -159,9 +159,12 @@ func buildProvider(issuer string, auditLogger *slog.Logger, extra ...op.Option) 
 			Primary: op.PrimaryPassword{Store: st.UserPasswords()},
 		}),
 		// Routes startup.profile — and every later business event —
-		// to the audit stream. Without it the record is discarded and
-		// the OP's posture is only readable from the source.
+		// to a stream of its own. Without it the audit records go to
+		// the [op.WithLogger] logger, between the operational lines.
 		op.WithAuditLogger(auditLogger),
+		// The audit record names the step that failed inside the OP; the
+		// error behind it goes here.
+		op.WithLogger(slog.Default()),
 		op.WithStaticClients(op.ConfidentialClient{
 			ID: clientID,
 			// Inline rather than a shared constant so

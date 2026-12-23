@@ -37,22 +37,22 @@ import (
 // render error: a Driver that committed its own response already told
 // the user what happened in whatever terms it chose, and the OP has
 // nothing to add to a record of it. Only the branch where the Driver
-// produced nothing leaves the cause invisible everywhere except here.
+// produced nothing leaves the fault to the OP.
 func renderPrompt(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, prompt interaction.Prompt) {
 	rw := &committingResponseWriter{ResponseWriter: w}
 	err := deps.Driver.Render(rw, r, prompt)
 	if err == nil || rw.committed {
 		return
 	}
+	extras := auditevent.FailureExtras(auditevent.StagePageRender, true)
+	extras["prompt_type"] = prompt.Type
 	deps.auditEmitter().Emit(r.Context(), audit.Event{
 		Name:     opAuditInteractionRenderFailed,
 		Level:    audit.LevelWarn,
 		Message:  "interaction driver could not render the prompt",
 		ClientID: clientID,
-		Extras: map[string]any{
-			"prompt_type": prompt.Type,
-			"error":       err.Error(),
-		},
+		Extras:   extras,
+		Cause:    err,
 	})
 	const description = "could not render interaction prompt"
 	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, err)

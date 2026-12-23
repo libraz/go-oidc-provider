@@ -335,8 +335,9 @@ func pushable(stream *store.SSFStream, ev *store.SSFEvent) bool {
 
 // workerOutcome is one push's result.
 type workerOutcome struct {
-	status  int    // HTTP status; 0 for a transport failure
-	errCode string // RFC 8935 err of a 400 response
+	status  int                     // HTTP status; 0 for a transport failure
+	errCode string                  // RFC 8935 err of a 400 response
+	stage   auditevent.FailureStage // how the push failed; empty before it was sent
 	cause   error
 }
 
@@ -392,7 +393,7 @@ func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, e
 func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOutcome {
 	req, err := w.fetch.NewRequest(ctx, http.MethodPost, endpoint, strings.NewReader(set))
 	if err != nil {
-		return workerOutcome{cause: err}
+		return workerOutcome{stage: backchannel.DeliveryStage(err), cause: err}
 	}
 	req.Header.Set("Content-Type", "application/"+TokenType)
 	req.Header.Set("Accept", "application/json")
@@ -401,7 +402,7 @@ func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOu
 	}
 	resp, err := w.fetch.DoRaw(req)
 	if err != nil {
-		return workerOutcome{cause: err}
+		return workerOutcome{stage: backchannel.DeliveryStage(err), cause: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, backchannel.MaxResponseBytes))
@@ -411,6 +412,7 @@ func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOu
 	}
 	if resp.StatusCode != http.StatusAccepted {
 		out.cause = fmt.Errorf("%w: %d", securefetch.ErrUnexpectedStatus, resp.StatusCode)
+		out.stage = backchannel.DeliveryStage(out.cause)
 	}
 	return out
 }
@@ -483,8 +485,8 @@ func (w *Worker) emit(
 	if out.errCode != "" {
 		extras["err"] = out.errCode
 	}
-	if out.cause != nil {
-		extras["error"] = out.cause.Error()
+	if out.stage != "" {
+		extras["failure_stage"] = string(out.stage)
 	}
 	if reason != "" {
 		extras["reason"] = reason
@@ -496,6 +498,7 @@ func (w *Worker) emit(
 		Message:  msg,
 		ClientID: stream.ClientID,
 		Extras:   extras,
+		Cause:    out.cause,
 	})
 }
 

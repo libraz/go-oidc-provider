@@ -545,6 +545,7 @@ func emitLookupFault(ctx context.Context, deps Deps, what string, stage auditeve
 		Message:  "introspection " + what + " lookup failed; the response is inactive but the token was not judged",
 		ClientID: clientID,
 		Extras:   map[string]any{"reason": "store_unavailable"},
+		Cause:    err,
 	})
 }
 

@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,12 +28,12 @@ import (
 // on whether the POST left the process at all.
 const scopeFixtureIssuer = "https://op.backchannel-scope.test"
 
-// denyListReason is the substring the deliverer's SSRF sentinel carries.
+// denyListStage is the failure stage of a delivery the SSRF gate refused.
 // Matching on it separates "the gate refused this destination" from
 // "the OP dialled the destination and the connection failed" — the two
 // outcomes a delivery to an unreachable private address would otherwise
 // be indistinguishable by.
-const denyListReason = "deny-listed network"
+const denyListStage = "delivery_blocked"
 
 // deliveryRecord is one audit record captured off the Provider's audit
 // stream. Delivery outcome is reported there and nowhere else — the
@@ -43,7 +42,7 @@ const denyListReason = "deny-listed network"
 type deliveryRecord struct {
 	event   string
 	message string
-	err     string
+	stage   string
 }
 
 // auditSink is the [slog.Handler] the delivery-scope Provider logs its
@@ -67,10 +66,10 @@ func (s *auditSink) Handle(_ context.Context, rec slog.Record) error {
 			captured.event = a.Value.String()
 		case "extras":
 			// The per-delivery detail rides under a group; the
-			// deliverer's rejection reason is the value under "error".
+			// kind of failure is the value under "failure_stage".
 			for _, inner := range a.Value.Group() {
-				if inner.Key == "error" {
-					captured.err = inner.Value.String()
+				if inner.Key == "failure_stage" {
+					captured.stage = inner.Value.String()
 				}
 			}
 		}
@@ -181,8 +180,8 @@ func loopbackRP(t *testing.T) (uri string, hit func() bool) {
 // and a signed logout token POSTed into private space is an SSRF
 // primitive handed to whoever can register a client.
 //
-// The assertion is on the refusal *reason*, not merely on failure: an
-// unreachable private address fails either way, and only the sentinel
+// The assertion is on the refusal *stage*, not merely on failure: an
+// unreachable private address fails either way, and only the stage
 // distinguishes "the gate stopped this" from "the OP dialled it".
 func TestBackchannelDevOptIn_RefusesNonLoopbackPrivateTargets(t *testing.T) {
 	t.Parallel()
@@ -207,9 +206,9 @@ func TestBackchannelDevOptIn_RefusesNonLoopbackPrivateTargets(t *testing.T) {
 			provider := newDeliveryScopeProvider(t, sink, WithAllowInsecureOutboundForDev(OutboundBackchannel))
 
 			rec := deliverTo(t, provider, sink, tc.uri)
-			if !strings.Contains(rec.err, denyListReason) {
-				t.Fatalf("delivery to %s was not refused by the SSRF gate:\n  event=%q\n  message=%q\n  error=%q",
-					tc.uri, rec.event, rec.message, rec.err)
+			if rec.stage != denyListStage {
+				t.Fatalf("delivery to %s was not refused by the SSRF gate:\n  event=%q\n  message=%q\n  stage=%q",
+					tc.uri, rec.event, rec.message, rec.stage)
 			}
 		})
 	}
@@ -227,8 +226,8 @@ func TestBackchannelDevOptIn_DeliversToLoopback(t *testing.T) {
 	uri, hit := loopbackRP(t)
 
 	rec := deliverTo(t, provider, sink, uri)
-	if rec.err != "" {
-		t.Fatalf("loopback delivery reported an error: %q", rec.err)
+	if rec.stage != "" {
+		t.Fatalf("loopback delivery reported an error: %q", rec.stage)
 	}
 	if !hit() {
 		t.Fatal("the loopback stub RP never received the logout token")
@@ -247,8 +246,8 @@ func TestBackchannelPrivateOptIn_DeliversToLoopback(t *testing.T) {
 	uri, hit := loopbackRP(t)
 
 	rec := deliverTo(t, provider, sink, uri)
-	if rec.err != "" {
-		t.Fatalf("loopback delivery under the private-network opt-in reported an error: %q", rec.err)
+	if rec.stage != "" {
+		t.Fatalf("loopback delivery under the private-network opt-in reported an error: %q", rec.stage)
 	}
 	if !hit() {
 		t.Fatal("the loopback stub RP never received the logout token")
@@ -267,9 +266,9 @@ func TestBackchannelNoOptIn_RefusesLoopback(t *testing.T) {
 	uri, hit := loopbackRP(t)
 
 	rec := deliverTo(t, provider, sink, uri)
-	if !strings.Contains(rec.err, denyListReason) {
-		t.Fatalf("default posture did not refuse loopback:\n  event=%q\n  message=%q\n  error=%q",
-			rec.event, rec.message, rec.err)
+	if rec.stage != denyListStage {
+		t.Fatalf("default posture did not refuse loopback:\n  event=%q\n  message=%q\n  stage=%q",
+			rec.event, rec.message, rec.stage)
 	}
 	if hit() {
 		t.Fatal("the OP POSTed a logout token to loopback with no opt-in configured")

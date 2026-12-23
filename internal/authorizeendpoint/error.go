@@ -2,7 +2,6 @@ package authorizeendpoint
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -63,23 +62,9 @@ const (
 	errUnmetAuthenticationRequirements = "unmet_authentication_requirements"
 )
 
-// logServerError records the cause of a 500 on the embedder's logger. The
-// error never reaches the wire; desc is the description the client sees.
-func logServerError(r *http.Request, deps resolved, desc string, err error) {
-	logger := deps.Logger
-	if logger == nil {
-		return
-	}
-	logger.LogAttrs(r.Context(), slog.LevelError, "authorize endpoint server error",
-		slog.String("description", desc),
-		slog.Any("error", err),
-	)
-}
-
-// reportServerError logs err and raises endpoint.server_error for the
+// reportServerError raises endpoint.server_error with err for the
 // failure deps carries; see [resolved.failing].
-func reportServerError(r *http.Request, deps resolved, desc string, err error) {
-	logServerError(r, deps, desc, err)
+func reportServerError(r *http.Request, deps resolved, err error) {
 	endpointsupport.ReportServerError(r.Context(), deps.auditEmitter(), endpointsupport.ServerFault{
 		Endpoint: deps.endpoint, Stage: deps.stage, ClientID: deps.failedClient, Spent: deps.spent, Err: err,
 	})
@@ -89,7 +74,7 @@ func reportServerError(r *http.Request, deps resolved, desc string, err error) {
 // server_error to the client. It is for a failure behind a trusted
 // redirect_uri.
 func emitServerError(w http.ResponseWriter, r *http.Request, deps resolved, req *authorize.Request, desc string, err error) {
-	reportServerError(r, deps, desc, err)
+	reportServerError(r, deps, err)
 	emitAuthorizeError(w, r, deps, req, errServerError, desc)
 }
 
@@ -97,7 +82,7 @@ func emitServerError(w http.ResponseWriter, r *http.Request, deps resolved, req 
 // server_error with desc.
 func renderServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
 	desc = httpx.StripControls(desc)
-	reportServerError(r, deps, desc, err)
+	reportServerError(r, deps, err)
 	renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, desc, "")
 }
 

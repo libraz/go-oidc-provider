@@ -179,8 +179,7 @@ func (t *Transmitter) targets(ctx context.Context, et EventType, subject string)
 		return nil, fmt.Errorf("ssf: list clients for subject: %w", err)
 	}
 	if page.NextCursor != "" {
-		t.emitFailed(ctx, et, "", "", reasonFanoutCapacity,
-			fmt.Errorf("subject has grants for more than %d clients", maxFanOut))
+		t.emitFailed(ctx, et, "", "", reasonFanoutCapacity, nil)
 	}
 	if len(page.ClientIDs) == 0 {
 		return nil, nil
@@ -446,12 +445,12 @@ func (t *Transmitter) emitEnqueued(ctx context.Context, clientID string, ev *sto
 }
 
 // emitFailed records an ssf.enqueue_failed event. clientID and streamID
-// are empty for failures before any receiver is resolved.
+// are empty for failures before any receiver is resolved, and cause is nil
+// when a limit was reached.
 func (t *Transmitter) emitFailed(ctx context.Context, et EventType, clientID, streamID, reason string, cause error) {
 	extras := map[string]any{
 		"event_type": string(et),
 		"reason":     reason,
-		"error":      cause.Error(),
 	}
 	if streamID != "" {
 		extras["stream_id"] = streamID
@@ -462,5 +461,6 @@ func (t *Transmitter) emitFailed(ctx context.Context, et EventType, clientID, st
 		Message:  "security event token not enqueued",
 		ClientID: clientID,
 		Extras:   extras,
+		Cause:    cause,
 	})
 }

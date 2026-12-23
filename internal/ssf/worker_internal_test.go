@@ -322,8 +322,8 @@ func TestWorker_TransportFailureRetried(t *testing.T) {
 	if _, ok := got[0].Extras["status"]; ok {
 		t.Errorf("status extra on a transport failure: %v", got[0].Extras)
 	}
-	if got[0].Extras["error"] == nil {
-		t.Errorf("error extra missing: %v", got[0].Extras)
+	if got[0].Extras["failure_stage"] == nil || got[0].Extras["error"] != nil {
+		t.Errorf("extras = %v, want a failure_stage and no error text", got[0].Extras)
 	}
 	e.assertRescheduled(t, testNow, workerBackoff[0], 1)
 }
@@ -609,6 +609,9 @@ func TestWorker_SealFailureAbandons(t *testing.T) {
 	ab := e.rec.named(workerEventAbandoned)
 	if len(ab) != 1 || ab[0].Extras["reason"] != workerReasonSeal {
 		t.Fatalf("push_abandoned = %+v, want one with reason %q", ab, workerReasonSeal)
+	}
+	if text, ok := ab[0].Extras["error"]; ok {
+		t.Errorf("push_abandoned carries the error text %v", text)
 	}
 	if evs := e.claimAt(t, testNow.Add(1000*time.Hour)); len(evs) != 0 {
 		t.Fatalf("%d events still queued", len(evs))

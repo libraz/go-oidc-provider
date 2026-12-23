@@ -157,8 +157,8 @@ func TestEndToEnd_InteractionRenderFailureIsNotAnEmptyOK(t *testing.T) {
 	}
 
 	// The wire response is deliberately generic, so the audit record is
-	// the only place the cause survives. Without it an operator sees a
-	// 500 rate with no way to tell which prompt stopped rendering.
+	// what names the prompt that stopped rendering. The Driver's own error
+	// goes to the operational log only.
 	failures := auditExtrasFor(t, sink.String(), string(audit.InteractionRenderFailed))
 	if len(failures) != 1 {
 		t.Fatalf("%s emitted %d times, want exactly 1", audit.InteractionRenderFailed, len(failures))
@@ -170,8 +170,11 @@ func TestEndToEnd_InteractionRenderFailureIsNotAnEmptyOK(t *testing.T) {
 	if got := failures[0]["prompt_type"]; got != consent.PromptType {
 		t.Errorf("extras.prompt_type=%v, want %q (the prompt that could not be rendered)", got, consent.PromptType)
 	}
-	if got, _ := failures[0]["error"].(string); !strings.Contains(got, errConsentTemplateBroken.Error()) {
-		t.Errorf("extras.error=%q, want it to carry the Driver's cause %q", got, errConsentTemplateBroken)
+	if failures[0]["failure_stage"] != "page_render" || failures[0]["retryable"] != true {
+		t.Errorf("extras=%v, want the page_render stage, retryable", failures[0])
+	}
+	if strings.Contains(sink.String(), errConsentTemplateBroken.Error()) {
+		t.Errorf("the audit stream carries the Driver's error text: %s", sink.String())
 	}
 }
 

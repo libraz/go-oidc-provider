@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -87,8 +88,9 @@ func TestHandler_SessionDeleteFaultDoesNotReportSignOut(t *testing.T) {
 			if hasAnySessionCookie(resp) {
 				t.Errorf("session cookie rewritten although the session it names is still live: %v", resp.Cookies())
 			}
-			if h.audit.find("session.destroy_failed") == nil {
-				t.Errorf("session.destroy_failed not emitted: %#v", h.audit.events)
+			want := map[string]any{"failure_stage": "session_destroy", "retryable": true}
+			if ev := h.audit.find("session.destroy_failed"); ev == nil || !reflect.DeepEqual(ev.Extras, want) {
+				t.Errorf("session.destroy_failed = %+v, want extras %v", ev, want)
 			}
 			if ev := h.audit.find("endpoint.server_error"); ev == nil || ev.Extras["failure_stage"] != "session_destroy" {
 				t.Errorf("endpoint.server_error = %+v, want failure_stage session_destroy", ev)

@@ -3,7 +3,6 @@ package registrationendpoint
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -84,8 +83,8 @@ func TestDelete_ReportsSkippedNotifications(t *testing.T) {
 				t.Errorf("%d %s events, want %d", n, event, tc.events)
 			}
 			for _, ev := range rec.events {
-				if ev.Name == event && (ev.Level != audit.LevelError || strings.Contains(fmt.Sprintf("%v", ev), cause)) {
-					t.Errorf("event = %+v, want error level and no cause", ev)
+				if ev.Name == event && (ev.Level != audit.LevelError || ev.Cause == nil || ev.Extras != nil || strings.Contains(ev.Message, cause)) {
+					t.Errorf("event = %+v, want error level, with the cause for the operational log only", ev)
 				}
 			}
 		})

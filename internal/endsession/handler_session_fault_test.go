@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -65,8 +66,12 @@ func TestHandler_HintDuringSessionReadFaultDoesNotRedirectAsSignedOut(t *testing
 	if resp.StatusCode/100 == 2 {
 		t.Fatalf("status = %d, want a failure status while the session store cannot answer", resp.StatusCode)
 	}
-	if h.audit.find("session.destroy_failed") == nil {
+	ev := h.audit.find("session.destroy_failed")
+	if ev == nil {
 		t.Fatalf("session.destroy_failed not emitted: %#v", h.audit.events)
+	}
+	if want := map[string]any{"failure_stage": "session_lookup", "retryable": true}; !reflect.DeepEqual(ev.Extras, want) {
+		t.Errorf("session.destroy_failed extras = %v, want %v", ev.Extras, want)
 	}
 	if h.audit.find("session.destroyed") != nil {
 		t.Fatalf("session.destroyed emitted although nothing was read: %#v", h.audit.events)

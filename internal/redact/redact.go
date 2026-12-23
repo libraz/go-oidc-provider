@@ -309,6 +309,10 @@ func redactAttr(a slog.Attr) slog.Attr {
 // surrounding text intact, and never decodes percent-escapes (so a
 // URL with `%26` inside a value is treated as a single value).
 //
+// It also masks the password of a `user:password@host` in a URL or a
+// database DSN, which drivers repeat in their connection errors. A secret
+// that stands alone, with no name before it, is not recognised.
+//
 // The implementation is a hand-written parser rather than
 // net/url.ParseQuery so the exact byte layout of the input is
 // preserved: callers logging "code=abc&state=xyz" see
@@ -317,6 +321,7 @@ func Mask(s string) string {
 	if s == "" {
 		return s
 	}
+	s = maskUserinfo(s)
 	var b strings.Builder
 	b.Grow(len(s))
 	i := 0
@@ -330,6 +335,50 @@ func Mask(s string) string {
 		i = j + 1
 	}
 	return b.String()
+}
+
+// maskUserinfo masks the password in each word of s that holds a
+// `scheme://user:password@host` or a `user:password@net(address)`. A password
+// may hold any character but white space, so it ends at the last at sign.
+func maskUserinfo(s string) string {
+	if !strings.Contains(s, "@") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for len(s) > 0 {
+		end := strings.IndexAny(s, " \t\r\n")
+		if end < 0 {
+			end = len(s)
+		} else {
+			end++
+		}
+		b.WriteString(maskWordUserinfo(s[:end]))
+		s = s[end:]
+	}
+	return b.String()
+}
+
+func maskWordUserinfo(word string) string {
+	at := strings.LastIndexByte(word, '@')
+	if at < 0 {
+		return word
+	}
+	start := 0
+	if scheme := strings.Index(word, "://"); scheme >= 0 {
+		start = scheme + len("://")
+	} else if !strings.Contains(word[at:], "(") {
+		return word
+	}
+	if start > at {
+		return word
+	}
+	colon := strings.IndexByte(word[start:at], ':')
+	// A slash first means the authority ended before any password.
+	if colon < 0 || strings.ContainsAny(word[start:start+colon], "/?#") {
+		return word
+	}
+	return word[:start+colon+1] + Sentinel + word[at:]
 }
 
 // nextPairEnd returns the index of the next pair-terminator starting

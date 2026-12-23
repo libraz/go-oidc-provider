@@ -220,6 +220,12 @@ const (
 // raises this event so SOC tooling can detect the silent-failure
 // class (GHSA-7mqr-2v3q-v2wm).
 //
+// TokenRevokeFailed, RefreshChainRevokeFailed and RefreshGrantRevokeFailed
+// name the fault by "failure_stage" (access_token_check, grant_revoke,
+// refresh_token_lookup or token_revoke) and "retryable", as described at
+// [EndpointServerError]. Neither is set when no store failed: "reason", or
+// "err" with the value grant_unresolved, then says what was missing.
+//
 // RefreshChainRevokeFailed and RefreshGrantRevokeFailed fire
 // when a refresh-token replay detection successfully observes the
 // replay (the wire response is invalid_grant) but the cascade side-
@@ -259,6 +265,20 @@ const (
 
 // Session / logout events. Fire from the session manager and the
 // /end_session handler.
+//
+// The failure events carry "failure_stage" and "retryable" and no error
+// text. SessionDestroyFailed names session_lookup or session_destroy,
+// LogoutTokenRevokeFailed token_revoke, LogoutBackChannelResolveFailed
+// grant_lookup or target_resolution. LogoutBackChannelFailed names one of:
+//
+//   - client_lookup, subject_projection: the relying party could not be
+//     resolved.
+//   - fanout_capacity: too many fan-outs were running, none was sent.
+//   - logout_token_sign: the Logout Token could not be signed.
+//   - delivery_blocked: the network policy refused the address.
+//   - delivery_status: the relying party answered with an error status.
+//   - delivery_timeout: it did not answer in time.
+//   - delivery: any other transport failure.
 const (
 	SessionCreated                 = Event(auditevent.AuditSessionCreated)
 	SessionDestroyed               = Event(auditevent.AuditSessionDestroyed)
@@ -414,8 +434,8 @@ const (
 	//
 	// The event names the place and not the cause: the error text of a
 	// store or signer may hold identifiers or credentials, so it is never
-	// recorded here. The store or signer that failed is the embedder's, and
-	// logging its own error is what ties the two together.
+	// recorded here. It goes to the logger of op.WithLogger, on a line with
+	// this event's name, endpoint and failure_stage.
 	//
 	// Extras:
 	//
@@ -481,6 +501,9 @@ const (
 	// A Driver that fails after committing its own status line does not
 	// raise this event: the response already belongs to the Driver, and
 	// the OP has nothing to add to what it already sent.
+	//
+	// Extras carry "prompt_type", "failure_stage" (page_render) and
+	// "retryable". The Driver's own error goes to the operational logger.
 	InteractionRenderFailed = Event(auditevent.AuditInteractionRenderFailed)
 
 	// InteractionCallbackRejected fires when the callback of a
@@ -552,6 +575,8 @@ const (
 
 	// Cascade failures are operational signals emitted after a client record
 	// has been deleted but one credential substore could not revoke its rows.
+	// Extras carry "failure_stage" (token_revoke or grant_revoke) and
+	// "retryable"; the store's own error goes to the operational logger.
 	DCRCascadeRefreshRevokeFailed           = Event(auditevent.AuditDCRCascadeRefreshRevokeFailed)
 	DCRCascadeGrantRevokeFailed             = Event(auditevent.AuditDCRCascadeGrantRevokeFailed)
 	DCRCascadeAccessTokenRevokeFailed       = Event(auditevent.AuditDCRCascadeAccessTokenRevokeFailed)
@@ -561,7 +586,8 @@ const (
 	// delete its Shared Signals stream and the events queued for it. Unlike
 	// the other cascade failures it can also fire before the client record is
 	// deleted; the DELETE request then answers 500, the registration stays,
-	// and the relying party can retry.
+	// and the relying party can retry. Extras carry "failure_stage"
+	// (ssf_stream_delete) and "retryable".
 	//
 	// Stable since v1.6.
 	DCRCascadeSSFStreamDeleteFailed = Event(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
@@ -624,7 +650,8 @@ const (
 	// rather than a single-use gate — but SOC tooling needs the
 	// signal so a transient store outage that quietly defeats the
 	// slow_down ladder is visible. Warn-level: a healthy deployment
-	// should never emit this event. Mirrors
+	// should never emit this event. Extras carry "failure_stage"
+	// (device_code_save) and "retryable". Mirrors
 	// [CIBAPollObservationFailed] for the device-flow surface.
 	DeviceCodePollObservationFailed = Event(auditevent.AuditDeviceCodePollObservationFailed)
 
@@ -669,6 +696,7 @@ const (
 	// gate — but SOC tooling needs the signal so a transient store
 	// outage that quietly defeats the slow_down ladder is visible.
 	// Warn-level: a healthy deployment should never emit this event.
+	// Extras carry "failure_stage" (ciba_request_save) and "retryable".
 	CIBAPollObservationFailed = Event(auditevent.AuditCIBAPollObservationFailed)
 )
 
@@ -834,13 +862,19 @@ const (
 	SSFPushDelivered = Event(auditevent.AuditSSFPushDelivered)
 
 	// SSFPushRejected fires when a receiver answers a pushed SET
-	// with 400. The SET is dropped without a retry.
+	// with 400. The SET is dropped without a retry. Extras["err"] is the
+	// error code the receiver sent.
 	//
 	// Stable since v1.5.
 	SSFPushRejected = Event(auditevent.AuditSSFPushRejected)
 
 	// SSFPushRetried fires when a push does not end in 202 or 400 (any
 	// other status, or a transport failure) and the SET is rescheduled.
+	// Extras["failure_stage"] is delivery, delivery_blocked,
+	// delivery_status or delivery_timeout, as in
+	// [LogoutBackChannelFailed]; the error itself goes to the operational
+	// logger. [SSFPushRejected] (delivery_status) and the
+	// [SSFPushAbandoned] after a last retry carry it too.
 	//
 	// Stable since v1.5.
 	SSFPushRetried = Event(auditevent.AuditSSFPushRetried)

@@ -34,7 +34,7 @@ func detachCleanup(ctx context.Context) (context.Context, context.CancelFunc) {
 // op.New logs every such substore as a missing optional capability
 // when dynamic registration is on.
 //
-// Failures are logged but do not abort the cascade or the response:
+// Failures are reported but do not abort the cascade or the response:
 // the client record is already gone and re-creating it under the
 // same id would clash with the RFC 7591 §3 contract.
 //
@@ -48,10 +48,10 @@ func detachCleanup(ctx context.Context) (context.Context, context.CancelFunc) {
 // without this cascade step; see the client probe in
 // internal/endpointsupport.
 func cascadeRevokeByClient(ctx context.Context, deps Deps, clientID string) {
-	probeRevokeByClient(ctx, deps, clientID, deps.RefreshTokens, auditevent.AuditDCRCascadeRefreshRevokeFailed)
-	probeRevokeByClient(ctx, deps, clientID, deps.Grants, auditevent.AuditDCRCascadeGrantRevokeFailed)
-	probeRevokeByClient(ctx, deps, clientID, deps.AccessTokens, auditevent.AuditDCRCascadeAccessTokenRevokeFailed)
-	probeRevokeByClient(ctx, deps, clientID, deps.OpaqueAccessTokens, auditevent.AuditDCRCascadeOpaqueAccessTokenRevokeFailed)
+	probeRevokeByClient(ctx, deps, clientID, deps.RefreshTokens, auditevent.AuditDCRCascadeRefreshRevokeFailed, auditevent.StageTokenRevoke)
+	probeRevokeByClient(ctx, deps, clientID, deps.Grants, auditevent.AuditDCRCascadeGrantRevokeFailed, auditevent.StageGrantRevoke)
+	probeRevokeByClient(ctx, deps, clientID, deps.AccessTokens, auditevent.AuditDCRCascadeAccessTokenRevokeFailed, auditevent.StageTokenRevoke)
+	probeRevokeByClient(ctx, deps, clientID, deps.OpaqueAccessTokens, auditevent.AuditDCRCascadeOpaqueAccessTokenRevokeFailed, auditevent.StageTokenRevoke)
 }
 
 // probeRevokeByClient runs the [store.RevokeByClient] type-assertion
@@ -62,7 +62,7 @@ func cascadeRevokeByClient(ctx context.Context, deps Deps, clientID string) {
 // substore is the typed substore handle (a [store.RefreshTokenStore],
 // [store.GrantStore], etc). A nil substore short-circuits — the
 // caller's [Deps] field is allowed to be unset.
-func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substore any, eventName auditevent.Name) {
+func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substore any, eventName auditevent.Name, stage auditevent.FailureStage) {
 	if substore == nil {
 		return
 	}
@@ -71,13 +71,13 @@ func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substo
 		return
 	}
 	if err := rb.RevokeByClient(ctx, clientID); err != nil {
-		deps.logger().Error(string(eventName), "err", err, "client_id", clientID)
 		deps.audit().Emit(ctx, audit.Event{
 			Name:     string(eventName),
 			Level:    audit.LevelError,
 			Message:  "dynamic client deletion credential cascade failed",
 			ClientID: clientID,
-			Extras:   map[string]any{"error": err.Error()},
+			Extras:   auditevent.FailureExtras(stage, false),
+			Cause:    err,
 		})
 	}
 }
@@ -90,8 +90,9 @@ func probeRevokeByClient(ctx context.Context, deps Deps, clientID string, substo
 // looks at the stream and never at the client: a stream left behind would
 // keep receiving, and a client registered again under the same id would
 // inherit it. It runs once more after the row is gone, for a stream the
-// receiver created in between.
-func deleteSSFStream(ctx context.Context, deps Deps, clientID string) error {
+// receiver created in between; retryable is false then, because the client
+// can no longer ask again.
+func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable bool) error {
 	if deps.SSFStreams == nil {
 		return nil
 	}
@@ -103,14 +104,13 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string) error {
 		return nil
 	}
 	if err != nil {
-		name := string(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
-		deps.logger().Error(name, "err", err, "client_id", clientID)
 		deps.audit().Emit(ctx, audit.Event{
-			Name:     name,
+			Name:     string(auditevent.AuditDCRCascadeSSFStreamDeleteFailed),
 			Level:    audit.LevelError,
 			Message:  "dynamic client deletion could not remove the shared signals stream",
 			ClientID: clientID,
-			Extras:   map[string]any{"error": err.Error()},
+			Extras:   auditevent.FailureExtras(auditevent.StageSSFStreamDelete, retryable),
+			Cause:    err,
 		})
 		return err
 	}

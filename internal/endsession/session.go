@@ -129,7 +129,7 @@ func admitSessionLookup(w http.ResponseWriter, r *http.Request, deps Deps, looku
 	case sessionActive, sessionGroupOnly, sessionAbsent:
 		return true
 	case sessionStoreUnavailable:
-		emitSessionLookupFailed(r.Context(), deps, lookup)
+		emitSessionLookupFailed(r.Context(), deps, lookup.err)
 		reportLogoutFault(r.Context(), deps, auditevent.StageSessionLookup, "", lookup.err)
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return false
@@ -143,16 +143,13 @@ func admitSessionLookup(w http.ResponseWriter, r *http.Request, deps Deps, looku
 // live after a logout request", and an operator watching the
 // logout-failure counter needs the read failures in it as much as the
 // write failures.
-func emitSessionLookupFailed(ctx context.Context, deps Deps, lookup sessionLookup) {
-	extras := map[string]any{}
-	if lookup.err != nil {
-		extras["error"] = lookup.err.Error()
-	}
+func emitSessionLookupFailed(ctx context.Context, deps Deps, cause error) {
 	deps.audit().Emit(ctx, audit.Event{
 		Name:    string(auditevent.AuditSessionDestroyFailed),
 		Level:   audit.LevelError,
 		Message: "session lookup failed; nothing was terminated",
-		Extras:  extras,
+		Extras:  auditevent.FailureExtras(auditevent.StageSessionLookup, true),
+		Cause:   cause,
 	})
 }
 

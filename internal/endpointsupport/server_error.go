@@ -22,7 +22,7 @@ type ServerFault struct {
 	// be used up, so the client cannot present it again.
 	Spent bool
 	// Err is the cause. It decides whether the caller gave up and reaches
-	// neither the client nor the audit stream.
+	// the operational log, never the client or the audit stream.
 	Err error
 	// Description is the fixed error_description on the wire; usually empty.
 	Description string
@@ -55,16 +55,15 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 	if CallerLeft(ctx, fault.Err) {
 		return
 	}
+	extras := auditevent.FailureExtras(fault.Stage, !fault.Spent)
+	extras["endpoint"] = string(fault.Endpoint)
 	audit.OrDiscard(emitter).Emit(context.WithoutCancel(ctx), audit.Event{
 		Name:     string(auditevent.AuditEndpointServerError),
 		Level:    audit.LevelError,
 		Message:  "a request failed for a reason inside the OP",
 		ClientID: fault.ClientID,
-		Extras: map[string]any{
-			"endpoint":      string(fault.Endpoint),
-			"failure_stage": string(fault.Stage),
-			"retryable":     !fault.Spent,
-		},
+		Extras:   extras,
+		Cause:    fault.Err,
 	})
 }
 

@@ -243,7 +243,7 @@ func cascadeRevokeAccessTokens(ctx context.Context, deps Deps, clientID string, 
 		deps.RevocationStrategy, deps.AccessTokenTTL, deps.now(), "revoke",
 	).Run(ctx, scope)
 	for _, f := range out.Failures {
-		emitRevokeFailed(ctx, deps, clientID, f.Surface, f.Err)
+		emitRevokeFailed(ctx, deps, clientID, f.Surface, f.Stage(), f.Err)
 	}
 }
 
@@ -330,7 +330,7 @@ func failRevocation(
 	deps.fault.Hold(endpointsupport.ServerFault{
 		Endpoint: auditevent.EndpointRevocation, Stage: stage, ClientID: clientID, Err: err,
 	})
-	emitRevokeFailed(ctx, deps, clientID, surface, err)
+	emitRevokeFailed(ctx, deps, clientID, surface, stage, err)
 }
 
 // emitRevokeFailed raises [audit.Event] for a non-NotFound storage
@@ -344,18 +344,20 @@ func failRevocation(
 // GHSA-7mqr-2v3q-v2wm class to operators: a token is recorded
 // as "revocation requested but not committed" rather than silently
 // disappearing.
-func emitRevokeFailed(ctx context.Context, deps Deps, clientID, surface string, err error) {
+func emitRevokeFailed(
+	ctx context.Context, deps Deps, clientID, surface string, stage auditevent.FailureStage, err error,
+) {
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
+	extras := auditevent.FailureExtras(stage, true)
+	extras["surface"] = surface
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditTokenRevokeFailed,
 		Level:    audit.LevelError,
 		Message:  "revoke endpoint encountered a storage fault while flipping a record",
 		ClientID: clientID,
-		Extras: map[string]any{
-			"surface": surface,
-			"err":     err.Error(),
-		},
+		Extras:   extras,
+		Cause:    err,
 	})
 }

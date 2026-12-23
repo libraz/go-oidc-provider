@@ -74,7 +74,7 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 		// No session was ever resolved, so there is nothing this
 		// function could delete. Record the fault instead of returning
 		// as though the logout had nothing to do.
-		emitSessionLookupFailed(ctx, deps, lookup)
+		emitSessionLookupFailed(ctx, deps, lookup.err)
 		return errSessionNotDestroyed
 	case sessionGroupOnly:
 		if scope == logoutScopeCurrent {
@@ -134,7 +134,7 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 					sessionErr = errors.Join(sessionErr, logoutErr)
 					failed = partial.FailedSessionIDs
 				} else {
-					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the resolved sessions were removed", err)
+					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the resolved sessions were removed", auditevent.StageSessionLookup, err)
 				}
 			} else {
 				sessionErr = deps.Sessions.LogoutAllSnapshot(ctx, snapshot)
@@ -165,7 +165,7 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 			continue
 		}
 		if sessionErr != nil && (failed == nil || slices.Contains(failed, row.ID)) {
-			emitDestroyFailed(ctx, deps, row.Subject, row.ID, "session logout persistence failed", sessionErr)
+			emitDestroyFailed(ctx, deps, row.Subject, row.ID, "session logout persistence failed", auditevent.StageSessionDestroy, sessionErr)
 			continue
 		}
 		deps.audit().Emit(ctx, audit.Event{
@@ -184,7 +184,9 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 			Name:    string(auditevent.AuditLogoutTokenRevokeFailed),
 			Level:   audit.LevelError,
 			Message: "logout token revocation failed",
-			Extras:  map[string]any{"error": err.Error()},
+			// A surviving session is what a repeated logout works from.
+			Extras: auditevent.FailureExtras(auditevent.StageTokenRevoke, sessionErr != nil),
+			Cause:  err,
 		})
 	}
 	notifyBackchannelForSnapshot(ctx, deps, snapshot)
@@ -207,14 +209,15 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 
 // emitDestroyFailed records a session the logout could not destroy, or with
 // an empty sessionID that some may be left.
-func emitDestroyFailed(ctx context.Context, deps Deps, subject, sessionID, msg string, err error) {
+func emitDestroyFailed(ctx context.Context, deps Deps, subject, sessionID, msg string, stage auditevent.FailureStage, cause error) {
 	deps.audit().Emit(ctx, audit.Event{
 		Name:      string(auditevent.AuditSessionDestroyFailed),
 		Level:     audit.LevelError,
 		Message:   msg,
 		ActorID:   subject,
 		SessionID: sessionID,
-		Extras:    map[string]any{"error": err.Error()},
+		Extras:    auditevent.FailureExtras(stage, true),
+		Cause:     cause,
 	})
 }
 

@@ -46,7 +46,6 @@ func verifyRAT(
 			rejectRAT(ctx, w, deps, clientID, "client_not_found", "client not found")
 			return nil, nil, false
 		}
-		deps.logger().Error("dcr.client.lookup_failed", "err", err, "client_id", clientID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageClientLookup, "", err))
 		return nil, nil, false
 	}
@@ -60,7 +59,6 @@ func verifyRAT(
 			rejectRAT(ctx, w, deps, clientID, "rat_missing", "registration access token not on file")
 			return nil, nil, false
 		}
-		deps.logger().Error("dcr.rat.lookup_failed", "err", err, "client_id", clientID)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRegistrationTokenLookup, "", err))
 		return nil, nil, false
 	}

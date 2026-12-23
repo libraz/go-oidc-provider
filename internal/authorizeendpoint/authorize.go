@@ -221,7 +221,7 @@ func writeAuthorizeParseError(w http.ResponseWriter, r *http.Request, deps resol
 func writeAuthorizeValidationError(w http.ResponseWriter, r *http.Request, req *authorize.Request, client *store.Client, deps resolved, err error) {
 	var ae *authorize.Error
 	if !errors.As(err, &ae) {
-		reportServerError(r, deps.failing(auditevent.StageConfiguration, req.ClientID), "", err)
+		reportServerError(r, deps.failing(auditevent.StageConfiguration, req.ClientID), err)
 		renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, "", req.State)
 		return
 	}

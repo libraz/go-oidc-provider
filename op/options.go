@@ -1081,7 +1081,10 @@ func WithClock(clock Clock) Option {
 // unless [WithAuditLogger] is set) are discarded and the
 // construction-time diagnostics [New] emits once (configuration warnings
 // and the claim-source line) go to [slog.Default]; [New] warns that the
-// request-time records are being discarded. Callers
+// request-time records are being discarded. The cause of an internal fault
+// is logged here only: the audit record names the failed step, and its
+// error text, with the passwords and tokens it names masked, goes to this
+// logger. Callers
 // SHOULD pass a logger backed by their service's slog handler so OP events
 // appear in the same stream as the rest of the application.
 // The supplied logger's handler is wrapped with the library's redaction
@@ -1140,13 +1143,20 @@ func (c *config) effectiveAuditLogger() *slog.Logger {
 // which turns session.destroyed into a CAEP session-revoked SET. Only
 // emitters taken after [op.New] built the transmitter carry it.
 func (c *config) effectiveAuditEmitter() audit.Emitter {
-	return c.wrapSharedSignals(c.baseAuditEmitter())
+	return audit.LogCause(c.logger, c.wrapSharedSignals(c.auditSinks()))
 }
 
 // baseAuditEmitter is [config.effectiveAuditEmitter] without the SSF
 // decorator: the sink the SSF transmitter itself reports to, so its own
 // events never re-enter it.
 func (c *config) baseAuditEmitter() audit.Emitter {
+	return audit.LogCause(c.logger, c.auditSinks())
+}
+
+// auditSinks is the audit log and, with [WithPrometheus], the counters.
+// Every chain puts [audit.LogCause] in front of it, so no sink sees the
+// cause of a failure.
+func (c *config) auditSinks() audit.Emitter {
 	base := audit.SlogClock(c.effectiveAuditLogger(), c.clock)
 	if c.metricsCollector == nil {
 		return base
@@ -1226,6 +1236,8 @@ func WithJWKSRotationActive(predicate func() bool) Option {
 // vocabulary, which may grow in a minor release.
 // If unset, the [Provider] uses the operational logger from
 // [WithLogger]; if neither is configured, audit records are dropped.
+// A failure event names the failed step and never the error behind it,
+// which goes to [WithLogger] and is discarded without it.
 //
 // The handler is invoked synchronously, on the request goroutine that
 // produced the event, and the OP waits for it to return before the

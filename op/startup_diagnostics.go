@@ -7,19 +7,22 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// warnNoLogger reports an OP that will discard every request-time record:
-// without [WithLogger] the operational logger is a discard handler, and
-// without [WithAuditLogger] the audit stream rides on that same logger.
+// warnNoLogger reports an OP that will discard request-time records: without
+// [WithLogger] the operational logger is a discard handler. It alone receives
+// the cause of an internal fault, which no audit record names. Without
+// [WithAuditLogger] the audit stream rides on that same logger.
 func (c *config) warnNoLogger() {
-	if !c.loggerDefaulted || c.auditLogger != nil {
+	if !c.loggerDefaulted {
 		return
 	}
-	c.startupLog().Warn(
-		"neither WithLogger nor WithAuditLogger is configured, so request-time "+
-			"operational logs and audit records are discarded; configure WithLogger "+
-			"(or WithAuditLogger for audit records) to keep them",
-		"option", "WithLogger",
-	)
+	message := "WithLogger is not configured, so request-time operational logs, " +
+		"the causes of internal faults among them, are discarded; configure WithLogger to keep them"
+	if c.auditLogger == nil {
+		message = "neither WithLogger nor WithAuditLogger is configured, so request-time " +
+			"operational logs, the causes of internal faults among them, and audit records are discarded; " +
+			"configure WithLogger (or WithAuditLogger for audit records alone) to keep them"
+	}
+	c.startupLog().Warn(message, "option", "WithLogger")
 }
 
 // warnUnenabledSeedGrants reports, once per client and grant, a static

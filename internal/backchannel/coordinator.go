@@ -356,7 +356,7 @@ func (c *Coordinator) Notify(ctx context.Context, notice Notice) (int, error) {
 	}
 	page, err := c.grants.ListClientIDsBySubject(ctx, notice.Subject, "", c.maxTargets)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %w", errAudienceLookup, err)
 	}
 	if page.NextCursor != "" {
 		c.emitOverflow(ctx, notice, "", page.NextCursor)
@@ -552,7 +552,7 @@ func (c *Coordinator) emitFanOutShed(ctx context.Context, notice Notice) {
 		SessionID: notice.SessionID,
 		RequestID: notice.RequestID,
 		Extras: map[string]any{
-			"failure_stage":         "fanout_capacity",
+			"failure_stage":         string(stageFanOutCapacity),
 			"max_inflight_fan_outs": cap(c.slots),
 			"retryable":             true,
 		},
@@ -565,6 +565,10 @@ func (c *Coordinator) emitFanOutShed(ctx context.Context, notice Notice) {
 // evidence records ([eventFailed] from resolveTargets / dispatchOne)
 // continue to fire alongside it.
 func (c *Coordinator) emitFanOutFailure(ctx context.Context, notice Notice, cause error) {
+	stage := stageTargetResolution
+	if errors.Is(cause, errAudienceLookup) {
+		stage = auditevent.StageGrantLookup
+	}
 	c.emitEvent(ctx, audit.Event{
 		Name:      eventResolveFailed,
 		Level:     audit.LevelError,
@@ -572,9 +576,8 @@ func (c *Coordinator) emitFanOutFailure(ctx context.Context, notice Notice, caus
 		ActorID:   notice.Subject,
 		SessionID: notice.SessionID,
 		RequestID: notice.RequestID,
-		Extras: map[string]any{
-			"error": cause.Error(),
-		},
+		Extras:    auditevent.FailureExtras(stage, true),
+		Cause:     cause,
 	})
 }
 
@@ -624,13 +627,13 @@ func (c *Coordinator) resolveTargets(
 		if err != nil {
 			fault := fmt.Errorf("resolve client %q: %w", clientID, err)
 			faults = append(faults, fault)
-			c.emitResolutionFailure(ctx, notice, clientID, "client_lookup", fault)
+			c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault)
 			continue
 		}
 		if client == nil {
 			fault := fmt.Errorf("resolve client %q: ClientStore returned nil client without error", clientID)
 			faults = append(faults, fault)
-			c.emitResolutionFailure(ctx, notice, clientID, "client_lookup", fault)
+			c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault)
 			continue
 		}
 		if client.BackchannelLogoutURI == "" {
@@ -667,7 +670,7 @@ func (c *Coordinator) projectSubject(ctx context.Context, notice Notice, clientI
 	}
 	if err != nil {
 		fault := fmt.Errorf("project subject for client %q: %w", clientID, err)
-		c.emitResolutionFailure(ctx, notice, clientID, "subject_projection", fault)
+		c.emitResolutionFailure(ctx, notice, clientID, stageSubjectProjection, fault)
 		return "", fault
 	}
 	return projected, nil
@@ -676,7 +679,8 @@ func (c *Coordinator) projectSubject(ctx context.Context, notice Notice, clientI
 func (c *Coordinator) emitResolutionFailure(
 	ctx context.Context,
 	notice Notice,
-	clientID, stage string,
+	clientID string,
+	stage auditevent.FailureStage,
 	cause error,
 ) {
 	c.emitEvent(ctx, audit.Event{
@@ -687,11 +691,8 @@ func (c *Coordinator) emitResolutionFailure(
 		ClientID:  clientID,
 		SessionID: notice.SessionID,
 		RequestID: notice.RequestID,
-		Extras: map[string]any{
-			"error":         cause.Error(),
-			"failure_stage": stage,
-			"retryable":     true,
-		},
+		Extras:    auditevent.FailureExtras(stage, true),
+		Cause:     cause,
 	})
 }
 
@@ -715,16 +716,16 @@ func (c *Coordinator) dispatchOne(
 	token, err := SignLogoutToken(c.signing, claims)
 	if err != nil {
 		c.emit(ctx, eventFailed, notice, target, audit.LevelError,
-			"sign logout token failed", err)
+			"sign logout token failed", stageLogoutSign, err)
 		return
 	}
 	if err := c.deliverer.Deliver(ctx, target, token); err != nil {
 		c.emit(ctx, eventFailed, notice, target, audit.LevelWarn,
-			"deliver logout token failed", err)
+			"deliver logout token failed", DeliveryStage(err), err)
 		return
 	}
 	c.emit(ctx, eventDelivered, notice, target, audit.LevelInfo,
-		"logout token delivered", nil)
+		"logout token delivered", "", nil)
 }
 
 // emitNoSessionsForSubject fires the
@@ -768,9 +769,8 @@ func (c *Coordinator) emitEvent(ctx context.Context, ev audit.Event) {
 // emit assembles the audit record. The helper centralises the field
 // projection so the success and failure paths cannot drift; the
 // canonical fields (event, client_id, session_id, request_id) live
-// at the top level and the per-event detail (target URL, error)
-// rides under "extras" where the redactor can mask anything
-// sensitive that ends up there.
+// at the top level and the per-event detail (target URL, failed stage)
+// rides under "extras". stage and cause are empty on success.
 func (c *Coordinator) emit(
 	ctx context.Context,
 	name string,
@@ -778,14 +778,14 @@ func (c *Coordinator) emit(
 	target Target,
 	level audit.Level,
 	message string,
+	stage auditevent.FailureStage,
 	cause error,
 ) {
-	extras := map[string]any{
-		"backchannel_logout_uri": target.URL,
+	extras := map[string]any{}
+	if stage != "" {
+		extras = auditevent.FailureExtras(stage, true)
 	}
-	if cause != nil {
-		extras["error"] = cause.Error()
-	}
+	extras["backchannel_logout_uri"] = target.URL
 	c.emitEvent(ctx, audit.Event{
 		Name:      name,
 		Level:     level,
@@ -795,5 +795,6 @@ func (c *Coordinator) emit(
 		SessionID: notice.SessionID,
 		RequestID: notice.RequestID,
 		Extras:    extras,
+		Cause:     cause,
 	})
 }

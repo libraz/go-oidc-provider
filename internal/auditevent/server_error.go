@@ -24,7 +24,8 @@ const (
 )
 
 // FailureStage names the step that failed, under the "failure_stage" extra
-// of an [AuditEndpointServerError] event.
+// of an [AuditEndpointServerError] event and of the events that report one
+// failed step by name.
 type FailureStage string
 
 // Failure stages. The set is closed: a new failure site takes one of these
@@ -177,3 +178,11 @@ const (
 	// StageUserLookup is a read of the user record.
 	StageUserLookup FailureStage = "user_lookup"
 )
+
+// FailureExtras returns the two members a failure event names its fault
+// with. The error text is never one of them: a store's or signer's may hold
+// identifiers or credentials. retryable is false when a one-time credential
+// of the request may already be used up.
+func FailureExtras(stage FailureStage, retryable bool) map[string]any {
+	return map[string]any{"failure_stage": string(stage), "retryable": retryable}
+}

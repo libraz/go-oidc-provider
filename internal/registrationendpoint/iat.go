@@ -70,7 +70,6 @@ func verifyIAT(
 			writeInvalidToken(w, deps.Issuer, "Initial Access Token is invalid")
 			return iatVerification{}, false
 		}
-		deps.logger().Error("dcr.iat.lookup_failed", "err", err)
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageInitialTokenLookup, "", err))
 		return iatVerification{}, false
 	}
@@ -136,7 +135,6 @@ func consumeIAT(ctx context.Context, w http.ResponseWriter, deps Deps, ver iatVe
 		case errors.Is(err, store.ErrNotFound):
 			writeInvalidToken(w, deps.Issuer, "Initial Access Token revoked")
 		default:
-			deps.logger().Error("dcr.iat.increment_failed", "err", err)
 			// The count may have been written before the store failed.
 			fault := serverFault(auditevent.StageInitialTokenRedeem, "", err)
 			fault.Spent = true

@@ -49,10 +49,8 @@ func retirePriorOpaqueAccessTokens(
 			Message:  "prior access-token revoke failed during refresh rotation",
 			ActorID:  exchanged.Subject,
 			ClientID: client.ID,
-			Extras: map[string]any{
-				"failure_stage": failureStagePriorAccessTokenRevoke,
-				"retryable":     transactional,
-			},
+			Extras:   auditevent.FailureExtras(failureStagePriorAccessTokenRevoke, transactional),
+			Cause:    err,
 		})
 		failToken(ctx, w, deps, auditevent.StagePriorAccessTokenRevoke, err)
 		return false

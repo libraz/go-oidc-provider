@@ -158,6 +158,7 @@ func applyPollDecision(
 	spec := pollSpec{
 		observationFailedEvent:   devicecode.AuditPollObservationFailed,
 		observationFailedMessage: "device_code poll observation persistence failed; slow_down ladder may read stale LastPolledAt",
+		observationStage:         auditevent.StageDeviceCodeSave,
 		recordPoll: func(ctx context.Context, at time.Time, interval time.Duration) error {
 			return deps.DeviceCodes.RecordPoll(ctx, deviceCode, at, interval)
 		},
