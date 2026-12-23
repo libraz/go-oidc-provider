@@ -547,6 +547,18 @@ func TestIDJAG_PolicyOutcomeMapping(t *testing.T) {
 		{name: "empty client_id", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
 			return &IDJAGDecision{Scope: []string{"chat.read"}}, nil
 		}},
+		{name: "client_id that is not UTF-8", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: "rp\xff"}, nil
+		}},
+		{name: "client_id with a NUL", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: "rp\x00"}, nil
+		}},
+		{name: "email that is not UTF-8", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: idjagRASID, Email: "a\xff@example.com"}, nil
+		}},
+		{name: "scope entry that is not UTF-8", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
+			return &IDJAGDecision{ClientID: idjagRASID, Scope: []string{"chat.read", "chat\xff"}}, nil
+		}},
 		{name: "scope entry with a space", want: "server_error", decide: func(IDJAGRequest) (*IDJAGDecision, error) {
 			return &IDJAGDecision{ClientID: idjagRASID, Scope: []string{"chat.read chat.write"}}, nil
 		}},
@@ -587,7 +599,9 @@ func TestIDJAG_PolicyOutcomeMapping(t *testing.T) {
 }
 
 // TestIDJAG_ScopeOutsideASCII pins that a policy which grants what was asked
-// for is not at fault for a scope name the audience defined itself.
+// for is not at fault for a scope name the audience defined itself. Do not
+// narrow the check to scope-tokens: a client may request such a name, and its
+// request would then cause a server_error.
 func TestIDJAG_ScopeOutsideASCII(t *testing.T) {
 	t.Parallel()
 	f := newIDJAGFixture(t, nil)

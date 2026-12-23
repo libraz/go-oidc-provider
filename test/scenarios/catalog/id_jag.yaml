@@ -184,10 +184,11 @@ rows:
       Policy outcomes map to errors: op.ErrIDJAGUnknownAudience is 400
       invalid_target, op.ErrIDJAGDenied and a nil decision are 400
       access_denied, any other error is 500 server_error, a decision with no
-      client_id or with a scope entry that is empty or holds a space is 500
-      server_error, a resource granted that was not
-      requested is 500 server_error, and a requested resource with none
-      granted is 400 invalid_target.
+      client_id, with a scope entry that is empty or holds a space, or with a
+      client_id, email or scope entry that is not valid UTF-8 or holds a NUL
+      is 500 server_error, a resource granted that was not requested is 500
+      server_error, and a requested resource with none granted is 400
+      invalid_target.
     status: active
 
   - id: IDJAG-015

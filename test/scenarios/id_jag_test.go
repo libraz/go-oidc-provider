@@ -950,6 +950,12 @@ func TestScenario_IDJAG_014_PolicyOutcomesMapToErrors(t *testing.T) {
 			},
 			http.StatusInternalServerError, "server_error",
 		},
+		{
+			"client_id that is not UTF-8", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
+				return &op.IDJAGDecision{ClientID: "rp\xff"}, nil
+			},
+			http.StatusInternalServerError, "server_error",
+		},
 		{"resource granted that was not requested", nil, func(op.IDJAGRequest) (*op.IDJAGDecision, error) {
 			return &op.IDJAGDecision{ClientID: ijgRASClient, Resource: []string{ijgRASAPI}}, nil
 		}, http.StatusInternalServerError, "server_error"},
@@ -964,6 +970,29 @@ func TestScenario_IDJAG_014_PolicyOutcomesMapToErrors(t *testing.T) {
 		resp := idp.exchange(t, x)
 		if resp.status != tc.status || resp.errCode() != tc.code {
 			t.Errorf("%s: status=%d body=%v, want %d %s", tc.name, resp.status, resp.body, tc.status, tc.code)
+		}
+	}
+}
+
+// TestIDJAG_RequestedScopeCausesNoServerError lets the policy grant whatever
+// was asked for. The client chose the text, so the OP must not fail over it.
+func TestIDJAG_RequestedScopeCausesNoServerError(t *testing.T) {
+	t.Parallel()
+	idp := newIJGIdP(t, ijgIDPConfig{})
+	idp.policy.set(func(r op.IDJAGRequest) (*op.IDJAGDecision, error) {
+		return &op.IDJAGDecision{ClientID: ijgRASClient, Scope: r.Scope}, nil
+	})
+	for scope, status := range map[string]int{
+		"日本 chat.read": http.StatusOK,
+		`quo"te`:       http.StatusOK,
+		"a  b":         http.StatusOK,
+		"chat\xff":     http.StatusBadRequest,
+		"chat\x00":     http.StatusBadRequest,
+	} {
+		x := ijgDefaultExchange()
+		x.scope = scope
+		if resp := idp.exchange(t, x); resp.status != status {
+			t.Errorf("scope %q: status=%d body=%v, want %d", scope, resp.status, resp.body, status)
 		}
 	}
 }

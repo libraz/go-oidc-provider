@@ -63,7 +63,8 @@ type IDJAGRequest struct {
 	Scope []string
 }
 
-// IDJAGDecision is what an [IDJAGIssuancePolicy] issues.
+// IDJAGDecision is what an [IDJAGIssuancePolicy] issues. A string in it that
+// is not valid UTF-8 or holds a NUL byte answers server_error.
 //
 // Experimental: tracks an IETF draft, so the surface MAY change in a
 // minor release on a wire-incompatible draft bump.

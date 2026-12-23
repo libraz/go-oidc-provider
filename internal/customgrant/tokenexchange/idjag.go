@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -173,16 +174,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 		}
 		return serverError(err)
 	}
-	reason := ""
-	switch {
-	case decision.ClientID == "":
-		reason = "empty_client_id"
-	case slices.ContainsFunc(decision.Scope, func(s string) bool { return s == "" || strings.Contains(s, " ") }):
-		reason = "scope_unusable"
-	case !resourceSubset(decision.Resource, in.resource):
-		reason = "resource_not_requested"
-	}
-	if reason != "" {
+	if reason := unusableDecision(decision, in.resource); reason != "" {
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy returned an unusable decision",
 			clientID, subject, map[string]any{"cause": reason})
 		return serverError(errors.New(reason))
@@ -193,6 +185,28 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 		return invalidTarget("none of the requested resources was granted")
 	}
 	return nil
+}
+
+// unusableDecision names what keeps decision out of an assertion, or returns
+// "". A string that is not text would be signed with another character in its
+// place. The scope and resource a request carries are text already, so a
+// policy that grants what was asked for passes.
+func unusableDecision(decision *IDJAGDecision, requested []string) string {
+	switch {
+	case decision.ClientID == "":
+		return "empty_client_id"
+	case !identifier.Text(decision.ClientID):
+		return "client_id_unusable"
+	case !identifier.Text(decision.Email):
+		return "email_unusable"
+	case slices.ContainsFunc(decision.Scope, func(s string) bool {
+		return s == "" || strings.Contains(s, " ") || !identifier.Text(s)
+	}):
+		return "scope_unusable"
+	case !resourceSubset(decision.Resource, requested):
+		return "resource_not_requested"
+	}
+	return ""
 }
 
 // resourceSubset reports whether every granted value is one of the
