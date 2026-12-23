@@ -28,6 +28,10 @@ const (
 	// timeout so a stalled DNS lookup cannot consume the entire
 	// per-request budget.
 	DefaultDialTimeout = 3 * time.Second
+
+	// MaxResponseHeaderBytes caps the header section a peer may send.
+	// net/http buffers up to 10 MiB when a transport leaves it unset.
+	MaxResponseHeaderBytes = 64 << 10
 )
 
 // Sentinel errors returned by the SSRF gate. Callers branch on these
@@ -387,6 +391,8 @@ func schemeAllowed(scheme string, allowed []string) bool {
 // DialContext, DialTLSContext and DialTLS are all replaced by the gated
 // dialer. Any other [http.RoundTripper] is wrapped with a per-request
 // [AssertSafeURLParsed] re-check only; see [Options.BaseTransport].
+// A response header section over [MaxResponseHeaderBytes] is refused on
+// both [*http.Transport] paths; a clone keeps a smaller limit of its own.
 //
 // The default [http.Transport] is built with [Options.Proxy] (nil
 // by default — no proxy). Callers that need an outbound proxy pass
@@ -422,6 +428,8 @@ func NewHTTPClient(opts Options) *http.Client {
 			TLSHandshakeTimeout:   opts.resolveDialTimeout(),
 			ExpectContinueTimeout: 1 * time.Second,
 			DialContext:           dialer.DialContext,
+
+			MaxResponseHeaderBytes: MaxResponseHeaderBytes,
 		}
 	} else if t, ok := transport.(*http.Transport); ok {
 		// Clone so we do not mutate the caller's transport. Every dial
@@ -433,6 +441,9 @@ func NewHTTPClient(opts Options) *http.Client {
 		clone.DialTLSContext = nil
 		clone.DialTLS = nil //nolint:staticcheck // the deprecated hook must be cleared too, or HTTPS dials bypass the gate.
 		clone.Proxy = gateProxyTarget(clone.Proxy, opts)
+		if clone.MaxResponseHeaderBytes <= 0 || clone.MaxResponseHeaderBytes > MaxResponseHeaderBytes {
+			clone.MaxResponseHeaderBytes = MaxResponseHeaderBytes
+		}
 		transport = clone
 	} else {
 		// The supplied round-tripper is not a [*http.Transport],
