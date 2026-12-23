@@ -16,9 +16,10 @@ import (
 
 // TestWorker_StreamChangeMidShareStopsPushes changes the stream while the
 // first of two claimed SETs is being pushed: the second must not reach a
-// receiver that has just asked for no more.
+// receiver that has just asked for no more, or for its SETs elsewhere.
 func TestWorker_StreamChangeMidShareStopsPushes(t *testing.T) {
 	t.Parallel()
+	const movedPath = "/moved"
 	setStatus := func(status store.SSFStreamStatus) func(context.Context, *workerEnv, *store.SSFStream) error {
 		return func(ctx context.Context, e *workerEnv, s *store.SSFStream) error {
 			next := *s
@@ -40,6 +41,11 @@ func TestWorker_StreamChangeMidShareStopsPushes(t *testing.T) {
 			next.Delivery = store.SSFDelivery{Method: store.SSFDeliveryPoll}
 			return e.st.SSFStreams().Update(ctx, &next, nil)
 		}},
+		{"re-pointed", func(ctx context.Context, e *workerEnv, s *store.SSFStream) error {
+			next := *s
+			next.Delivery.EndpointURL += movedPath
+			return e.st.SSFStreams().Update(ctx, &next, nil)
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,6 +54,10 @@ func TestWorker_StreamChangeMidShareStopsPushes(t *testing.T) {
 			var stream *store.SSFStream
 			pushes := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == movedPath {
+					w.WriteHeader(http.StatusAccepted)
+					return
+				}
 				pushes++
 				if pushes == 1 {
 					if err := tc.change(r.Context(), e, stream); err != nil {
