@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 )
@@ -38,7 +39,7 @@ func TestWriteMTLSError_Mapping(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			writeMTLSError(rec, tc.err)
+			writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), tc.err)
 
 			if rec.Code != tc.wantStatus {
 				t.Errorf("status=%d want %d", rec.Code, tc.wantStatus)
@@ -61,7 +62,7 @@ func TestWriteMTLSError_UntrustedNotServerError(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	writeMTLSError(rec, mtls.ErrCertUntrusted)
+	writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), mtls.ErrCertUntrusted)
 
 	if rec.Code == http.StatusInternalServerError {
 		t.Fatal("ErrCertUntrusted fell through to 500 server_error")
@@ -72,5 +73,24 @@ func TestWriteMTLSError_UntrustedNotServerError(t *testing.T) {
 	}
 	if body.Error == errServerError {
 		t.Errorf("error=%q want a client-facing code, not server_error", body.Error)
+	}
+}
+
+// TestWriteMTLSError_ChallengesBasicOnUntrustedCert pins RFC 6749 §5.2: a
+// client that used the Authorization header gets the matching challenge.
+func TestWriteMTLSError_ChallengesBasicOnUntrustedCert(t *testing.T) {
+	t.Parallel()
+	for _, basic := range []bool{true, false} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody)
+		want := ""
+		if basic {
+			r.SetBasicAuth("rp", "secret")
+			want = endpointsupport.BasicChallenge
+		}
+		rec := httptest.NewRecorder()
+		writeMTLSError(rec, r, mtls.ErrCertUntrusted)
+		if got := rec.Header().Get("WWW-Authenticate"); got != want {
+			t.Errorf("basic %t: WWW-Authenticate = %q, want %q", basic, got, want)
+		}
 	}
 }

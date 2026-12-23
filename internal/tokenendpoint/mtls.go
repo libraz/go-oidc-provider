@@ -50,7 +50,7 @@ func verifyTokenMTLS(w http.ResponseWriter, r *http.Request, deps Deps, client *
 			// did not opt into mTLS. Nothing to bind.
 			return &mtlsOutcome{}, true
 		}
-		writeMTLSError(w, err)
+		writeMTLSError(w, r, err)
 		return nil, false
 	}
 	if cert == nil {
@@ -85,7 +85,7 @@ func requireMTLSMatch(w http.ResponseWriter, r *http.Request, deps Deps, client 
 		return false
 	}
 	if err := deps.MTLS.ForClient(client.TokenEndpointAuthMethod).VerifyBoundRequest(r, boundThumbprint); err != nil {
-		writeMTLSError(w, err)
+		writeMTLSError(w, r, err)
 		return false
 	}
 	return true
@@ -99,7 +99,7 @@ func requireMTLSMatch(w http.ResponseWriter, r *http.Request, deps Deps, client 
 // validation against the configured trust anchors. The wrapped sentinel
 // cause is dropped to avoid leaking timing-side-channel signal; logs
 // retain it via [errors.Unwrap].
-func writeMTLSError(w http.ResponseWriter, err error) {
+func writeMTLSError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, mtls.ErrNoClientCert):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
@@ -113,6 +113,6 @@ func writeMTLSError(w http.ResponseWriter, err error) {
 	default:
 		// Malformed, untrusted and unexpected errors share the
 		// certificate-read mapping.
-		endpointsupport.WriteMTLSError(w, err)
+		endpointsupport.WriteClientCertError(w, r, err)
 	}
 }

@@ -488,7 +488,7 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 		// answered with the matching challenge.
 		var coded interface{ OAuthCode() string }
 		if _, _, basic := r.BasicAuth(); basic && errors.As(err, &coded) && coded.OAuthCode() == endpointsupport.ErrInvalidClient {
-			w.Header().Set("WWW-Authenticate", basicChallenge)
+			w.Header().Set("WWW-Authenticate", endpointsupport.BasicChallenge)
 		}
 		hookErr.WriteOAuthError(w)
 		return
@@ -522,9 +522,6 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, err error) {
 			"the supplied grant could not be honoured")
 	}
 }
-
-// basicChallenge matches the one [endpointsupport.WriteInvalidClient] sends.
-const basicChallenge = `Basic realm="oidc"`
 
 // opErrorWriter is the structural interface a handler-supplied
 // error MAY satisfy to pin the wire shape of its rejection. The
