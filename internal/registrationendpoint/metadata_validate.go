@@ -470,7 +470,7 @@ func validateApplicationType(value string, stored *ClientMetadata) error {
 		stored != nil && value == stored.ApplicationType {
 		return nil
 	}
-	return errInvalidClientMetadata(`application_type must be "web" or "native"`)
+	return errInvalidClientMetadata("application_type must be web or native")
 }
 
 // validateGrantTypes enforces the AllowedGrantTypes whitelist. An
