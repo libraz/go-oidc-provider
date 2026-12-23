@@ -32,10 +32,10 @@ const MinSaltLength = 32
 // the library propagates the failure as a server-side configuration
 // error.
 //
-// The colon separator is intentional: it prevents two distinct
-// (sector, userID) pairs from producing the same SHA-256 input when
-// the values themselves contain colons, since a colon in the sector
-// or the userID becomes a literal byte rather than a delimiter.
+// The colon ends the sector, so a userID may itself contain colons: a
+// DNS name or IPv4 sector never does, and two distinct (sector, userID)
+// pairs then give two distinct inputs. An IPv6-literal sector does
+// contain colons and does not have this property.
 //
 // # Salt
 //
