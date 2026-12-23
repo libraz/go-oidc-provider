@@ -225,9 +225,11 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 	if !ok || code == "" {
 		return interaction.Step{}, ErrCodeMissing
 	}
-	if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
+	attempt, err := a.lockout.Admit(ctx, in.Subject, lockoutErrs)
+	if err != nil {
 		return interaction.Step{}, err
 	}
+	defer attempt.Cancel(ctx)
 	batch, err := a.loadBatch(ctx, in.Subject)
 	if err != nil {
 		return interaction.Step{}, err
@@ -251,12 +253,12 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 			}
 			return interaction.Step{}, fmt.Errorf("recovery: consume batch: %w", perr)
 		}
-		if rerr := a.lockout.ResetOnSuccess(ctx, in.Subject, lockoutErrs); rerr != nil {
+		if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
 			return interaction.Step{}, rerr
 		}
 		return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil
 	case errors.Is(verr, ErrCodeInvalid):
-		if lerr := a.lockout.RecordWrong(ctx, in.Subject, lockoutErrs); lerr != nil {
+		if lerr := attempt.Wrong(ctx, lockoutErrs); lerr != nil {
 			return interaction.Step{}, lerr
 		}
 		// Recoverable wrong guess: surface ErrRetry so the orchestrator

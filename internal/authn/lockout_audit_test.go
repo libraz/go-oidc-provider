@@ -194,10 +194,12 @@ func TestAuditLockoutOutcomes(t *testing.T) {
 				if err != nil {
 					t.Fatalf("lockout.New: %v", err)
 				}
-				for i := range tc.seed {
-					if _, err := counter.RecordFailure(ctx, lockoutSubject); err != nil {
-						t.Fatalf("RecordFailure %d: %v", i+1, err)
-					}
+				seed := &store.AuthnLockoutRecord{Subject: lockoutSubject, FailedCount: tc.seed, FirstFailureAt: clock.Now()}
+				if tc.seed >= lockout.ThresholdShort {
+					seed.LockedUntil = clock.Now().Add(lockout.DurationShort)
+				}
+				if ok, err := st.AuthnLockouts().CompareAndSwap(ctx, 0, seed); err != nil || !ok {
+					t.Fatalf("seed CompareAndSwap = (%t, %v)", ok, err)
 				}
 				clock.advance(tc.advance)
 
@@ -234,7 +236,7 @@ func TestAuditLockoutOutcomes(t *testing.T) {
 					t.Fatalf("no code prompt: %+v", step)
 				}
 				if tc.lockBeforeSubmit {
-					if _, err := counter.RecordFailure(ctx, lockoutSubject); err != nil {
+					if _, err := recordFailure(ctx, counter, lockoutSubject); err != nil {
 						t.Fatalf("RecordFailure: %v", err)
 					}
 				}

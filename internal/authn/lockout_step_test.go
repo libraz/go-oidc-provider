@@ -52,7 +52,7 @@ func newLockoutStepFixture(t *testing.T) *lockoutStepFixture {
 func (f *lockoutStepFixture) fail(t *testing.T, n int) {
 	t.Helper()
 	for range n {
-		if _, err := f.counter.RecordFailure(context.Background(), lockoutSubject); err != nil {
+		if _, err := recordFailure(context.Background(), f.counter, lockoutSubject); err != nil {
 			t.Fatalf("RecordFailure: %v", err)
 		}
 	}

@@ -59,13 +59,13 @@ func TestCounter_GuardBeginNoRecord(t *testing.T) {
 	}
 }
 
-func TestCounter_RecordFailureIncrementsAcrossCallers(t *testing.T) {
+func TestCounter_ReserveIncrementsAcrossCallers(t *testing.T) {
 	t.Parallel()
 	c, _ := newFixture(t)
 	for i := 1; i <= 5; i++ {
-		out, err := c.RecordFailure(context.Background(), "alice")
+		out, err := recordFailure(context.Background(), c, "alice")
 		if err != nil {
-			t.Fatalf("RecordFailure: %v", err)
+			t.Fatalf("Reserve: %v", err)
 		}
 		if out.FailedCount != i {
 			t.Fatalf("attempt %d: FailedCount=%d want %d", i, out.FailedCount, i)
@@ -80,7 +80,7 @@ func TestCounter_ShortLockAtThirty(t *testing.T) {
 	t.Parallel()
 	c, clock := newFixture(t)
 	for i := 1; i <= 30; i++ {
-		out, err := c.RecordFailure(context.Background(), "alice")
+		out, err := recordFailure(context.Background(), c, "alice")
 		if err != nil {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
@@ -101,35 +101,33 @@ func TestCounter_ShortLockAtThirty(t *testing.T) {
 	if !errors.Is(err, lockout.ErrLocked) {
 		t.Fatalf("GuardBegin err=%v want ErrLocked", err)
 	}
-	locked, until, err := c.IsLocked(context.Background(), "alice")
+	st, err := c.Status(context.Background(), "alice")
 	if err != nil {
-		t.Fatalf("IsLocked: %v", err)
+		t.Fatalf("Status: %v", err)
 	}
-	if !locked {
-		t.Fatalf("IsLocked = false; want true")
+	if !st.Locked {
+		t.Fatalf("Status = false; want true")
 	}
-	if until.Before(clock.Now()) {
-		t.Fatalf("IsLocked until=%v not in future", until)
+	if st.LockedUntil.Before(clock.Now()) {
+		t.Fatalf("Status until=%v not in future", st.LockedUntil)
 	}
 }
 
 func TestCounter_LongLockAtNinety(t *testing.T) {
 	t.Parallel()
-	c, _ := newFixture(t)
-	for i := 1; i <= 89; i++ {
-		if _, err := c.RecordFailure(context.Background(), "alice"); err != nil {
-			t.Fatalf("attempt %d: %v", i, err)
-		}
-	}
-	out, err := c.RecordFailure(context.Background(), "alice")
+	clock := &fakeClock{t: time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)}
+	c, _ := newSeededCounter(t, clock, &store.AuthnLockoutRecord{
+		Subject: "alice", FailedCount: 89, FirstFailureAt: clock.Now(),
+	})
+	out, err := recordFailure(context.Background(), c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure: %v", err)
+		t.Fatalf("Reserve: %v", err)
 	}
 	if !out.ResetRequired {
 		t.Fatalf("ResetRequired=false; want true at FailedCount=%d", out.FailedCount)
 	}
-	if out.LockedUntil.IsZero() {
-		t.Fatalf("LockedUntil zero; want 24h stamp at FailedCount=%d", out.FailedCount)
+	if want := clock.Now().Add(24 * time.Hour); !out.LockedUntil.Equal(want) {
+		t.Fatalf("LockedUntil=%v; want the 24h stamp %v", out.LockedUntil, want)
 	}
 }
 
@@ -137,16 +135,16 @@ func TestCounter_Reset(t *testing.T) {
 	t.Parallel()
 	c, _ := newFixture(t)
 	for i := 1; i <= 5; i++ {
-		if _, err := c.RecordFailure(context.Background(), "alice"); err != nil {
+		if _, err := recordFailure(context.Background(), c, "alice"); err != nil {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
-	if err := c.Reset(context.Background(), "alice"); err != nil {
+	if err := succeed(context.Background(), c, "alice"); err != nil {
 		t.Fatalf("Reset: %v", err)
 	}
-	out, err := c.RecordFailure(context.Background(), "alice")
+	out, err := recordFailure(context.Background(), c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure after Reset: %v", err)
+		t.Fatalf("Reserve after Reset: %v", err)
 	}
 	if out.FailedCount != 1 {
 		t.Fatalf("FailedCount after Reset=%d want 1", out.FailedCount)
@@ -165,15 +163,15 @@ func TestCounter_WindowRollover(t *testing.T) {
 	t.Parallel()
 	c, clock := newFixture(t)
 	for i := 1; i <= 5; i++ {
-		if _, err := c.RecordFailure(context.Background(), "alice"); err != nil {
+		if _, err := recordFailure(context.Background(), c, "alice"); err != nil {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
 	// Advance past the 24-hour rolling window.
 	clock.advance(25 * time.Hour)
-	out, err := c.RecordFailure(context.Background(), "alice")
+	out, err := recordFailure(context.Background(), c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure after rollover: %v", err)
+		t.Fatalf("Reserve after rollover: %v", err)
 	}
 	if out.FailedCount != 1 {
 		t.Fatalf("FailedCount after rollover=%d want 1", out.FailedCount)
@@ -182,7 +180,7 @@ func TestCounter_WindowRollover(t *testing.T) {
 	// Climb to the short threshold so the record carries a real lock
 	// stamp, then let both the lock and the window elapse.
 	for i := 2; i <= 30; i++ {
-		out, err = c.RecordFailure(context.Background(), "alice")
+		out, err = recordFailure(context.Background(), c, "alice")
 		if err != nil {
 			t.Fatalf("threshold attempt %d: %v", i, err)
 		}
@@ -197,9 +195,9 @@ func TestCounter_WindowRollover(t *testing.T) {
 	if locked.After(now) {
 		t.Fatalf("test setup: lock %v still in force at %v", locked, now)
 	}
-	out, err = c.RecordFailure(context.Background(), "alice")
+	out, err = recordFailure(context.Background(), c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure after lock expiry and rollover: %v", err)
+		t.Fatalf("Reserve after lock expiry and rollover: %v", err)
 	}
 	if out.FailedCount != 1 {
 		t.Fatalf("FailedCount after second rollover=%d want 1", out.FailedCount)
@@ -213,15 +211,15 @@ func TestCounter_WindowRollover(t *testing.T) {
 	}
 }
 
-// TestCounter_RecordFailureNeverPersistsElapsedLock pins the storage
+// TestCounter_ReserveNeverPersistsElapsedLock pins the storage
 // side of the same invariant. A stamp that is only dropped on the way
-// out of RecordFailure but written back to the row would resurrect on
+// out of Reserve but written back to the row would resurrect on
 // the next read, so the assertion is made against what the store holds,
 // not only against the returned Outcome. The elapsed stamp is seeded
 // directly through the store so the case is reachable however the row
 // acquired it — a rollover, an operator edit, or a backend that
 // restored an old snapshot.
-func TestCounter_RecordFailureNeverPersistsElapsedLock(t *testing.T) {
+func TestCounter_ReserveNeverPersistsElapsedLock(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := &fakeClock{t: time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)}
@@ -246,16 +244,16 @@ func TestCounter_RecordFailureNeverPersistsElapsedLock(t *testing.T) {
 		t.Fatal("seed CompareAndSwap did not commit")
 	}
 
-	out, err := c.RecordFailure(ctx, "alice")
+	out, err := recordFailure(ctx, c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure: %v", err)
+		t.Fatalf("Reserve: %v", err)
 	}
 	if !out.LockedUntil.IsZero() {
 		t.Fatalf("Outcome carries an elapsed lock: LockedUntil=%v, now=%v", out.LockedUntil, now)
 	}
 	got, err := base.Get(ctx, "alice")
 	if err != nil {
-		t.Fatalf("Get after RecordFailure: %v", err)
+		t.Fatalf("Get after Reserve: %v", err)
 	}
 	if !got.LockedUntil.IsZero() {
 		t.Fatalf("stored record kept an elapsed lock: LockedUntil=%v, now=%v", got.LockedUntil, now)
@@ -264,53 +262,32 @@ func TestCounter_RecordFailureNeverPersistsElapsedLock(t *testing.T) {
 
 // TestCounter_RunningLockSurvivesWindowRollover is the counterweight to
 // the two tests above: dropping an elapsed stamp must not turn into
-// dropping a live one. The long threshold stamps a 24-hour lock, which
-// outlives the 24-hour counter window, so the next failure arrives after
-// a rollover while the lock is still in force and must neither shorten
-// nor clear it.
+// dropping a live one. The 24-hour lock outlives the 24-hour counter
+// window, so an attempt can arrive after a rollover with the lock still in
+// force; it is refused and changes nothing.
 func TestCounter_RunningLockSurvivesWindowRollover(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := &fakeClock{t: time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)}
-	base := inmem.New().AuthnLockouts()
-	c, err := lockout.New(base, clock)
+	c, st := newSeededCounter(t, clock, &store.AuthnLockoutRecord{
+		Subject:        "alice",
+		FailedCount:    90,
+		FirstFailureAt: clock.Now().Add(-25 * time.Hour),
+		LockedUntil:    clock.Now().Add(22 * time.Hour),
+	})
+	before, err := st.Get(ctx, "alice")
 	if err != nil {
-		t.Fatalf("lockout.New: %v", err)
+		t.Fatalf("Get: %v", err)
 	}
-
-	// Anchor the window, then cross the long threshold a day later so
-	// the 24-hour lock reaches past the window's edge.
-	if _, err := c.RecordFailure(ctx, "alice"); err != nil {
-		t.Fatalf("anchor RecordFailure: %v", err)
+	if _, err := c.Reserve(ctx, "alice"); !errors.Is(err, lockout.ErrLocked) {
+		t.Fatalf("Reserve during a running lock: err=%v want ErrLocked", err)
 	}
-	clock.advance(23 * time.Hour)
-	var out lockout.Outcome
-	for i := 2; i <= 90; i++ {
-		out, err = c.RecordFailure(ctx, "alice")
-		if err != nil {
-			t.Fatalf("threshold attempt %d: %v", i, err)
-		}
-	}
-	if !out.ResetRequired {
-		t.Fatalf("ResetRequired=false at FailedCount=%d; want the long threshold crossed", out.FailedCount)
-	}
-	held := out.LockedUntil
-
-	// Two more hours: the window (anchored 25 hours ago) has rolled over
-	// but the lock still has 22 hours to run.
-	clock.advance(2 * time.Hour)
-	out, err = c.RecordFailure(ctx, "alice")
+	after, err := st.Get(ctx, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure after rollover: %v", err)
+		t.Fatalf("Get: %v", err)
 	}
-	if out.FailedCount != 1 {
-		t.Fatalf("FailedCount after rollover=%d want 1", out.FailedCount)
-	}
-	if !out.LockedUntil.Equal(held) {
-		t.Fatalf("running lock changed across rollover: LockedUntil=%v want %v", out.LockedUntil, held)
-	}
-	if err := c.GuardBegin(ctx, "alice"); !errors.Is(err, lockout.ErrLocked) {
-		t.Fatalf("GuardBegin during a running lock: err=%v want ErrLocked", err)
+	if *after != *before {
+		t.Fatalf("record = %+v, want it intact: %+v", after, before)
 	}
 }
 
@@ -319,6 +296,7 @@ func TestCounter_RunningLockSurvivesWindowRollover(t *testing.T) {
 // immediately so Counter can resolve the forced conflict.
 type casBarrierStore struct {
 	store   store.AuthnLockoutStore
+	armed   atomic.Bool
 	calls   atomic.Int32
 	ready   chan struct{}
 	release chan struct{}
@@ -337,7 +315,7 @@ func (s *casBarrierStore) Get(ctx context.Context, subject string) (*store.Authn
 }
 
 func (s *casBarrierStore) CompareAndSwap(ctx context.Context, expectedVersion uint64, next *store.AuthnLockoutRecord) (bool, error) {
-	if s.calls.Add(1) <= 2 {
+	if s.armed.Load() && s.calls.Add(1) <= 2 {
 		s.ready <- struct{}{}
 		<-s.release
 	}
@@ -361,9 +339,9 @@ func TestCounter_ConcurrentResetAndFailurePreservesFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lockout.New seed: %v", err)
 	}
-	for i := range 29 {
-		if _, err := seed.RecordFailure(ctx, "alice"); err != nil {
-			t.Fatalf("seed RecordFailure %d: %v", i+1, err)
+	for i := range 28 {
+		if _, err := recordFailure(ctx, seed, "alice"); err != nil {
+			t.Fatalf("seed Reserve %d: %v", i+1, err)
 		}
 	}
 
@@ -372,13 +350,18 @@ func TestCounter_ConcurrentResetAndFailurePreservesFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lockout.New barrier: %v", err)
 	}
+	attempt, err := counter.Reserve(ctx, "alice")
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	barrier.armed.Store(true)
 	resetErr := make(chan error, 1)
 	failureErr := make(chan error, 1)
 	go func() {
-		resetErr <- counter.Reset(ctx, "alice")
+		resetErr <- attempt.Succeed(ctx)
 	}()
 	go func() {
-		_, err := counter.RecordFailure(ctx, "alice")
+		_, err := recordFailure(ctx, counter, "alice")
 		failureErr <- err
 	}()
 
@@ -388,7 +371,7 @@ func TestCounter_ConcurrentResetAndFailurePreservesFailure(t *testing.T) {
 		t.Fatalf("Reset: %v", rerr)
 	}
 	if err := <-failureErr; err != nil {
-		t.Fatalf("RecordFailure: %v", err)
+		t.Fatalf("Reserve: %v", err)
 	}
 
 	got, err := base.Get(ctx, "alice")
@@ -420,8 +403,8 @@ func TestCounter_ConcurrentRolloverFailuresPreserveBoth(t *testing.T) {
 		t.Fatalf("lockout.New seed: %v", err)
 	}
 	for i := range 5 {
-		if _, err := seed.RecordFailure(ctx, "alice"); err != nil {
-			t.Fatalf("seed RecordFailure %d: %v", i+1, err)
+		if _, err := recordFailure(ctx, seed, "alice"); err != nil {
+			t.Fatalf("seed Reserve %d: %v", i+1, err)
 		}
 	}
 	clock.advance(25 * time.Hour)
@@ -432,10 +415,11 @@ func TestCounter_ConcurrentRolloverFailuresPreserveBoth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lockout.New barrier: %v", err)
 	}
+	barrier.armed.Store(true)
 	results := make(chan outcomeResult, 2)
 	for range 2 {
 		go func() {
-			out, err := counter.RecordFailure(ctx, "alice")
+			out, err := recordFailure(ctx, counter, "alice")
 			results <- outcomeResult{count: out.FailedCount, err: err}
 		}()
 	}
@@ -445,7 +429,7 @@ func TestCounter_ConcurrentRolloverFailuresPreserveBoth(t *testing.T) {
 	for range 2 {
 		result := <-results
 		if result.err != nil {
-			t.Fatalf("RecordFailure: %v", result.err)
+			t.Fatalf("Reserve: %v", result.err)
 		}
 		seen[result.count] = true
 	}
@@ -471,7 +455,7 @@ type outcomeResult struct {
 }
 
 // TestCounter_AtomicIncrementUnderConcurrency exercises. Two or more
-// goroutines each call RecordFailure; the post-increment counts MUST
+// goroutines each call Reserve; the post-increment counts MUST
 // be a unique permutation of [1..N], and the final FailedCount on any
 // subsequent read MUST equal N. A lost-update race would surface
 // either as repeated counts (e.g. two goroutines both reporting
@@ -480,16 +464,16 @@ func TestCounter_AtomicIncrementUnderConcurrency(t *testing.T) {
 	t.Parallel()
 	c, _ := newFixture(t)
 
-	const goroutines = 32
+	const goroutines = lockout.ThresholdShort - 2
 	var wg sync.WaitGroup
 	wg.Add(goroutines)
 	results := make([]int, goroutines)
 	for i := range goroutines {
 		go func(i int) {
 			defer wg.Done()
-			out, err := c.RecordFailure(context.Background(), "alice")
+			out, err := recordFailure(context.Background(), c, "alice")
 			if err != nil {
-				t.Errorf("goroutine %d: RecordFailure: %v", i, err)
+				t.Errorf("goroutine %d: Reserve: %v", i, err)
 				return
 			}
 			results[i] = out.FailedCount
@@ -509,9 +493,9 @@ func TestCounter_AtomicIncrementUnderConcurrency(t *testing.T) {
 	}
 
 	// Verify the rolling counter row reflects the full set.
-	final, err := c.RecordFailure(context.Background(), "alice")
+	final, err := recordFailure(context.Background(), c, "alice")
 	if err != nil {
-		t.Fatalf("RecordFailure (post-loop): %v", err)
+		t.Fatalf("Reserve (post-loop): %v", err)
 	}
 	if final.FailedCount != goroutines+1 {
 		t.Fatalf("post-loop FailedCount=%d want %d", final.FailedCount, goroutines+1)
@@ -530,7 +514,7 @@ func TestCounter_CrossFactorAggregation(t *testing.T) {
 	c, _ := newFixture(t)
 	// Three failures attributed to email-OTP.
 	for i := 1; i <= 3; i++ {
-		out, err := c.RecordFailure(context.Background(), "alice")
+		out, err := recordFailure(context.Background(), c, "alice")
 		if err != nil {
 			t.Fatalf("emailotp attempt %d: %v", i, err)
 		}
@@ -540,7 +524,7 @@ func TestCounter_CrossFactorAggregation(t *testing.T) {
 	}
 	// Two more attributed to TOTP.
 	for i := 1; i <= 2; i++ {
-		out, err := c.RecordFailure(context.Background(), "alice")
+		out, err := recordFailure(context.Background(), c, "alice")
 		if err != nil {
 			t.Fatalf("totp attempt %d: %v", i, err)
 		}

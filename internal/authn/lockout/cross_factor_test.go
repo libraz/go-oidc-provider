@@ -45,12 +45,12 @@ func TestCrossFactorPivotTriggersLockout(t *testing.T) {
 	// 3 "email-OTP" failures, 2 "TOTP" failures. The counter has no
 	// notion of factor type; the test is symbolic.
 	for i := 1; i <= 3; i++ {
-		if _, err := counter.RecordFailure(context.Background(), subject); err != nil {
+		if _, err := recordFailure(context.Background(), counter, subject); err != nil {
 			t.Fatalf("emailotp attempt %d: %v", i, err)
 		}
 	}
 	for i := 1; i <= 2; i++ {
-		if _, err := counter.RecordFailure(context.Background(), subject); err != nil {
+		if _, err := recordFailure(context.Background(), counter, subject); err != nil {
 			t.Fatalf("totp attempt %d: %v", i, err)
 		}
 	}
@@ -63,12 +63,12 @@ func TestCrossFactorPivotTriggersLockout(t *testing.T) {
 	// Drive 25 more failures, half attributed to each factor, to reach
 	// the short threshold of 30.
 	for i := 1; i <= 13; i++ {
-		if _, err := counter.RecordFailure(context.Background(), subject); err != nil {
+		if _, err := recordFailure(context.Background(), counter, subject); err != nil {
 			t.Fatalf("totp pivot attempt %d: %v", i, err)
 		}
 	}
 	for i := 1; i <= 12; i++ {
-		out, err := counter.RecordFailure(context.Background(), subject)
+		out, err := recordFailure(context.Background(), counter, subject)
 		if err != nil {
 			t.Fatalf("emailotp pivot attempt %d: %v", i, err)
 		}
@@ -86,14 +86,14 @@ func TestCrossFactorPivotTriggersLockout(t *testing.T) {
 	if !errors.Is(err, lockout.ErrLocked) {
 		t.Fatalf("GuardBegin after 30 cross-factor failures: err=%v want ErrLocked", err)
 	}
-	locked, until, err := counter.IsLocked(context.Background(), subject)
+	status, err := counter.Status(context.Background(), subject)
 	if err != nil {
-		t.Fatalf("IsLocked: %v", err)
+		t.Fatalf("Status: %v", err)
 	}
-	if !locked {
-		t.Fatal("IsLocked = false after threshold; want true")
+	if !status.Locked {
+		t.Fatal("Status = false after threshold; want true")
 	}
-	if until.IsZero() {
-		t.Fatal("IsLocked until zero; want a future timestamp")
+	if status.LockedUntil.IsZero() {
+		t.Fatal("Status until zero; want a future timestamp")
 	}
 }

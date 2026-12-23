@@ -72,7 +72,7 @@ func TestAuthenticator_PromptReportsTheBudgetThatLocksFirst(t *testing.T) {
 					t.Fatalf("lockout.New: %v", err)
 				}
 				for i := range row.sharedFailures {
-					if _, err := counter.RecordFailure(ctx, subject); err != nil {
+					if _, err := recordFailure(ctx, counter, subject); err != nil {
 						t.Fatalf("RecordFailure %d: %v", i+1, err)
 					}
 				}

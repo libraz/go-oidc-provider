@@ -220,7 +220,7 @@ func TestResume_OnlyLiveRecord(t *testing.T) {
 			t.Fatalf("lockout.New: %v", err)
 		}
 		for range emailotp.LockThresholdShort {
-			if _, err := counter.RecordFailure(ctx, "sub-1"); err != nil {
+			if _, err := recordFailure(ctx, counter, "sub-1"); err != nil {
 				t.Fatalf("RecordFailure: %v", err)
 			}
 		}

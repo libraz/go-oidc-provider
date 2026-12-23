@@ -157,7 +157,9 @@ type State struct {
 
 	// LastFailures is the count of rejected submissions during this
 	// attempt; it only grows. Factor rules and the Decider read it as
-	// [LoginFlowContext.FailedAttempts].
+	// [LoginFlowContext.FailedAttempts]. It is not a brute-force bound:
+	// overlapping submissions save the state once, so they count once
+	// here. The bound is [lockout.Counter].
 	LastFailures int
 
 	// FailuresSinceCaptcha counts the same rejections as LastFailures but

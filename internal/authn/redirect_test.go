@@ -817,7 +817,7 @@ func TestRedirectLockout(t *testing.T) {
 		t.Parallel()
 		counter := newRedirectLockoutCounter(t)
 		for range lockout.ThresholdShort {
-			if _, err := counter.RecordFailure(context.Background(), lockoutSubject); err != nil {
+			if _, err := recordFailure(context.Background(), counter, lockoutSubject); err != nil {
 				t.Fatalf("RecordFailure: %v", err)
 			}
 		}

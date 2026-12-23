@@ -369,10 +369,10 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 	if in.Subject == "" {
 		return interaction.Step{}, ErrSubjectRequired
 	}
-	if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
-		return interaction.Step{}, err
-	}
 	if len(in.Scratch) == 0 {
+		if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
+			return interaction.Step{}, err
+		}
 		return a.handleSend(ctx, in)
 	}
 	return a.handleVerify(ctx, in)
@@ -582,8 +582,18 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 	if !ok || code == "" {
 		return interaction.Step{}, ErrCodeMissing
 	}
+	attempt, err := a.lockout.Admit(ctx, in.Subject, lockoutErrs)
+	if err != nil {
+		return interaction.Step{}, err
+	}
+	defer attempt.Cancel(ctx)
 	for retries := 0; ; retries++ {
 		if retries == authn.MaxPersistRetries {
+			// Every write lost to a concurrent guess, so the record holds
+			// no trace of this one; it still counts here.
+			if lerr := attempt.Wrong(ctx, lockoutErrs); lerr != nil {
+				return interaction.Step{}, lerr
+			}
 			return interaction.Step{}, ErrRetry
 		}
 		rec, err := a.loadRecord(ctx, in.Subject)
@@ -616,12 +626,12 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 				}
 				return interaction.Step{}, fmt.Errorf("emailotp: consume record: %w", perr)
 			}
-			if rerr := a.lockout.ResetOnSuccess(ctx, in.Subject, lockoutErrs); rerr != nil {
+			if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
 				return interaction.Step{}, rerr
 			}
 			return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil
 		case errors.Is(verr, ErrWrongCode):
-			if lerr := a.lockout.RecordWrong(ctx, in.Subject, lockoutErrs); lerr != nil {
+			if lerr := attempt.Wrong(ctx, lockoutErrs); lerr != nil {
 				return interaction.Step{}, lerr
 			}
 			// Recoverable wrong guess: surface ErrRetry so the orchestrator

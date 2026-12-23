@@ -1,12 +1,12 @@
 // Package lockout exposes a small helper that aggregates per-subject
 // authentication failures across factor types (TOTP, email-OTP, ...) so
 // an attacker cannot pivot between factors to double their brute-force
-// budget. The helper sits in front of the per-factor verifiers; each
-// factor's adapter consults [Counter.IsLocked] before driving its own
-// verifier and [Counter.RecordFailure] after a recoverable wrong-code
-// outcome. A success counts only if the subject is unlocked at that
-// moment: the adapter passes it through [Counter.Reset], or through a
-// fresh [Counter.IsLocked] when it does not clear the count.
+// budget. The helper sits in front of the per-factor verifiers: each
+// factor's adapter takes an [Attempt] from [Counter.Reserve] before it
+// evaluates a credential and settles it with the verdict. The failure is
+// counted at that point, not after the check, so the threshold bounds the
+// guesses evaluated however many run at once. A success counts only if no
+// other attempt has engaged the lock in the meantime.
 //
 // The thresholds match the per-factor counter (24-hour rolling window,
 // 1-hour lockout at FailedCount >= 30, 24-hour lockout + reset signal at
@@ -23,14 +23,13 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
-	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 const (
 	// maxSwapAttempts bounds the compare-and-swap loop in
-	// [Counter.RecordFailure]. Losing the swap is a normal outcome, so
+	// [Counter.Reserve]. Losing the swap is a normal outcome, so
 	// without a bound a burst of concurrent failed logins against one
 	// subject keeps re-reading and re-swapping: the brute-force gate
 	// would amplify the attack into store round trips instead of
@@ -44,25 +43,19 @@ const (
 // Sentinel errors. Returned values are wrapped through [errors.Is] so
 // the per-factor adapter can dispatch on them without string matching.
 var (
-	// ErrLocked is returned by [Counter.GuardBegin] / [Counter.Reset]
-	// when the cross-factor LockedUntil stamp is in the future. The
-	// per-factor adapter surfaces it to the orchestrator; legacy
-	// per-factor lock errors continue to flow alongside (a record
-	// locked by either gate is locked).
+	// ErrLocked is returned by [Counter.GuardBegin], [Counter.Reserve]
+	// and the accepting [Attempt] methods when the cross-factor
+	// LockedUntil stamp is in the future. The per-factor adapter surfaces
+	// it to the orchestrator; legacy per-factor lock errors continue to
+	// flow alongside (a record locked by either gate is locked).
 	ErrLocked = errors.New("lockout: cross-factor brute-force lock active")
 
-	// ErrResetRequired is returned by [Counter.RecordFailure] when the
-	// post-increment count crosses [ThresholdLong]. The 24-hour
-	// LockedUntil stamp has been persisted; the orchestrator MUST
-	// route the user to the recovery / step-up reset flow.
-	ErrResetRequired = errors.New("lockout: factor reset required")
-
-	// ErrSwapContention is returned by [Counter.RecordFailure] when the
-	// versioned compare-and-swap lost [maxSwapAttempts] times in a row.
-	// The failure has NOT been counted, so the caller MUST fail the
-	// attempt closed rather than treat it as a soft retry: a counter
-	// that cannot commit is a counter that cannot defend, and sustained
-	// contention on one subject's row is itself an attack signal. The
+	// ErrSwapContention is returned when the versioned compare-and-swap
+	// lost [maxSwapAttempts] times in a row. From [Counter.Reserve] the
+	// attempt has NOT been counted, so the caller MUST NOT evaluate the
+	// credential: a counter that cannot commit is a counter that cannot
+	// defend, and sustained contention on one subject's row is itself an
+	// attack signal. The
 	// counter raises [auditevent.AuditLockoutStalled] on the same path
 	// so that signal reaches an operator, because the returned error
 	// only reaches the one caller whose attempt was abandoned.
@@ -105,12 +98,9 @@ type Outcome struct {
 	FailedCount int
 
 	// LockedUntil is the wall-clock time the cross-factor lock expires.
-	// It is either zero or strictly after the clock reading the
-	// transition was evaluated against: an already-expired lock is
-	// reported as zero, never as a past time. Callers may therefore read
-	// "the subject is locked right now" from a non-zero value alone.
-	// Zero when the count has not crossed any threshold and no earlier
-	// lock is still running.
+	// Zero when the count has not crossed any threshold, otherwise
+	// strictly after the clock reading the transition was evaluated
+	// against, so a non-zero value alone means "locked right now".
 	LockedUntil time.Time
 
 	// ResetRequired reports whether the count crossed the long
@@ -147,11 +137,11 @@ func New(lockoutStore store.AuthnLockoutStore, clock timex.Clock) (*Counter, err
 // A nil emitter leaves the counter silent, so callers can pass an
 // optional sink through unconditionally.
 //
-// The counter emits two events from [Counter.RecordFailure]:
-// [auditevent.AuditLockoutStalled] on the contention path, and
-// [auditevent.AuditLockoutEngaged] once when an attempt newly engages a
-// lock. The failure itself — and a reset becoming required — is returned
-// to the caller in the [Outcome]; the authenticator turns it into a
+// The counter emits two events: [auditevent.AuditLockoutStalled] from
+// [Counter.Reserve] on the contention path, and
+// [auditevent.AuditLockoutEngaged] from [Attempt.Fail] when a wrong guess
+// engaged a lock. The failure itself — and a reset becoming required — is
+// returned to the caller in the [Outcome]; the authenticator turns it into a
 // terminal error marked authn.ErrCredentialRejected, and the
 // orchestrator files that guess under login.* / mfa.* like any other
 // rejected credential. The contention path is different because it has
@@ -247,72 +237,18 @@ func (c *Counter) Status(ctx context.Context, subject string) (Status, error) {
 // store contract surfaces as an error rather than as an implicit
 // "unlocked".
 func (c *Counter) GuardBegin(ctx context.Context, subject string) error {
-	locked, _, err := c.IsLocked(ctx, subject)
+	st, err := c.Status(ctx, subject)
 	if err != nil {
 		return err
 	}
-	if locked {
+	if st.Locked {
 		return ErrLocked
 	}
 	return nil
 }
 
-// IsLocked reports whether the cross-factor LockedUntil stamp is in
-// the future. A missing record is treated as "not locked"; a record
-// that breaks the store contract returns the error alongside the zero
-// verdict.
-func (c *Counter) IsLocked(ctx context.Context, subject string) (bool, time.Time, error) {
-	st, err := c.Status(ctx, subject)
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	return st.Locked, st.LockedUntil, nil
-}
-
-// RecordFailure advances the complete cross-factor lockout state with
-// a versioned compare-and-swap. Increment, window rollover, and lock
-// stamping are one transition, so none can overwrite a concurrently
-// committed failure. A stale transition is recomputed from the latest
-// record and retried up to [maxSwapAttempts] times; past that the
-// attempt is abandoned with [ErrSwapContention] rather than spinning,
-// and a cancelled ctx aborts between attempts.
-func (c *Counter) RecordFailure(ctx context.Context, subject string) (Outcome, error) {
-	if subject == "" {
-		return Outcome{}, errors.New("lockout: subject required")
-	}
-	now := c.clock.Now()
-
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return Outcome{}, err
-		}
-		if attempt == maxSwapAttempts {
-			c.emitter.Emit(ctx, audit.Event{
-				Name:    string(auditevent.AuditLockoutStalled),
-				Level:   audit.LevelWarn,
-				Message: "cross-factor lockout counter abandoned an attempt after losing every compare-and-swap; the failure was not counted",
-				ActorID: subject,
-			})
-			return Outcome{}, ErrSwapContention
-		}
-		expectedVersion, next, err := c.failureBase(ctx, subject)
-		if err != nil {
-			return Outcome{}, err
-		}
-		// applyFailure rewrites next in place, so read the prior lock first.
-		wasLocked := next.LockedUntil.After(now)
-		out := applyFailure(next, now)
-		swapped, err := c.store.CompareAndSwap(ctx, expectedVersion, next)
-		if err != nil {
-			return Outcome{}, err
-		}
-		if swapped {
-			c.reportEngaged(ctx, subject, wasLocked, out.LockedUntil.After(now))
-			return out, nil
-		}
-	}
-}
-
+// failureBase returns the record the next failure is applied to and the
+// version its swap must expect.
 func (c *Counter) failureBase(ctx context.Context, subject string) (uint64, *store.AuthnLockoutRecord, error) {
 	prior, err := c.store.Get(ctx, subject)
 	if errors.Is(err, store.ErrNotFound) {
@@ -327,13 +263,9 @@ func (c *Counter) failureBase(ctx context.Context, subject string) (uint64, *sto
 	return prior.Version, prior, nil
 }
 
-// applyFailure folds one failure into next and reports the verdict. It
-// is the only writer of a non-zero LockedUntil on the failure path, and
-// it upholds the same invariant on both sides of the transition: the
-// stamp it leaves on the [Outcome] and on the record handed to the
-// compare-and-swap is either zero or strictly after now. A record whose
-// lock has run out therefore loses the stamp on its next transition
-// rather than carrying it until the row is reclaimed.
+// applyFailure folds one failure into next, an unlocked record, and
+// reports the verdict. The stamp it leaves is zero or strictly after now,
+// so a lock that has run out never survives a transition.
 func applyFailure(next *store.AuthnLockoutRecord, now time.Time) Outcome {
 	if WindowExpired(next.FirstFailureAt, now) {
 		next.FailedCount = 1
@@ -349,61 +281,6 @@ func applyFailure(next *store.AuthnLockoutRecord, now time.Time) Outcome {
 
 	out := Outcome{FailedCount: next.FailedCount}
 	out.LockedUntil, out.ResetRequired = Escalate(next.FailedCount, now)
-	// Carry an existing stamp forward only while it is still in force at
-	// now: a later failure must never shorten a running lock, but an
-	// elapsed stamp is spent state. Comparing against out.LockedUntil
-	// alone is not enough — a window rollover resets the count to 1 and
-	// crosses no threshold, so out.LockedUntil is the zero time and every
-	// non-zero stamp, however old, sorts after it. Dropping the elapsed
-	// stamp here is what keeps a rollover from re-locking the subject.
-	if next.LockedUntil.After(now) && next.LockedUntil.After(out.LockedUntil) {
-		out.LockedUntil = next.LockedUntil
-	}
 	next.LockedUntil = out.LockedUntil
 	return out
-}
-
-// Reset accepts a successful verification for subject and clears the
-// cross-factor counter. While a lock is in force it returns [ErrLocked]
-// and leaves the record intact, so a correct guess that raced the
-// failures which engaged the lock is refused; the caller MUST NOT accept
-// the success on any error.
-//
-// A missing record is "nothing to clear" and returns nil. The
-// compare-and-swap is attempted once: when another writer commits first,
-// the lock is evaluated again on the new record and its count is kept, so
-// a concurrent failure is never erased.
-func (c *Counter) Reset(ctx context.Context, subject string) error {
-	rec, err := c.read(ctx, subject, true)
-	if err != nil || rec == nil {
-		return err
-	}
-	if rec.LockedUntil.After(c.clock.Now()) {
-		return ErrLocked
-	}
-	if rec.FailedCount == 0 && rec.FirstFailureAt.IsZero() && rec.LockedUntil.IsZero() {
-		return nil
-	}
-	rec.FailedCount = 0
-	rec.FirstFailureAt = time.Time{}
-	rec.LockedUntil = time.Time{}
-	swapped, err := c.store.CompareAndSwap(ctx, rec.Version, rec)
-	if err != nil || swapped {
-		return err
-	}
-	return c.GuardBegin(ctx, subject)
-}
-
-// reportEngaged emits [auditevent.AuditLockoutEngaged] when a committed
-// failure moved subject from unlocked to locked.
-func (c *Counter) reportEngaged(ctx context.Context, subject string, wasLocked, lockedNow bool) {
-	if wasLocked || !lockedNow {
-		return
-	}
-	c.emitter.Emit(ctx, audit.Event{
-		Name:    string(auditevent.AuditLockoutEngaged),
-		Level:   audit.LevelWarn,
-		Message: "cross-factor lockout engaged",
-		ActorID: subject,
-	})
 }

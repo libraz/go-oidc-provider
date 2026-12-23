@@ -1,0 +1,184 @@
+package lockout
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/op/store"
+)
+
+// cancelTimeout bounds [Attempt.Cancel], which outlives the request.
+const cancelTimeout = 5 * time.Second
+
+// Attempt is one credential check admitted by [Counter.Reserve]. It is
+// counted as a failure from the start, so overlapping checks cannot exceed
+// the threshold between them; the verdict then settles it through one of
+// Fail, Succeed or Release. Callers defer Cancel, which returns the
+// reservation when no verdict was reached and is a no-op otherwise.
+//
+// The reservation that reaches the threshold holds the lock while its
+// check runs. A nil *Attempt, which a nil [Counter] admits, does nothing.
+// An Attempt is not safe for concurrent use.
+type Attempt struct {
+	counter *Counter
+	subject string
+	out     Outcome
+	settled bool
+}
+
+// Reserve admits one credential check for subject, or returns [ErrLocked]
+// while a lock is in force. The count, the window rollover and the lock
+// stamp are one versioned compare-and-swap. A stale transition is
+// recomputed from the latest record and retried up to [maxSwapAttempts]
+// times; past that the check is refused with [ErrSwapContention], and a
+// cancelled ctx aborts between tries.
+func (c *Counter) Reserve(ctx context.Context, subject string) (*Attempt, error) {
+	if c == nil {
+		return nil, nil //nolint:nilnil // a nil Attempt is the inert one.
+	}
+	if subject == "" {
+		return nil, errors.New("lockout: subject required")
+	}
+	now := c.clock.Now()
+	for range maxSwapAttempts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		expectedVersion, next, err := c.failureBase(ctx, subject)
+		if err != nil {
+			return nil, err
+		}
+		if next.LockedUntil.After(now) {
+			return nil, ErrLocked
+		}
+		out := applyFailure(next, now)
+		swapped, err := c.store.CompareAndSwap(ctx, expectedVersion, next)
+		if err != nil {
+			return nil, err
+		}
+		if swapped {
+			return &Attempt{counter: c, subject: subject, out: out}, nil
+		}
+	}
+	c.emitter.Emit(ctx, audit.Event{
+		Name:    string(auditevent.AuditLockoutStalled),
+		Level:   audit.LevelWarn,
+		Message: "cross-factor lockout counter abandoned an attempt after losing every compare-and-swap; the failure was not counted",
+		ActorID: subject,
+	})
+	return nil, ErrSwapContention
+}
+
+// engaged reports whether this reservation stamped the lock. Reserve
+// refuses a locked subject, so while the stamp stands no other
+// reservation can have replaced it.
+func (a *Attempt) engaged() bool { return !a.out.LockedUntil.IsZero() }
+
+// Fail settles the attempt as a wrong guess. The reservation already
+// counted it, so this only reports a lock it engaged.
+func (a *Attempt) Fail(ctx context.Context) Outcome {
+	if a == nil {
+		return Outcome{}
+	}
+	a.settled = true
+	if a.engaged() {
+		a.counter.emitter.Emit(ctx, audit.Event{
+			Name:    string(auditevent.AuditLockoutEngaged),
+			Level:   audit.LevelWarn,
+			Message: "cross-factor lockout engaged",
+			ActorID: a.subject,
+		})
+	}
+	return a.out
+}
+
+// Succeed settles the attempt as a correct credential and clears the
+// count. It returns [ErrLocked], and leaves the record intact, when
+// another attempt engaged the lock meanwhile; the caller MUST NOT accept
+// the credential on any error. When another writer commits first, only
+// this attempt's own reservation is returned, so a concurrent failure is
+// never erased.
+func (a *Attempt) Succeed(ctx context.Context) error {
+	return a.accept(ctx, func(rec *store.AuthnLockoutRecord, try int) {
+		if try > 0 {
+			a.refund(rec)
+			return
+		}
+		rec.FailedCount = 0
+		rec.FirstFailureAt = time.Time{}
+		rec.LockedUntil = time.Time{}
+	})
+}
+
+// Release is [Attempt.Succeed] for a factor whose success does not clear
+// the failures counted before it.
+func (a *Attempt) Release(ctx context.Context) error {
+	return a.accept(ctx, func(rec *store.AuthnLockoutRecord, _ int) { a.refund(rec) })
+}
+
+func (a *Attempt) accept(ctx context.Context, apply func(rec *store.AuthnLockoutRecord, try int)) error {
+	if a == nil {
+		return nil
+	}
+	err := a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, try int) error {
+		if !a.engaged() && rec.LockedUntil.After(a.counter.clock.Now()) {
+			return ErrLocked
+		}
+		apply(rec, try)
+		return nil
+	})
+	a.settled = err == nil || errors.Is(err, ErrLocked)
+	return err
+}
+
+// Cancel returns the reservation of a check that reached no verdict. It
+// also runs for a request that has gone away. A store fault here leaves
+// the attempt counted.
+func (a *Attempt) Cancel(ctx context.Context) {
+	if a == nil || a.settled {
+		return
+	}
+	a.settled = true
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
+	defer cancel()
+	_ = a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, _ int) error {
+		a.refund(rec)
+		return nil
+	})
+}
+
+// refund takes this attempt's reservation back out of rec.
+func (a *Attempt) refund(rec *store.AuthnLockoutRecord) {
+	if rec.FailedCount > 0 {
+		rec.FailedCount--
+	}
+	if rec.FailedCount == 0 {
+		rec.FirstFailureAt = time.Time{}
+	}
+	if a.engaged() {
+		rec.LockedUntil = time.Time{}
+	}
+}
+
+// rewrite applies one compare-and-swap transition to the subject's
+// record, re-reading after each lost swap. A record that is gone has
+// nothing left to settle.
+func (a *Attempt) rewrite(ctx context.Context, apply func(rec *store.AuthnLockoutRecord, try int) error) error {
+	for try := range maxSwapAttempts {
+		rec, err := a.counter.read(ctx, a.subject, true)
+		if err != nil || rec == nil {
+			return err
+		}
+		if err := apply(rec, try); err != nil {
+			return err
+		}
+		swapped, err := a.counter.store.CompareAndSwap(ctx, rec.Version, rec)
+		if err != nil || swapped {
+			return err
+		}
+	}
+	return ErrSwapContention
+}

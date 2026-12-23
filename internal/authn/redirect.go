@@ -202,8 +202,8 @@ func (redirectFactor) Continue(context.Context, ContinueInput) (interaction.Step
 // WithRedirectLockoutCounter returns r gated by the cross-factor
 // brute-force counter c, as [WithLockoutCounter] gates an authenticator:
 // a locked subject is refused with [ErrFactorLocked] before AuthorizeURL
-// runs, a Callback that reports [ErrFactorRetry] counts one failure, and
-// a Callback that completes resets the count, or is refused with
+// and Callback run, a Callback that reports [ErrFactorRetry] counts one
+// failure, and a Callback that completes resets the count, or is refused with
 // [ErrFactorLocked] when a lock engaged during the round trip. The
 // optional [EnrollmentProber] of r stays visible. A nil c returns r
 // unchanged.
@@ -230,7 +230,7 @@ type lockoutRedirector struct {
 
 // AuthorizeURL implements [Redirector].
 func (r *lockoutRedirector) AuthorizeURL(ctx context.Context, in RedirectInput) (RedirectTarget, error) {
-	if err := guardLockout(ctx, r.counter, in.Subject); err != nil {
+	if err := r.counter.Guard(ctx, in.Subject, stepLockoutErrs); err != nil {
 		return RedirectTarget{}, err
 	}
 	return r.Redirector.AuthorizeURL(ctx, in)
@@ -238,8 +238,13 @@ func (r *lockoutRedirector) AuthorizeURL(ctx context.Context, in RedirectInput) 
 
 // Callback implements [Redirector].
 func (r *lockoutRedirector) Callback(ctx context.Context, in CallbackInput) (interaction.Result, error) {
+	attempt, err := r.counter.Admit(ctx, in.Subject, stepLockoutErrs)
+	if err != nil {
+		return interaction.Result{}, err
+	}
+	defer attempt.Cancel(ctx)
 	res, err := r.Redirector.Callback(ctx, in)
-	if lerr := settleLockout(ctx, r.counter, in.Subject, err == nil, err); lerr != nil {
+	if lerr := settleLockout(ctx, attempt, err == nil, err); lerr != nil {
 		return interaction.Result{}, lerr
 	}
 	return res, err

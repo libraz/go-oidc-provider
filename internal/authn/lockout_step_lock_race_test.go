@@ -31,7 +31,7 @@ func TestLockoutStep_LockDuringContinueRefusesResult(t *testing.T) {
 
 	f := newLockoutStepFixture(t)
 	f.next = func() (interaction.Step, error) {
-		f.fail(t, lockout.ThresholdShort)
+		f.fail(t, lockout.ThresholdShort-1)
 		return interaction.Step{Result: &interaction.Result{Subject: lockoutSubject}}, nil
 	}
 	step, err := f.submit()
@@ -52,8 +52,8 @@ func TestRedirectLockout_LockDuringRoundTripRefusesResult(t *testing.T) {
 	counter := newRedirectLockoutCounter(t)
 	r := newFakeRedirector()
 	r.result = func(op.CallbackInput) (interaction.Result, error) {
-		for i := range lockout.ThresholdShort {
-			if _, err := counter.RecordFailure(context.Background(), lockoutSubject); err != nil {
+		for i := range lockout.ThresholdShort - 1 {
+			if _, err := recordFailure(context.Background(), counter, lockoutSubject); err != nil {
 				t.Errorf("RecordFailure %d: %v", i+1, err)
 			}
 		}

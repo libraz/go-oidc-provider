@@ -190,7 +190,6 @@ var authnSentinelClasses = map[string]sentinelClass{
 	"emailotp.ErrWrongCode":          {err: emailotp.ErrWrongCode, class: wireTranslated, via: "emailotp.ErrRetry"},
 
 	"lockout.ErrLocked":         {err: lockout.ErrLocked, class: wireTranslated, via: "authn.ErrFactorLocked"},
-	"lockout.ErrResetRequired":  {err: lockout.ErrResetRequired, class: wireTranslated, via: "totp.ErrResetRequired"},
 	"lockout.ErrSwapContention": {err: lockout.ErrSwapContention, class: wireServerFault},
 
 	"passkey.ErrAAGUIDDisallowed":        {err: passkey.ErrAAGUIDDisallowed, class: wireTranslated, via: "authn.ErrFactorAbort"},

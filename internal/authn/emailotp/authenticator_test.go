@@ -160,7 +160,7 @@ func TestContinueCrossFactorLockoutSurfacesAsErrLocked(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 	for i := 1; i <= 30; i++ {
-		if _, err := counter.RecordFailure(context.Background(), "sub-1"); err != nil {
+		if _, err := recordFailure(context.Background(), counter, "sub-1"); err != nil {
 			t.Fatalf("RecordFailure %d: %v", i, err)
 		}
 	}

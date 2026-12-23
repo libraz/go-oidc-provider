@@ -221,10 +221,11 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 	// counter, so password spray cannot spend the budget of an account
 	// that has no password to guess.
 	counted := usable && a.lockout != nil
-	locked, err := a.lockedSubject(ctx, counted, user)
+	attempt, locked, err := a.reserve(ctx, counted, user)
 	if err != nil {
 		return "", err
 	}
+	defer attempt.Cancel(ctx)
 
 	outcome, err := a.verifyCandidate(ctx, hash, candidate, usable && !locked)
 	if err != nil {
@@ -236,18 +237,19 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 		return "", ErrInvalidCredentials
 	}
 	if verifyErr != nil {
-		if counted && errors.Is(verifyErr, ErrPasswordMismatch) {
-			return "", a.recordMismatch(ctx, user.Subject)
+		// A lock taking effect answers like any other wrong password, so
+		// the response never reveals the account.
+		if errors.Is(verifyErr, ErrPasswordMismatch) {
+			attempt.Fail(ctx)
 		}
 		return "", ErrInvalidCredentials
 	}
 	// Concurrent wrong guesses may have engaged the lock during the verify.
-	locked, err = a.lockedSubject(ctx, counted, user)
-	if err != nil {
-		return "", err
-	}
-	if locked {
-		return "", ErrInvalidCredentials
+	if err := attempt.Release(ctx); err != nil {
+		if errors.Is(err, lockout.ErrLocked) {
+			return "", ErrInvalidCredentials
+		}
+		return "", fmt.Errorf("password: lockout release: %w", err)
 	}
 	if scheme != nil {
 		a.rehash(ctx, user.Subject, candidate)
@@ -380,28 +382,21 @@ func (a *Authenticator) lookupCredential(ctx context.Context, username string) (
 	return user, hash, nil
 }
 
-// lockedSubject reports whether the shared counter currently locks
-// user. counted is false when the counter must not be consulted.
-func (a *Authenticator) lockedSubject(ctx context.Context, counted bool, user *store.User) (bool, error) {
+// reserve takes one attempt from the shared counter before the password is
+// checked, and reports whether the counter currently locks user. counted
+// is false when the counter must not be consulted.
+func (a *Authenticator) reserve(ctx context.Context, counted bool, user *store.User) (attempt *lockout.Attempt, locked bool, err error) {
 	if !counted {
-		return false, nil
+		return nil, false, nil
 	}
-	locked, _, err := a.lockout.IsLocked(ctx, user.Subject)
+	attempt, err = a.lockout.Reserve(ctx, user.Subject)
+	if errors.Is(err, lockout.ErrLocked) {
+		return nil, true, nil
+	}
 	if err != nil {
-		return false, fmt.Errorf("password: lockout guard: %w", err)
+		return nil, false, fmt.Errorf("password: lockout reserve: %w", err)
 	}
-	return locked, nil
-}
-
-// recordMismatch counts a wrong password against subject and returns
-// [ErrInvalidCredentials]. A lock taking effect, including the long one,
-// answers like any other wrong password so the response never reveals
-// the account; a counter fault is returned instead.
-func (a *Authenticator) recordMismatch(ctx context.Context, subject string) error {
-	if _, err := a.lockout.RecordFailure(ctx, subject); err != nil && !errors.Is(err, lockout.ErrResetRequired) {
-		return fmt.Errorf("password: lockout record failure: %w", err)
-	}
-	return ErrInvalidCredentials
+	return attempt, false, nil
 }
 
 // passwordPrompt builds the [interaction.Prompt] the adapter emits on

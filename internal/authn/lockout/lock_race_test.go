@@ -53,7 +53,7 @@ func newLockRaceFixture(t *testing.T) *lockRaceFixture {
 func (f *lockRaceFixture) fail(t *testing.T, n int) {
 	t.Helper()
 	for i := range n {
-		if _, err := f.rival.RecordFailure(context.Background(), "alice"); err != nil {
+		if _, err := recordFailure(context.Background(), f.rival, "alice"); err != nil {
 			t.Errorf("RecordFailure %d: %v", i+1, err)
 		}
 	}
@@ -68,49 +68,71 @@ func (f *lockRaceFixture) record(t *testing.T) *store.AuthnLockoutRecord {
 	return rec
 }
 
-// TestCounter_ResetRefusesLockedSubject pins that a success never lifts a
-// lock in force: Reset reports it and leaves the record as it was.
-func TestCounter_ResetRefusesLockedSubject(t *testing.T) {
-	t.Parallel()
-	f := newLockRaceFixture(t)
-	f.fail(t, lockout.ThresholdShort)
-	before := f.record(t)
-
-	if err := f.counter.Reset(context.Background(), "alice"); !errors.Is(err, lockout.ErrLocked) {
-		t.Fatalf("Reset while locked = %v, want ErrLocked", err)
+func (f *lockRaceFixture) reserve(t *testing.T) *lockout.Attempt {
+	t.Helper()
+	a, err := f.counter.Reserve(context.Background(), "alice")
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
 	}
-	if after := f.record(t); *after != *before {
-		t.Errorf("record = %+v, want it intact: %+v", after, before)
+	return a
+}
+
+// TestAttempt_SuccessRefusedUnderAnotherLock pins that a success never
+// lifts a lock another attempt engaged while it ran: it is refused and the
+// record stays as it was.
+func TestAttempt_SuccessRefusedUnderAnotherLock(t *testing.T) {
+	t.Parallel()
+	for name, settle := range map[string]func(*lockout.Attempt) error{
+		"Succeed": func(a *lockout.Attempt) error { return a.Succeed(context.Background()) },
+		"Release": func(a *lockout.Attempt) error { return a.Release(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newLockRaceFixture(t)
+			a := f.reserve(t)
+			f.fail(t, lockout.ThresholdShort-1)
+			before := f.record(t)
+
+			if err := settle(a); !errors.Is(err, lockout.ErrLocked) {
+				t.Fatalf("%s under another lock = %v, want ErrLocked", name, err)
+			}
+			a.Cancel(context.Background())
+			if after := f.record(t); *after != *before {
+				t.Errorf("record = %+v, want it intact: %+v", after, before)
+			}
+		})
 	}
 }
 
-// TestCounter_ResetRefusesLockCommittedBeforeItsSwap covers the lock that
-// lands after Reset read an unlocked record.
-func TestCounter_ResetRefusesLockCommittedBeforeItsSwap(t *testing.T) {
+// TestAttempt_SuccessRefusesLockCommittedBeforeItsSwap covers the lock that
+// lands after Succeed read an unlocked record.
+func TestAttempt_SuccessRefusesLockCommittedBeforeItsSwap(t *testing.T) {
 	t.Parallel()
 	f := newLockRaceFixture(t)
-	f.fail(t, lockout.ThresholdShort-1)
+	f.fail(t, lockout.ThresholdShort-2)
+	a := f.reserve(t)
 	f.hooked.beforeSwap = func() { f.fail(t, 1) }
 
-	if err := f.counter.ResetOnSuccess(context.Background(), "alice", testFactor); !errors.Is(err, errFactorLocked) {
-		t.Fatalf("ResetOnSuccess losing to the lock = %v, want the factor's Locked sentinel", err)
+	if err := a.Accept(context.Background(), testFactor); !errors.Is(err, errFactorLocked) {
+		t.Fatalf("Accept losing to the lock = %v, want the factor's Locked sentinel", err)
 	}
 	if rec := f.record(t); rec.FailedCount != lockout.ThresholdShort || rec.LockedUntil.IsZero() {
 		t.Errorf("record = %+v, want the committed lock intact", rec)
 	}
 }
 
-// TestCounter_ResetKeepsFailureCommittedBeforeItsSwap pins the other lost
-// race: no lock is in force, so the success stands, and the concurrent
-// failure stays counted.
-func TestCounter_ResetKeepsFailureCommittedBeforeItsSwap(t *testing.T) {
+// TestAttempt_SuccessKeepsFailureCommittedBeforeItsSwap pins the other lost
+// race: no lock is in force, so the success stands, and only its own
+// reservation comes off the count.
+func TestAttempt_SuccessKeepsFailureCommittedBeforeItsSwap(t *testing.T) {
 	t.Parallel()
 	f := newLockRaceFixture(t)
 	f.fail(t, 5)
+	a := f.reserve(t)
 	f.hooked.beforeSwap = func() { f.fail(t, 1) }
 
-	if err := f.counter.Reset(context.Background(), "alice"); err != nil {
-		t.Fatalf("Reset losing to a failure below the threshold = %v, want nil", err)
+	if err := a.Succeed(context.Background()); err != nil {
+		t.Fatalf("Succeed losing to a failure below the threshold = %v, want nil", err)
 	}
 	if rec := f.record(t); rec.FailedCount != 6 {
 		t.Errorf("FailedCount = %d, want 6", rec.FailedCount)

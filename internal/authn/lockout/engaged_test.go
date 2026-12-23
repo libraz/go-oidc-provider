@@ -2,6 +2,7 @@ package lockout_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,10 +13,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
-// TestRecordFailure_EmitsEngagedOnce pins when the counter reports a lock:
+// TestReserve_EmitsEngagedOnce pins when the counter reports a lock:
 // once for the attempt that newly engages it, never for attempts made
 // while it runs, and again for a lock engaged after the previous one lapsed.
-func TestRecordFailure_EmitsEngagedOnce(t *testing.T) {
+func TestReserve_EmitsEngagedOnce(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -24,9 +25,15 @@ func TestRecordFailure_EmitsEngagedOnce(t *testing.T) {
 	fail := func(t *testing.T, c *lockout.Counter, n int) {
 		t.Helper()
 		for range n {
-			if _, err := c.RecordFailure(ctx, "alice"); err != nil {
-				t.Fatalf("RecordFailure: %v", err)
+			if _, err := recordFailure(ctx, c, "alice"); err != nil {
+				t.Fatalf("Reserve: %v", err)
 			}
+		}
+	}
+	refused := func(t *testing.T, c *lockout.Counter) {
+		t.Helper()
+		if _, err := c.Reserve(ctx, "alice"); !errors.Is(err, lockout.ErrLocked) {
+			t.Fatalf("Reserve while locked = %v, want ErrLocked", err)
 		}
 	}
 	assertEngaged := func(t *testing.T, em *recordingEmitter, want int) {
@@ -64,8 +71,8 @@ func TestRecordFailure_EmitsEngagedOnce(t *testing.T) {
 		fail(t, c, 1)
 		assertEngaged(t, em, 1)
 
-		// Failures while the lock runs do not repeat the event.
-		fail(t, c, 5)
+		// Attempts refused while the lock runs do not repeat the event.
+		refused(t, c)
 		assertEngaged(t, em, 1)
 
 		// The lock lapses inside the counting window; the next failure
@@ -73,7 +80,7 @@ func TestRecordFailure_EmitsEngagedOnce(t *testing.T) {
 		clock.advance(time.Hour + time.Second)
 		fail(t, c, 1)
 		assertEngaged(t, em, 2)
-		fail(t, c, 1)
+		refused(t, c)
 		assertEngaged(t, em, 2)
 	})
 
@@ -99,16 +106,16 @@ func TestRecordFailure_EmitsEngagedOnce(t *testing.T) {
 			t.Fatalf("seed CompareAndSwap = (%t, %v)", seeded, err)
 		}
 
-		out, err := c.RecordFailure(ctx, "alice")
+		out, err := recordFailure(ctx, c, "alice")
 		if err != nil {
-			t.Fatalf("RecordFailure: %v", err)
+			t.Fatalf("Reserve: %v", err)
 		}
 		if !out.ResetRequired || !out.LockedUntil.Equal(start.Add(24*time.Hour)) {
 			t.Fatalf("Outcome = %+v, want the 24h lock with ResetRequired", out)
 		}
 		assertEngaged(t, em, 1)
 
-		fail(t, c, 3)
+		refused(t, c)
 		assertEngaged(t, em, 1)
 	})
 }

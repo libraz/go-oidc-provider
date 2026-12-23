@@ -26,12 +26,17 @@ func (s *readHookStore) Get(ctx context.Context, subject string) (*store.AuthnLo
 	return rec, err
 }
 
-// engageLock commits enough failures to lock testSubject.
+// engageLock commits failures until testSubject is locked.
 func engageLock(t *testing.T, c *lockout.Counter) {
 	t.Helper()
-	for i := range lockout.ThresholdShort {
-		if _, err := c.RecordFailure(context.Background(), testSubject); err != nil {
-			t.Errorf("RecordFailure %d: %v", i+1, err)
+	for {
+		_, err := recordFailure(context.Background(), c, testSubject)
+		if errors.Is(err, lockout.ErrLocked) {
+			return
+		}
+		if err != nil {
+			t.Errorf("record failure: %v", err)
+			return
 		}
 	}
 }

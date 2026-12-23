@@ -53,7 +53,7 @@ func TestLockoutStep_ResumeReachesWrappedFactor(t *testing.T) {
 	}
 
 	for range 30 {
-		if _, err := counter.RecordFailure(ctx, lockoutSubject); err != nil {
+		if _, err := recordFailure(ctx, counter, lockoutSubject); err != nil {
 			t.Fatalf("RecordFailure: %v", err)
 		}
 	}

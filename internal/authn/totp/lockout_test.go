@@ -36,7 +36,7 @@ func TestAuthenticator_CrossFactorLockoutSurfacesAsErrLocked(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 	for i := 1; i <= 30; i++ {
-		if _, err := counter.RecordFailure(context.Background(), subject); err != nil {
+		if _, err := recordFailure(context.Background(), counter, subject); err != nil {
 			t.Fatalf("RecordFailure %d: %v", i, err)
 		}
 	}
@@ -121,7 +121,7 @@ func TestAuthenticator_ExpiredCrossFactorLockDoesNotResurrect(t *testing.T) {
 	// factor, so the TOTP record's own FailedCount stays at zero and the
 	// cross-factor stamp is the only lock in play.
 	for i := 1; i <= 30; i++ {
-		if _, err := counter.RecordFailure(ctx, subject); err != nil {
+		if _, err := recordFailure(ctx, counter, subject); err != nil {
 			t.Fatalf("RecordFailure %d: %v", i, err)
 		}
 	}

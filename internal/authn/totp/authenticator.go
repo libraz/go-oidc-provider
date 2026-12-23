@@ -187,13 +187,15 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 	if !ok || code == "" {
 		return interaction.Step{}, ErrCodeMissing
 	}
-	if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
+	attempt, err := a.lockout.Admit(ctx, in.Subject, lockoutErrs)
+	if err != nil {
 		return interaction.Step{}, err
 	}
+	defer attempt.Cancel(ctx)
 	_, verr := VerifyAndRecord(ctx, a.store, a.verifier, in.Subject, code)
 	switch {
 	case verr == nil:
-		if rerr := a.lockout.ResetOnSuccess(ctx, in.Subject, lockoutErrs); rerr != nil {
+		if rerr := attempt.Accept(ctx, lockoutErrs); rerr != nil {
 			return interaction.Step{}, rerr
 		}
 		return interaction.Step{Result: &interaction.Result{Subject: in.Subject, AuthTime: in.AuthTime}}, nil
@@ -207,8 +209,10 @@ func (a *Authenticator) Continue(ctx context.Context, in authn.ContinueInput) (i
 		// attempt and re-issues the prompt — a silently swallowed
 		// replay would be an audit blind spot.
 		return interaction.Step{}, ErrRetry
-	case errors.Is(verr, ErrWrongCode):
-		if lerr := a.lockout.RecordWrong(ctx, in.Subject, lockoutErrs); lerr != nil {
+	case errors.Is(verr, ErrWrongCode), errors.Is(verr, ErrRetry):
+		// ErrRetry means every write lost to a concurrent guess, so the
+		// record holds no trace of this one; it still counts here.
+		if lerr := attempt.Wrong(ctx, lockoutErrs); lerr != nil {
 			return interaction.Step{}, lerr
 		}
 		// Recoverable wrong guess: surface ErrRetry so the orchestrator

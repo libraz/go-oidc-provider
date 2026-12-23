@@ -347,7 +347,7 @@ func TestProjectBuiltinStep_AttachesLockoutCounter(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 	for i := range 30 {
-		if _, err := counter.RecordFailure(context.Background(), subject); err != nil {
+		if _, err := recordFailure(context.Background(), counter, subject); err != nil {
 			t.Fatalf("RecordFailure %d: %v", i+1, err)
 		}
 	}

@@ -204,15 +204,11 @@ func TestPasswordLockout_LongLockAnswersAsInvalidCredentials(t *testing.T) {
 	t.Parallel()
 	f := newLockoutFixture(t, nil)
 
-	// Failures from other factors, which do not check the lock, bring the
-	// shared count to 89; the short lock they stamped runs out before the
-	// password attempt that reaches 90.
-	for i := range 89 {
-		if _, err := f.counter.RecordFailure(context.Background(), testSubject); err != nil {
-			t.Fatalf("RecordFailure #%d: %v", i+1, err)
-		}
+	if ok, err := f.locks.CompareAndSwap(context.Background(), 0, &store.AuthnLockoutRecord{
+		Subject: testSubject, FailedCount: 89, FirstFailureAt: f.clock.Now(),
+	}); err != nil || !ok {
+		t.Fatalf("seed CompareAndSwap = (%t, %v)", ok, err)
 	}
-	f.clock.Advance(time.Hour + time.Second)
 	f.failWrong(t, 1)
 
 	rec := f.record(t, testSubject)

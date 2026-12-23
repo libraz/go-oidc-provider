@@ -39,8 +39,8 @@ func TestAuthenticator_LockDuringVerifyRefusesCorrectCode(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 	racing := &lockOnAcceptStore{TOTPStore: f.store, lock: func() {
-		for i := range lockout.ThresholdShort {
-			if _, err := counter.RecordFailure(ctx, f.subject); err != nil {
+		for i := range lockout.ThresholdShort - 1 {
+			if _, err := recordFailure(ctx, counter, f.subject); err != nil {
 				t.Errorf("RecordFailure %d: %v", i+1, err)
 			}
 		}

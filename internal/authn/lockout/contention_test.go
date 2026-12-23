@@ -71,11 +71,11 @@ func (foreignRecordStore) CompareAndSwap(_ context.Context, _ uint64, _ *store.A
 	return false, nil
 }
 
-// TestCounter_RecordFailureGivesUpUnderSustainedContention pins the
+// TestCounter_ReserveGivesUpUnderSustainedContention pins the
 // bound on the compare-and-swap loop: a store that never lets a swap
 // commit must produce a terminating error after a finite number of
 // round trips, not an unbounded spin.
-func TestCounter_RecordFailureGivesUpUnderSustainedContention(t *testing.T) {
+func TestCounter_ReserveGivesUpUnderSustainedContention(t *testing.T) {
 	t.Parallel()
 
 	st := &contendedStore{}
@@ -84,9 +84,9 @@ func TestCounter_RecordFailureGivesUpUnderSustainedContention(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 
-	out, err := c.RecordFailure(context.Background(), "alice")
+	out, err := recordFailure(context.Background(), c, "alice")
 	if !errors.Is(err, lockout.ErrSwapContention) {
-		t.Fatalf("RecordFailure err = %v, want lockout.ErrSwapContention", err)
+		t.Fatalf("Reserve err = %v, want lockout.ErrSwapContention", err)
 	}
 	if out != (lockout.Outcome{}) {
 		t.Fatalf("Outcome = %+v, want zero value on the abandoned path", out)
@@ -137,8 +137,8 @@ func TestCounter_AbandonedAttemptReachesTheAuditStream(t *testing.T) {
 	}
 	c = c.WithEmitter(emitter)
 
-	if _, err := c.RecordFailure(context.Background(), "alice"); !errors.Is(err, lockout.ErrSwapContention) {
-		t.Fatalf("RecordFailure err = %v, want lockout.ErrSwapContention", err)
+	if _, err := recordFailure(context.Background(), c, "alice"); !errors.Is(err, lockout.ErrSwapContention) {
+		t.Fatalf("Reserve err = %v, want lockout.ErrSwapContention", err)
 	}
 
 	events := emitter.snapshot()
@@ -172,8 +172,8 @@ func TestCounter_CommittedFailureIsNotAudited(t *testing.T) {
 	}
 	c = c.WithEmitter(emitter)
 
-	if _, err := c.RecordFailure(context.Background(), "alice"); err != nil {
-		t.Fatalf("RecordFailure: %v", err)
+	if _, err := recordFailure(context.Background(), c, "alice"); err != nil {
+		t.Fatalf("Reserve: %v", err)
 	}
 	if events := emitter.snapshot(); len(events) != 0 {
 		t.Fatalf("emitted %d events on the committed path, want none: %+v", len(events), events)
@@ -197,8 +197,8 @@ func TestCounter_WithEmitterLeavesTheOriginalSilent(t *testing.T) {
 		t.Fatal("WithEmitter returned the receiver; the counter is meant to be immutable after New")
 	}
 
-	if _, err := base.RecordFailure(context.Background(), "alice"); !errors.Is(err, lockout.ErrSwapContention) {
-		t.Fatalf("RecordFailure err = %v, want lockout.ErrSwapContention", err)
+	if _, err := recordFailure(context.Background(), base, "alice"); !errors.Is(err, lockout.ErrSwapContention) {
+		t.Fatalf("Reserve err = %v, want lockout.ErrSwapContention", err)
 	}
 	if events := emitter.snapshot(); len(events) != 0 {
 		t.Fatalf("the original counter emitted %d events through a sink it was never given", len(events))
@@ -217,15 +217,15 @@ func TestCounter_WithNilEmitterStaysUsable(t *testing.T) {
 	}
 	c = c.WithEmitter(nil)
 
-	if _, err := c.RecordFailure(context.Background(), "alice"); !errors.Is(err, lockout.ErrSwapContention) {
-		t.Fatalf("RecordFailure err = %v, want lockout.ErrSwapContention", err)
+	if _, err := recordFailure(context.Background(), c, "alice"); !errors.Is(err, lockout.ErrSwapContention) {
+		t.Fatalf("Reserve err = %v, want lockout.ErrSwapContention", err)
 	}
 }
 
-// TestCounter_RecordFailureStopsOnCancelledContext covers the case a
+// TestCounter_ReserveStopsOnCancelledContext covers the case a
 // bound alone does not: the caller went away mid-burst, so the loop
 // must abandon the remaining attempts immediately.
-func TestCounter_RecordFailureStopsOnCancelledContext(t *testing.T) {
+func TestCounter_ReserveStopsOnCancelledContext(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -237,17 +237,17 @@ func TestCounter_RecordFailureStopsOnCancelledContext(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 
-	if _, err := c.RecordFailure(ctx, "alice"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("RecordFailure err = %v, want context.Canceled", err)
+	if _, err := recordFailure(ctx, c, "alice"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Reserve err = %v, want context.Canceled", err)
 	}
 	if swaps := st.swaps.Load(); swaps != 1 {
 		t.Fatalf("swap attempts = %d, want the loop to stop at the first cancelled check", swaps)
 	}
 }
 
-// TestCounter_RecordFailureRejectsPreCancelledContext keeps the store
+// TestCounter_ReserveRejectsPreCancelledContext keeps the store
 // untouched when the caller is already gone.
-func TestCounter_RecordFailureRejectsPreCancelledContext(t *testing.T) {
+func TestCounter_ReserveRejectsPreCancelledContext(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -259,8 +259,8 @@ func TestCounter_RecordFailureRejectsPreCancelledContext(t *testing.T) {
 		t.Fatalf("lockout.New: %v", err)
 	}
 
-	if _, err := c.RecordFailure(ctx, "alice"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("RecordFailure err = %v, want context.Canceled", err)
+	if _, err := recordFailure(ctx, c, "alice"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Reserve err = %v, want context.Canceled", err)
 	}
 	if gets := st.gets.Load(); gets != 0 {
 		t.Fatalf("gets = %d, want no store round trip for a cancelled caller", gets)
@@ -281,18 +281,18 @@ func TestCounter_NilRecordFromStoreFailsClosed(t *testing.T) {
 	if err := c.GuardBegin(ctx, "alice"); err == nil {
 		t.Error("GuardBegin err = nil, want a store-contract error")
 	}
-	locked, until, err := c.IsLocked(ctx, "alice")
+	st, err := c.Status(ctx, "alice")
 	if err == nil {
-		t.Error("IsLocked err = nil, want a store-contract error")
+		t.Error("Status err = nil, want a store-contract error")
 	}
-	if locked || !until.IsZero() {
-		t.Errorf("IsLocked = (%t, %v), want the zero verdict alongside the error", locked, until)
+	if st.Locked || !st.LockedUntil.IsZero() {
+		t.Errorf("Status = (%t, %v), want the zero verdict alongside the error", st.Locked, st.LockedUntil)
 	}
-	if _, err := c.RecordFailure(ctx, "alice"); err == nil {
-		t.Error("RecordFailure err = nil, want a store-contract error")
+	if _, err := recordFailure(ctx, c, "alice"); err == nil {
+		t.Error("Reserve err = nil, want a store-contract error")
 	}
-	if err := c.Reset(ctx, "alice"); err == nil {
-		t.Error("Reset err = nil, want a store-contract error")
+	if err := succeed(ctx, c, "alice"); err == nil {
+		t.Error("Succeed err = nil, want a store-contract error")
 	}
 }
 
@@ -315,11 +315,11 @@ func TestCounter_ForeignRecordFromStoreFailsClosed(t *testing.T) {
 	if errors.Is(err, lockout.ErrLocked) {
 		t.Error("GuardBegin applied another subject's lock stamp")
 	}
-	locked, _, err := c.IsLocked(ctx, "alice")
+	st, err := c.Status(ctx, "alice")
 	if err == nil {
-		t.Error("IsLocked err = nil, want a store-contract error")
+		t.Error("Status err = nil, want a store-contract error")
 	}
-	if locked {
-		t.Error("IsLocked reported another subject's lock stamp")
+	if st.Locked {
+		t.Error("Status reported another subject's lock stamp")
 	}
 }

@@ -45,35 +45,32 @@ func (fe FactorErrors) refusal(op string, err error) error {
 	}
 }
 
-// RecordWrong records one wrong guess and returns the factor's terminal
-// sentinel when it crossed a threshold, or nil when the guess is a
-// recoverable retry. A nil receiver records nothing and returns nil.
-func (c *Counter) RecordWrong(ctx context.Context, subject string, fe FactorErrors) error {
-	if c == nil {
-		return nil
-	}
-	out, err := c.RecordFailure(ctx, subject)
+// Admit maps [Counter.Reserve] onto the factor's sentinels. A nil
+// receiver admits every attempt uncounted.
+func (c *Counter) Admit(ctx context.Context, subject string, fe FactorErrors) (*Attempt, error) {
+	a, err := c.Reserve(ctx, subject)
 	if err != nil {
-		return fmt.Errorf("%s: lockout record failure: %w", fe.Name, err)
+		return nil, fe.refusal("reserve", err)
 	}
+	return a, nil
+}
+
+// Wrong settles a as a wrong guess and returns the factor's terminal
+// sentinel when it crossed a threshold, or nil when the guess is a
+// recoverable retry.
+func (a *Attempt) Wrong(ctx context.Context, fe FactorErrors) error {
+	out := a.Fail(ctx)
 	if out.ResetRequired {
 		return fe.ResetRequired
 	}
-	// A non-zero stamp is a lock in force: the counter reports an expired
-	// one as zero, so no clock reading is needed here.
 	if !out.LockedUntil.IsZero() {
 		return fe.LockEngaged
 	}
 	return nil
 }
 
-// ResetOnSuccess maps [Counter.Reset] onto the factor's sentinels: it
-// clears the counter after a successful verification, or returns the
-// Locked sentinel when a lock is in force and the success must be
-// refused. A nil receiver clears nothing.
-func (c *Counter) ResetOnSuccess(ctx context.Context, subject string, fe FactorErrors) error {
-	if c == nil {
-		return nil
-	}
-	return fe.refusal("reset", c.Reset(ctx, subject))
+// Accept maps [Attempt.Succeed] onto the factor's sentinels: a success is
+// refused with Locked when another attempt engaged the lock meanwhile.
+func (a *Attempt) Accept(ctx context.Context, fe FactorErrors) error {
+	return fe.refusal("reset", a.Succeed(ctx))
 }

@@ -2,7 +2,6 @@ package authn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
@@ -15,6 +14,17 @@ var (
 	errLockoutEngaged       = fmt.Errorf("authn: factor locked: %w: %w", ErrFactorLocked, ErrCredentialRejected)
 	errLockoutResetRequired = fmt.Errorf("authn: factor reset required: %w: %w", ErrFactorAbort, ErrCredentialRejected)
 )
+
+// stepLockoutErrs maps the cross-factor counter's verdicts onto this
+// package's sentinels.
+//
+//nolint:gochecknoglobals // immutable sentinel mapping.
+var stepLockoutErrs = lockout.FactorErrors{
+	Name:          "authn",
+	Locked:        ErrFactorLocked,
+	ResetRequired: errLockoutResetRequired,
+	LockEngaged:   errLockoutEngaged,
+}
 
 // WithLockoutCounter returns auth gated by the cross-factor brute-force
 // counter c, the way the built-in second factors gate themselves: a
@@ -64,7 +74,7 @@ type lockoutStep struct {
 
 // Begin implements [Authenticator].
 func (s *lockoutStep) Begin(ctx context.Context, in BeginInput) (interaction.Step, error) {
-	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
+	if err := s.counter.Guard(ctx, in.Subject, stepLockoutErrs); err != nil {
 		return interaction.Step{}, err
 	}
 	return s.Authenticator.Begin(ctx, in)
@@ -77,7 +87,7 @@ func (s *lockoutStep) Resume(ctx context.Context, in BeginInput, scratch []byte)
 	if !ok {
 		return interaction.Step{}, nil
 	}
-	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
+	if err := s.counter.Guard(ctx, in.Subject, stepLockoutErrs); err != nil {
 		return interaction.Step{}, err
 	}
 	return resumer.Resume(ctx, in, scratch)
@@ -85,56 +95,29 @@ func (s *lockoutStep) Resume(ctx context.Context, in BeginInput, scratch []byte)
 
 // Continue implements [Authenticator].
 func (s *lockoutStep) Continue(ctx context.Context, in ContinueInput) (interaction.Step, error) {
-	if err := guardLockout(ctx, s.counter, in.Subject); err != nil {
+	attempt, err := s.counter.Admit(ctx, in.Subject, stepLockoutErrs)
+	if err != nil {
 		return interaction.Step{}, err
 	}
+	defer attempt.Cancel(ctx)
 	step, err := s.Authenticator.Continue(ctx, in)
-	if lerr := settleLockout(ctx, s.counter, in.Subject, err == nil && step.Result != nil, err); lerr != nil {
+	if lerr := settleLockout(ctx, attempt, err == nil && step.Result != nil, err); lerr != nil {
 		return interaction.Step{}, lerr
 	}
 	return step, err
 }
 
-// guardLockout refuses a subject the cross-factor counter has locked.
-func guardLockout(ctx context.Context, c *lockout.Counter, subject string) error {
-	return lockoutRefusal("guard", c.GuardBegin(ctx, subject))
-}
-
-// lockoutRefusal maps [lockout.ErrLocked] onto [ErrFactorLocked] and wraps
-// any other error with the counter operation that raised it.
-func lockoutRefusal(op string, err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, lockout.ErrLocked):
-		return ErrFactorLocked
-	default:
-		return fmt.Errorf("authn: lockout %s: %w", op, err)
-	}
-}
-
-// settleLockout feeds one factor outcome to the counter: a completion
-// resets it, an [ErrFactorRetry] counts one failure. It returns the
-// terminal error that replaces the factor's own outcome when a completion
-// meets a lock in force or the counted failure engaged one, or a counter
-// error.
-func settleLockout(ctx context.Context, c *lockout.Counter, subject string, completed bool, err error) error {
+// settleLockout settles attempt with one factor outcome: a completion
+// clears the count, an [ErrFactorRetry] stays counted, and anything else is
+// left for the caller's Cancel. It returns the terminal error that replaces
+// the factor's own outcome when a completion meets a lock in force or the
+// counted failure engaged one, or a counter error.
+func settleLockout(ctx context.Context, attempt *lockout.Attempt, completed bool, err error) error {
 	switch {
 	case completed:
-		return lockoutRefusal("reset", c.Reset(ctx, subject))
+		return attempt.Accept(ctx, stepLockoutErrs)
 	case err != nil && classifyFactorError(err) == credentialRejected:
-		out, lerr := c.RecordFailure(ctx, subject)
-		if lerr != nil {
-			return fmt.Errorf("authn: lockout record failure: %w", lerr)
-		}
-		if out.ResetRequired {
-			return errLockoutResetRequired
-		}
-		// The counter reports an expired lock as zero, so a non-zero
-		// stamp is a lock in force.
-		if !out.LockedUntil.IsZero() {
-			return errLockoutEngaged
-		}
+		return attempt.Wrong(ctx, stepLockoutErrs)
 	}
 	return nil
 }
