@@ -180,7 +180,8 @@ func (c *config) wrapSharedSignals(next audit.Emitter) audit.Emitter {
 // session-revoked SET. It looks at nothing else, ssf.* included, so it
 // cannot re-enter itself. Publish is synchronous but makes no outbound
 // HTTP call; its failures are audited by the transmitter on the
-// undecorated chain and never fail the logout.
+// undecorated chain and never fail the logout. It runs detached from the
+// request, because the session is gone even if the browser hung up.
 type ssfAuditDecorator struct {
 	next audit.Emitter
 	tx   *ssf.Transmitter
@@ -191,7 +192,9 @@ func (d ssfAuditDecorator) Emit(ctx context.Context, ev audit.Event) {
 	if ev.Name != string(auditevent.AuditSessionDestroyed) || ev.ActorID == "" {
 		return
 	}
-	_, _ = d.tx.Publish(ctx, ssf.EventSessionRevoked, ev.ActorID, ssf.Fields{
+	detached, cancel := ssf.Detach(ctx)
+	defer cancel()
+	_, _ = d.tx.Publish(detached, ssf.EventSessionRevoked, ev.ActorID, ssf.Fields{
 		InitiatingEntity: ssf.InitiatingEntityUser,
 	})
 }
