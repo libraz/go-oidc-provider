@@ -2,6 +2,7 @@ package op
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,10 +54,14 @@ func WithTrustedProxies(cidrs ...string) Option {
 // not call this option — the issuer host is allowlisted by default.
 //
 // Each host MUST be a non-empty string. Hostnames are compared
-// case-insensitively against the value of X-Forwarded-Host (port
-// stripped); IPv6 literals follow the bracketed RFC 7239 form. The
-// option appends to any prior call so a deployment with multiple
-// public hostnames can layer entries.
+// case-insensitively against the value of X-Forwarded-Host, with and
+// without its port, so an entry carrying a port admits that port only.
+// An entry that could never match (a URL, a wildcard, a comma-separated
+// list) is rejected. The option appends to any prior call so a deployment
+// with multiple public hostnames can layer entries.
+//
+// The list is read only for a peer inside [WithTrustedProxies]; [New]
+// rejects this option without that one.
 //
 // Stable since v1.0.
 func WithTrustedProxyHosts(hosts ...string) Option {
@@ -67,6 +72,10 @@ func WithTrustedProxyHosts(hosts ...string) Option {
 		for _, h := range hosts {
 			if strings.TrimSpace(h) == "" {
 				return newConfigurationError("WithTrustedProxyHosts received an empty host", nil)
+			}
+			if strings.ContainsAny(strings.TrimSpace(h), "/*,?#@ \t") {
+				return newConfigurationError("WithTrustedProxyHosts: "+strconv.Quote(h)+
+					" can never match X-Forwarded-Host; list each host name on its own, without scheme, path or wildcard", nil)
 			}
 		}
 		c.trustedProxyHosts = append(c.trustedProxyHosts, hosts...)

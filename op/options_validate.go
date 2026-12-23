@@ -186,6 +186,9 @@ func (c *config) validateNetwork() error {
 	if _, err := proxy.NewTrust(c.trustedProxies); err != nil {
 		return newConfigurationError("WithTrustedProxies rejected by parser", err)
 	}
+	if len(c.trustedProxyHosts) > 0 && len(c.trustedProxies) == 0 {
+		return newConfigurationError("WithTrustedProxyHosts requires WithTrustedProxies: X-Forwarded-Host is read only from a trusted proxy", nil)
+	}
 	if _, err := csrf.NewAllowlist(c.corsOrigins); err != nil {
 		return newConfigurationError("WithCORSOrigins rejected by parser", err)
 	}
