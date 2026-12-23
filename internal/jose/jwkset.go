@@ -2,8 +2,11 @@ package jose
 
 import (
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	josev4 "github.com/go-jose/go-jose/v4"
 )
@@ -30,6 +33,10 @@ type JWK struct {
 // JWKS-backed path the moment it published, say, an X25519 encryption key
 // alongside its ES256 signing key.
 //
+// A public key's "key_ops" is folded into its Use (see [declaredUse]), so a
+// caller that honours Use honours both members. A key whose members leave it
+// no purpose, or contradict each other, is dropped.
+//
 // The second return value is the number of members the document declared,
 // dropped ones included, so callers can bound cardinality on the wire shape
 // rather than on the survivors. It is populated even when the function
@@ -53,12 +60,63 @@ func DecodeJWKSet(raw []byte) (*josev4.JSONWebKeySet, int, error) {
 		if err := key.UnmarshalJSON(member); err != nil || !key.Valid() {
 			continue
 		}
+		if key.IsPublic() {
+			use, ok := declaredUse(key, member)
+			if !ok {
+				continue
+			}
+			key.Use = use
+		}
 		set.Keys = append(set.Keys, key)
 	}
 	if len(set.Keys) == 0 && len(envelope.Keys) > 0 {
 		return nil, len(envelope.Keys), ErrNoUsableJWK
 	}
 	return set, len(envelope.Keys), nil
+}
+
+// declaredUse returns the one "use" value that states what key's "use" and
+// "key_ops" members permit; empty means either purpose. RFC 7517 §4.3
+// requires the two to agree when both are present, so ok is false when they
+// do not, and when key_ops names nothing a public key of this type does.
+//
+// A "use" other than sig and enc is returned as it is; no caller accepts it.
+//
+// An empty key_ops permits nothing, with one exception: an EC key with an
+// empty array is an encryption key and never a signature-verification key,
+// because Web Crypto exports ECDH public keys that way.
+func declaredUse(key josev4.JSONWebKey, member []byte) (use string, ok bool) {
+	var declared struct {
+		KeyOps *[]string `json:"key_ops"`
+	}
+	if err := json.Unmarshal(member, &declared); err != nil {
+		return "", false
+	}
+	if declared.KeyOps == nil || (key.Use != "" && key.Use != "sig" && key.Use != "enc") {
+		return key.Use, true
+	}
+	ops := *declared.KeyOps
+	encrypts := false
+	switch key.Key.(type) {
+	case *rsa.PublicKey:
+		encrypts = slices.Contains(ops, "encrypt") || slices.Contains(ops, "wrapKey")
+	case *ecdsa.PublicKey:
+		encrypts = len(ops) == 0 || slices.Contains(ops, "deriveKey") || slices.Contains(ops, "deriveBits")
+	}
+	switch verifies := slices.Contains(ops, "verify"); {
+	case verifies && encrypts:
+		use = ""
+	case verifies:
+		use = "sig"
+	case encrypts:
+		use = "enc"
+	default:
+		return "", false
+	}
+	if key.Use != "" && key.Use != use {
+		return "", false
+	}
+	return use, true
 }
 
 // ParseJWKSet parses a JWKS document and returns the valid keys it contains.

@@ -92,9 +92,16 @@ func parseMaxAge(cc string) (time.Duration, bool) {
 // signature (RFC 7517 §4.2): absent or "sig" only. The declaration is
 // binding: a key published as "enc" is the RP's response-encryption key, not a
 // verification key, and an unrecognised value names a purpose this OP cannot
-// honour.
+// honour. The parsed "use" already reflects "key_ops"; see
+// [jose.DecodeJWKSet].
 func SigningUsable(use string) bool {
 	return use == "" || use == "sig"
+}
+
+// EncryptionUsable is [SigningUsable] for encrypting to the key: absent or
+// "enc" only.
+func EncryptionUsable(use string) bool {
+	return use == "" || use == "enc"
 }
 
 // AlgUsable reports whether a JWK whose "alg" member is keyAlg may verify a

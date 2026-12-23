@@ -200,7 +200,7 @@ func (r *Resolver) EncryptNested(
 }
 
 // resolveJWKS returns the parsed JWKS for client under the
-// exactly-one-source rule of [rpjwks.Fetcher.Resolve]; neither or both
+// exactly-one-source rule of [rpjwks.Loader.Resolve]; neither or both
 // surfaces [ErrJWKSConfigured]. Remote fetches go through the TTL cache
 // so a busy outbound path collapses repeated lookups to one network
 // round-trip per cache window.
@@ -265,7 +265,7 @@ func pickEncryptionKey(keys *josev4.JSONWebKeySet, alg jose.JWEAlg) (josev4.JSON
 	var weakErr error
 	for i := range keys.Keys {
 		k := keys.Keys[i]
-		if k.Use != "" && k.Use != "enc" {
+		if !rpjwks.EncryptionUsable(k.Use) {
 			continue
 		}
 		if k.Algorithm != "" && k.Algorithm != target {
