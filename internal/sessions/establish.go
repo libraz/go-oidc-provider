@@ -26,7 +26,8 @@ const (
 	EstablishRotate EstablishMode = "rotate"
 
 	// EstablishAddAccount creates a stable Session in an existing chooser
-	// group and selects it.
+	// group and selects it. An account the group already holds rotates
+	// that entry instead.
 	EstablishAddAccount EstablishMode = "add_account"
 
 	// EstablishSwitch selects an existing Session without mutating it.
@@ -78,6 +79,13 @@ func (m *Manager) PlanEstablishment(ctx context.Context, in EstablishPlan) (Esta
 	if in.ChooserAddAccount && in.ChooserAddAccountGroupID != "" {
 		groupID = in.ChooserAddAccountGroupID
 		mode = EstablishAddAccount
+		existing, err := m.findGroupAccount(ctx, groupID, in.Login.Subject)
+		if err != nil {
+			return Establishment{}, err
+		}
+		if existing != nil {
+			return m.planFromSession(in, existing, EstablishSwitch, now), nil
+		}
 	}
 	if in.StableSessionID == "" || groupID == "" || in.Login.Subject == "" {
 		return Establishment{}, errors.New("sessions: stable SessionID, ChooserGroupID, and Subject required")
@@ -122,6 +130,24 @@ func (m *Manager) planFromSession(
 		Record:            record,
 		PreviousSessionID: base.ID,
 	}
+}
+
+// findGroupAccount returns the chooser group's live session for subject, the
+// most recently used one, or nil. A group lists an account once, so adding
+// an account it already holds signs that entry in again.
+func (m *Manager) findGroupAccount(ctx context.Context, groupID, subject string) (*store.Session, error) {
+	rows, err := m.SnapshotGroup(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	now := m.clock().UTC()
+	rows = slices.DeleteFunc(rows, func(s *store.Session) bool {
+		return s.Subject != subject || sessionExpired(s.ExpiresAt, now)
+	})
+	if subject == "" || len(rows) == 0 {
+		return nil, nil //nolint:nilnil // nil is "not in the group yet"
+	}
+	return mostRecent(rows), nil
 }
 
 // findChooserSelection reads the session the account chooser picked and
