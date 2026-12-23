@@ -282,7 +282,8 @@ type DeviceCodeStore interface {
 	// ApproveByUserCode is the user_code-keyed variant of Approve.
 	// It exists for verification pages that only know the human
 	// user_code and must never receive the polling bearer device_code.
-	// The userCode argument is the canonical normalised value. Returns
+	// The userCode argument is the canonical normalised value and is
+	// compared byte for byte, as in FindByUserCode. Returns
 	// [ErrNotFound] / [ErrConflict] with the same semantics as Approve.
 	//
 	// [DeviceCodeStoreAuthContext] adds the variant that also records
@@ -300,6 +301,7 @@ type DeviceCodeStore interface {
 	// DenyByUserCode is the user_code-keyed variant of Deny. It is used
 	// by verification pages that decide or revoke an authorization
 	// without exposing the polling bearer device_code to the browser.
+	// userCode is compared byte for byte, as in FindByUserCode.
 	DenyByUserCode(ctx context.Context, userCode, reason string) error
 
 	// Revoke makes a device authorization permanently unable to issue
@@ -355,7 +357,8 @@ type DeviceCodeStore interface {
 	// of IncrementUserCodeStrike. Verification pages use it when they
 	// identify the pending record by a prefilled user_code / opaque
 	// browser flow and need the brute-force gate without exposing the
-	// device_code.
+	// device_code. userCode is compared byte for byte, as in
+	// FindByUserCode.
 	IncrementUserCodeStrikeByUserCode(ctx context.Context, userCode string) (uint8, error)
 
 	// IncrementPollViolation increments [DeviceCode.PollViolations]
@@ -400,6 +403,7 @@ type DeviceCodeStoreAuthContext interface {
 	ApproveWithAuthContext(ctx context.Context, deviceCode, subject, acr string, amr []string, authTime time.Time) error
 
 	// ApproveByUserCodeWithAuthContext is the user_code-keyed variant of
-	// ApproveWithAuthContext. userCode is the canonical normalised value.
+	// ApproveWithAuthContext. userCode is the canonical normalised value
+	// and is compared byte for byte, as in FindByUserCode.
 	ApproveByUserCodeWithAuthContext(ctx context.Context, userCode, subject, acr string, amr []string, authTime time.Time) error
 }

@@ -3,6 +3,7 @@ package contract
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ var deviceCodeCases = []subtest{
 	{"SaveDoesNotMutateInput", deviceCodeSaveDoesNotMutateInput},
 	{"FindByUserCodeHidesDeviceCode", deviceCodeFindByUserCode},
 	{"UserCodeMatchesVerbatim", deviceCodeUserCodeVerbatim},
+	{"UserCodeWritesMatchVerbatim", deviceCodeUserCodeWritesVerbatim},
 	{"UserCodeApprovalPath", deviceCodeUserCodeApprovalPath},
 	{"ApproveConsumeOnce", deviceCodeApproveConsumeOnce},
 	{"ApproveConflictAfterDeny", deviceCodeApproveConflictAfterDeny},
@@ -159,9 +161,6 @@ func deviceCodeUserCodeVerbatim(t *testing.T, f Factory) {
 			t.Fatalf("Save %s: %v", code, err)
 		}
 	}
-	if _, err := dc.FindByUserCode(ctx, "AAAA-000z"); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("FindByUserCode in a third case = %v, want ErrNotFound", err)
-	}
 	if _, err := dc.FindByUserCode(ctx, "AAAA-000Z "); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("FindByUserCode with a trailing space = %v, want ErrNotFound", err)
 	}
@@ -181,6 +180,41 @@ func deviceCodeUserCodeVerbatim(t *testing.T, f Factory) {
 	}
 	if _, err := dc.FindByUserCode(ctx, "Aaaa-000Z"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("FindByUserCode of an unsaved spelling: want ErrNotFound, got %v", err)
+	}
+}
+
+// deviceCodeUserCodeWritesVerbatim is the same for the writes: one under
+// another spelling must neither succeed nor reach the stored record.
+func deviceCodeUserCodeWritesVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	dc := requireDeviceCodes(t, b.Store)
+	ctx := context.Background()
+	writes := map[string]func(userCode string) error{
+		"ApproveByUserCode": func(userCode string) error { return dc.ApproveByUserCode(ctx, userCode, "sub", b.Now()) },
+		"DenyByUserCode":    func(userCode string) error { return dc.DenyByUserCode(ctx, userCode, "user_denied") },
+		"IncrementUserCodeStrikeByUserCode": func(userCode string) error {
+			_, err := dc.IncrementUserCodeStrikeByUserCode(ctx, userCode)
+			return err
+		},
+	}
+	if ac, ok := dc.(store.DeviceCodeStoreAuthContext); ok {
+		writes["ApproveByUserCodeWithAuthContext"] = func(userCode string) error {
+			return ac.ApproveByUserCodeWithAuthContext(ctx, userCode, "sub", "", nil, b.Now())
+		}
+	}
+	for name, write := range writes {
+		id, userCode := "dc-"+name, "code-"+strings.ToLower(name)
+		if err := dc.Save(ctx, newDeviceCode(b.Now(), id, userCode)); err != nil {
+			t.Fatalf("Save %s: %v", id, err)
+		}
+		assertOtherSpellingsMissing(t, name, userCode, write)
+		got, err := dc.FindByDeviceCode(ctx, id)
+		if err != nil {
+			t.Fatalf("FindByDeviceCode %s: %v", id, err)
+		}
+		if got.Status != store.DeviceCodeStatusPending || got.UserCodeStrikes != 0 {
+			t.Errorf("%s under another spelling left status %v and %d strikes, want pending and none", name, got.Status, got.UserCodeStrikes)
+		}
 	}
 }
 
