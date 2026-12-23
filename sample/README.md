@@ -69,6 +69,8 @@ unknown prompt type still has to draw that one.
 Owning the driver is also what makes granular consent possible. The consent
 page asks scope by scope; `ParseSubmission` folds the repeated checkbox
 field into the single `approved_scopes` value the orchestrator reads.
+A scope marked `Required`, always so for `openid`, keeps its box ticked and
+locked, because the provider refuses an answer without it.
 Translating the application's form into the library's submission contract is
 what that method is for. Note also that `FieldSpec.Label` is an i18n key
 rather than display text — the library says which field is being asked for

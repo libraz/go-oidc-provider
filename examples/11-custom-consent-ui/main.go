@@ -41,7 +41,7 @@
 //   - Login flow: one [op.PrimaryPassword] step over the demo user seed. Production embedders compose their own primary factor and MFA rules; the consent wiring is unaffected by that choice.
 //   - User seed: the demo username / password are hard-coded; production embedders enrol users through their own management plane.
 //   - Consent template: inline and minimal; a production embedder uses a real template directory with parsed-once startup. The stylesheet is served by this example so the page's Content-Security-Policy can name "style-src 'self'"; in production it is whatever origin the asset pipeline publishes to.
-//   - Submission shape: this template approves every requested scope in one click. A real consent UI renders one checkbox per scope and lets the user submit a subset; client-side JS would join the checked names into the hidden `approved_scopes` field before submit.
+//   - Submission shape: this template approves every requested scope in one click. A real consent UI renders one checkbox per scope and lets the user submit a subset; client-side JS would join the checked names into the hidden `approved_scopes` field before submit. A scope with Required set, always so for "openid", has to stay in the answer, or the OP refuses it with 400.
 package main
 
 import (
