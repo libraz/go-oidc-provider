@@ -313,7 +313,7 @@ func writeChooserAccountButton(b *strings.Builder, account ChooserAccount) {
 	b.WriteString(`" value="`)
 	b.WriteString(html.EscapeString(account.SessionID))
 	b.WriteString(`">`)
-	b.WriteString(html.EscapeString(label))
+	b.WriteString(html.EscapeString(displaytext.Plain(label)))
 	b.WriteString(`</button></p>`)
 }
 
@@ -344,7 +344,7 @@ const (
 func (d HTMLDriver) writePromptIntro(b *strings.Builder, prompt Prompt) {
 	switch data := prompt.Data.(type) {
 	case PasswordPromptData:
-		if username := lockedUsername(prompt); username != "" {
+		if username := displaytext.Plain(lockedUsername(prompt)); username != "" {
 			writeParagraph(b, d.messageOr(prompt.Locale, "login.signing_in_as",
 				map[string]string{"username": username}, "You are signing in as "+username+"."))
 			break
@@ -356,9 +356,9 @@ func (d HTMLDriver) writePromptIntro(b *strings.Builder, prompt Prompt) {
 		d.writeAttemptsRemaining(b, prompt.Locale, data.AttemptsRemaining)
 	case EmailOTPVerifyPromptData:
 		if data.MaskedEmail != "" {
-			line := d.messageOr(prompt.Locale, "auth.email_otp.sent_to",
-				map[string]string{"email": data.MaskedEmail}, "Code sent to "+data.MaskedEmail+".")
-			writeParagraph(b, line)
+			email := displaytext.Plain(data.MaskedEmail)
+			writeParagraph(b, d.messageOr(prompt.Locale, "auth.email_otp.sent_to",
+				map[string]string{"email": email}, "Code sent to "+email+"."))
 		}
 	case CaptchaPromptData:
 		d.writeIntroLine(b, prompt.Locale, "interaction.captcha_provider", "provider", data.Provider, introCaptchaFallback)
@@ -461,7 +461,7 @@ func (d HTMLDriver) writeConsentScopeList(b *strings.Builder, locale string, dat
 		b.WriteString(html.EscapeString(s.Name))
 		if s.Description != "" {
 			b.WriteString(` - `)
-			b.WriteString(html.EscapeString(s.Description))
+			b.WriteString(html.EscapeString(displaytext.Plain(s.Description)))
 		}
 		if s.Required {
 			b.WriteString(` `)

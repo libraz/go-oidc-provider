@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/displaytext"
 )
@@ -215,7 +216,7 @@ func (d TemplateOverlayDriver) RenderError(w http.ResponseWriter, r *http.Reques
 
 // renderConsent executes ConsentTemplate against a [ConsentTemplateData]
 // populated from the prompt, with the direction controls in the relying
-// party's text replaced.
+// party's text and in the scope descriptions replaced.
 func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Request, p Prompt, data ConsentScopePromptData) error {
 	client := data.Client
 	client.ClientID = displaytext.Plain(client.ClientID)
@@ -230,9 +231,13 @@ func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Requ
 	for _, name := range data.Claims {
 		claims = append(claims, displaytext.Plain(name))
 	}
+	scopes := slices.Clone(data.Scopes)
+	for i := range scopes {
+		scopes[i].Description = displaytext.Plain(scopes[i].Description)
+	}
 	td := ConsentTemplateData{
 		Client:               client,
-		Scopes:               data.Scopes,
+		Scopes:               scopes,
 		AuthorizationDetails: details,
 		Claims:               claims,
 		Locale:               p.Locale,
@@ -248,8 +253,12 @@ func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Requ
 // renderChooser executes ChooserTemplate against a [ChooserTemplateData]
 // populated from the prompt.
 func (d TemplateOverlayDriver) renderChooser(w http.ResponseWriter, r *http.Request, p Prompt, data ChooserPromptData) error {
+	accounts := slices.Clone(data.Accounts)
+	for i := range accounts {
+		accounts[i].DisplayName = displaytext.Plain(accounts[i].DisplayName)
+	}
 	td := ChooserTemplateData{
-		Accounts:       data.Accounts,
+		Accounts:       accounts,
 		AddAccountURL:  data.AddAccountURL,
 		Locale:         p.Locale,
 		StateRef:       p.StateRef,

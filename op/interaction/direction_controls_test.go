@@ -25,6 +25,7 @@ func directionControlConsent() interaction.Prompt {
 				MetadataDocumentHost: "doc\u202D.example",
 				RedirectHost:         "rp\u2069.example",
 			},
+			Scopes: []interaction.ConsentScope{{Name: "crm", Description: "Read\u202Ecrm"}},
 			Claims: []string{"ten\u202Eant"},
 			AuthorizationDetails: []map[string]any{{
 				"type":       "pay\u202B",
@@ -66,7 +67,7 @@ func TestHTMLDriver_ConsentShowsDirectionControls(t *testing.T) {
 			assertNoDirectionControls(t, page)
 			for _, want := range []string{
 				"Shop\uFFFD\uFFFD \u200Eא\u200F\u061C", "doc\uFFFD.example", "rp\uFFFD.example",
-				"<h2>pay\uFFFD</h2>", `ACME\u202Eknab`, `to\u202Eof`, `\u2068DE`,
+				"<li>crm - Read\uFFFDcrm</li>", "<h2>pay\uFFFD</h2>", `ACME\u202Eknab`, `to\u202Eof`, `\u2068DE`,
 			} {
 				if !strings.Contains(page, want) {
 					t.Errorf("page does not show %+q:\n%s", want, page)
@@ -81,7 +82,7 @@ func TestTemplateOverlay_ConsentDataShowsDirectionControls(t *testing.T) {
 
 	tmpl := template.Must(template.New("consent").Parse(
 		`{{.Client.ClientID}} {{.Client.Name}} {{.Client.MetadataDocumentHost}} {{.Client.RedirectHost}}` +
-			`{{range .Claims}}<li>{{.}}</li>{{end}}` +
+			`{{range .Scopes}}<p>{{.Description}}</p>{{end}}{{range .Claims}}<li>{{.}}</li>{{end}}` +
 			`{{range .AuthorizationDetails}}{{range $name, $value := .}}<dt>{{$name}}</dt><dd>{{$value}}</dd>{{end}}{{end}}`,
 	))
 	prompt := directionControlConsent()
@@ -91,13 +92,51 @@ func TestTemplateOverlay_ConsentDataShowsDirectionControls(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	assertNoDirectionControls(t, rec.Body.String())
-	for _, want := range []string{"ACME\uFFFDknab", "<li>ten\uFFFDant</li>"} {
+	for _, want := range []string{"ACME\uFFFDknab", "<li>ten\uFFFDant</li>", "<p>Read\uFFFDcrm</p>"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("page does not show %+q:\n%+q", want, rec.Body.String())
 		}
 	}
-	if got := prompt.Data.(interaction.ConsentScopePromptData).AuthorizationDetails[0]["payee"]; got != spoofedPayee {
+	data := prompt.Data.(interaction.ConsentScopePromptData)
+	if got := data.AuthorizationDetails[0]["payee"]; got != spoofedPayee {
 		t.Errorf("prompt data payee = %+q after rendering, want it unchanged", got)
+	}
+	if got := data.Scopes[0].Description; got != "Read\u202Ecrm" {
+		t.Errorf("prompt data description = %+q after rendering, want it unchanged", got)
+	}
+}
+
+// TestChooser_AccountLabelShowsDirectionControls covers the name of an
+// account, which its user may have chosen.
+func TestChooser_AccountLabelShowsDirectionControls(t *testing.T) {
+	t.Parallel()
+
+	for name, driver := range map[string]interaction.Driver{
+		"built-in": interaction.HTMLDriver{},
+		"template": interaction.TemplateOverlayDriver{Inner: interaction.HTMLDriver{}, ChooserTemplate: template.Must(
+			template.New("chooser").Parse(`{{range .Accounts}}{{.DisplayName}}{{end}}`),
+		)},
+	} {
+		data := interaction.ChooserPromptData{Accounts: []interaction.ChooserAccount{{SessionID: "s", Subject: "u", DisplayName: "Al\u202Eice"}}}
+		rec := httptest.NewRecorder()
+		if err := driver.Render(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/interaction/u", nil),
+			interaction.Prompt{Type: interaction.PromptTypeChooser, StateRef: "ref", Data: data}); err != nil {
+			t.Fatalf("%s: Render: %v", name, err)
+		}
+		if !strings.Contains(rec.Body.String(), "Al\uFFFDice") || data.Accounts[0].DisplayName != "Al\u202Eice" {
+			t.Errorf("%s: page = %+q, prompt data = %+q", name, rec.Body.String(), data.Accounts[0].DisplayName)
+		}
+	}
+}
+
+func TestHTMLDriver_LoginTextShowsDirectionControls(t *testing.T) {
+	t.Parallel()
+
+	page := renderToString(t, interaction.Prompt{
+		Type: "auth.email_otp.verify", StateRef: "ref", Data: interaction.EmailOTPVerifyPromptData{MaskedEmail: "\u202E***@e***"},
+	})
+	if !strings.Contains(page, "Code sent to \uFFFD***@e***.") {
+		t.Errorf("page does not show the address: %+q", page)
 	}
 }
 
