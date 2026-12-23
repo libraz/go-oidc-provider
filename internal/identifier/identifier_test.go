@@ -1,6 +1,7 @@
 package identifier_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
@@ -28,6 +29,37 @@ func TestHasOuterSpace(t *testing.T) {
 			t.Parallel()
 			if got := identifier.HasOuterSpace(tc.in); got != tc.want {
 				t.Errorf("HasOuterSpace(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStorableAndAcceptable(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		in         string
+		storable   bool
+		acceptable bool
+	}{
+		"empty":                    {"", true, true},
+		"plain":                    {"alice", true, true},
+		"outer space":              {"alice ", true, false},
+		"longest":                  {strings.Repeat("a", identifier.MaxLen), true, true},
+		"one too long":             {strings.Repeat("a", identifier.MaxLen+1), false, false},
+		"longest, four-byte runes": {strings.Repeat("\U0001F511", identifier.MaxLen), true, true},
+		"one four-byte rune more":  {strings.Repeat("\U0001F511", identifier.MaxLen+1), false, false},
+		"NUL":                      {"ali\x00ce", false, false},
+		"invalid UTF-8":            {"ali\xffce", false, false},
+		"encoded surrogate":        {"\xed\xa0\x80", false, false},
+		"replacement character":    {"\uFFFD", true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := identifier.Storable(tc.in); got != tc.storable {
+				t.Errorf("Storable(%q) = %v, want %v", tc.in, got, tc.storable)
+			}
+			if got := identifier.Acceptable(tc.in); got != tc.acceptable {
+				t.Errorf("Acceptable(%q) = %v, want %v", tc.in, got, tc.acceptable)
 			}
 		})
 	}
