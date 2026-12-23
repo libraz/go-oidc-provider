@@ -97,7 +97,7 @@ func resolvePARIfNeeded(
 		return nil, true
 	}
 	if !httpx.WellFormedParameter("request_uri", uri) {
-		renderAuthorizeError(w, r, deps, authorize.ErrInvalidRequestURI)
+		renderAuthorizeError(w, r, deps, authorize.ErrParameterMalformedEarly)
 		return nil, true
 	}
 	rec, err := requireFound(deps.PARs.Find(ctx, uri))

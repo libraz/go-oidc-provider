@@ -62,7 +62,11 @@ func resolveJARRequestIfNeeded(
 	// It is echoed into the rendered page, never into a redirect: the
 	// driver escapes it, and no redirect target is trusted at this
 	// stage.
+	// A malformed one is left out, as the parser leaves it out.
 	state := values.Get("state")
+	if !httpx.WellFormedParameter("state", state) {
+		state = ""
+	}
 	if requestObject != "" && requestURI != "" {
 		renderJARError(w, r, deps, errInvalidRequest,
 			"request and request_uri are mutually exclusive", state)
@@ -193,6 +197,11 @@ func fetchJARRequestURI(
 	state string,
 ) (string, bool) {
 	ctx := r.Context()
+	if !httpx.WellFormedParameter("request_uri", uri) {
+		malformed := authorize.ErrParameterMalformedEarly
+		renderJARError(w, r, deps, malformed.Code, malformed.Description, state)
+		return "", false
+	}
 	if !isPreregisteredRequestURI(client, uri) {
 		renderJARError(w, r, deps, errInvalidRequestURI,
 			"request_uri is not preregistered for this client", state)

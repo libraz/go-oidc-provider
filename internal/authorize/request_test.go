@@ -1350,6 +1350,16 @@ func TestIsRedirectSafe_ParseTimeErrorsAreNeverRedirectSafe(t *testing.T) {
 			mutate: func(v url.Values) { v.Set("request_uri", "https://attacker.example/req") },
 			want:   authorize.ErrInvalidRequestURI,
 		},
+		{
+			name:   "request_uri_malformed",
+			mutate: func(v url.Values) { v.Set("request_uri", "https://rp.example/\x01") },
+			want:   authorize.ErrParameterMalformedEarly,
+		},
+		{
+			name:   "duplicate_resource_malformed",
+			mutate: func(v url.Values) { v["resource"] = []string{"https://a.example", "https://b.example\x00"} },
+			want:   authorize.ErrParameterMalformedEarly,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

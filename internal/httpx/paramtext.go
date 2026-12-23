@@ -17,16 +17,22 @@ import (
 //     tokens; no string in them may hold NUL.
 //   - A parameter read as a JWT may hold line breaks, as in pasted file
 //     content: the decoder drops them, and refuses any other control character.
+//     A token that may as well be opaque is held to the same here.
+//   - token passes: an unknown one has a regular answer (RFC 7662 §2.2,
+//     RFC 7009 §2.2), and a resource server sends on what it was given.
 //   - client_secret is only compared with a hash, and binding_message has its
 //     own rule and error code, so both pass.
 func WellFormedParameter(name, value string) bool {
 	switch name {
 	case "client_secret", "binding_message",
-		"request", "client_assertion", "assertion", "id_token_hint", "login_hint_token",
-		"subject_token", "actor_token", "token":
+		"request", "client_assertion", "assertion", "id_token_hint", "token":
 		return true
+	case "subject_token", "actor_token":
+		return utf8.ValidString(value) && !strings.ContainsFunc(value, func(r rune) bool {
+			return isASCIIControl(r) && !isLineBreak(r)
+		})
 	case "claims", "authorization_details":
-		return jsontext.IsUnicode([]byte(value)) && !jsonHoldsNUL(value)
+		return jsontext.IsUnicode([]byte(value)) && !jsonHoldsControl(value)
 	default:
 		return utf8.ValidString(value) && !strings.ContainsFunc(value, isASCIIControl)
 	}
@@ -47,9 +53,15 @@ func FirstMalformedParameter(values url.Values, names []string) (string, bool) {
 
 func isASCIIControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
-// jsonHoldsNUL reports whether a string or member name in raw decodes to one
-// that holds NUL. JSON that does not parse is left to the parameter's parser.
-func jsonHoldsNUL(raw string) bool {
+func isLineBreak(r rune) bool { return r == '\r' || r == '\n' }
+
+// jsonHoldsControl reports whether raw holds a control character that is no
+// white space of JSON, or a string or member name that decodes to one with
+// NUL. Other JSON that does not parse is left to the parameter's parser.
+func jsonHoldsControl(raw string) bool {
+	if strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 && r != '\t' && !isLineBreak(r) }) {
+		return true
+	}
 	if !strings.Contains(raw, `\u0000`) {
 		return false
 	}

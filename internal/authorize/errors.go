@@ -188,6 +188,11 @@ var (
 	ErrParameterMalformed = newErr("invalid_request",
 		"request parameter holds a control character or is not valid UTF-8")
 
+	// ErrParameterMalformedEarly is [ErrParameterMalformed] for a refusal
+	// that comes before any redirect target is trusted: a malformed
+	// request_uri, or a repeated resource with a malformed value.
+	ErrParameterMalformedEarly = newErr(ErrParameterMalformed.Code, ErrParameterMalformed.Description)
+
 	// ErrInvalidRequestURI indicates the request_uri value presented at
 	// /authorize is unknown, expired, already consumed, or otherwise
 	// unredeemable. Maps to invalid_request_uri (RFC 9126 §2.3). NOT
@@ -387,7 +392,7 @@ func IsRedirectSafe(err error) bool {
 		return false
 	// Raised by the parser, i.e. before any client has been looked up.
 	case ErrInvalidRequestURI, ErrRequestAndRequestURI, ErrRequestObjectInvalid,
-		ErrDuplicateParameter, ErrResourceDuplicated, ErrMaxAgeInvalid, ErrClaimsRequestInvalid:
+		ErrParameterMalformedEarly, ErrDuplicateParameter, ErrResourceDuplicated, ErrMaxAgeInvalid, ErrClaimsRequestInvalid:
 		return false
 	default:
 		return true

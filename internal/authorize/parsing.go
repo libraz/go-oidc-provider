@@ -62,17 +62,8 @@ func ParseValues(v url.Values) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rawURI := singles["request_uri"]; rawURI != "" {
-		// RFC 9126 §2.2 reserves the urn:ietf:params:oauth:request_uri:
-		// namespace for PAR identifiers. Registered JAR-by-URI is resolved
-		// before this parser constructs Request; raw authorization-endpoint
-		// request_uri values must therefore be PAR URNs. The prefix check is
-		// case-insensitive (RFC 8141 §1.2 makes the URN scheme case-
-		// insensitive) on the prefix portion only; the body, which the PAR
-		// store keys on, stays case-sensitive at the persistence layer.
-		if !HasPARRequestURIPrefix(rawURI) {
-			return nil, ErrInvalidRequestURI
-		}
+	if err := checkRequestURI(singles["request_uri"]); err != nil {
+		return nil, err
 	}
 	state, malformed := singles["state"], !claims.wellFormedNames()
 	for _, names := range [][]string{singleParseFields, multiParseFields, {"max_age"}} {
@@ -111,6 +102,26 @@ func ParseValues(v url.Values) (*Request, error) {
 		InternalChooserGroupID:  singles["_oidc_chooser_group"],
 		Malformed:               malformed,
 	}, nil
+}
+
+// checkRequestURI refuses a request_uri that is not a PAR identifier.
+//
+// RFC 9126 §2.2 reserves the urn:ietf:params:oauth:request_uri: namespace
+// for those. Registered JAR-by-URI is resolved before this parser constructs
+// a [Request], so a raw authorization-endpoint request_uri must be a PAR URN.
+// The prefix check is case-insensitive (RFC 8141 §1.2 makes the URN scheme
+// case-insensitive); the body, which the PAR store keys on, is not folded.
+func checkRequestURI(raw string) error {
+	switch {
+	case raw == "":
+		return nil
+	case !httpx.WellFormedParameter("request_uri", raw):
+		return ErrParameterMalformedEarly
+	case !HasPARRequestURIPrefix(raw):
+		return ErrInvalidRequestURI
+	default:
+		return nil
+	}
 }
 
 // parseClaims leaves out a value whose text is malformed: [Request.Malformed]
@@ -158,6 +169,9 @@ func parseSingleValues(v url.Values) (map[string]string, error) {
 		val, err := singleValue(v, name)
 		if err != nil {
 			if name == "resource" && errors.Is(err, ErrDuplicateParameter) {
+				if _, ok := httpx.FirstMalformedParameter(v, []string{name}); !ok {
+					return nil, ErrParameterMalformedEarly
+				}
 				return nil, ErrResourceDuplicated
 			}
 			return nil, err

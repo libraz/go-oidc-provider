@@ -65,9 +65,9 @@ func TestRequestParameters_SameCodeOnEveryEndpoint(t *testing.T) {
 func unstorableValues(param string) []string {
 	switch param {
 	case "claims":
-		return []string{"{\"id_token\":{\"a\xff\":null}}", `{"id_token":{"a\u0000":null}}`, `{"id_token":{"a\ud800":null}}`}
+		return []string{"{\"id_token\":{\"a\xff\":null}}", "{\"id_token\":{\"a\x00\":null}}", `{"id_token":{"a\u0000":null}}`, `{"id_token":{"a\ud800":null}}`}
 	case "authorization_details":
-		return []string{"[{\"type\":\"a\xff\"}]", `[{"type":"a\u0000"}]`, `[{"type":"a\ud800"}]`}
+		return []string{"[{\"type\":\"a\xff\"}]", "[{\"type\":\"a\x00\"}]", `[{"type":"a\u0000"}]`, `[{"type":"a\ud800"}]`}
 	case "resource":
 		return []string{"https://\xff.example/", "https://api.example/\x01"}
 	default:
