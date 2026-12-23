@@ -96,6 +96,7 @@ const (
 	AuditTokenRefreshed                      Name = "token.refreshed"
 	AuditTokenRevoked                        Name = "token.revoked"
 	AuditTokenRevokeFailed                   Name = "token.revoke_failed"
+	AuditTokenPairwiseSectorUnproven         Name = "token.pairwise_sector_unproven"
 	AuditRefreshReplayDetected               Name = "refresh.replay_detected"
 	AuditRefreshSubjectChanged               Name = "refresh.subject_changed"
 	AuditRefreshChainRevokeFailed            Name = "refresh.chain_revoke_failed"
@@ -272,6 +273,7 @@ var definitions = []Definition{
 	{Name: AuditTokenRefreshed, Metric: MetricTokensRefreshed},
 	{Name: AuditTokenRevoked},
 	{Name: AuditTokenRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "token"},
+	{Name: AuditTokenPairwiseSectorUnproven},
 	{Name: AuditRefreshReplayDetected, Metric: MetricRefreshReplay},
 	{Name: AuditRefreshSubjectChanged},
 	{Name: AuditRefreshChainRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "refresh_chain"},

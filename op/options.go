@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -569,6 +570,10 @@ type config struct {
 	// site so a duplicate registration error can blame the original
 	// option without re-deriving it from the value.
 	subjectGeneratorSource string
+
+	// unprovenSectorsReported holds the client_ids already named by
+	// audit.TokenPairwiseSectorUnproven.
+	unprovenSectorsReported sync.Map
 
 	// pairwiseSalt is the salt supplied through
 	// [WithPairwiseSubject], copied defensively so a later mutation

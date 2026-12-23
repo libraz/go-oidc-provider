@@ -226,6 +226,15 @@ const (
 	//
 	// Stable since v1.6.
 	RefreshSubjectChanged = Event(auditevent.AuditRefreshSubjectChanged)
+	// TokenPairwiseSectorUnproven names a stored pairwise client that
+	// registration would refuse today: it has no sector_identifier_uri and a
+	// redirect URI that is not https, so it shares its users' "sub" values
+	// with the https site at the same host. The "sub" is still issued. It
+	// fires once per client and process, when the OP first derives a "sub"
+	// for the client; Extras["sector"] is the host.
+	//
+	// Stable since v1.6.
+	TokenPairwiseSectorUnproven = Event(auditevent.AuditTokenPairwiseSectorUnproven)
 )
 
 // Session / logout events. Fire from the session manager and the

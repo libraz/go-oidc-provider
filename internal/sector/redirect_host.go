@@ -23,6 +23,17 @@ func Of(sectorIdentifierURI string, redirectURIs []string) (string, error) {
 	return RedirectHost([]string{sectorIdentifierURI})
 }
 
+// Proven returns nil when a client's metadata shows control of its pairwise
+// sector: a sector_identifier_uri, whose document the OP checks at
+// registration, or redirect URIs that satisfy [HTTPSRedirectHost].
+func Proven(sectorIdentifierURI string, redirectURIs []string) error {
+	if sectorIdentifierURI != "" {
+		return nil
+	}
+	_, err := HTTPSRedirectHost(redirectURIs)
+	return err
+}
+
 // HTTPSRedirectHost is [RedirectHost] for admitting a client: it also
 // requires every redirect URI to be https. Any other scheme proves no
 // control of the host it names, so such a client could claim the sector,

@@ -1125,10 +1125,10 @@ func validateJWEAlgEncPair(algField, encField, alg, enc string, policy internalj
 // on a host it has not proven: without sector_identifier_uri every redirect
 // URI must be https and all must share one host (OIDC Core 1.0 §8.1).
 func validatePairwiseMetadata(m ClientMetadata) error {
-	if m.SubjectType != store.SubjectModePairwise || m.SectorIdentifierURI != "" {
+	if m.SubjectType != store.SubjectModePairwise {
 		return nil
 	}
-	_, err := sector.HTTPSRedirectHost(m.RedirectURIs)
+	err := sector.Proven(m.SectorIdentifierURI, m.RedirectURIs)
 	switch {
 	case errors.Is(err, sector.ErrRedirectHostsDiffer):
 		return errInvalidClientMetadata("subject_type pairwise requires sector_identifier_uri when redirect_uris span multiple hosts")

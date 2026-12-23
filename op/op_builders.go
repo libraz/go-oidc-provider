@@ -1225,6 +1225,9 @@ func buildSubjectProjector(cfg *config) func(ctx context.Context, raw string, cl
 		if err != nil {
 			return "", bridgeSubjectError(err)
 		}
+		if cfg.pairwiseEnabled() {
+			cfg.reportUnprovenSector(ctx, client)
+		}
 		return string(sub), nil
 	}
 }

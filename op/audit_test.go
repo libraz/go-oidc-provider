@@ -139,6 +139,7 @@ func TestAuditEvent_RefreshChainRevokeMirror(t *testing.T) {
 	want := map[string]audit.Event{
 		"refresh.chain_revoke_failed":              audit.RefreshChainRevokeFailed,
 		"refresh.subject_changed":                  audit.RefreshSubjectChanged,
+		"token.pairwise_sector_unproven":           audit.TokenPairwiseSectorUnproven,
 		"refresh.grant_revoke_failed":              audit.RefreshGrantRevokeFailed,
 		"refresh.prior_access_token_revoke_failed": audit.RefreshPriorAccessTokenRevokeFailed,
 	}

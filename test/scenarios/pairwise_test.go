@@ -774,6 +774,41 @@ func TestScenario_PW_14_RedirectURIsMustProveTheirHost(t *testing.T) {
 	}
 }
 
+// TestScenario_PW_15_UnprovenStoredSectorIsReported signs in twice at a client
+// stored with a private-use redirect URI that names another site's host.
+//
+// Spec: OIDC Core 1.0 §8.1.
+func TestScenario_PW_15_UnprovenStoredSectorIsReported(t *testing.T) {
+	t.Parallel()
+
+	const siteURI, storedURI = "https://site.example/cb", "com.example.app://site.example/cb"
+	sink := &jbgAuditSink{}
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		op.WithPairwiseSubject(pwPairwiseSalt), op.WithAuditLogger(jbgAuditLogger(sink)),
+	))
+	site := pairwiseClient(t, tk, "pw-15-site", siteURI)
+	stored := pairwiseClient(t, tk, "pw-15-stored", storedURI)
+
+	siteSub := runPairwiseFlow(t, tk, site, siteURI)
+	for range 2 {
+		if sub := runPairwiseFlow(t, tk, stored, storedURI); sub != siteSub {
+			t.Errorf("stored client's sub = %q, want %q unchanged", sub, siteSub)
+		}
+	}
+	events := sink.records("token.pairwise_sector_unproven")
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1: %v", len(events), events)
+	}
+	raw, err := json.Marshal(events[0])
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	event := string(raw)
+	if !strings.Contains(event, stored.ID) || !strings.Contains(event, `"site.example"`) || strings.Contains(event, siteSub) {
+		t.Errorf("event = %s, want the client and host without a subject", event)
+	}
+}
+
 func requirePairwiseSectorRefusal(t *testing.T, label string, status int, resp map[string]any) {
 	t.Helper()
 	desc, _ := resp["error_description"].(string)

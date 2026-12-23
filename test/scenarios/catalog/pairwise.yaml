@@ -101,6 +101,16 @@ rows:
       redirect_uris, subject_type and sector_identifier_uri as stored.
     status: active
 
+  - id: PW-15
+    severity: P1
+    spec: OIDC Core §8.1
+    behaviour: |
+      A stored pairwise client that PW-14 would refuse keeps the sub it
+      was issued before, and the OP emits
+      token.pairwise_sector_unproven for it once per process, with the
+      client_id and the sector host and without a subject.
+    status: active
+
   - id: PW-20
     severity: P0
     spec: OIDC Core §8.1
