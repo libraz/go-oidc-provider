@@ -674,6 +674,7 @@ rows:
     out_of_scope_reason: |
       Deliberately not offered. A changed redirect_uris or jwks takes
       effect from the next fetch only; existing grants and refresh tokens
-      stay valid. Exploiting a swapped jwks needs both control of the
+      stay valid. The sub is held per refresh chain: a chain whose user
+      would get another sub is refused, not revoked (REF-024). Exploiting a swapped jwks needs both control of the
       document host and a stolen refresh token. Revisit if the draft
       makes revocation on document change a MUST.

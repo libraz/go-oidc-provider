@@ -97,6 +97,7 @@ const (
 	AuditTokenRevoked                        Name = "token.revoked"
 	AuditTokenRevokeFailed                   Name = "token.revoke_failed"
 	AuditRefreshReplayDetected               Name = "refresh.replay_detected"
+	AuditRefreshSubjectChanged               Name = "refresh.subject_changed"
 	AuditRefreshChainRevokeFailed            Name = "refresh.chain_revoke_failed"
 	AuditRefreshGrantRevokeFailed            Name = "refresh.grant_revoke_failed"
 	AuditRefreshPriorAccessTokenRevokeFailed Name = "refresh.prior_access_token_revoke_failed"
@@ -272,6 +273,7 @@ var definitions = []Definition{
 	{Name: AuditTokenRevoked},
 	{Name: AuditTokenRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "token"},
 	{Name: AuditRefreshReplayDetected, Metric: MetricRefreshReplay},
+	{Name: AuditRefreshSubjectChanged},
 	{Name: AuditRefreshChainRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "refresh_chain"},
 	{Name: AuditRefreshGrantRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "refresh_grant"},
 	{Name: AuditRefreshPriorAccessTokenRevokeFailed, Metric: MetricTokenRevokeFailures, Label: "prior_access_token"},

@@ -220,6 +220,12 @@ const (
 	RefreshChainRevokeFailed            = Event(auditevent.AuditRefreshChainRevokeFailed)
 	RefreshGrantRevokeFailed            = Event(auditevent.AuditRefreshGrantRevokeFailed)
 	RefreshPriorAccessTokenRevokeFailed = Event(auditevent.AuditRefreshPriorAccessTokenRevokeFailed)
+	// RefreshSubjectChanged reports a refresh refused because the client's
+	// current metadata yields another "sub" than the chain was issued with.
+	// The chain stays valid: restoring the metadata restores the refresh.
+	//
+	// Stable since v1.6.
+	RefreshSubjectChanged = Event(auditevent.AuditRefreshSubjectChanged)
 )
 
 // Session / logout events. Fire from the session manager and the

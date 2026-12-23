@@ -110,7 +110,7 @@ func issueRefreshResponse(
 		AuthorizationDetails: issuedAuthorizationDetails(deps, exchanged.Resource, accessTokenOverrides{}, authorizationDetails),
 		GrantID:              chainGrantIDForResponse(deps, exchanged),
 	}
-	if err := rotateOrKeepRefreshToken(ctx, deps, client, exchanged, authCtx, authorizationDetails, binding, &response, rotation); err != nil {
+	if err := rotateOrKeepRefreshToken(ctx, deps, client, exchanged, publicSubject, authCtx, authorizationDetails, binding, &response, rotation); err != nil {
 		endpointsupport.WriteServerError(w)
 		return
 	}
@@ -139,6 +139,7 @@ func rotateOrKeepRefreshToken(
 	deps Deps,
 	client *store.Client,
 	exchanged *refresh.Exchanged,
+	publicSubject string,
 	authCtx authContext,
 	authorizationDetails []map[string]any,
 	binding tokenBinding,
@@ -149,7 +150,7 @@ func rotateOrKeepRefreshToken(
 		rotation.record(refreshedEvent(client, deps, exchanged, "access token refreshed; refresh token not rotated"))
 		return nil
 	}
-	return rotateRefreshToken(ctx, deps, client, refreshExchangedForRotation(exchanged, authCtx, authorizationDetails), binding, response, rotation)
+	return rotateRefreshToken(ctx, deps, client, refreshExchangedForRotation(exchanged, publicSubject, authCtx, authorizationDetails), binding, response, rotation)
 }
 
 // refreshIssuedUnderGrant is the grant-closure probe for a refresh: the
@@ -171,12 +172,9 @@ func mintRefreshAccessToken(
 	authorizationDetails []map[string]any,
 	now time.Time,
 ) (accessToken, publicSubject string, err error) {
-	publicSubject = exchanged.Subject
-	if !exchanged.SubjectPublic {
-		publicSubject, err = projectPublicSubject(ctx, deps, exchanged.Subject, client)
-		if err != nil {
-			return "", "", err
-		}
+	publicSubject, err = chainPublicSubject(ctx, deps, client, exchanged.Subject, exchanged.SubjectPublic)
+	if err != nil {
+		return "", "", err
 	}
 	accessToken, err = mintAccessToken(
 		ctx,
@@ -336,6 +334,7 @@ func rotateRefreshToken(
 		ChainID:              exchanged.ChainID,
 		Origin:               exchanged.Origin,
 		SubjectPublic:        exchanged.SubjectPublic,
+		IssuedSubject:        exchanged.IssuedSubject,
 		AuthTime:             exchanged.AuthTime,
 		ACR:                  exchanged.ACR,
 		AMR:                  append([]string(nil), exchanged.AMR...),

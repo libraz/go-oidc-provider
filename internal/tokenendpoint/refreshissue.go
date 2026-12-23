@@ -57,6 +57,10 @@ type refreshIssuance struct {
 	Subject       string
 	SubjectPublic bool
 
+	// IssuedSubject is the "sub" of the tokens issued alongside; see
+	// [store.RefreshToken.IssuedSubject].
+	IssuedSubject string
+
 	// GrantID ties the chain to the access token issued alongside it
 	// so both ride the same per-grant revocation cascade.
 	GrantID string
@@ -146,6 +150,7 @@ func issueRefreshToken(ctx context.Context, deps Deps, in refreshIssuance) (stri
 		ClientID:             in.Client.ID,
 		Subject:              in.Subject,
 		SubjectPublic:        in.SubjectPublic,
+		IssuedSubject:        in.IssuedSubject,
 		GrantID:              in.GrantID,
 		Scope:                append([]string(nil), in.Scope...),
 		Resource:             in.Resource,

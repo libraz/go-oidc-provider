@@ -163,6 +163,9 @@ type IssueInput struct {
 	ParentID *string
 	Origin   store.RefreshTokenOrigin
 
+	// IssuedSubject is the [store.RefreshToken.IssuedSubject] to record.
+	IssuedSubject string
+
 	SubjectPublic        bool
 	AuthTime             time.Time
 	ACR                  string
@@ -247,6 +250,7 @@ func (i *Issuer) Prepare(in IssueInput) (string, *store.RefreshToken, error) {
 		ClientID:              in.ClientID,
 		Subject:               in.Subject,
 		SubjectPublic:         in.SubjectPublic,
+		IssuedSubject:         in.IssuedSubject,
 		GrantID:               in.GrantID,
 		Scope:                 slices.Clone(in.Scope),
 		Resource:              in.Resource,
@@ -412,6 +416,9 @@ type Exchanged struct {
 	// token endpoint uses Subject as the already-public wire subject and
 	// skips subject projection.
 	SubjectPublic bool
+
+	// IssuedSubject is copied from the consumed record.
+	IssuedSubject string
 
 	// GrantID points at the [store.Grant] that captured the user's
 	// consent for the chain.
@@ -587,6 +594,7 @@ func exchangedFrom(rec *store.RefreshToken, scope []string) *Exchanged {
 		ClientID:              rec.ClientID,
 		Subject:               rec.Subject,
 		SubjectPublic:         rec.SubjectPublic,
+		IssuedSubject:         rec.IssuedSubject,
 		GrantID:               rec.GrantID,
 		Scope:                 scope,
 		BoundScope:            slices.Clone(rec.Scope),

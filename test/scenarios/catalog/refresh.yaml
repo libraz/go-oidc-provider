@@ -254,3 +254,23 @@ rows:
       A refresh token is redeemable strictly before the end of its lifetime;
       at that very instant the token endpoint answers 400 invalid_grant.
     status: active
+
+  - id: REF-024
+    severity: P1
+    spec: OIDC Core §12.2
+    behaviour: |
+      When a changed client ID metadata document would give the user
+      another sub, a refresh of a chain opened before the change answers
+      400 invalid_grant and spends nothing; once the document is back,
+      the same refresh token returns the original sub.
+    status: active
+
+  - id: REF-025
+    severity: P1
+    spec: OIDC Core §8.1 / §12.2
+    behaviour: |
+      A static client seeded with another redirect host on the same store
+      gets another pairwise sub for new authorizations. A refresh chain
+      opened before the change answers 400 invalid_grant; a chain opened
+      after it keeps the new sub.
+    status: active

@@ -322,6 +322,7 @@ func preparePolledResponse(
 	}
 	refreshIn := builtinRefreshIssuance(deps, client)
 	refreshIn.Subject = red.Subject
+	refreshIn.IssuedSubject = publicSubject
 	refreshIn.GrantID = grantID
 	refreshIn.Scope = red.Scope
 	refreshIn.Resource = resource

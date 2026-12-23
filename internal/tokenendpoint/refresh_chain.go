@@ -38,11 +38,12 @@ func withChainID(exchanged *refresh.Exchanged) (*refresh.Exchanged, error) {
 // refreshExchangedForRotation stamps the successor with the
 // per-authorization state this rotation resolved, so a chain written before
 // the state was recorded stops consulting its grant from here on.
-func refreshExchangedForRotation(exchanged *refresh.Exchanged, authCtx authContext, details []map[string]any) *refresh.Exchanged {
+func refreshExchangedForRotation(exchanged *refresh.Exchanged, issuedSubject string, authCtx authContext, details []map[string]any) *refresh.Exchanged {
 	if exchanged == nil {
 		return nil
 	}
 	out := *exchanged
+	out.IssuedSubject = issuedSubject
 	out.AuthTime = tokens.TimeFromUnix(authCtx.AuthTime)
 	out.ACR = authCtx.ACR
 	out.AMR = append([]string(nil), authCtx.AMR...)

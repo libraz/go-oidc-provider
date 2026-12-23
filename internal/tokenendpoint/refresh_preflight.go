@@ -94,6 +94,9 @@ func preflightRefreshBeforeConsume(
 	if !preflightRefreshSenderConstraint(w, r, deps, client, rec, dpopOut) {
 		return nil, false
 	}
+	if !requireIssuedSubject(ctx, w, deps, client, rec) {
+		return nil, false
+	}
 	return rec, true
 }
 

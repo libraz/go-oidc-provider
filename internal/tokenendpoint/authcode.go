@@ -413,6 +413,7 @@ func issueAuthCodeResponse(
 	}
 	refreshIn := builtinRefreshIssuance(deps, client)
 	refreshIn.Subject = exchanged.Subject
+	refreshIn.IssuedSubject = publicSubject
 	refreshIn.GrantID = exchanged.GrantID
 	refreshIn.Scope = exchanged.Scope
 	refreshIn.Resource = exchanged.Resource

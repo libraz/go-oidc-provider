@@ -248,6 +248,7 @@ func issueCustomGrantRefresh(
 		Client:           client,
 		Subject:          subject,
 		SubjectPublic:    true,
+		IssuedSubject:    subject,
 		GrantID:          grantID,
 		Scope:            resp.Scope,
 		Resource:         singleAudienceResource(resp.Audience),
