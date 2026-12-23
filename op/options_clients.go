@@ -15,8 +15,9 @@ import (
 // from the projection (most commonly an empty
 // [ConfidentialClient.Secret] reaching [HashClientSecret]) surfaces at
 // the option site with the seed's index in the description so the
-// caller can locate the offending entry. An ID that is empty or has
-// leading or trailing whitespace is refused there too.
+// caller can locate the offending entry. An ID that is empty, has
+// leading or trailing whitespace, is longer than 255 characters, or has a NUL
+// byte or invalid UTF-8 is refused there too.
 // Repeated calls append to the configured set so embedders MAY layer
 // builders (a base set plus a deployment-specific overlay); duplicate IDs in
 // the aggregate set are rejected by [New]. The configured Store MUST expose
@@ -145,6 +146,10 @@ func projectStaticClientSeed(i int, seed ClientSeed) (store.Client, error) {
 	}
 	if rec.ID == "" {
 		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id must not be empty", nil)
+	}
+	if !identifier.Storable(rec.ID) {
+		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
+			strconv.Quote(rec.ID)+" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
 	}
 	if identifier.HasOuterSpace(rec.ID) {
 		return store.Client{}, newConfigurationError("WithStaticClients["+strconv.Itoa(i)+"]: client_id "+
