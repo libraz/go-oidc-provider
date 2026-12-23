@@ -111,8 +111,8 @@ func (s *iatStore) IncrementUses(ctx context.Context, id string) (int, error) {
 	})
 	if err != nil {
 		if isConditionalCheckFailed(err) {
-			if _, getErr := s.parent.get(ctx, s.parent.names.iats, id); errors.Is(getErr, store.ErrNotFound) {
-				return 0, store.ErrNotFound
+			if _, err := s.parent.get(ctx, s.parent.names.iats, id); err != nil {
+				return 0, wrapErr("iats.IncrementUses.reread", err)
 			}
 			return 0, store.ErrConflict
 		}
@@ -143,15 +143,22 @@ func (s *ratStore) Put(ctx context.Context, t *store.RegistrationAccessToken) er
 	if t == nil {
 		return errors.New("oidcdynamo: nil registration access token")
 	}
-	entry, err := newItem(t.ClientID).doc(t)
+	entry, err := ratItem(t)
 	if err != nil {
 		return err
 	}
-	entry.set(attrTokenHash, t.HashedValue)
 	if err := s.parent.overwrite(ctx, s.parent.names.rats, entry); err != nil {
 		return wrapErr("rats.Put", err)
 	}
 	return nil
+}
+
+func ratItem(t *store.RegistrationAccessToken) (item, error) {
+	entry, err := newItem(t.ClientID).doc(t)
+	if err != nil {
+		return nil, err
+	}
+	return entry.set(attrTokenHash, t.HashedValue), nil
 }
 
 func (s *ratStore) GetByClientID(ctx context.Context, clientID string) (*store.RegistrationAccessToken, error) {

@@ -72,10 +72,6 @@ const ssfEnqueueAttempts = 8
 // one of its queue moves, lost to a concurrent write of the same item.
 const ssfUpdateAttempts = 16
 
-// transactionConflict is the cancellation code of a transaction action
-// that collided with another transaction on the same item.
-const transactionConflict = "TransactionConflict"
-
 // errSSFStreamMoved reports a stream write whose observed version another
 // Update replaced first.
 var errSSFStreamMoved = errors.New("oidcdynamo: ssf stream changed concurrently")
@@ -242,11 +238,29 @@ func (s *ssfStreamStore) ListActive(ctx context.Context) ([]*store.SSFStream, er
 // stream write is in the move's strongly consistent read, and every
 // later one is refused by Enqueue's state check.
 func (s *ssfStreamStore) Update(ctx context.Context, in *store.SSFStream, notice *store.SSFEvent) error {
+	return s.replace(ctx, nil, in, notice)
+}
+
+// CompareAndSwap implements [store.SSFStreamStoreCAS]. Update's write is
+// already conditioned on the version of the stream it read, so comparing
+// that read with previous makes the comparison part of the write.
+func (s *ssfStreamStore) CompareAndSwap(
+	ctx context.Context, previous, next *store.SSFStream, notice *store.SSFEvent,
+) error {
+	if previous == nil || next == nil || previous.ID != next.ID {
+		return errors.New("oidcdynamo: ssf stream swap requires two streams of one id")
+	}
+	return s.replace(ctx, previous, next, notice)
+}
+
+// replace is the shared body of Update and, for a non-nil previous,
+// CompareAndSwap.
+func (s *ssfStreamStore) replace(ctx context.Context, previous, in *store.SSFStream, notice *store.SSFEvent) error {
 	if in == nil {
 		return errors.New("oidcdynamo: nil ssf stream")
 	}
 	for range ssfUpdateAttempts {
-		keep, version, err := s.write(ctx, in, notice)
+		keep, version, err := s.write(ctx, previous, in, notice)
 		switch {
 		case errors.Is(err, errSSFStreamMoved):
 			continue
@@ -259,8 +273,11 @@ func (s *ssfStreamStore) Update(ctx context.Context, in *store.SSFStream, notice
 }
 
 // write stores in, with notice when one is given, over the stream item
-// read, and returns what it stored with the version it stored it at.
-func (s *ssfStreamStore) write(ctx context.Context, in *store.SSFStream, notice *store.SSFEvent) (*store.SSFStream, int64, error) {
+// read, and returns what it stored with the version it stored it at. A
+// non-nil previous must be the stream that item holds.
+func (s *ssfStreamStore) write(
+	ctx context.Context, previous, in *store.SSFStream, notice *store.SSFEvent,
+) (*store.SSFStream, int64, error) {
 	table := s.parent.names.ssfStreams
 	found, err := s.parent.get(ctx, table, ssfStreamKey(in.ID))
 	if err != nil {
@@ -269,6 +286,9 @@ func (s *ssfStreamStore) write(ctx context.Context, in *store.SSFStream, notice 
 	cur, err := decodeSSFStream(found)
 	if err != nil {
 		return nil, 0, err
+	}
+	if previous != nil && !cur.UpdatedAt.Equal(previous.UpdatedAt) {
+		return nil, 0, store.ErrConflict
 	}
 	prior := readN(found, attrRecordVersion)
 	// Finish the queue move of the state read before replacing it, so a
@@ -312,14 +332,23 @@ func (s *ssfStreamStore) write(ctx context.Context, in *store.SSFStream, notice 
 	return nil, 0, wrapErr("ssfStreams.Update", err)
 }
 
-// Delete removes the stream and its client claim in one transaction,
-// then every item of its queue partition and each event's JTI
-// reservation.
+// Delete empties the stream's queue, removes the stream and its client
+// claim in one transaction, then empties the queue of what was enqueued
+// meanwhile. The stream goes after its queue so that a purge that fails
+// leaves the stream to be found, and deleted, by a retry; until then the
+// stream stays live and may be missing queued events.
 func (s *ssfStreamStore) Delete(ctx context.Context, id string) error {
 	table := s.parent.names.ssfStreams
 	found, err := s.parent.get(ctx, table, ssfStreamKey(id))
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return wrapErr("ssfStreams.Delete", err)
+	}
+	// An unknown stream may be one whose last purge failed.
+	if purgeErr := s.parent.ssfEventsImpl.purge(ctx, id); purgeErr != nil {
+		return purgeErr
+	}
+	if err != nil {
+		return store.ErrNotFound
 	}
 	clientID := readS(found, attrClientID)
 	_, err = s.parent.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
@@ -1013,13 +1042,6 @@ func (s *ssfEventStore) retagAction(streamID, jti string, delivery store.SSFDeli
 		ExpressionAttributeNames:  names,
 		ExpressionAttributeValues: values,
 	}}
-}
-
-// isTransactionConflict reports whether a single-item write collided with
-// a transaction in progress on the same item.
-func isTransactionConflict(err error) bool {
-	var conflict *types.TransactionConflictException
-	return errors.As(err, &conflict)
 }
 
 // purge deletes every item of the stream's queue partition: each event

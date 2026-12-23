@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
+	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -16,12 +17,11 @@ import (
 const tableWaitTimeout = 2 * time.Minute
 
 // indexPollInterval and indexPollAttempts bound the wait for a secondary
-// index added to an existing table. Together they cover the same span as
-// [tableWaitTimeout]; the SDK has no waiter for index status, so the
-// adapter polls DescribeTable itself.
+// index added to an existing table. The service backfills it, which takes
+// minutes on a small table and longer on a large one.
 const (
 	indexPollInterval = 500 * time.Millisecond
-	indexPollAttempts = int(tableWaitTimeout / indexPollInterval)
+	indexPollAttempts = int(30 * time.Minute / indexPollInterval)
 )
 
 // API is the subset of the DynamoDB client the adapter calls. Taking an
@@ -154,7 +154,7 @@ type Store struct {
 // Tables are not created here. Call [Store.CreateTables] in development
 // and tests, or provision from [Store.TableDefinitions] in production.
 func New(api API, opts ...Option) (*Store, error) {
-	if api == nil {
+	if nilcheck.IsNil(api) {
 		return nil, errors.New("oidcdynamo: api is nil")
 	}
 	cfg := &config{clock: systemClock{}, prefix: "oidc_"}
@@ -170,7 +170,7 @@ func New(api API, opts ...Option) (*Store, error) {
 	if err := names.validateAll(); err != nil {
 		return nil, err
 	}
-	s := &Store{api: api, names: names, clock: cfg.clock}
+	s := &Store{api: conflictRetryAPI{api}, names: names, clock: cfg.clock}
 	s.attachSubstores()
 	return s, nil
 }
@@ -301,6 +301,13 @@ func (s *Store) UpdateClient(ctx context.Context, c *store.Client) error {
 	return s.clientsImpl.UpdateClient(ctx, c)
 }
 
+// CompareAndSwapClient implements [store.ClientRegistryCAS].
+func (s *Store) CompareAndSwapClient(
+	ctx context.Context, c *store.Client, previous, next *store.RegistrationAccessToken,
+) error {
+	return s.clientsImpl.CompareAndSwapClient(ctx, c, previous, next)
+}
+
 // DeleteClient implements [store.ClientRegistry].
 func (s *Store) DeleteClient(ctx context.Context, id string) error {
 	return s.clientsImpl.DeleteClient(ctx, id)
@@ -314,6 +321,7 @@ func (s *Store) ReconcileStaticClients(ctx context.Context, clients []*store.Cli
 var (
 	_ store.Store                  = (*Store)(nil)
 	_ store.ClientRegistry         = (*Store)(nil)
+	_ store.ClientRegistryCAS      = (*Store)(nil)
 	_ store.StaticClientReconciler = (*Store)(nil)
 	_ store.Transactional          = (*Store)(nil)
 	_ store.SharedSignalsStore     = (*Store)(nil)

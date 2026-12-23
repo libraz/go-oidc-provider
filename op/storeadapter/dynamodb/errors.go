@@ -15,6 +15,10 @@ import (
 // as one entry of a transaction's cancellation reasons.
 const conditionalCheckFailed = "ConditionalCheckFailed"
 
+// transactionConflict is the cancellation reason of an action whose item
+// another transaction held.
+const transactionConflict = "TransactionConflict"
+
 // ErrInvalidDocument is returned when a record cannot be encoded to, or
 // decoded from, the JSON document attribute. An encode failure means
 // the embedder supplied a value JSON cannot represent (NaN, a function,

@@ -3,6 +3,7 @@
 package oidcdynamo_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -65,7 +66,11 @@ func TestCreateTables_AddsIndexesMissingFromAnExistingTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oidcdynamo.New: %v", err)
 	}
-	if err := s.CreateTables(ctx); err != nil {
+	// Bounded so that an index that never activates fails here, with the
+	// status it was left in, and not at the suite's own timeout.
+	createCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if err := s.CreateTables(createCtx); err != nil {
 		t.Fatalf("CreateTables over an existing table: %v", err)
 	}
 	// The hand-built table never had TTL turned on, so the emulator's
