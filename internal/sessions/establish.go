@@ -228,6 +228,9 @@ func (m *Manager) validateStableSession(ctx context.Context, expected *store.Ses
 	return nil
 }
 
+// sameStableSession compares the identity of two records. ExpiresAt and
+// UpdatedAt are left out: they slide on every request that touches the
+// session, and a completion resumed after one must still converge on it.
 func sameStableSession(a, b *store.Session) bool {
 	if a == nil || b == nil {
 		return false
@@ -238,9 +241,7 @@ func sameStableSession(a, b *store.Session) bool {
 		slices.Equal(a.AMR, b.AMR) &&
 		a.ACR == b.ACR &&
 		a.ChooserGroupID == b.ChooserGroupID &&
-		a.ExpiresAt.Equal(b.ExpiresAt) &&
-		a.CreatedAt.Equal(b.CreatedAt) &&
-		a.UpdatedAt.Equal(b.UpdatedAt)
+		a.CreatedAt.Equal(b.CreatedAt)
 }
 
 func cloneSession(in *store.Session) *store.Session {
