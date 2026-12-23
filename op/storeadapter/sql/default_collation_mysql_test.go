@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
+
 	"github.com/libraz/go-oidc-provider/op/store"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
@@ -56,8 +58,14 @@ func TestMySQL_DatabaseDefaultCollation(t *testing.T) {
 			err = s.RegisterClient(t.Context(), &store.Client{ID: "shop", ClientName: name})
 			client, findErr := s.Clients().GetClient(t.Context(), "shop")
 			if !tc.holdsAllText {
-				if err == nil || !errors.Is(findErr, store.ErrNotFound) {
-					t.Errorf("RegisterClient = %v, GetClient = %+v, %v; want a refused write", err, client, findErr)
+				// 3988 is MySQL's "conversion impossible for parameter": a plain fault,
+				// which the OP answers as a server error.
+				var refused *mysqldriver.MySQLError
+				if !errors.As(err, &refused) || refused.Number != 3988 {
+					t.Errorf("RegisterClient = %v, want MySQL error 3988", err)
+				}
+				if !errors.Is(findErr, store.ErrNotFound) {
+					t.Errorf("GetClient = %+v, %v; want nothing stored", client, findErr)
 				}
 				return
 			}
