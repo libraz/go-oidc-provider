@@ -389,7 +389,8 @@ func (a *Authenticator) handleSend(ctx context.Context, in authn.ContinueInput) 
 	// outages on the user lookup) do NOT apply the pad: those cannot be
 	// triggered by per-request inputs that vary across registered
 	// subjects, so the pad would only inflate latency without closing a
-	// channel.
+	// channel. ErrLocked needs none: it is decided before the typed email
+	// is compared, like the unpadded cross-factor refusal in Continue.
 	if err == nil || errors.Is(err, ErrTooManyOutstanding) || errors.Is(err, ErrDeliver) {
 		// The PadUntil error (context cancellation) is intentionally
 		// dropped: the original Continue result is the more useful
@@ -416,11 +417,11 @@ func (a *Authenticator) handleSendInner(ctx context.Context, in authn.ContinueIn
 	if bound == "" {
 		return interaction.Step{}, ErrEmailNotBound
 	}
-	prior, err := a.loadPriorRecord(ctx, in.Subject)
+	prior, err := a.loadRecord(ctx, in.Subject)
 	if err != nil {
 		return interaction.Step{}, err
 	}
-	if rerr := a.checkResendRate(prior, now); rerr != nil {
+	if rerr := a.checkSendAllowed(prior, now); rerr != nil {
 		return interaction.Step{}, rerr
 	}
 	expiresAt := now.Add(a.codeTTL)
@@ -493,24 +494,34 @@ func carryVerifyCounters(rec, prior *store.EmailOTPRecord) {
 	rec.LockedUntil = prior.LockedUntil
 }
 
-// loadPriorRecord returns the persisted record for subject (if any),
+// errSubjectMismatch reports a store that answered Get with another
+// subject's record. It is a store fault, not a judgement on the code.
+var errSubjectMismatch = errors.New("emailotp: store returned record for a different subject")
+
+// loadRecord returns the persisted record for subject (if any),
 // translating [store.ErrNotFound] to a nil record so callers can
-// branch on nilness without unwrapping. Any other error surfaces
-// verbatim so a transient backend failure stops the chain instead of
-// silently letting the rate-limit gate slip.
-func (a *Authenticator) loadPriorRecord(ctx context.Context, subject string) (*store.EmailOTPRecord, error) {
-	prior, err := a.store.Get(ctx, subject)
+// branch on nilness without unwrapping. Any other error is wrapped
+// so a transient backend failure stops the chain instead of silently
+// letting the rate-limit gate slip. A record of another subject fails
+// closed: its code hash verifies under its own Subject.
+func (a *Authenticator) loadRecord(ctx context.Context, subject string) (*store.EmailOTPRecord, error) {
+	rec, err := a.store.Get(ctx, subject)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, nil //nolint:nilnil // documented "no prior record" signal
+			return nil, nil //nolint:nilnil // documented "no record" signal
 		}
-		return nil, fmt.Errorf("emailotp: load prior record: %w", err)
+		return nil, fmt.Errorf("emailotp: load record: %w", err)
 	}
-	return prior, nil
+	if rec != nil && rec.Subject != subject {
+		return nil, errSubjectMismatch
+	}
+	return rec, nil
 }
 
-// checkResendRate enforces the per-subject resend rate limit. The
-// two gates are:
+// checkSendAllowed refuses a send with [ErrLocked] while the record's
+// brute-force lock is in force, since a code mailed under it could never
+// be redeemed, and then enforces the per-subject resend rate limit. The
+// two rate gates are:
 //
 //  1. Minimum interval between consecutive sends:
 //     [resendMinInterval]. Defends against an attacker who triggers
@@ -519,13 +530,16 @@ func (a *Authenticator) loadPriorRecord(ctx context.Context, subject string) (*s
 //     [resendWindow]. Defends against SMTP cost amplification and
 //     spam vectors.
 //
-// A nil prior record (first send for the subject) passes both gates
-// trivially. Both gates surface as [ErrTooManyOutstanding] so the SPA
-// renders a single error message; it is a terminal factor abort (400),
-// not a re-prompt.
-func (a *Authenticator) checkResendRate(prior *store.EmailOTPRecord, now time.Time) error {
+// A nil prior record (first send for the subject) passes every gate
+// trivially. Both rate gates surface as [ErrTooManyOutstanding] so the
+// SPA renders a single error message; it is a terminal factor abort
+// (400), not a re-prompt.
+func (a *Authenticator) checkSendAllowed(prior *store.EmailOTPRecord, now time.Time) error {
 	if prior == nil {
 		return nil
+	}
+	if prior.LockedUntil.After(now) {
+		return ErrLocked
 	}
 	// LastSendAttemptAt counts every attempt — matched OR
 	// unmatched — so an attacker cannot bypass the gate by spamming
@@ -572,12 +586,12 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 		if retries == authn.MaxPersistRetries {
 			return interaction.Step{}, ErrRetry
 		}
-		rec, err := a.store.Get(ctx, in.Subject)
+		rec, err := a.loadRecord(ctx, in.Subject)
 		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return interaction.Step{}, ErrExpired
-			}
-			return interaction.Step{}, fmt.Errorf("emailotp: load record: %w", err)
+			return interaction.Step{}, err
+		}
+		if rec == nil {
+			return interaction.Step{}, ErrExpired
 		}
 		previous := cloneRecord(rec)
 		res, verr := a.verifier.Verify(ctx, rec, code)
@@ -621,11 +635,9 @@ func (a *Authenticator) handleVerify(ctx context.Context, in authn.ContinueInput
 			// the chain, leaving the per-record verify budget unreachable).
 			return a.retryVerifyStep(ctx, in.Subject, rec.ExpiresAt), ErrRetry
 		case errors.Is(verr, ErrConsumed):
-			// Treat a replay attempt as a generic expiry from the SPA's
-			// perspective so the response shape stays constant with the
-			// "code never existed" branch. The orchestrator sees the
-			// underlying error verbatim through the wrapped chain.
-			return interaction.Step{}, ErrExpired
+			// The SPA sees a generic expiry; the orchestrator records a
+			// rejected credential. No brute-force counter moves.
+			return interaction.Step{}, errReplayed
 		default:
 			// Locked / expired / reset-required flow through verbatim
 			// so the orchestrator can dispatch.
@@ -734,3 +746,30 @@ var (
 	_ authn.Authenticator    = (*Authenticator)(nil)
 	_ authn.EnrollmentProber = (*Authenticator)(nil)
 )
+
+var _ authn.StepResumer = (*Authenticator)(nil)
+
+// Resume implements [authn.StepResumer]: while the delivered code is still
+// redeemable it re-shows the verify prompt, without sending mail or
+// writing the record. Otherwise there is nothing to resume.
+func (a *Authenticator) Resume(ctx context.Context, in authn.BeginInput, scratch []byte) (interaction.Step, error) {
+	if in.Subject == "" {
+		return interaction.Step{}, ErrSubjectRequired
+	}
+	if err := a.lockout.Guard(ctx, in.Subject, lockoutErrs); err != nil {
+		return interaction.Step{}, err
+	}
+	if !slices.Equal(scratch, scratchVerify) {
+		return interaction.Step{}, nil
+	}
+	rec, err := a.loadRecord(ctx, in.Subject)
+	if err != nil {
+		return interaction.Step{}, err
+	}
+	now := a.clock.Now()
+	if rec == nil || !rec.ConsumedAt.IsZero() || rec.LockedUntil.After(now) ||
+		(!rec.ExpiresAt.IsZero() && rec.ExpiresAt.Before(now)) {
+		return interaction.Step{}, nil
+	}
+	return a.retryVerifyStep(ctx, in.Subject, rec.ExpiresAt), nil
+}

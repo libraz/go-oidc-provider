@@ -98,6 +98,12 @@ var (
 	// signal: the code has already been redeemed and a replay against
 	// the same record is rejected as if the code did not exist.
 	ErrConsumed = fmt.Errorf("emailotp: code already consumed: %w", authn.ErrFactorAbort)
+
+	// errReplayed is [ErrExpired] for a submission against a consumed
+	// record: the response matches an expired code, and the wrapped
+	// [authn.ErrCredentialRejected] files the attempt on the audit and
+	// observer feeds.
+	errReplayed = fmt.Errorf("%w: %w", ErrExpired, authn.ErrCredentialRejected)
 )
 
 // lockoutErrs maps the cross-factor counter's verdicts onto this

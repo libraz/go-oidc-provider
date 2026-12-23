@@ -245,7 +245,8 @@ func TestContinueSendCarriesVerifyLockoutCounters(t *testing.T) {
 	now := time.Date(2026, 4, 27, 12, 0, 0, 0, time.UTC)
 	a, _, recStore := newFixture(t, now)
 	firstFailure := now.Add(-time.Hour)
-	lockedUntil := now.Add(time.Hour)
+	// The lock has run out: a send under a lock in force is refused.
+	lockedUntil := now.Add(-time.Minute)
 	if err := recStore.Put(context.Background(), &store.EmailOTPRecord{
 		Subject:           "sub-1",
 		CodeSalt:          []byte("old-salt"),
