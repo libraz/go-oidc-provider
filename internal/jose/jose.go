@@ -17,16 +17,36 @@ const TypJWT = "JWT"
 // Grant (draft-ietf-oauth-identity-assertion-authz-grant §3.1).
 const TypIDJAG = "oauth-id-jag+jwt"
 
+// TypClientAuthentication is the JOSE "typ" of a JWT that authenticates a
+// client (RFC 10070 §4, updating RFC 7523 §3.2).
+const TypClientAuthentication = "client-authentication+jwt"
+
 // MaxJTILen bounds the "jti" claim length every replay-guarded JWT
 // verifier (DPoP proof, request object, client and grant assertions)
 // accepts, so no replay-store key grows unbounded. It sits comfortably
 // above any UUID encoding a client emits.
 const MaxJTILen = 256
 
-// IsTypJWT reports whether a "typ" header value names a plain JWT. Media
-// type names compare case-insensitively (RFC 7515 §4.1.9), so "jwt" matches.
+// IsTyp reports whether a "typ" header value names the media type want,
+// given without its "application/" prefix. The prefix is optional and names
+// compare case-insensitively (RFC 7515 §4.1.9). A value that is not a string
+// never matches, and neither does an absent one (nil): a caller that admits
+// absence looks the header up itself.
+func IsTyp(typ any, want string) bool {
+	const prefix = "application/"
+	s, ok := typ.(string)
+	if !ok {
+		return false
+	}
+	if len(s) > len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
+		s = s[len(prefix):]
+	}
+	return s != "" && strings.EqualFold(s, want)
+}
+
+// IsTypJWT reports whether a "typ" header value names a plain JWT.
 func IsTypJWT(typ string) bool {
-	return strings.EqualFold(typ, TypJWT)
+	return IsTyp(typ, TypJWT)
 }
 
 // ErrAlgorithmNotAllowed is returned when a JWS or JWT header advertises

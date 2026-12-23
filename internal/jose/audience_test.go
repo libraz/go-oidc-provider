@@ -52,6 +52,7 @@ func TestIsTypJWT(t *testing.T) {
 		{"JWT", true},
 		{"jwt", true},
 		{"Jwt", true},
+		{"application/JWT", true},
 		{"at+jwt", false},
 		{"", false},
 		{"JWT ", false},
@@ -59,6 +60,33 @@ func TestIsTypJWT(t *testing.T) {
 	for _, tc := range cases {
 		if got := jose.IsTypJWT(tc.typ); got != tc.want {
 			t.Errorf("IsTypJWT(%q) = %v, want %v", tc.typ, got, tc.want)
+		}
+	}
+}
+
+func TestIsTyp(t *testing.T) {
+	t.Parallel()
+	const want = jose.TypClientAuthentication
+	for _, tc := range []struct {
+		typ  any
+		want bool
+	}{
+		{want, true},
+		{"CLIENT-Authentication+JWT", true},
+		{"application/" + want, true},
+		{"Application/" + want, true},
+		{"application/application/" + want, false},
+		{"text/" + want, false},
+		{"JWT", false},
+		{want + " ", false},
+		{"application/", false},
+		{"", false},
+		{nil, false},
+		{1, false},
+		{[]any{want}, false},
+	} {
+		if got := jose.IsTyp(tc.typ, want); got != tc.want {
+			t.Errorf("IsTyp(%#v) = %v, want %v", tc.typ, got, tc.want)
 		}
 	}
 }
