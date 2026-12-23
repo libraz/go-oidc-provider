@@ -606,13 +606,18 @@ func ssfAck(t *testing.T, b SSFBackend) {
 		ssfEvent("a-2", "stream-a", store.SSFEventKindEvent, store.SSFDeliveryPoll),
 		ssfEvent("b-1", "stream-b", store.SSFEventKindEvent, store.SSFDeliveryPoll),
 	)
-	// stream-a acknowledges one of its own, one unknown and one of
-	// stream-b's: only its own goes.
-	if err := b.Events.Ack(ctx, "stream-a", []string{"a-1", "unknown", "b-1"}); err != nil {
+	// stream-a acknowledges one of its own, one unknown, one of stream-b's and
+	// two other spellings of its second: only its own goes, compared byte for
+	// byte.
+	if err := b.Events.Ack(ctx, "stream-a", []string{"a-1", "unknown", "b-1", "A-2", "a-2 "}); err != nil {
 		t.Fatalf("Ack: %v", err)
 	}
 	assertPending(t, b, "stream-a", []string{"a-2"})
 	assertPending(t, b, "stream-b", []string{"b-1"})
+	if err := b.Events.Ack(ctx, "STREAM-A", []string{"a-2"}); err != nil {
+		t.Fatalf("Ack for another stream: %v", err)
+	}
+	assertPending(t, b, "stream-a", []string{"a-2"})
 	if err := b.Events.Ack(ctx, "stream-a", nil); err != nil {
 		t.Fatalf("Ack(nil): %v", err)
 	}

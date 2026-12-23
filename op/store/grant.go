@@ -136,7 +136,8 @@ type GrantStore interface {
 	// FindBySubjectClient returns the active grant for the given
 	// (subject, clientID) pair, or [ErrNotFound] if none exists. Backends
 	// that store historical grants MUST return the most recent active
-	// one; revoked grants MUST NOT be returned.
+	// one; revoked grants MUST NOT be returned. Both match byte for byte:
+	// the OP does not use a grant of another subject or client.
 	FindBySubjectClient(ctx context.Context, subject, clientID string) (*Grant, error)
 
 	// ListBySubject returns every active grant the subject currently

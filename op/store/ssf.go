@@ -143,10 +143,14 @@ type SSFStreamStore interface {
 	// a receiver owns at most one stream.
 	Create(ctx context.Context, s *SSFStream) error
 
-	// Get returns the stream with the given ID, or [ErrNotFound].
+	// Get returns the stream with the given ID, or [ErrNotFound]. IDs match
+	// byte for byte: the OP treats a record whose ID differs from id as not
+	// found.
 	Get(ctx context.Context, id string) (*SSFStream, error)
 
 	// GetByClient returns the stream owned by clientID, or [ErrNotFound].
+	// Client IDs match byte for byte: the OP treats the stream of another
+	// client as not found.
 	GetByClient(ctx context.Context, clientID string) (*SSFStream, error)
 
 	// ListActive returns every stream whose Status is [SSFStreamEnabled]
@@ -338,7 +342,8 @@ type SSFEventStore interface {
 
 	// Ack deletes the listed events of streamID. A JTI that is not
 	// queued, or is queued for another stream, is ignored without error:
-	// a receiver acknowledges only its own events.
+	// a receiver acknowledges only its own events. JTIs and stream IDs
+	// are compared byte for byte.
 	Ack(ctx context.Context, streamID string, jtis []string) error
 
 	// Pending returns up to n events of streamID with Delivery ==
