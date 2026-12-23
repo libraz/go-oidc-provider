@@ -14,6 +14,13 @@ does not parse the row alias in the adapter's upserts, so `Store.Migrate` and
 `Store.ValidateSchema` refuse it, as they refuse an older MySQL. A server that
 reports another vendor's version string is not refused, and not tested.
 
+The MySQL session must also be strict: `sql_mode` needs `STRICT_TRANS_TABLES`
+or `STRICT_ALL_TABLES`, as in MySQL's default. Without either, MySQL cuts an
+over-long value to its column and reports success, so `op.New`, `Store.Migrate`
+and `Store.ValidateSchema` refuse the connection. Add the mode to the server's
+`sql_mode`, or to the DSN (`sql_mode=%27STRICT_TRANS_TABLES%27` with
+`go-sql-driver/mysql`).
+
 ## Upgrading between releases
 
 Apply each release's file in order (`Store.Migrate`, or your tool from the
@@ -121,7 +128,8 @@ fails either check with the migration that adds it, for example
 previous_secret_hash, previous_secret_expires_at; apply migration 000006_v1.5.0
 (schema/migrations/mysql/000006_v1.5.0.up.sql)`. On MySQL both also check that
 the identifier columns use the collation the schema pins, that the columns
-v1.6.0 widens have their new length, and that the server is a supported one
+v1.6.0 widens have their new length, that the server is a supported one, and
+that its `sql_mode` is strict
 (`Store.Migrate` checks the server before it changes anything). Both also check that every
 column `schema/<dialect>/v1.sql` leads an index with leads an index of the
 table, under any index name: an index of your own, or a composite one with the

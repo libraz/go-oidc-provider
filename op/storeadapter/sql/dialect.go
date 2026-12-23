@@ -53,7 +53,8 @@ func SQLite() Dialect {
 
 // MySQL returns the [Dialect] value that targets MySQL 8.0.20 or newer via
 // github.com/go-sql-driver/mysql. MariaDB does not parse the row alias the
-// upserts use; [Store.Migrate] and [Store.ValidateSchema] refuse it.
+// upserts use; [Store.Migrate] and [Store.ValidateSchema] refuse it. They, and
+// op.New, also refuse a session whose sql_mode is not strict.
 func MySQL() Dialect {
 	return Dialect{
 		name:           "mysql",

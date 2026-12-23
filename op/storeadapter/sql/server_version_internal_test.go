@@ -25,3 +25,18 @@ func TestCheckMySQLVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckMySQLMode(t *testing.T) {
+	t.Parallel()
+	for mode, strict := range map[string]bool{
+		"ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE": true,
+		"STRICT_ALL_TABLES":                   true,
+		"":                                    false,
+		"ANSI_QUOTES":                         false,
+		"NO_ENGINE_SUBSTITUTION,NO_ZERO_DATE": false,
+	} {
+		if err := checkMySQLMode(mode); (err == nil) != strict {
+			t.Errorf("checkMySQLMode(%q) = %v, want strict = %v", mode, err, strict)
+		}
+	}
+}

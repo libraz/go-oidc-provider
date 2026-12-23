@@ -316,7 +316,8 @@ func (s *Store) Migrate(ctx context.Context) error {
 // configuration uses it: each table must exist and carry every column the
 // reference DDL declares (columns an embedder added are allowed; types are not
 // checked), and on MySQL
-// the identifier columns must use a binary collation. Every column the
+// the identifier columns must use a binary collation, the server must be a
+// supported version and the session's sql_mode strict. Every column the
 // reference DDL leads an index with must lead some index of the table, under
 // any index name; an index an embedder added is allowed. It reads the catalog
 // only: it never creates, alters or drops anything, so the connecting role

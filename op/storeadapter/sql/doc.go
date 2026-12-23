@@ -76,6 +76,15 @@
 // stores a character it cannot hold, an emoji in a client_name for example,
 // then fails.
 //
+// # Strict mode on MySQL
+//
+// The session's sql_mode must contain STRICT_TRANS_TABLES or
+// STRICT_ALL_TABLES, as MySQL's default does. Without either, MySQL cuts an
+// over-long client_id, subject or hash to its column and reports success.
+// op.New, [Store.Migrate] and [Store.ValidateSchema] refuse such a session.
+// They read the mode of one pooled connection, when they run: a mode the
+// application sets on single connections, or changes later, is not seen.
+//
 // # Users
 //
 // An application with its own users table keeps it: it passes its own
