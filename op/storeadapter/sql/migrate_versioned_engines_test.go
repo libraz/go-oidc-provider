@@ -41,8 +41,8 @@ type versionedEngine struct {
 	shape func(t *testing.T, db *databasesql.DB, exclude string) []string
 	// createVersionTable creates the version table with golang-migrate's DDL.
 	createVersionTable string
-	// placeholders is the VALUES list for (version, dirty).
-	placeholders string
+	// insertVersion records one (version, dirty) row.
+	insertVersion string
 	// versionColumns is the expected (name, type, nullable) of the version table.
 	versionColumns []string
 	// versionColumnsQuery and constraintsQuery read the catalog for the version
@@ -116,7 +116,7 @@ func (e versionedEngine) recordVersion(t *testing.T, db *databasesql.DB, version
 		t.Fatalf("create version table: %v", err)
 	}
 	if _, err := db.ExecContext(t.Context(),
-		"INSERT INTO "+versionTable+" (version, dirty) VALUES ("+e.placeholders+")", version, dirty); err != nil {
+		e.insertVersion, version, dirty); err != nil {
 		t.Fatalf("record version %d: %v", version, err)
 	}
 }
@@ -307,7 +307,7 @@ func mysqlEngine(t *testing.T) versionedEngine {
 			JOIN information_schema.columns c USING (table_schema, table_name, column_name)
 			WHERE s.table_schema = DATABASE() AND c.data_type = 'text'`,
 		createVersionTable:  "CREATE TABLE `" + versionTable + "` (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)",
-		placeholders:        "?, ?",
+		insertVersion:       "INSERT INTO " + versionTable + " (version, dirty) VALUES (?, ?)",
 		versionColumns:      []string{"version bigint NO", "dirty tinyint(1) NO"},
 		versionColumnsQuery: `SELECT CONCAT(column_name, ' ', column_type, ' ', is_nullable) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position`,
 		constraintsQuery: `SELECT CONCAT(tc.constraint_type, ' ', GROUP_CONCAT(k.column_name ORDER BY k.ordinal_position))
@@ -374,7 +374,7 @@ func postgresEngine(t *testing.T) versionedEngine {
 		columnsQuery: `SELECT table_name || ' ' || column_name || ' ' || data_type FROM information_schema.columns
 			WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position`,
 		createVersionTable:  "CREATE TABLE " + versionTable + " (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)",
-		placeholders:        "$1, $2",
+		insertVersion:       "INSERT INTO " + versionTable + " (version, dirty) VALUES ($1, $2)",
 		versionColumns:      []string{"version bigint NO", "dirty boolean NO"},
 		versionColumnsQuery: `SELECT column_name || ' ' || data_type || ' ' || is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position`,
 		constraintsQuery: `SELECT tc.constraint_type || ' ' || string_agg(k.column_name, ',' ORDER BY k.ordinal_position)

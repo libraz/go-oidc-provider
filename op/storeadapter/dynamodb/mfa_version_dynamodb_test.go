@@ -27,6 +27,7 @@ const maxStoredMFARecordVersion = "9223372036854775807"
 // without record_version reads as token one, while a stored signed maximum
 // remains readable but cannot be used by caller-snapshot transitions.
 func TestDynamoDB_MFAVersionBoundaries(t *testing.T) {
+	t.Parallel()
 	client := newEmulatorClient(t)
 	s, err := oidcdynamo.New(client,
 		oidcdynamo.WithTablePrefix("mfa_version_"),

@@ -222,9 +222,11 @@ func TestTx_SettledHandleRefusesGrantEnumerations(t *testing.T) {
 			}
 
 			t.Run("IndexHasCandidates", func(t *testing.T) {
+				t.Parallel()
 				assertGrantLookupsRefused(t, tx.Grants(), subject, clientID)
 			})
 			t.Run("IndexIsEmpty", func(t *testing.T) {
+				t.Parallel()
 				assertGrantLookupsRefused(t, tx.Grants(), "sub-without-grants", "client-without-grants")
 			})
 		})
@@ -254,8 +256,8 @@ func assertGrantLookupsRefused(t *testing.T, grants store.GrantStore, subject, c
 	assertClosed("Grants().FindBySubjectClient", one != nil, err)
 	list, err := grants.ListBySubject(ctx, subject)
 	assertClosed("Grants().ListBySubject", len(list) > 0, err)
-	any, err := grants.HasAny(ctx)
-	assertClosed("Grants().HasAny", any, err)
+	found, err := grants.HasAny(ctx)
+	assertClosed("Grants().HasAny", found, err)
 
 	clients, ok := grants.(store.GrantClientLister)
 	if !ok {

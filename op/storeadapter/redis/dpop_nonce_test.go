@@ -71,11 +71,21 @@ func (r *nonceRig) source(t *testing.T, prefix string, rotate time.Duration) *oi
 	return src
 }
 
+// withOwnClock returns the rig with a clock no other test moves.
+func (r *nonceRig) withOwnClock() *nonceRig {
+	own := *r
+	own.clock = &fixedClock{now: r.clock.now}
+	return &own
+}
+
 func TestRedis_DPoPNonceSource(t *testing.T) {
+	t.Parallel()
 	rig := newNonceRig(t)
 	const rotate = time.Minute
 
 	t.Run("replicas share and rotate", func(t *testing.T) {
+		t.Parallel()
+		rig := rig.withOwnClock()
 		a := rig.source(t, "oidc-share:", rotate)
 		b := rig.source(t, "oidc-share:", rotate)
 
@@ -116,6 +126,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 	})
 
 	t.Run("long idle drops the previous value", func(t *testing.T) {
+		t.Parallel()
+		rig := rig.withOwnClock()
 		a := rig.source(t, "oidc-idle:", rotate)
 		n1 := a.IssueNonce()
 		rig.clock.now = rig.clock.now.Add(3 * rotate)
@@ -126,6 +138,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 	})
 
 	t.Run("concurrent callers agree on one rotation", func(t *testing.T) {
+		t.Parallel()
+		rig := rig.withOwnClock()
 		a := rig.source(t, "oidc-race:", rotate)
 		b := rig.source(t, "oidc-race:", rotate)
 		a.IssueNonce()
@@ -152,6 +166,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 	})
 
 	t.Run("independent prefixes do not share", func(t *testing.T) {
+		t.Parallel()
+		rig := rig.withOwnClock()
 		a := rig.source(t, "oidc-iso-a:", rotate)
 		b := rig.source(t, "oidc-iso-b:", rotate)
 		if a.Validate(b.IssueNonce()) {
@@ -160,6 +176,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 	})
 
 	t.Run("unreachable Redis fails closed", func(t *testing.T) {
+		t.Parallel()
+		rig := rig.withOwnClock()
 		store, err := oidcredis.New(t.Context(),
 			oidcredis.WithDSN(rig.dsn),
 			oidcredis.WithRedisAuth("", rig.pw),

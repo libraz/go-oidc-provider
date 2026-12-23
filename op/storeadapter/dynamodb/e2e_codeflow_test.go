@@ -92,29 +92,6 @@ func TestDynamoDB_AuthorizationCodeFlow(t *testing.T) {
 	assertUserInfoStatus(t, provider, accessToken, http.StatusUnauthorized)
 }
 
-// jtiOf pulls the jti claim out of a JWT access token without verifying
-// it: the signature is the OP's own and the test only needs the id.
-func jtiOf(t *testing.T, token string) string {
-	t.Helper()
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		t.Fatalf("access token is not a JWT: %q", token)
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		t.Fatalf("decode access token payload: %v", err)
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		t.Fatalf("decode access token claims: %v", err)
-	}
-	jti, _ := claims["jti"].(string)
-	if jti == "" {
-		t.Fatalf("access token carries no jti: %s", payload)
-	}
-	return jti
-}
-
 // runCodeFlow walks /authorize → interaction → consent → callback and
 // returns the authorization code.
 func runCodeFlow(t *testing.T, p *testkit.Provider, verifier string) string {

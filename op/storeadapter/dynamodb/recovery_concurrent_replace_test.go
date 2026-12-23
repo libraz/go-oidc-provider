@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -43,12 +44,11 @@ func requireBatch(t *testing.T, s *oidcdynamo.Store, want *store.RecoveryBatch) 
 // batch between another caller's read and its write. The later writer must
 // remove the slots it did not see, or codes of a replaced batch stay
 // redeemable.
-//
-//nolint:paralleltest // The cases arm one shared hook in turn.
 func TestRecoveryCodes_CompetingReplacementLeavesOneBatch(t *testing.T) {
+	t.Parallel()
+
 	client := newEmulatorClient(t)
-	s, api := newHookedStore(t, client, "recrace_")
-	competing := func(subject string) func(context.Context) {
+	competing := func(t *testing.T, s *oidcdynamo.Store, subject string) func(context.Context) {
 		return func(ctx context.Context) {
 			if err := s.RecoveryCodes().Put(ctx, labelledBatch(subject, "competing", 10)); err != nil {
 				t.Errorf("competing Put: %v", err)
@@ -61,13 +61,15 @@ func TestRecoveryCodes_CompetingReplacementLeavesOneBatch(t *testing.T) {
 		stored int
 	}{{"OverABatch", 8}, {"OverNothing", 0}} {
 		t.Run("Put"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, api := newHookedStore(t, client, "recrace_put"+strconv.Itoa(tc.stored)+"_")
 			subject := "put-" + tc.name
 			if tc.stored > 0 {
 				if err := s.RecoveryCodes().Put(t.Context(), labelledBatch(subject, "old", tc.stored)); err != nil {
 					t.Fatalf("seed: %v", err)
 				}
 			}
-			api.beforeTransact = competing(subject)
+			api.beforeTransact = competing(t, s, subject)
 			want := labelledBatch(subject, "last", 3)
 			if err := s.RecoveryCodes().Put(t.Context(), want); err != nil {
 				t.Fatalf("Put: %v", err)
@@ -77,11 +79,13 @@ func TestRecoveryCodes_CompetingReplacementLeavesOneBatch(t *testing.T) {
 	}
 
 	t.Run("Delete", func(t *testing.T) {
+		t.Parallel()
+		s, api := newHookedStore(t, client, "recrace_delete_")
 		const subject = "delete"
 		if err := s.RecoveryCodes().Put(t.Context(), labelledBatch(subject, "old", 3)); err != nil {
 			t.Fatalf("seed: %v", err)
 		}
-		api.beforeTransact = competing(subject)
+		api.beforeTransact = competing(t, s, subject)
 		if err := s.RecoveryCodes().Delete(t.Context(), subject); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}

@@ -92,29 +92,15 @@ func relay(src io.Reader, dst io.Writer, forward func([]byte) bool) error {
 // TestLostReply_IsNotReadAsAnotherCallersWrite drops the reply to a script
 // that already ran. The client sends it again, and the caller must see its
 // own success while a separate call is still refused.
-//
-//nolint:paralleltest // The cases arm one shared proxy in turn.
 func TestLostReply_IsNotReadAsAnotherCallersWrite(t *testing.T) {
+	t.Parallel()
 	rig := newNonceRig(t)
-	dsn, err := url.Parse(rig.dsn)
-	if err != nil {
-		t.Fatalf("parse DSN: %v", err)
-	}
-	proxy := newLossyProxy(t, dsn.Host)
-	dsn.Host = proxy.addr
-	st, err := oidcredis.New(t.Context(),
-		oidcredis.WithDSN(dsn.String()),
-		oidcredis.WithRedisAuth("", rig.pw),
-		oidcredis.WithDevModeAllowPlaintext(func(string) {}),
-		oidcredis.WithClock(rig.clock),
-	)
-	if err != nil {
-		t.Fatalf("oidcredis.New: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
 
-	for _, tc := range lostReplyCases(st, rig.clock.Now()) {
-		t.Run(tc.name, func(t *testing.T) {
+	for name, build := range lostReplyCases(rig.clock.Now()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st, proxy := newLossyStore(t, rig, name)
+			tc := build(st)
 			ctx := t.Context()
 			if tc.seed != nil {
 				if err := tc.seed(ctx); err != nil {
@@ -135,19 +121,42 @@ func TestLostReply_IsNotReadAsAnotherCallersWrite(t *testing.T) {
 	}
 }
 
+// newLossyStore returns a store of its own key prefix behind its own proxy.
+func newLossyStore(t *testing.T, rig *nonceRig, prefix string) (*oidcredis.Store, *lossyProxy) {
+	t.Helper()
+	dsn, err := url.Parse(rig.dsn)
+	if err != nil {
+		t.Fatalf("parse DSN: %v", err)
+	}
+	proxy := newLossyProxy(t, dsn.Host)
+	dsn.Host = proxy.addr
+	st, err := oidcredis.New(t.Context(),
+		oidcredis.WithDSN(dsn.String()),
+		oidcredis.WithRedisAuth("", rig.pw),
+		oidcredis.WithDevModeAllowPlaintext(func(string) {}),
+		oidcredis.WithKeyPrefix(prefix+":"),
+		oidcredis.WithClock(rig.clock),
+	)
+	if err != nil {
+		t.Fatalf("oidcredis.New: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st, proxy
+}
+
 type lostReplyCase struct {
-	name  string
 	seed  func(context.Context) error
 	write func(context.Context) error
 	again error
 }
 
-func lostReplyCases(st *oidcredis.Store, now time.Time) []lostReplyCase {
+// lostReplyCases maps a case name to the writes it makes through a store.
+func lostReplyCases(now time.Time) map[string]func(*oidcredis.Store) lostReplyCase {
 	later := now.Add(time.Hour)
 	interaction := func(id, state string) *store.Interaction {
 		return &store.Interaction{ID: id, Step: "login", RawState: []byte(state), ExpiresAt: later}
 	}
-	saveInteraction := func(id string) func(context.Context) error {
+	saveInteraction := func(st *oidcredis.Store, id string) func(context.Context) error {
 		return func(ctx context.Context) error {
 			return st.Interactions().Save(ctx, interaction(id, "one"))
 		}
@@ -159,7 +168,7 @@ func lostReplyCases(st *oidcredis.Store, now time.Time) []lostReplyCase {
 			Status:   store.SSFStreamEnabled, CreatedAt: now, UpdatedAt: now,
 		}
 	}
-	createStream := func(id string) func(context.Context) error {
+	createStream := func(st *oidcredis.Store, id string) func(context.Context) error {
 		return func(ctx context.Context) error {
 			return st.SSFStreams().Create(ctx, stream(id, ""))
 		}
@@ -170,72 +179,87 @@ func lostReplyCases(st *oidcredis.Store, now time.Time) []lostReplyCase {
 			Claims: []byte(`{}`), NextAttemptAt: now, ExpiresAt: later,
 		}
 	}
-	cas, _ := st.Interactions().(store.InteractionStoreCAS)
-	streamCAS, _ := st.SSFStreams().(store.SSFStreamStoreCAS)
-	return []lostReplyCase{
-		{
-			name:  "ExpiringJTI",
-			write: func(ctx context.Context) error { return st.ConsumedJTIs().Mark(ctx, "expiring", later) },
-			again: store.ErrAlreadyConsumed,
+	cas := func(st *oidcredis.Store) store.InteractionStoreCAS {
+		c, _ := st.Interactions().(store.InteractionStoreCAS)
+		return c
+	}
+	streamCAS := func(st *oidcredis.Store) store.SSFStreamStoreCAS {
+		c, _ := st.SSFStreams().(store.SSFStreamStoreCAS)
+		return c
+	}
+	return map[string]func(*oidcredis.Store) lostReplyCase{
+		"ExpiringJTI": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				write: func(ctx context.Context) error { return st.ConsumedJTIs().Mark(ctx, "expiring", later) },
+				again: store.ErrAlreadyConsumed,
+			}
 		},
-		{
-			name:  "PermanentJTI",
-			write: func(ctx context.Context) error { return st.ConsumedJTIs().Mark(ctx, "permanent", time.Time{}) },
-			again: store.ErrAlreadyConsumed,
+		"PermanentJTI": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				write: func(ctx context.Context) error { return st.ConsumedJTIs().Mark(ctx, "permanent", time.Time{}) },
+				again: store.ErrAlreadyConsumed,
+			}
 		},
-		{
-			name: "InteractionSwap",
-			seed: saveInteraction("swap"),
-			write: func(ctx context.Context) error {
-				return cas.CompareAndSwap(ctx, interaction("swap", "one"), interaction("swap", "two"))
-			},
-			again: store.ErrConflict,
+		"InteractionSwap": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed: saveInteraction(st, "swap"),
+				write: func(ctx context.Context) error {
+					return cas(st).CompareAndSwap(ctx, interaction("swap", "one"), interaction("swap", "two"))
+				},
+				again: store.ErrConflict,
+			}
 		},
-		{
-			name: "InteractionDelete",
-			seed: saveInteraction("delete"),
-			write: func(ctx context.Context) error {
-				return cas.DeleteIfUnchanged(ctx, interaction("delete", "one"))
-			},
-			again: store.ErrNotFound,
+		"InteractionDelete": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed: saveInteraction(st, "delete"),
+				write: func(ctx context.Context) error {
+					return cas(st).DeleteIfUnchanged(ctx, interaction("delete", "one"))
+				},
+				again: store.ErrNotFound,
+			}
 		},
-		{
-			name:  "SSFStreamCreate",
-			write: createStream("create"),
-			again: store.ErrConflict,
+		"SSFStreamCreate": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				write: createStream(st, "create"),
+				again: store.ErrConflict,
+			}
 		},
-		{
-			name: "SSFStreamUpdateWithNotice",
-			seed: createStream("update"),
-			write: func(ctx context.Context) error {
-				return st.SSFStreams().Update(ctx, stream("update", "changed"),
-					event("notice", "update", store.SSFEventKindStreamUpdated))
-			},
-			again: store.ErrAlreadyExists,
+		"SSFStreamUpdateWithNotice": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed: createStream(st, "update"),
+				write: func(ctx context.Context) error {
+					return st.SSFStreams().Update(ctx, stream("update", "changed"),
+						event("notice", "update", store.SSFEventKindStreamUpdated))
+				},
+				again: store.ErrAlreadyExists,
+			}
 		},
-		{
-			name: "SSFStreamSwap",
-			seed: createStream("stream-swap"),
-			write: func(ctx context.Context) error {
-				next := stream("stream-swap", "changed")
-				next.UpdatedAt = now.Add(time.Second)
-				return streamCAS.CompareAndSwap(ctx, stream("stream-swap", ""), next, nil)
-			},
-			again: store.ErrConflict,
+		"SSFStreamSwap": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed: createStream(st, "stream-swap"),
+				write: func(ctx context.Context) error {
+					next := stream("stream-swap", "changed")
+					next.UpdatedAt = now.Add(time.Second)
+					return streamCAS(st).CompareAndSwap(ctx, stream("stream-swap", ""), next, nil)
+				},
+				again: store.ErrConflict,
+			}
 		},
-		{
-			name:  "SSFStreamDelete",
-			seed:  createStream("remove"),
-			write: func(ctx context.Context) error { return st.SSFStreams().Delete(ctx, "remove") },
-			again: store.ErrNotFound,
+		"SSFStreamDelete": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed:  createStream(st, "remove"),
+				write: func(ctx context.Context) error { return st.SSFStreams().Delete(ctx, "remove") },
+				again: store.ErrNotFound,
+			}
 		},
-		{
-			name: "SSFEnqueue",
-			seed: createStream("queue"),
-			write: func(ctx context.Context) error {
-				return st.SSFEvents().Enqueue(ctx, event("queued", "queue", store.SSFEventKindEvent))
-			},
-			again: store.ErrAlreadyExists,
+		"SSFEnqueue": func(st *oidcredis.Store) lostReplyCase {
+			return lostReplyCase{
+				seed: createStream(st, "queue"),
+				write: func(ctx context.Context) error {
+					return st.SSFEvents().Enqueue(ctx, event("queued", "queue", store.SSFEventKindEvent))
+				},
+				again: store.ErrAlreadyExists,
+			}
 		},
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -371,7 +372,7 @@ func TestEmailOTP_ConcurrentFirstSendReservesOnce(t *testing.T) {
 	otps := s.EmailOTPs()
 
 	const subject = "sub-otp-race"
-	material := func(i int) []byte { return []byte{byte(i), 0xAB} }
+	material := func(i int) []byte { return []byte(strconv.Itoa(i)) }
 	errs := race(func(i int) error {
 		return otps.CompareAndSwap(ctx, nil, &store.EmailOTPRecord{
 			Subject:           subject,

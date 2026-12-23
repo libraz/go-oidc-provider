@@ -176,6 +176,7 @@ func TestMySQL_ClientFoundRows_FullContract(t *testing.T) {
 // row itself, so repeating an otherwise identical record remains a successful
 // replacement even when clientFoundRows=true.
 func TestMySQL_ClientFoundRowsMFAPut(t *testing.T) {
+	t.Parallel()
 	factory := newMySQLFactoryWithClientFoundRows(t, true)
 	b := factory(t)
 	s, ok := b.Store.(*oidcsql.Store)

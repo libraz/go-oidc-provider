@@ -174,6 +174,7 @@ func TestSessionStore_Save_ChooserGroupTTLNeverShrinks(t *testing.T) {
 // index extension Find still succeeds, but ListByChooserGroup loses the
 // live session.
 func TestSessionStore_Touch_ExtendsChooserGroupTTL(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 
 	const authPassword = "ofcs-test-pw" //nolint:gosec // ephemeral test container.

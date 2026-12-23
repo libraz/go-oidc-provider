@@ -4,16 +4,13 @@ package oidcsql_test
 
 import (
 	"bytes"
-	"context"
 	databasesql "database/sql"
 	"errors"
 	"strings"
 	"testing"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
-	mysqlmod "github.com/testcontainers/testcontainers-go/modules/mysql"
 
-	"github.com/libraz/go-oidc-provider/internal/testutil/container"
 	"github.com/libraz/go-oidc-provider/op/store"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
@@ -29,53 +26,18 @@ import (
 // drifting out of sync with the other.
 func TestMySQL_UsernameCollation(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-
-	ctr, err := mysqlmod.Run(ctx, mysqlImage,
-		mysqlmod.WithUsername("root"),
-		mysqlmod.WithPassword("oidcpw"),
-		mysqlmod.WithDatabase("oidc_admin"),
-	)
-	container.Require(t, "mysql", err)
-	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
-
-	adminDSN, err := ctr.ConnectionString(ctx, "parseTime=true", "multiStatements=true")
-	if err != nil {
-		t.Fatalf("ConnectionString: %v", err)
-	}
-	baseCfg, err := mysqldriver.ParseDSN(adminDSN)
-	if err != nil {
-		t.Fatalf("ParseDSN: %v", err)
-	}
-	admin, err := databasesql.Open("mysql", adminDSN)
-	if err != nil {
-		t.Fatalf("open admin: %v", err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-
-	openDB := func(name string) *databasesql.DB {
-		t.Helper()
-		if _, err := admin.ExecContext(ctx, "CREATE DATABASE `"+name+"`"); err != nil {
-			t.Fatalf("CREATE DATABASE %s: %v", name, err)
-		}
-		cfg := *baseCfg
-		cfg.DBName = name
-		db, err := databasesql.Open("mysql", cfg.FormatDSN())
-		if err != nil {
-			t.Fatalf("open %s: %v", name, err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		return db
-	}
+	ctx := t.Context()
+	openDB := newMySQLDBFactory(t, false)
 
 	t.Run("DefaultCollationFoldsAccents", func(t *testing.T) {
+		t.Parallel()
 		// Negative control: a column left at MySQL 8.4's own default
 		// utf8mb4 collation, with no reference to the store's schema at
 		// all. If this sub-test stopped observing folding, the pin in
 		// v1.sql would be defending against a threat that no longer
 		// exists on the tested engine version, and the guarantee proven
 		// below would say nothing about production risk.
-		db := openDB("oidc_collation_control")
+		db := openDB(t)
 		if _, err := db.ExecContext(ctx, `
 			CREATE TABLE accent_probe (
 				username VARCHAR(255) CHARACTER SET utf8mb4 NOT NULL,
@@ -110,12 +72,13 @@ func TestMySQL_UsernameCollation(t *testing.T) {
 	})
 
 	t.Run("PinnedCollationDistinguishesAccents", func(t *testing.T) {
+		t.Parallel()
 		// The actual guarantee: the schema oidcsql ships, applied
 		// through Store.Migrate exactly as an embedder would run it,
 		// keeps the two spellings apart end to end — as distinct
 		// FindByUsername results with their own password hashes, and as
 		// two rows a unique index accepts rather than merges.
-		db := openDB("oidc_collation_guarantee")
+		db := openDB(t)
 		s, err := oidcsql.New(db, oidcsql.MySQL())
 		if err != nil {
 			t.Fatalf("oidcsql.New: %v", err)
@@ -193,7 +156,7 @@ func TestMySQL_UsernameCollation(t *testing.T) {
 }
 
 // TestMySQL_IdentifierCollation is [TestMySQL_UsernameCollation] for the
-// identifier columns store-adapters-003 pins: every subject and client_id
+// identifier columns the schema pins: every subject and client_id
 // column, plus oidc_clients.id. Each is compared for exact equality against
 // a value the OP generated or an embedder chose, never freeform text, so
 // the same folding defect applies: on MySQL's default collation
@@ -202,47 +165,19 @@ func TestMySQL_UsernameCollation(t *testing.T) {
 // resolves "myapp".
 func TestMySQL_IdentifierCollation(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-
-	ctr, err := mysqlmod.Run(ctx, mysqlImage,
-		mysqlmod.WithUsername("root"),
-		mysqlmod.WithPassword("oidcpw"),
-		mysqlmod.WithDatabase("oidc_admin"),
-	)
-	container.Require(t, "mysql", err)
-	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
-
-	adminDSN, err := ctr.ConnectionString(ctx, "parseTime=true", "multiStatements=true")
-	if err != nil {
-		t.Fatalf("ConnectionString: %v", err)
-	}
-	baseCfg, err := mysqldriver.ParseDSN(adminDSN)
-	if err != nil {
-		t.Fatalf("ParseDSN: %v", err)
-	}
-	admin, err := databasesql.Open("mysql", adminDSN)
-	if err != nil {
-		t.Fatalf("open admin: %v", err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE `oidc_identifier_collation`"); err != nil {
-		t.Fatalf("CREATE DATABASE: %v", err)
-	}
-	cfg := *baseCfg
-	cfg.DBName = "oidc_identifier_collation"
-	db, err := databasesql.Open("mysql", cfg.FormatDSN())
-	if err != nil {
-		t.Fatalf("open oidc_identifier_collation: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	s, err := oidcsql.New(db, oidcsql.MySQL())
-	if err != nil {
-		t.Fatalf("oidcsql.New: %v", err)
-	}
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatalf("Migrate: %v", err)
+	ctx := t.Context()
+	openDB := newMySQLDBFactory(t, false)
+	migrated := func(t *testing.T) (*oidcsql.Store, *databasesql.DB) {
+		t.Helper()
+		db := openDB(t)
+		s, err := oidcsql.New(db, oidcsql.MySQL())
+		if err != nil {
+			t.Fatalf("oidcsql.New: %v", err)
+		}
+		if err := s.Migrate(ctx); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+		return s, db
 	}
 
 	// Structural half: every column this schema uses to hold a subject or
@@ -250,6 +185,8 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 	// list, so a column added later is covered without anyone updating
 	// this test.
 	t.Run("EveryIdentifierColumnIsPinned", func(t *testing.T) {
+		t.Parallel()
+		_, db := migrated(t)
 		rows, err := db.QueryContext(ctx, `
 			SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
 			WHERE TABLE_SCHEMA = DATABASE()
@@ -281,6 +218,8 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 	// Behavioural half: the two lookups the finding names, driven through
 	// the public API exactly as an embedder would call it.
 	t.Run("SubjectDistinguishesCase", func(t *testing.T) {
+		t.Parallel()
+		s, _ := migrated(t)
 		if err := s.PutUser(ctx, &store.User{Subject: "Alice"}); err != nil {
 			t.Fatalf("PutUser(Alice): %v", err)
 		}
@@ -302,6 +241,8 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 	})
 
 	t.Run("ClientIDDistinguishesCase", func(t *testing.T) {
+		t.Parallel()
+		s, _ := migrated(t)
 		if err := s.RegisterClient(ctx, &store.Client{
 			ID:           "MyApp",
 			RedirectURIs: []string{"https://rp.example.com/cb"},
@@ -336,9 +277,10 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 	})
 
 	// Detection half: a database that skipped the collation migration fails
-	// the full check and the owning substore's check alike. Runs last
-	// because it leaves oidc_sessions.subject case-folding.
+	// the full check and the owning substore's check alike.
 	t.Run("ValidateSchemaRejectsFoldingCollation", func(t *testing.T) {
+		t.Parallel()
+		s, db := migrated(t)
 		if _, err := db.ExecContext(ctx,
 			"ALTER TABLE oidc_sessions MODIFY subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL"); err != nil {
 			t.Fatalf("MODIFY oidc_sessions.subject: %v", err)
