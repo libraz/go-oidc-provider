@@ -124,14 +124,7 @@ func VerifyIDTokenHint(ctx context.Context, set *keys.Set, issuer, clientID, raw
 	if err != nil {
 		return "", translateVerifyError(err)
 	}
-	if !idtokenhint.Contains(claims.Audience, clientID) {
-		return "", ErrIDTokenHintAudience
-	}
-	// OIDC Core 1.0 §2: when azp is present it names the party the
-	// token was issued for. A multi-audience token that lists the
-	// requesting client but was minted for someone else must not pass
-	// as that client's hint.
-	if claims.AZP != "" && claims.AZP != clientID {
+	if !claims.IssuedTo(clientID) {
 		return "", ErrIDTokenHintAudience
 	}
 	if claims.Subject == "" {
