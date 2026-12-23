@@ -19,6 +19,7 @@ type AuthnLockoutFactory func(t *testing.T) store.AuthnLockoutStore
 var authnLockoutCases = []factorCase[AuthnLockoutFactory]{
 	{"Missing", authnLockoutMissing},
 	{"CreateAndUpdateVersions", authnLockoutCreateAndUpdate},
+	{"InstantsRoundTrip", authnLockoutInstantsRoundTrip},
 	{"StaleTransitionLeavesStateUnchanged", authnLockoutStale},
 	{"UpdateMissingDoesNotInsert", authnLockoutUpdateMissing},
 	{"DefensiveCopies", authnLockoutDefensiveCopies},
@@ -86,6 +87,32 @@ func authnLockoutCreateAndUpdate(t *testing.T, f AuthnLockoutFactory) {
 	}
 	if got.Version != 2 || got.FailedCount != 2 {
 		t.Fatalf("updated record = %+v, want Version=2 FailedCount=2", got)
+	}
+}
+
+// authnLockoutInstantsRoundTrip pins that FirstFailureAt and LockedUntil come
+// back as the exact instants written, on create and on update, including an
+// anchor kept while no failure is counted.
+func authnLockoutInstantsRoundTrip(t *testing.T, f AuthnLockoutFactory) {
+	ctx := context.Background()
+	s := f(t)
+	for i, want := range []store.AuthnLockoutRecord{
+		{Subject: "alice", FailedCount: 5, FirstFailureAt: Reference, LockedUntil: Reference.Add(time.Hour)},
+		{Subject: "alice", FailedCount: 0, FirstFailureAt: Reference.Add(time.Minute)},
+		{Subject: "alice", FailedCount: 0},
+	} {
+		version := uint64(i) //nolint:gosec // a small loop index.
+		swapped, err := s.CompareAndSwap(ctx, version, &want)
+		if err != nil || !swapped {
+			t.Fatalf("CompareAndSwap from version %d = (%v, %v), want (true, nil)", version, swapped, err)
+		}
+		got, err := s.Get(ctx, "alice")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if got.FailedCount != want.FailedCount || !got.FirstFailureAt.Equal(want.FirstFailureAt) || !got.LockedUntil.Equal(want.LockedUntil) {
+			t.Errorf("stored %+v, read back %+v", want, got)
+		}
 	}
 }
 
