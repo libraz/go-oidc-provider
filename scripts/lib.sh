@@ -32,26 +32,46 @@ require_cmd() {
   command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
 }
 
+# Print "<module> <version>" for the tool name that tools/tools.go imports,
+# as required by tools/go.mod.
+tool_pin() {
+  awk -v name="$1" '
+    FNR == NR {
+      if ($1 == "_") {
+        gsub(/"/, "", $2)
+        n = split($2, part, "/")
+        if (part[n] == name) pkg = $2
+      }
+      next
+    }
+    pkg == "" { exit }
+    { sub(/^require[[:space:]]+/, "") }
+    index(pkg "/", $1 "/") == 1 && $2 ~ /^v/ { print $1, $2; exit }
+  ' "$REPO_ROOT/tools/tools.go" "$REPO_ROOT/tools/go.mod"
+}
+
 # Resolve a tool installed via tools/tools.go. The install directory wins
-# over PATH: tools/go.mod pins the version the repository is checked
-# against, and a system-wide copy (Homebrew, a distro package) is usually
-# a different one. Preferring PATH would silently lint and format against
-# whatever happened to be installed. PATH stays as a fallback so a
-# container image that ships the tools without `make tools` still works.
+# over PATH, which stays as a fallback so a container image that ships the
+# tools without `make tools` still works. Either copy must be the version
+# tools/go.mod pins: another version reports different findings and says
+# nothing about it.
 tool() {
   local name="$1"
-  local gobin
+  local gobin bin pin built
+  pin="$(tool_pin "$name")"
+  [ -n "$pin" ] || die "tool not pinned in tools/: $name"
   gobin="$(go env GOBIN)"
   [ -z "$gobin" ] && gobin="$(go env GOPATH)/bin"
   if [ -x "$gobin/$name" ]; then
-    printf '%s\n' "$gobin/$name"
-    return 0
+    bin="$gobin/$name"
+  elif ! bin="$(command -v "$name")"; then
+    die "tool not installed: $name (run 'make tools')"
   fi
-  if command -v "$name" >/dev/null 2>&1; then
-    command -v "$name"
-    return 0
+  built="$(go version -m "$bin" 2>/dev/null | awk '$1 == "mod" { print $2, $3; exit }')" || true
+  if [ "$built" != "$pin" ]; then
+    die "wrong tool version: $bin is ${built:-of unknown origin}, tools/go.mod pins $pin (run 'make tools')"
   fi
-  die "tool not installed: $name (run 'make tools')"
+  printf '%s\n' "$bin"
 }
 
 # List every Go module that ships from this repository, excluding the
