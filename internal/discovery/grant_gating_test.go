@@ -17,7 +17,7 @@ const (
 	grantCC        = "client_credentials"
 	grantDevice    = "urn:ietf:params:oauth:grant-type:device_code"
 	grantCIBA      = "urn:openid:params:grant-type:ciba"
-	grantJWTBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+	grantAssertion = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	grantExchange  = "urn:ietf:params:oauth:grant-type:token-exchange"
 )
 
@@ -160,7 +160,7 @@ func TestMemberRules_NameEveryMember(t *testing.T) {
 
 // grantSets returns every subset of the grants, the empty one left out.
 func grantSets() [][]string {
-	all := []string{grantCode, grantRefresh, grantCC, grantDevice, grantCIBA, grantJWTBearer, grantExchange}
+	all := []string{grantCode, grantRefresh, grantCC, grantDevice, grantCIBA, grantAssertion, grantExchange}
 	var sets [][]string
 	for bits := 1; bits < 1<<len(all); bits++ {
 		var set []string
@@ -196,7 +196,7 @@ func gatedInput(grants []string, jar bool) discovery.Input {
 		OPPolicyURI:          "https://idp.example.com/policy",
 		OPTermsOfServiceURI:  "https://idp.example.com/tos",
 		UILocalesSupported:   []string{"en"},
-		MTLSEndpointAliases:  map[string]string{"token_endpoint": "https://mtls.example.com/oidc/token"},
+		MTLSEndpointAliases:  map[string]string{"userinfo_endpoint": "https://mtls.example.com/oidc/userinfo"},
 	}
 	return in
 }

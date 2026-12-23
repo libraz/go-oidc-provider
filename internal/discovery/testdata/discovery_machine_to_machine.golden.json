@@ -70,7 +70,7 @@
   ],
   "tls_client_certificate_bound_access_tokens": true,
   "mtls_endpoint_aliases": {
-    "token_endpoint": "https://mtls.example.com/oidc/token"
+    "userinfo_endpoint": "https://mtls.example.com/oidc/userinfo"
   },
   "introspection_signing_alg_values_supported": [
     "ES256"
