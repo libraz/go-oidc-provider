@@ -28,12 +28,13 @@ func TestScenario_RMO_001_FormPostSuccessRendersSelfSubmittingForm(t *testing.T)
 }
 
 // formPostHostileRedirectURI is a registered redirect_uri carrying an
-// HTML/JS breakout payload. Nothing upstream of the form writer strips
-// it: the value parses as an absolute https URI with no fragment, so it
-// passes redirect_uri validation and reaches the point where the OP
-// interpolates it into the form's action attribute. The escaping at
-// that point is the actual defence, which is what RMO-002 pins.
-const formPostHostileRedirectURI = `https://rp.testkit.invalid/cb"><script>alert(1)</script><x="`
+// HTML/JS breakout payload. Registration refuses it, but the OP does not
+// know that an embedder's ClientStore did.
+const formPostHostileRedirectURI = `https://rp.testkit.invalid/cb"><script>alert(1)</script><x="?a='&b`
+
+// formPostHostileAction is its form action: the characters a URI cannot carry
+// percent-encoded, then the ones HTML gives a meaning escaped.
+const formPostHostileAction = `https://rp.testkit.invalid/cb%22%3E%3Cscript%3Ealert(1)%3C/script%3E%3Cx=%22?a=&#39;&amp;b`
 
 // formPostHostileState is the same class of payload on a parameter the
 // RP fully controls and the OP echoes verbatim into a hidden input.
@@ -117,9 +118,8 @@ func TestScenario_RMO_002_FormPostHTMLEscapesRedirectURI(t *testing.T) {
 	}
 
 	// Layer 1b: the action attribute carries the escaped redirect_uri.
-	wantAction := html.EscapeString(formPostHostileRedirectURI)
-	if got := form.FormAction(t); got != wantAction {
-		t.Errorf("form action=%q want %q", got, wantAction)
+	if got := form.FormAction(t); got != formPostHostileAction {
+		t.Errorf("form action=%q want %q", got, formPostHostileAction)
 	}
 
 	// Layer 1c: the same escaping applies to hidden input values. The
