@@ -66,6 +66,41 @@ func TestCanonicalize_Table(t *testing.T) {
 			want: "https://api.example.com:8443/orders",
 		},
 		{
+			name: "encoded slash is not a path separator",
+			raw:  "https://api.example.com/tenants/a%2Fb",
+			want: "https://api.example.com/tenants/a%2Fb",
+		},
+		{
+			name: "trailing encoded slash is path data",
+			raw:  "https://api.example.com/orders%2F",
+			want: "https://api.example.com/orders%2F",
+		},
+		{
+			name: "encoded reserved character keeps its encoding",
+			raw:  "https://api.example.com/a%3Bb",
+			want: "https://api.example.com/a%3Bb",
+		},
+		{
+			name: "literal reserved character stays literal",
+			raw:  "https://api.example.com/a;b",
+			want: "https://api.example.com/a;b",
+		},
+		{
+			name: "percent-encoding hex is uppercased",
+			raw:  "https://api.example.com/a%2fb/",
+			want: "https://api.example.com/a%2Fb",
+		},
+		{
+			name: "encoded unreserved character is decoded",
+			raw:  "https://api.example.com/%7Eteam/%61pi",
+			want: "https://api.example.com/~team/api",
+		},
+		{
+			name: "non-ASCII path is percent-encoded",
+			raw:  "https://api.example.com/caf\u00e9",
+			want: "https://api.example.com/caf%C3%A9",
+		},
+		{
 			name: "query is preserved verbatim",
 			raw:  "https://api.example.com/orders?tenant=acme",
 			want: "https://api.example.com/orders?tenant=acme",
@@ -155,6 +190,7 @@ func TestCanonicalize_Idempotent(t *testing.T) {
 		"https://api.example.com:443/",
 		"http://api.example.com:80",
 		"https://api.example.com/path/sub/",
+		"https://api.example.com/a%2fb/%7Ex/caf\u00e9/",
 		"https://[::1]:8443/api",
 	}
 	for _, raw := range inputs {

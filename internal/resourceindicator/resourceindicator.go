@@ -22,6 +22,10 @@
 //   - Every trailing '/' on the path is stripped ("/api//" canonicalises to
 //     "/api"). The empty path is treated as equivalent to '/' per RFC 3986
 //     §6.2.3, so both values canonicalise to the empty path.
+//   - Percent-encoding in the path follows RFC 3986 §6.2.2: encoded
+//     unreserved characters are decoded and hex digits uppercased. An
+//     encoded reserved character stays encoded, so "/a%2Fb" and "/a/b"
+//     remain different resources.
 //   - The fragment component is FORBIDDEN: RFC 8707 §2 says the resource
 //     MUST NOT contain a fragment. A fragment-bearing value is rejected
 //     even if it is empty after the '#'.
@@ -147,13 +151,12 @@ func Canonicalize(raw string) (string, error) {
 
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = canonicalHost(u.Host, u.Scheme)
-	u.Path = canonicalPath(u.Path)
-	// RawPath is used by url.URL.String when the encoded path differs
-	// from the unencoded form; clearing it forces the encoder to
-	// re-derive from the canonicalised Path so a request whose original
-	// trailing slash was percent-encoded does not round-trip back into
-	// the canonical form.
-	u.RawPath = ""
+	// The path is canonicalised in its escaped form: "%2F" is data inside
+	// a segment, and decoding it would merge two distinct resources.
+	u.RawPath = canonicalPath(normalizeEscapes(u.EscapedPath()))
+	if u.Path, err = url.PathUnescape(u.RawPath); err != nil {
+		return "", ErrParse
+	}
 
 	return u.String(), nil
 }
@@ -315,6 +318,37 @@ func canonicalHost(host, scheme string) string {
 		return hostPart
 	}
 	return host
+}
+
+// normalizeEscapes applies RFC 3986 §6.2.2 to an escaped path: a
+// percent-encoded unreserved character is decoded, and every other escape
+// keeps its encoding with uppercase hex digits.
+func normalizeEscapes(path string) string {
+	if strings.IndexByte(path, '%') < 0 {
+		return path
+	}
+	var b strings.Builder
+	b.Grow(len(path))
+	for i := 0; i < len(path); i++ {
+		if path[i] != '%' || i+2 >= len(path) {
+			b.WriteByte(path[i])
+			continue
+		}
+		escape := path[i : i+3]
+		if decoded, err := url.PathUnescape(escape); err == nil && isUnreserved(decoded[0]) {
+			b.WriteString(decoded)
+		} else {
+			b.WriteString(strings.ToUpper(escape))
+		}
+		i += 2
+	}
+	return b.String()
+}
+
+// isUnreserved reports whether c is an RFC 3986 §2.3 unreserved character.
+func isUnreserved(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		strings.IndexByte("-._~", c) >= 0
 }
 
 // canonicalPath strips trailing '/' characters from path. The empty path is
