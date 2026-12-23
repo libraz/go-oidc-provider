@@ -97,7 +97,7 @@ func TestErrorDescriptions_WalkSeesJoinedValues(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(repoRoot(t), filepath.FromSlash(tc.file))
-			raw, err := os.ReadFile(path)
+			raw, err := os.ReadFile(path) //nolint:gosec // fixed path under the repository.
 			if err != nil {
 				t.Fatalf("read: %v", err)
 			}
