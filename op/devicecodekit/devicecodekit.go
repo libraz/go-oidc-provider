@@ -104,9 +104,13 @@ const (
 // "code not recognised" message without inspecting the substore's
 // internal shape.
 var (
-	// ErrUnknownDeviceCode is returned by [VerifyUserCode] and
-	// [Revoke] when the substore reports no record matching the
-	// supplied device_code. The verification page typically surfaces
+	// ErrUnknownDeviceCode is returned when the substore reports no record
+	// matching the supplied device_code or user_code, and by
+	// [VerifyUserCodeByAttemptKey], [PendingRequest], [ApproveUserCode],
+	// [ApproveUserCodeWithAuthContext] and [DenyUserCode] also for a
+	// user_code that is empty or malformed: a code the user mistyped is
+	// not told apart from one nobody issued. The verification page
+	// typically surfaces
 	// this as "your session has expired, please scan the device's
 	// code again"; the wire shape on the polling channel is
 	// expired_token.
@@ -121,8 +125,9 @@ var (
 	ErrAlreadyDecided = errors.New("devicecodekit: device_code is no longer pending")
 
 	// ErrInvalidArgument is returned when a caller passes an empty
-	// device_code or user_code, an authentication time in the future, or a
-	// nil [Deps]. The error is
+	// device_code, subject or attempt key, an authentication time in the
+	// future, or a nil [Deps], and by [VerifyUserCode] and
+	// [VerifyUserCodeByUserCode] for an empty user_code. The error is
 	// programmer-facing rather than user-facing; callers that bubble
 	// it past the boundary should treat it as a 500 in their HTTP
 	// layer.
@@ -755,7 +760,9 @@ func PendingRequest(ctx context.Context, deps *Deps, userCode string) (*store.De
 //     issues tokens on this approval alone and enforces no acr.
 //
 // A zero authTime asserts none; one further ahead of [Deps.Clock] than the
-// library's 30-second clock leeway returns [ErrInvalidArgument]. A page that
+// library's 30-second clock leeway returns [ErrInvalidArgument]. A malformed,
+// unknown or expired userCode is [ErrUnknownDeviceCode], one that is no longer
+// pending [ErrAlreadyDecided]. A page that
 // also knows the acr or amr calls [ApproveUserCodeWithAuthContext].
 func ApproveUserCode(ctx context.Context, deps *Deps, userCode, subject string, authTime time.Time) error {
 	return ApproveUserCodeWithAuthContext(ctx, deps, userCode, subject, AuthContext{AuthTime: authTime})
@@ -797,7 +804,7 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
 	}
-	if userCode == "" || subject == "" {
+	if subject == "" {
 		return ErrInvalidArgument
 	}
 	if auth.AuthTime.After(deps.now().Add(tokens.DefaultLeeway)) {
@@ -805,7 +812,7 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	}
 	canonical, err := devicecode.NormaliseUserCode(userCode)
 	if err != nil {
-		return ErrInvalidArgument
+		return ErrUnknownDeviceCode
 	}
 	if auth.ACR == "" && len(auth.AMR) == 0 {
 		err = deps.DeviceCodes.ApproveByUserCode(ctx, canonical, subject, auth.AuthTime)
@@ -855,17 +862,16 @@ func mapStoreErr(err error) error {
 }
 
 // DenyUserCode transitions a Pending device authorization to Denied
-// using only the human user_code as the record key.
+// using only the human user_code as the record key. A malformed, unknown or
+// expired code is [ErrUnknownDeviceCode], one that is no longer pending
+// [ErrAlreadyDecided].
 func DenyUserCode(ctx context.Context, deps *Deps, userCode, reason string) error {
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
 	}
-	if userCode == "" {
-		return ErrInvalidArgument
-	}
 	canonical, err := devicecode.NormaliseUserCode(userCode)
 	if err != nil {
-		return ErrInvalidArgument
+		return ErrUnknownDeviceCode
 	}
 	if err := deps.DeviceCodes.DenyByUserCode(ctx, canonical, reason); err != nil {
 		return mapStoreErr(err)
