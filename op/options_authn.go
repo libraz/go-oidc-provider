@@ -217,6 +217,10 @@ func WithLoginAttemptObserver(o LoginAttemptObserver) Option {
 // [New]. User extensions ship with a unique dotted [Interaction.Name]
 // (e.g., "myorg.tos.accept").
 //
+// An interaction may answer for consent through [interaction.Result.Scope],
+// which has to keep "openid" and every requested scope registered as
+// Required.
+//
 // Stable since v1.5.
 func WithInteractions(i ...Interaction) Option {
 	return optionFunc(func(c *config) error {

@@ -77,6 +77,7 @@ type GrantManagement struct {
 // the grant management endpoint (query / revoke) is mounted, the token
 // response carries grant_id, and discovery advertises the feature.
 //
+// The store must provide a [store.GrantStore]; [New] fails otherwise.
 // See [GrantManagement] for the accepted actions and the required flag.
 // The option may be supplied at most once; a repeat fails [New].
 //

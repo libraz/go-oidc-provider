@@ -106,7 +106,9 @@ type PublicClient struct {
 
 	// RedirectURIs lists the exact-match redirect_uri values the
 	// client may present at /authorize. Wildcards are forbidden;
-	// the validator compares strings byte-for-byte.
+	// the validator compares strings byte-for-byte. Under a FAPI profile
+	// an http URI is accepted only for a native client on a loopback
+	// address, or with [WithAllowLocalhostRedirectURIs].
 	RedirectURIs []string
 
 	// Scopes lists the scopes the client is registered to request.
@@ -156,7 +158,8 @@ type PublicClient struct {
 	// or "pairwise"). When the provider is constructed with
 	// [WithPairwiseSubject], clients whose SubjectType is "pairwise"
 	// receive pairwise subjects; "public" or empty preserve public
-	// subjects. Without [WithPairwiseSubject], "pairwise" is rejected
+	// subjects. A pairwise client needs https redirect URIs on one host,
+	// which is its sector. Without [WithPairwiseSubject], "pairwise" is rejected
 	// by static-client validation.
 	SubjectType string
 
@@ -542,7 +545,10 @@ type PrivateKeyJWTClient struct {
 	// verify private_key_jwt assertions. The bytes are stored
 	// verbatim on [store.Client.JWKs]; pass the output of
 	// [LoadPublicJWKS] (or an equivalent key-type-specific public
-	// member normalizer) so private material never reaches the OP.
+	// member normalizer) so private material never reaches the OP. [New]
+	// refuses a set that holds a private or symmetric key, a key whose
+	// "use" and "key_ops" permit no public-key operation, a repeated
+	// member name, or no key it can use.
 	//
 	// Exactly one of JWKS and JWKSURI must be set; setting both or
 	// neither is a construction error.

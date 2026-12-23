@@ -124,7 +124,7 @@ op.WithProfile(profile.OIDCCore)      // confidential client の PKCE を任意�
 
 どのページから読むか迷う場合は、[Start here](https://go-oidc-provider.libraz.net/ja/getting-started/start-here) が目的に合うページと example を案内します。
 
-既定値は本番環境を前提にしており、https のみ・公開ネットワークのみを受け付けます。`http://127.0.0.1` は `redirect_uri` と issuer の検査から除外されているため、サンプルの大半は開発用オプションなしで動きます。`localhost`、平文 http のバックチャネル受信先、プライベートネットワークへの取得を許可するオプションは [ローカルで動かす](https://go-oidc-provider.libraz.net/ja/getting-started/required-options#running-locally) にまとめています。
+既定値は本番環境を前提にしており、https のみ・公開ネットワークのみを受け付けます。`http://127.0.0.1` は `redirect_uri` と issuer の検査から除外されているため、サンプルの大半は開発用オプションなしで動きます。FAPI プロファイルで `redirect_uri` の除外を受けられるのは、native クライアントだけです。`localhost`、平文 http のバックチャネル受信先、プライベートネットワークへの取得を許可するオプションは [ローカルで動かす](https://go-oidc-provider.libraz.net/ja/getting-started/required-options#running-locally) にまとめています。
 
 ## スコープ
 

@@ -158,8 +158,8 @@
 //
 //   - [WithAllowLocalhostRedirectURIs] admits the textual "localhost" host
 //     in redirect_uri and post_logout_redirect_uris values (the IP literals
-//     127.0.0.1 and [::1] are always admitted on the http loopback
-//     carve-out).
+//     127.0.0.1 and [::1] are admitted on the http loopback carve-out
+//     without it, except for web clients under a FAPI profile).
 //   - [WithAllowLocalhostIssuerForDev] admits the textual "localhost" host in
 //     an http issuer. A local WebAuthn deployment needs it: a Relying Party
 //     ID must be a domain, so an http issuer on an IP literal has none to

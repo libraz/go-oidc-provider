@@ -919,8 +919,8 @@ func WithDefaults(opts ...Option) Option {
 // RP can use for byte-exact comparison under RFC 9207 mix-up defense: an
 // absolute URL with a non-empty lowercase authority (scheme and host),
 // no default port (:443 for https, :80 for http), no trailing slash,
-// no query, no fragment, and a canonical path (no "..", ".", or
-// duplicate slashes), per OpenID Connect Discovery 1.0 §3 /
+// no userinfo, no query, no fragment, and a canonical path (no "..", ".",
+// or duplicate slashes), per OpenID Connect Discovery 1.0 §3 /
 // RFC 8414 §3 / FAPI 2.0 §5.4. The scheme MUST be https; loopback IP
 // literals (127.0.0.0/8 and [::1]) are exempted from the https
 // requirement so a development boot can use plain http. The textual
@@ -933,6 +933,11 @@ func WithDefaults(opts ...Option) Option {
 // deployment locally without TLS: a Relying Party ID must be a domain
 // and browsers reject an IP literal for it, so an http issuer on
 // 127.0.0.1 has no valid RP ID to pair with.
+//
+// An escaped slash (%2F) in the path is refused, because the router could
+// not serve it. A character that a URL path has to percent-encode is
+// accepted with a warning from [New]: the endpoint URLs built from such an
+// issuer are not valid URIs, and a strict client may refuse them.
 //
 // The rule is shared with the metadata-build pass so the option site and
 // the wire document cannot disagree. Malformed values fail [New] rather

@@ -43,8 +43,7 @@ type SigningKey struct {
 	// service must bound each call itself: the OP waits for it. An error,
 	// or a signature that does not verify, becomes a server_error
 	// response. At the token endpoint it costs the user the authorization
-	// code, which is consumed first; a refresh token can be sent again.
-	// An error from Sign ends the request with a server error, and the
+	// code, which is consumed first; a refresh token can be sent again. The
 	// audit event endpoint.server_error names the endpoint and the step
 	// but not the cause, so the signer logs its own errors.
 	//

@@ -20,11 +20,14 @@ const (
 	//   - private_key_jwt, tls_client_auth or self_signed_tls_client_auth
 	//     client authentication, with a client assertion "aud" equal to
 	//     the issuer identifier as a single string;
+	//   - https redirect URIs, or http on a loopback address for a native
+	//     client;
 	//   - no refresh-token rotation;
 	//   - a 10-minute access-token TTL cap and no RS256 issuing.
 	//
 	// JAR processing is switched on, but a signed request object is NOT
-	// required: plain PAR and form requests remain acceptable.
+	// required: plain PAR and form requests remain acceptable. One that is
+	// sent lives at most 60 minutes (see [MaxRequestObjectAge]).
 	FAPI2Baseline
 
 	// FAPI2MessageSigning selects the FAPI 2.0 Message Signing OP
@@ -47,7 +50,9 @@ const (
 	//     client authentication (FAPI 2.0 §3.1.3; the two RFC 8705 §2
 	//     methods need feature.MTLS — see [AllowedClientAuthMethods]);
 	//   - server-side access-token revocation
-	//     (FAPI 2.0 §5.3.2.2).
+	//     (FAPI 2.0 §5.3.2.2);
+	//   - PKCE and the redirect URI rule of [FAPI2Baseline] when the
+	//     authorization_code grant is served beside CIBA.
 	FAPICIBA
 
 	// OAuth21 selects the OAuth 2.1 / RFC 9700 posture on top of

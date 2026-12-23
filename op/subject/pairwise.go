@@ -27,9 +27,9 @@ const MinSaltLength = 32
 //	sub = base64url-no-pad( SHA-256( salt || ":" || sector || ":" || userID ) )
 //
 // The sector is resolved from the requesting client per OIDC Core
-// 1.0 §5: when [store.Client.SectorIdentifierURI] is non-empty its
-// host is used; otherwise the host of the single registered redirect
-// URI is used; otherwise the call returns [ErrSectorUnresolved] and
+// 1.0 §8.1: when [store.Client.SectorIdentifierURI] is non-empty its
+// host is used; otherwise the one host the registered redirect URIs
+// share is used; otherwise the call returns [ErrSectorUnresolved] and
 // the library propagates the failure as a server-side configuration
 // error.
 //
@@ -104,9 +104,9 @@ func pickUserID(in GeneratorInput) (string, error) {
 	return in.InternalUserID, nil
 }
 
-// resolveSector returns the sector host per OIDC Core 1.0 §5. Prefer
-// client.SectorIdentifierURI; fall back to the host of the single
-// registered redirect URI; reject otherwise.
+// resolveSector returns the sector host per OIDC Core 1.0 §8.1. Prefer
+// client.SectorIdentifierURI; fall back to the one host the redirect URIs
+// share; reject otherwise.
 func resolveSector(c *store.Client) (string, error) {
 	if c == nil {
 		return "", ErrSectorUnresolved

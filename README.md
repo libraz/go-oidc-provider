@@ -200,7 +200,8 @@ picks the pages and examples that match your goal.
 
 The defaults assume production: https only, public network only.
 `http://127.0.0.1` is exempt from the `redirect_uri` and issuer checks, so
-most examples run without any development option. The options for
+most examples run without any development option. A FAPI profile grants the
+`redirect_uri` exemption to native clients only. The options for
 `localhost`, plain-http back-channel receivers and private-network fetches
 are listed under
 [Running locally](https://go-oidc-provider.libraz.net/getting-started/required-options#running-locally).

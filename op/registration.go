@@ -55,11 +55,11 @@ type DynamicRegistration struct {
 
 	// AllowedGrantTypes whitelists the grant_type values a dynamically
 	// registered client may request. Empty applies the default
-	// {"authorization_code", "refresh_token"}. The "client_credentials"
-	// grant is intentionally not in the default — service-to-service
-	// clients are statically provisioned by design, so allowing them
-	// to self-register would bypass the operator review the static
-	// path enforces.
+	// {"authorization_code", "refresh_token"}, and [New] refuses any other
+	// value: service-to-service clients are statically provisioned by
+	// design, because self-registration would bypass the operator review
+	// the static path enforces. A grant the OP does not enable is not
+	// offered even when it is listed.
 	AllowedGrantTypes []string
 
 	// AllowedResponseTypes whitelists the response_type values a
@@ -110,11 +110,12 @@ type DynamicRegistration struct {
 
 	// OnClientDeleted is the optional cascade hook invoked after a
 	// successful DELETE /register/{client_id} (RFC 7592 §2.3). The
-	// library removes the client and the registration access token
-	// itself; this hook lets the embedder revoke any
-	// access_token / refresh_token / session records the client
-	// holds (the library cannot do this in-tree because the v1.0
-	// store interfaces do not publish a "by client" enumeration).
+	// library removes the client, its registration access token and its
+	// Shared Signals stream, and revokes its grants, refresh tokens and
+	// access tokens in every substore that implements
+	// [store.RevokeByClient]. This hook is for the substores that do not,
+	// which [New] names in a startup log line, and for the embedder's own
+	// records of the client.
 	//
 	// The hook runs in the request goroutine after the deletes
 	// complete and before the 204 is written. A non-nil error is
@@ -152,13 +153,15 @@ type ClientMetadata struct {
 	// The library has already enforced the RFC 8252 native-app rules
 	// by the time the hook runs (loopback URIs restricted to
 	// 127.0.0.1 / [::1] with a wildcard port, custom schemes required
-	// to be reverse-DNS, exact match otherwise); embedders MAY tighten
+	// to be reverse-DNS, exact match otherwise) and, under a FAPI profile,
+	// refused http outside a loopback address; embedders MAY tighten
 	// further.
 	RedirectURIs []string
 
 	// GrantTypes is the candidate grant_types list. The library has
-	// already filtered this against
-	// [DynamicRegistration.AllowedGrantTypes]; embedders MAY apply
+	// already checked this against
+	// [DynamicRegistration.AllowedGrantTypes] and dropped refresh_token at
+	// an OP without that grant; embedders MAY apply
 	// further per-tenant restrictions.
 	GrantTypes []string
 
@@ -176,7 +179,8 @@ type ClientMetadata struct {
 	TokenEndpointAuthMethod string
 
 	// TokenEndpointAuthSigningAlg restricts private_key_jwt
-	// client_assertion signatures to this JWS alg when non-empty.
+	// client_assertion signatures to this JWS alg when non-empty. It is
+	// empty for a client of any other authentication method.
 	TokenEndpointAuthSigningAlg string
 
 	// TLSClientAuthSubjectDN, TLSClientAuthSANDNS, TLSClientAuthSANURI,
@@ -255,13 +259,15 @@ type ClientMetadata struct {
 	InitiateLoginURI string
 
 	// RequestURIs lists the request_uri values the client pre-registers
-	// for JAR (RFC 9101).
+	// for JAR (RFC 9101). Registration refuses the member at an OP that
+	// accepts no request_uri.
 	RequestURIs []string
 
 	// RequestObjectSigningAlg is the JWS "alg" the client commits to
 	// using when it signs authorization request objects (RFC 9101 §4 /
 	// OIDC Dynamic Client Registration 1.0 §2). Empty leaves the choice
-	// to the OP's allow-list.
+	// to the OP's allow-list. This and the two encryption members below are
+	// left empty at an OP where no endpoint takes request objects.
 	RequestObjectSigningAlg string
 
 	// RequestObjectEncryptionAlg, when non-empty, signals that the
@@ -326,7 +332,7 @@ type ClientMetadata struct {
 	// the client wants the OP to encrypt JARM authorization responses
 	// with the named JWE `alg` (JARM / OIDC Dynamic Client
 	// Registration 1.0 §2). The value must be on the OP allow-list
-	// (see [SupportedEncryptionAlgs]).
+	// (see [SupportedEncryptionAlgs]), and [feature.JARM] must be enabled.
 	//
 	// Stable since v1.0.
 	AuthorizationEncryptedResponseAlg string
@@ -344,7 +350,7 @@ type ClientMetadata struct {
 	// with the named JWE `alg` (RFC 7662 + draft JWT Response for
 	// OAuth Token Introspection / OIDC Dynamic Client Registration
 	// 1.0 §2). The value must be on the OP allow-list (see
-	// [SupportedEncryptionAlgs]).
+	// [SupportedEncryptionAlgs]), and [feature.Introspect] must be enabled.
 	//
 	// Stable since v1.0.
 	IntrospectionEncryptedResponseAlg string
@@ -360,7 +366,8 @@ type ClientMetadata struct {
 	// IntrospectionSignedResponseAlg selects the JWS algorithm for a JWT
 	// introspection response. Empty and "none" are normalized to the JSON
 	// response mode; the algorithm [WithSigningAlgorithm] selects is the
-	// only signed value accepted, and selects the JWT response mode.
+	// only signed value accepted, and selects the JWT response mode. A
+	// signed value needs [feature.Introspect].
 	IntrospectionSignedResponseAlg string
 
 	// UserInfoSignedResponseAlg, when non-empty, selects a signed JWT

@@ -47,8 +47,8 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 
 // WithPairwiseSubject enables the OIDC Core 1.0 §8.1 pairwise
 // subject strategy. The supplied salt is hashed together with the
-// requesting client's sector_identifier_uri host (or its single
-// registered redirect_uri host, per OIDC Core 1.0 §5) and the
+// requesting client's sector_identifier_uri host (or the one host its
+// redirect URIs share, per OIDC Core 1.0 §8.1) and the
 // OP-internal user identifier to derive a sub value that varies per
 // sector but is deterministic for a given (sector, user) pair.
 //
@@ -88,19 +88,23 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 // payload (or the equivalent statically-provisioned [store.Client]
 // field). Without [WithPairwiseSubject] the dynamic-registration
 // mount rejects "subject_type": "pairwise" with invalid_client_metadata
-// per OIDC Core §2; with the option enabled it accepts pairwise
-// requests and stores the choice on the client record.
+// per OIDC Core §2; with the option enabled it accepts a pairwise
+// request whose sector it can establish (see below) and stores the choice
+// on the client record.
 //
 // # Sector resolution
 //
 // Pairwise computation requires a stable sector identifier. The
-// library prefers the client's sector_identifier_uri (fetched and
-// validated against the listed redirect_uri set per OIDC Core §5)
-// and falls back to the host of the single registered redirect_uri
-// when the URI is empty. Clients that register more than one
-// redirect host without a sector_identifier_uri produce an
-// unresolvable sector and the issuance fails with a server error;
-// operators MUST require sector_identifier_uri in that case.
+// library uses the client's sector_identifier_uri, which registration
+// fetches and checks against the redirect URIs (OIDC Core §8.1), and
+// otherwise the host of the redirect URIs. Without a
+// sector_identifier_uri a pairwise client may register only https redirect
+// URIs on one host: a private-use or loopback URI can name a host the
+// client does not control. Registration, client ID metadata documents and
+// static clients refuse any other set. A client the store already holds
+// keeps its subjects; the audit event token.pairwise_sector_unproven names
+// one whose sector rests on such a URI, and one without a sector gets a
+// server error at issuance.
 //
 // At most one of [WithPairwiseSubject] and [WithSubjectGenerator]
 // may be supplied; the second invocation fails with a configuration

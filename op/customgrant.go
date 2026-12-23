@@ -146,7 +146,9 @@ type CustomGrantRequest struct {
 	// Client is the authenticated client record. Non-nil; the OP
 	// has already verified credentials and policy gates by the time
 	// [Handle] runs. Handlers MAY read scope / audience / metadata
-	// off the client to derive the response shape.
+	// off the client to derive the response shape. Scopes leaves out an
+	// entry that is not a scope-token of RFC 6749 §3.3, which no response
+	// can carry.
 	Client *store.Client
 
 	// Subject is the resource owner the request acts on behalf of, and
@@ -328,7 +330,8 @@ type CustomGrantResponse struct {
 
 	// Audience is the issued audience set, written into the
 	// access token's aud claim and the introspection projection.
-	// Each entry MUST match a resource registered for the client.
+	// Each entry MUST match a resource registered for the client. The OP
+	// issues it in canonical form, with repeats dropped.
 	Audience []string
 
 	// ExtraClaims are merged into the id_token the OP signs when
