@@ -119,7 +119,9 @@ type UserPasswordStore interface {
 	// handle, employee ID, ...). The library passes the value the SPA
 	// submits verbatim; implementations are responsible for any
 	// case-folding or trimming. It MUST return [ErrNotFound] when no
-	// such user exists.
+	// such user exists, which includes a username longer than the
+	// directory can hold: the OP puts no bound on the length. A username
+	// with a NUL byte or invalid UTF-8 is refused before the call.
 	//
 	// The lookup MUST be single-valued: a username resolves to at most
 	// one subject, and the directory is responsible for enforcing that

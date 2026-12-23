@@ -16,7 +16,13 @@ const MaxLen = 255
 // limit characters: s is no longer than that, is valid UTF-8 and has no NUL
 // byte, which PostgreSQL refuses.
 func Fits(s string, limit int) bool {
-	return utf8.ValidString(s) && !strings.ContainsRune(s, 0) && utf8.RuneCountInString(s) <= limit
+	return Text(s) && utf8.RuneCountInString(s) <= limit
+}
+
+// Text reports whether s is valid UTF-8 without a NUL byte. Of what fails it,
+// PostgreSQL refuses even a lookup.
+func Text(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
 // Storable reports whether s fits an identifier column, see [Fits] and

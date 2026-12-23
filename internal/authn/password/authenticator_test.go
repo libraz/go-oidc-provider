@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,6 +236,29 @@ func TestAuthenticator_Continue_UnstorableUsernameIsUnknown(t *testing.T) {
 		if !errors.Is(err, password.ErrInvalidCredentials) {
 			t.Errorf("username %q: err = %v, want ErrInvalidCredentials", username, err)
 		}
+	}
+}
+
+// The directory is the embedder's, and only it knows how long a username may
+// be.
+func TestAuthenticator_Continue_LongUsernameSignsIn(t *testing.T) {
+	t.Parallel()
+	username := strings.Repeat("u", 300)
+	st := inmem.New()
+	hash := hashWith(t, testPassword, 64*1024, 3, 1, []byte("0123456789abcdef"))
+	st.PutUserWithPassword(t.Context(), &store.User{Subject: testSubject}, username, hash)
+	a, err := password.NewAuthenticator(st.UserPasswords())
+	if err != nil {
+		t.Fatalf("NewAuthenticator: %v", err)
+	}
+	step, err := a.Continue(t.Context(), authn.ContinueInput{
+		Submission: interaction.FormSubmission{Values: map[string]string{
+			password.UsernameFieldName: username,
+			password.PasswordFieldName: testPassword,
+		}},
+	})
+	if err != nil || step.Result == nil {
+		t.Fatalf("Continue = %+v, %v, want a signed-in user", step, err)
 	}
 }
 

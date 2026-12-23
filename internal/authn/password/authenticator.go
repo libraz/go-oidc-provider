@@ -365,11 +365,11 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 }
 
 // lookupCredential resolves username to its user and stored hash. A
-// missing user (nil) or missing hash (empty) is not an error, and a username
-// no store can hold is a missing user; any other backend fault is
+// missing user (nil) or missing hash (empty) is not an error, and neither is
+// a username with a NUL byte or invalid UTF-8, which belongs to nobody; any other backend fault is
 // returned so the chain stops.
 func (a *Authenticator) lookupCredential(ctx context.Context, username string) (*store.User, []byte, error) {
-	if !identifier.Storable(username) {
+	if !identifier.Text(username) {
 		return nil, nil, nil
 	}
 	user, err := a.store.FindByUsername(ctx, username)
