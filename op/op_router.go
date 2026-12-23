@@ -920,12 +920,16 @@ func mountBackchannelAuthenticationEndpoint(
 // even DCR registrations that omit sector_identifier_uri pay only
 // the resolver allocation, and the validator short-circuits on the
 // empty value.
-func buildSectorResolver(cfg *config) *sector.Resolver {
+//
+// extra is applied last. The metadata-document validator passes the
+// document budget, so the fetch it nests stays inside the slots left to
+// unregistered callers.
+func buildSectorResolver(cfg *config, extra ...sector.Option) *sector.Resolver {
 	opts := []sector.Option{sector.WithClock(cfg.clock), sector.WithOptIn(optInSector)}
 	if cfg.allowPrivateNetworkSector {
 		opts = append(opts, sector.AllowPrivateNetwork())
 	}
-	return sector.New(opts...)
+	return sector.New(append(opts, extra...)...)
 }
 
 // wrapValidateMetadata adapts a caller-supplied

@@ -33,6 +33,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/registrationendpoint"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
+	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -70,7 +71,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		JWEPolicy:                   cfg.jwePolicy(),
 		RequireSignedRequestObject:  cfg.requireSignedRequestObject(),
 		RequestObjectEncryptionAlgs: cfg.inboundEncryptionAlgs(),
-		SectorResolver:              buildSectorResolver(cfg),
+		SectorResolver:              buildSectorResolver(cfg, sector.WithMaxInflight(cimd.MaxInflight)),
 		Logger:                      cfg.logger,
 	}
 	resources := make([]string, 0, len(cfg.protectedResources))
