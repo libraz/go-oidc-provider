@@ -72,7 +72,7 @@ func TestInlineJWKS_UnusableKeyHandedOverIsRefused(t *testing.T) {
 			err := registrationendpoint.ValidateStaticClient(store.Client{
 				ID: "static", RedirectURIs: []string{keyOpsRedirect},
 				GrantTypes: []string{"authorization_code"}, ResponseTypes: []string{"code"},
-				TokenEndpointAuthMethod: "private_key_jwt", JWKs: []byte(jwks),
+				TokenEndpointAuthMethod: op.AuthPrivateKeyJWT.String(), JWKs: []byte(jwks),
 				Source: store.ClientSourceStatic,
 			}, registrationendpoint.StaticClientValidationOptions{
 				AllowedGrantTypes:    []string{"authorization_code"},
@@ -97,7 +97,7 @@ func TestInlineJWKS_UnusableKeyInDocumentIsSkipped(t *testing.T) {
 		tb.Helper()
 		raw, err := json.Marshal(map[string]any{
 			"client_id": documentURL, "redirect_uris": []string{"http://127.0.0.1:3000/callback"},
-			"token_endpoint_auth_method": "private_key_jwt", "jwks": json.RawMessage(jwks),
+			"token_endpoint_auth_method": op.AuthPrivateKeyJWT, "jwks": json.RawMessage(jwks),
 		})
 		if err != nil {
 			tb.Fatalf("marshal the document: %v", err)
