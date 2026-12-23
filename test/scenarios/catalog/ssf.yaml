@@ -175,3 +175,11 @@ rows:
     behaviour: |
       maxEvents 0 consumes nothing and returns no SETs; maxEvents n returns at most n SETs with moreAvailable true while more remain; acknowledging unknown jtis is ignored; a negative, fractional or string maxEvents, a non-string ack element and a non-object setErrs value are refused with 400.
     status: active
+
+  - id: SSF-029
+    severity: P1
+    spec: RFC 7592 §2.3 / SSF 1.0 §8.1.1.5
+    shape: identity
+    behaviour: |
+      Deleting a dynamically registered client removes the stream it owns and every SET queued for it, so nothing is delivered to a client that no longer exists and a client registered again under the same id starts without a stream.
+    status: active
