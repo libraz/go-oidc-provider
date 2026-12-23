@@ -117,9 +117,8 @@ func (j *jtiStore) jtiKey(jti string) string {
 // and [jtiStore.Has] from disagreeing at the boundary instant.
 //
 // A non-zero expiresAt drives the key's TTL; an expiresAt already in
-// the past returns nil without writing (per the contract,
-// already-expired records may be treated as absent on subsequent
-// reads).
+// the past writes nothing, since its marker would read as absent, but is
+// still refused while a live marker for the jti is present.
 //
 // A zero expiresAt means "no expiry" — the project-wide convention the
 // inmem and SQL adapters honour by retaining the marker permanently.
@@ -135,8 +134,13 @@ func (j *jtiStore) Mark(ctx context.Context, jti string, expiresAt time.Time) er
 	if !expiresAt.IsZero() {
 		ttl := expiresAt.Sub(now)
 		if ttl <= 0 {
-			// Past-dated marker: nothing to record, since any subsequent
-			// Has call would treat the entry as absent anyway.
+			live, err := j.Has(ctx, jti)
+			if err != nil {
+				return err
+			}
+			if live {
+				return store.ErrAlreadyConsumed
+			}
 			return nil
 		}
 		value = expiringJTIPrefix + strconv.FormatInt(expiresAt.UnixMicro(), 10)
