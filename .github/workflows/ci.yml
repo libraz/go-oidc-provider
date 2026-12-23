@@ -104,8 +104,8 @@ jobs:
       - name: golangci-lint
         run: make lint
 
-      - name: scenario advisories (strict)
-        run: make scenario-advisories-strict
+      - name: Catalog, stability and documentation gates
+        run: scripts/static_gates.sh
 
   test:
     name: test
