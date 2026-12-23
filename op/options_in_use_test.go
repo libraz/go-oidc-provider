@@ -27,6 +27,7 @@ func TestNew_RefusesOptionOfAnAbsentGrantOrFeature(t *testing.T) {
 		"WithRefreshGracePeriod":     {op.WithRefreshGracePeriod(time.Second), codeOnly, withRefresh},
 		"WithStrictOfflineAccess":    {op.WithStrictOfflineAccess(), codeOnly, withRefresh},
 		"WithPARTTL":                 {op.WithPARTTL(time.Minute), codeOnly, op.WithFeature(feature.PAR)},
+		"WithIDTokenScopeClaims":     {op.WithIDTokenScopeClaims("email"), op.WithGrants(grant.ClientCredentials), codeOnly},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

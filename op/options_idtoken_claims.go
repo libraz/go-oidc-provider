@@ -30,7 +30,9 @@ import (
 // at_hash, c_hash, sid). Duplicates collapse. An empty argument list is
 // rejected too: "explicitly none" has no meaning here, so omit the option
 // instead. Calling WithIDTokenScopeClaims more than once is rejected.
-// Custom grants are unaffected; their handlers own the ID Token body.
+// Custom grants are unaffected; their handlers own the ID Token body. [New]
+// refuses the option when no enabled grant issues an ID Token the OP fills:
+// authorization_code, refresh_token, device code or CIBA.
 //
 // Stable since v1.5.
 func WithIDTokenScopeClaims(scopes ...string) Option {
@@ -55,6 +57,7 @@ func WithIDTokenScopeClaims(scopes ...string) Option {
 		}
 		c.idTokenScopeClaims = out
 		c.idTokenScopeClaimsSet = true
+		c.idTokenScopeClaimsExplicit = c.idTokenScopeClaimsExplicit || !c.applyingDefaults
 		return nil
 	})
 }

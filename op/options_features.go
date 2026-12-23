@@ -22,7 +22,8 @@ import (
 // [feature.PAR] and [feature.JARM] serve the authorization endpoint only. Set
 // here without the authorization_code grant, they make [New] fail with
 // [ErrAuthorizationCodeGrantRequired]; a profile that implies them leaves
-// them off instead.
+// them off instead. [feature.JAR] is accepted without that grant, and has no
+// effect unless CIBA is enabled.
 // Stable since v1.0.
 func WithFeature(f feature.Flag) Option {
 	return optionFunc(func(c *config) error {

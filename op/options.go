@@ -94,6 +94,10 @@ type config struct {
 	needRefreshToken []string
 	parTTLExplicit   bool
 
+	// idTokenScopeClaimsExplicit is set by [WithIDTokenScopeClaims] outside
+	// [WithDefaults].
+	idTokenScopeClaimsExplicit bool
+
 	// cookieKeys carries the AES-256-GCM keys used by the Cookie codec.
 	// The first entry is the active encryption key; the remainder are
 	// rotation slots tried in order on decryption only. Length 32 bytes

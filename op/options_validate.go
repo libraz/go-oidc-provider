@@ -591,6 +591,12 @@ func (c *config) recordNeedsRefreshToken(name string) {
 	c.needRefreshToken = append(c.needRefreshToken, name)
 }
 
+// issuesIDToken reports whether g answers with an ID Token whose claims the OP
+// fills itself.
+func issuesIDToken(g grant.Type) bool {
+	return g == grant.AuthorizationCode || g == grant.RefreshToken || g == grant.DeviceCode || g == grant.CIBA
+}
+
 // validateOptionsInUse refuses an explicit option that configures a grant or a
 // feature the OP does not have. No grant, a custom one included, issues a
 // refresh token without the refresh_token grant.
@@ -601,6 +607,10 @@ func (c *config) validateOptionsInUse() error {
 	}
 	if c.parTTLExplicit && !featureEnabled(c.features, feature.PAR) {
 		return newConfigurationError("WithPARTTL requires WithFeature(feature.PAR) or a profile that enables it", nil)
+	}
+	if c.idTokenScopeClaimsExplicit && !slices.ContainsFunc(c.grants, issuesIDToken) {
+		return newConfigurationError("WithIDTokenScopeClaims requires the authorization_code, refresh_token, "+
+			"device code or CIBA grant; no enabled grant issues an ID Token it applies to", nil)
 	}
 	return nil
 }
