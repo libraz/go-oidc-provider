@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -53,16 +54,34 @@ func brandedHarness(t *testing.T, csp string) *harness {
 
 var hiddenInputRE = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)">`)
 
+// A template that ranges over Fields carries everything the confirmation
+// POST needs, for either logout scope.
 func TestLogoutTemplate_ConfirmRoundTrip(t *testing.T) {
 	t.Parallel()
 
+	for name, scope := range map[string]url.Values{
+		"default": {},
+		"current": {"logout_scope": {"current"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			confirmThroughTemplate(t, scope)
+		})
+	}
+}
+
+func confirmThroughTemplate(t *testing.T, scope url.Values) {
+	t.Helper()
+
 	h := brandedHarness(t, "")
 	sessionCookie, sessionID := h.issueSession(t)
-	getResp := h.doGET(t, url.Values{
+	query := url.Values{
 		"client_id":                {h.clientID},
 		"post_logout_redirect_uri": {h.postLogoutURI},
 		"state":                    {"st-1"},
-	}, sessionCookie)
+	}
+	maps.Copy(query, scope)
+	getResp := h.doGET(t, query, sessionCookie)
 	body := readBody(t, getResp)
 	if getResp.StatusCode != http.StatusOK || !strings.Contains(body, "BRANDED-CONFIRM") {
 		t.Fatalf("status=%d, template not rendered: %s", getResp.StatusCode, body)
