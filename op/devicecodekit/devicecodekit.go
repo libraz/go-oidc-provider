@@ -713,6 +713,28 @@ func VerifyUserCodeWithAttemptKey(ctx context.Context, deps *Deps, attemptKey, s
 	return VerifyUserCodeByAttemptKey(ctx, deps, attemptKey, submittedUserCode)
 }
 
+// PendingRequest returns the device authorization userCode names, so the
+// approval prompt can show its client and scopes. userCode is taken as the
+// user typed it: case, separators and look-alike characters are folded as in
+// the verify and approve helpers.
+//
+// A malformed, unknown or expired code is [ErrUnknownDeviceCode], one that is
+// no longer pending [ErrAlreadyDecided]. The lookup charges no attempt, so
+// call it only for a code this session has verified, for example through
+// [VerifyUserCodeByAttemptKey].
+//
+// Stable since v1.6.
+func PendingRequest(ctx context.Context, deps *Deps, userCode string) (*store.DeviceCode, error) {
+	if !deps.hasDeviceCodes() {
+		return nil, ErrInvalidArgument
+	}
+	canonical, err := devicecode.NormaliseUserCode(userCode)
+	if err != nil {
+		return nil, ErrUnknownDeviceCode
+	}
+	return pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical))
+}
+
 // ApproveUserCode transitions a Pending device authorization to
 // Approved using only the human user_code as the record key. The helper
 // is the verification-page companion to [VerifyUserCodeByUserCode]:
@@ -720,9 +742,9 @@ func VerifyUserCodeWithAttemptKey(ctx context.Context, deps *Deps, attemptKey, s
 // device_code to that browser.
 //
 // The approval prompt must show the requesting client and the scopes from
-// the record [store.DeviceCodeStore.FindByUserCode] returns, never values
-// carried in the URL: a user approving a phished user_code otherwise cannot
-// tell what they are authorizing (RFC 8628 §5.4).
+// the record [PendingRequest] returns, never values carried in the URL: a
+// user approving a phished user_code otherwise cannot tell what they are
+// authorizing (RFC 8628 §5.4).
 //
 // The helper cannot see the browser request, so the page that calls it MUST:
 //   - accept approval only as a state-changing request (POST) that passes a

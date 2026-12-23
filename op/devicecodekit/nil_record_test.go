@@ -44,6 +44,10 @@ func TestNilRecordIsAnUnknownCode(t *testing.T) {
 			_, err := devicecodekit.VerifyUserCodeByAttemptKey(ctx, deps, "ceremony", userCode)
 			return err
 		},
+		"PendingRequest": func() error {
+			_, err := devicecodekit.PendingRequest(ctx, deps, userCode)
+			return err
+		},
 		"Revoke": func() error {
 			return devicecodekit.Revoke(ctx, deps, "device-code", devicecodekit.DenyReasonUserRevokedDevice)
 		},
