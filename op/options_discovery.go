@@ -84,7 +84,9 @@ func WithClaimsSupported(claims ...string) Option {
 // tag, but the option-was-set signal is preserved. Each value MUST be
 // non-empty; an empty-string entry is rejected at construction time
 // because OIDC Discovery 1.0 §3 leaves the value format open but an
-// empty class reference cannot be matched against a request.
+// empty class reference cannot be matched against a request. A value over
+// 255 characters, or with a NUL byte or invalid UTF-8, is rejected by
+// [New]: it could be advertised but never recorded.
 //
 // Stable since v1.0.
 func WithACRValuesSupported(values ...string) Option {

@@ -9,9 +9,9 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 )
 
-// validateACRAdvertisement rejects an acr_values_supported entry the
-// built-in ACR policy cannot resolve, and an [ACRLevels] table that is
-// malformed or contradicts the canonical URI mapping. A custom
+// validateACRAdvertisement rejects an acr_values_supported entry no store
+// can hold or the built-in ACR policy cannot resolve, and an [ACRLevels]
+// table that is malformed or contradicts the canonical URI mapping. A custom
 // [ACRPolicy] is not inspected. A static client's DefaultACRValues must
 // appear in the advertised acr_values_supported whenever one is set, and
 // must be resolvable by the policy when it is a built-in one.
@@ -24,6 +24,12 @@ func (c *config) validateACRAdvertisement() error {
 		levels = p
 	default:
 		builtin = false
+	}
+	for _, v := range c.acrValuesSupported {
+		if !identifier.Storable(v) {
+			return newConfigurationError("WithACRValuesSupported: value "+strconv.Quote(v)+
+				" must be valid UTF-8 without a NUL byte and at most 255 characters", nil)
+		}
 	}
 	if builtin {
 		if err := c.validateBuiltinACRPolicy(levels); err != nil {

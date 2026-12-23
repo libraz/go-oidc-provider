@@ -92,6 +92,29 @@ func TestValidateACRAdvertisement(t *testing.T) {
 				op.WithACRValuesSupported("urn:anything"),
 			},
 		},
+		{
+			name: "longest value advertised under a custom policy",
+			extra: []op.Option{
+				op.WithACRPolicy(stubACRPolicy{}),
+				op.WithACRValuesSupported(strings.Repeat("a", 255)),
+			},
+		},
+		{
+			name: "advertised value too long under a custom policy",
+			extra: []op.Option{
+				op.WithACRPolicy(stubACRPolicy{}),
+				op.WithACRValuesSupported("urn:x", strings.Repeat("a", 256)),
+			},
+			wantError: "WithACRValuesSupported: value",
+		},
+		{
+			name: "advertised value with invalid UTF-8 under a custom policy",
+			extra: []op.Option{
+				op.WithACRPolicy(stubACRPolicy{}),
+				op.WithACRValuesSupported("urn:\xff"),
+			},
+			wantError: "WithACRValuesSupported: value",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
