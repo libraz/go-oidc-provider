@@ -84,9 +84,27 @@ func validateStorageBounds(m ClientMetadata, stored *ClientMetadata) error {
 	if stored == nil {
 		stored = &ClientMetadata{}
 	}
-	kept := stored.textMembers()
-	for i, t := range m.textMembers() {
-		if t.value == kept[i].value {
+	if err := validateTextBounds(m.textMembers(), stored.textMembers()); err != nil {
+		return err
+	}
+	if err := validateListBounds(m.listMembers(), stored.listMembers()); err != nil {
+		return err
+	}
+	if len(m.JWKs) > max(maxTextBytes, len(stored.JWKs)) {
+		return errTooManyBytes("jwks")
+	}
+	if m.storedBytes() > max(maxRecordBytes, stored.storedBytes()) {
+		return errInvalidClientMetadata("the client metadata must not be larger than " +
+			strconv.Itoa(maxRecordBytes) + " bytes in total, counting jwks twice")
+	}
+	return nil
+}
+
+// validateTextBounds checks each string member that differs from its stored
+// value. Both slices come from textMembers, so they line up by index.
+func validateTextBounds(members, stored []textMember) error {
+	for i, t := range members {
+		if t.value == stored[i].value {
 			continue
 		}
 		if !storableText(t.value) {
@@ -99,20 +117,17 @@ func validateStorageBounds(m ClientMetadata, stored *ClientMetadata) error {
 			return errTooManyBytes(t.name)
 		}
 	}
-	keptLists := stored.listMembers()
-	for i, l := range m.listMembers() {
+	return nil
+}
+
+// validateListBounds checks each array element the stored member lacks.
+func validateListBounds(members, stored []listMember) error {
+	for i, l := range members {
 		for _, v := range l.values {
-			if !storableText(v) && !slices.Contains(keptLists[i].values, v) {
+			if !storableText(v) && !slices.Contains(stored[i].values, v) {
 				return errUnstorableText(l.name)
 			}
 		}
-	}
-	if len(m.JWKs) > max(maxTextBytes, len(stored.JWKs)) {
-		return errTooManyBytes("jwks")
-	}
-	if m.storedBytes() > max(maxRecordBytes, stored.storedBytes()) {
-		return errInvalidClientMetadata("the client metadata must not be larger than " +
-			strconv.Itoa(maxRecordBytes) + " bytes in total, counting jwks twice")
 	}
 	return nil
 }

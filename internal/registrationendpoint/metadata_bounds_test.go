@@ -26,11 +26,14 @@ func TestStorageBounds_EveryRegistrationPath(t *testing.T) {
 
 	_, iat := f.issueIAT(t, op.InitialAccessTokenSpec{})
 	resp := f.post(t, meta(long), iat)
+	defer resp.Body.Close()
 	refused(t, "POST", resp)
 
 	created := f.register(t, meta("short"))
-	refused(t, "PUT", f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken,
-		withClientID(meta(long), created.clientID)))
+	longer := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken,
+		withClientID(meta(long), created.clientID))
+	defer longer.Body.Close()
+	refused(t, "PUT", longer)
 
 	client, err := f.prov.Store.GetClient(ctx, created.clientID)
 	if err != nil {
@@ -42,8 +45,8 @@ func TestStorageBounds_EveryRegistrationPath(t *testing.T) {
 	}
 	kept := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken,
 		withClientID(meta(long), created.clientID))
+	defer kept.Body.Close()
 	body := decodeBody(t, kept)
-	_ = kept.Body.Close()
 	if kept.StatusCode != http.StatusOK {
 		t.Errorf("PUT with the stored name: status = %d, body = %v; want 200", kept.StatusCode, body)
 	}
@@ -76,7 +79,6 @@ func withClientID(m map[string]any, id string) map[string]any {
 func refused(t *testing.T, path string, resp *http.Response) {
 	t.Helper()
 	body := decodeBody(t, resp)
-	_ = resp.Body.Close()
 	desc, _ := body["error_description"].(string)
 	if resp.StatusCode != http.StatusBadRequest || body["error"] != "invalid_client_metadata" || !strings.HasPrefix(desc, "client_name ") {
 		t.Errorf("%s: status = %d, body = %v; want 400 invalid_client_metadata naming client_name", path, resp.StatusCode, body)
