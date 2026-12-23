@@ -150,7 +150,8 @@ func newMTLSConfidentialFixture(tb testing.TB, opts ...op.Option) *mtlsConfident
 		op.WithFeature(feature.MTLS),
 		scenariokit.WithClientCredentials(),
 	}, opts...)
-	tk := testkit.NewProvider(tb, testkit.WithOptions(all...))
+	// Parallel subtests can wait longer than an access token lives.
+	tk := testkit.NewProvider(tb, testkit.WithClock(mtlsClock{}), testkit.WithOptions(all...))
 	const secret = "rp-mtls-conf-secret" //nolint:gosec // not a credential — opaque test fixture secret.
 	hash, err := op.HashClientSecret(secret)
 	if err != nil {
