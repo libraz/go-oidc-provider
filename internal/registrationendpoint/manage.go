@@ -469,11 +469,11 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// skipped; see [cascadeRevokeByClient].
 	cascadeRevokeByClient(cleanup, deps, clientID)
 	_ = deleteSSFStream(cleanup, deps, clientID) // reported by the helper
-	if snapshotErr != nil {
+	if snapshotErr != nil && (deps.OnClientDeletedSnapshot != nil || deps.Backchannel != nil && backchannel.TellsOfDeletion(client)) {
 		deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
 			Name:     string(auditevent.AuditDCRCascadeSubjectSnapshotFailed),
 			Level:    audit.LevelError,
-			Message:  "dynamic client deletion sent no back-channel logout and called no snapshot hook",
+			Message:  "dynamic client deletion skipped its back-channel logout and snapshot hook",
 			ClientID: clientID,
 		})
 	}

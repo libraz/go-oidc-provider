@@ -371,6 +371,13 @@ func (c *Coordinator) Notify(ctx context.Context, notice Notice) (int, error) {
 	return c.dispatchTargets(ctx, targets, notice), resolutionErr
 }
 
+// TellsOfDeletion reports whether client can receive the Logout Tokens of
+// [Coordinator.NotifyClientDeleted]: it registered an endpoint and does not
+// insist on a sid, which those tokens lack.
+func TellsOfDeletion(client *store.Client) bool {
+	return client.BackchannelLogoutURI != "" && !client.BackchannelLogoutSessionRequired
+}
+
 // NotifyClientDeleted delivers Logout Tokens for a client that has just been
 // removed from the registry. It consumes only the caller's pre-delete
 // snapshot, so the method remains usable after the ClientStore and GrantStore
@@ -387,7 +394,7 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 	if snapshot.Client.ID == "" {
 		return 0, errors.New("backchannel: ClientDeletionSnapshot.Client.ID is empty")
 	}
-	if snapshot.Client.BackchannelLogoutURI == "" || snapshot.Client.BackchannelLogoutSessionRequired {
+	if !TellsOfDeletion(snapshot.Client) {
 		return 0, nil
 	}
 	overflow := snapshot.NextCursor != ""

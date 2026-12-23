@@ -557,9 +557,10 @@ const (
 	DCRCascadeSSFStreamDeleteFailed = Event(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
 
 	// DCRCascadeSubjectSnapshotFailed fires when a client was deleted but
-	// the subjects holding its grants could not be listed before. No
-	// Back-Channel Logout was sent for them and the hook that receives them
-	// was not called; the credentials are revoked all the same.
+	// the subjects holding its grants could not be listed before, so its
+	// Back-Channel Logout was not sent or the hook that receives the
+	// subjects was not called. A client with neither raises nothing. The
+	// credentials are revoked all the same.
 	//
 	// Stable since v1.6.
 	DCRCascadeSubjectSnapshotFailed = Event(auditevent.AuditDCRCascadeSubjectSnapshotFailed)
