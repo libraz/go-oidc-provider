@@ -168,21 +168,22 @@ func (c *config) validateAssertionIssuer(i int, iss AssertionIssuer) error {
 // OP could not honour, or none that verifies a signature under one of algs. A
 // key of a type this build does not know is skipped (RFC 7517 §5).
 func validateAssertionIssuerJWKS(field string, raw []byte, algs []string) error {
-	keys, err := jose.ParseJWKSet(raw)
+	set, err := rpjwks.ParseHandedKeySet(raw)
 	var restricted *jose.KeyRestrictionError
+	var unusable *jose.UnusableKeyError
 	switch {
 	case errors.As(err, &restricted):
 		return newConfigurationError(field+": the use and key_ops of key "+strconv.Quote(restricted.KeyID)+
 			" permit no operation the OP performs with a public key", err)
+	case errors.As(err, &unusable):
+		return newConfigurationError(field+" holds a key the OP cannot use: key "+strconv.Quote(unusable.KeyID)+
+			"; check its use, alg, type and size", err)
 	case errors.Is(err, jose.ErrUnsupportedKeyShape):
 		return newConfigurationError(field+" must contain public asymmetric keys only", err)
-	case err != nil || len(keys) == 0:
-		return newConfigurationError(field+" must parse as a JWK Set with at least one supported key", err)
-	}
-	// The resolver applies the member cap at run time.
-	set, err := rpjwks.ParseKeySet(raw)
-	if err != nil {
-		return newConfigurationError(field+" is not usable", err)
+	case err != nil:
+		return newConfigurationError(field+" must parse as a JWK Set with at least one supported key: "+err.Error(), err)
+	case len(set.Keys) == 0:
+		return newConfigurationError(field+" must parse as a JWK Set with at least one supported key", nil)
 	}
 	for _, key := range set.Keys {
 		if slices.ContainsFunc(algs, func(alg string) bool { return rpjwks.KeyVerifies(key, alg) }) {

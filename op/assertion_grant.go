@@ -45,8 +45,9 @@ type JWTBearerGrant struct {
 	// Return [ErrUnknownAssertionSubject] when the assertion is valid but
 	// names no provisioned account; the token endpoint answers
 	// access_denied. Any other error answers server_error, and so does a
-	// subject that is empty or begins or ends with white space. A returned subject that the UserStore
-	// does not know also answers access_denied.
+	// subject that is empty, begins or ends with white space, is longer
+	// than 255 characters, or has a NUL byte or invalid UTF-8. A returned
+	// subject that the UserStore does not know also answers access_denied.
 	//
 	// Called from the request goroutine; it MUST be safe for concurrent
 	// use.
@@ -69,11 +70,12 @@ type AssertionIssuer struct {
 
 	// JWKS is the issuer's JWK Set inline, in the same JSON
 	// representation as [store.Client.JWKs]. Exactly one of JWKSURI and
-	// JWKS is set. [New] refuses a private or symmetric key, a key whose
-	// "use" and "key_ops" permit no public-key operation, and a set without
-	// a key that can verify a signature under an algorithm the OP accepts
-	// from clients (the profile may narrow those). A key of an unknown type
-	// is ignored.
+	// JWKS is set. [New] refuses a private or symmetric key, an RSA key
+	// under 2048 bits, a key whose "alg" does not fit its type or use, one
+	// whose "use" and "key_ops" permit no public-key operation, and a set
+	// without a key that can verify a signature under an algorithm the OP
+	// accepts from clients (the profile may narrow those). A key of an
+	// unknown type or curve is ignored.
 	JWKS []byte
 
 	// AllowedClients lists the client_ids permitted to redeem this

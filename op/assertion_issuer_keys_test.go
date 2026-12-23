@@ -45,17 +45,19 @@ func TestWithJWTBearerGrant_InlineKeysMustVerify(t *testing.T) {
 		}
 		return string(raw)
 	}
+	const unusable = `Issuers[0].JWKS holds a key the OP cannot use: key "k"`
 	fapi := []op.Option{op.WithProfile(profile.FAPI2Baseline), op.WithFeature(feature.DPoP)}
 
 	for name, tc := range map[string]struct {
 		keys    string
 		opts    []op.Option
 		refused bool
+		message string // the default names the missing usable key
 	}{
 		"P-384":                      {keys: jwk(ecKey(elliptic.P384()), ""), refused: true},
-		"RSA 1024":                   {keys: jwk(rsaKey(1024), ""), refused: true},
+		"RSA 1024":                   {keys: jwk(rsaKey(1024), ""), refused: true, message: unusable},
 		"encryption alg":             {keys: jwk(p256, "ECDH-ES"), refused: true},
-		"alg of another key type":    {keys: jwk(p256, "RS256"), refused: true},
+		"alg of another key type":    {keys: jwk(p256, "RS256"), refused: true, message: unusable},
 		"alg the profile leaves out": {keys: jwk(rsa2048, "RS256"), opts: fapi, refused: true},
 		"P-256":                      {keys: jwk(p256, "")},
 		"RSA 2048":                   {keys: jwk(rsa2048, "RS256")},
@@ -73,8 +75,48 @@ func TestWithJWTBearerGrant_InlineKeysMustVerify(t *testing.T) {
 				}
 				return
 			}
-			if !op.IsServerError(err) || !strings.Contains(err.Error(), "Issuers[0].JWKS must contain a key that can verify a signature") {
-				t.Fatalf("err = %v, want a configuration error naming Issuers[0].JWKS", err)
+			want := tc.message
+			if want == "" {
+				want = "Issuers[0].JWKS must contain a key that can verify a signature"
+			}
+			if !op.IsServerError(err) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want a configuration error with %q", err, want)
+			}
+		})
+	}
+}
+
+// TestWithJWTBearerGrant_InlineUnusableKeyIsNamed pins that a key the OP
+// understands and cannot use refuses the set, even beside a usable one.
+func TestWithJWTBearerGrant_InlineUnusableKeyIsNamed(t *testing.T) {
+	t.Parallel()
+
+	usable, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate EC key: %v", err)
+	}
+	weak, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatalf("generate RSA key: %v", err)
+	}
+	for name, bad := range map[string]josev4.JSONWebKey{
+		"RSA 1024":                {Key: weak.Public()},
+		"alg of another key type": {Key: usable.Public(), Algorithm: "RS256"},
+		"unknown use":             {Key: usable.Public(), Use: "tls"},
+		"use against alg":         {Key: usable.Public(), Use: "enc", Algorithm: "ES256"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bad.KeyID = "bad-key"
+			raw, err := json.Marshal(josev4.JSONWebKeySet{Keys: []josev4.JSONWebKey{{Key: usable.Public(), KeyID: "good"}, bad}})
+			if err != nil {
+				t.Fatalf("marshal JWK Set: %v", err)
+			}
+			g := validJWTBearerGrant()
+			g.Issuers[0].JWKS = raw
+			_, err = op.New(append(validBaseOpts(t), op.WithJWTBearerGrant(g))...)
+			if !op.IsServerError(err) || !strings.Contains(err.Error(), "Issuers[0].JWKS") || !strings.Contains(err.Error(), `"bad-key"`) {
+				t.Fatalf("err = %v, want a configuration error naming Issuers[0].JWKS and the key", err)
 			}
 		})
 	}
