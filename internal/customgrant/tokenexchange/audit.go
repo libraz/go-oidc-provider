@@ -59,4 +59,5 @@ const (
 	reasonRegistryError = "registry_error"
 	reasonStoreError    = "store_error"
 	reasonMissingClaim  = "missing_claim"
+	reasonMalformed     = "malformed"
 )

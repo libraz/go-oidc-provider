@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 
@@ -93,7 +92,10 @@ func (h *Handler) lookupJWT(ctx context.Context, raw, urn string) (lookupResult,
 	} else if revoked {
 		return lookupResult{reason: "revoked"}, errTokenInvalid
 	}
-	act := extractAct(raw)
+	act, err := extractAct(raw)
+	if err != nil {
+		return lookupResult{reason: reasonMalformed}, fmt.Errorf("%w: %w", errTokenInvalid, err)
+	}
 	return lookupResult{
 		view: TokenView{
 			Type:          urn,
@@ -119,10 +121,10 @@ func (h *Handler) lookupJWT(ctx context.Context, raw, urn string) (lookupResult,
 func (h *Handler) lookupIDToken(ctx context.Context, raw string) (lookupResult, error) {
 	jws, _, err := jose.ParseSigned(raw)
 	if err != nil {
-		return lookupResult{reason: "malformed"}, fmt.Errorf("%w: parse: %w", errTokenInvalid, err)
+		return lookupResult{reason: reasonMalformed}, fmt.Errorf("%w: parse: %w", errTokenInvalid, err)
 	}
 	if len(jws.Signatures) == 0 {
-		return lookupResult{reason: "malformed"}, fmt.Errorf("%w: no signature", errTokenInvalid)
+		return lookupResult{reason: reasonMalformed}, fmt.Errorf("%w: no signature", errTokenInvalid)
 	}
 	typ, typOK := jws.Signatures[0].Protected.ExtraHeaders["typ"].(string)
 	if !typOK || !jose.IsTypJWT(typ) {
@@ -161,7 +163,7 @@ func (h *Handler) lookupIDToken(ctx context.Context, raw string) (lookupResult, 
 	if err != nil {
 		return lookupResult{reason: reason}, err
 	}
-	act := extractActFromRaw(idClaims.Act)
+	act := idClaims.Act
 	return lookupResult{
 		view: TokenView{
 			Type:          TokenTypeIDToken,
@@ -174,7 +176,7 @@ func (h *Handler) lookupIDToken(ctx context.Context, raw string) (lookupResult, 
 			Confirmation:  confirmationFromCnf(idClaims.Confirmation),
 			Act:           act,
 			ActChainDepth: depthOfAct(act),
-			AuthTime:      tokens.TimeFromUnix(int64(idClaims.AuthTime)),
+			AuthTime:      tokens.TimeFromUnix(idClaims.AuthTime),
 			GrantID:       grant.ID,
 		},
 	}, nil
@@ -311,7 +313,7 @@ func classifyVerifyErr(err error) string {
 	case errors.Is(err, tokens.ErrAccessTokenSignature):
 		return "signature"
 	case errors.Is(err, tokens.ErrAccessTokenMalformed):
-		return "malformed"
+		return reasonMalformed
 	case errors.Is(err, tokens.ErrAccessTokenTypeMismatch):
 		return "typ_mismatch"
 	default:
@@ -359,34 +361,40 @@ func jwtPayload(raw string) ([]byte, bool) {
 // extractAct re-parses raw to pull the act claim object. The
 // AccessTokenVerifier projects only the standard claim set onto
 // AccessTokenClaims; the act payload rides as an extension claim.
-func extractAct(raw string) map[string]any {
+func extractAct(raw string) (map[string]any, error) {
 	payload, ok := jwtPayload(raw)
 	if !ok {
-		return nil
+		return nil, errors.New("payload segment does not decode")
 	}
-	var generic struct {
-		Act json.RawMessage `json:"act"`
+	claims, err := jose.DecodeClaims(payload)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(payload, &generic); err != nil {
-		return nil
-	}
-	return extractActFromRaw(generic.Act)
+	return decodeAct(claims)
 }
 
-// extractActFromRaw decodes a raw act JSON message into a
-// map[string]any tree.
-func extractActFromRaw(raw json.RawMessage) map[string]any {
-	if len(raw) == 0 {
-		return nil
-	}
+// decodeAct reads the act member of claims and of every act nested in it.
+// An act that is not an object, or repeats a member, is refused rather than
+// dropped: the issued token would otherwise lose its delegation history.
+// [jose.DecodeClaims] bounds the depth.
+func decodeAct(claims jose.Claims) (map[string]any, error) {
 	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil
+	if claims.Has("act") {
+		members, err := jose.DecodeClaims(claims["act"])
+		if err != nil {
+			return nil, fmt.Errorf("act: %w", err)
+		}
+		if _, err := decodeAct(members); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(claims["act"], &out); err != nil {
+			return nil, fmt.Errorf("act: %w", err)
+		}
+		if len(out) == 0 {
+			out = nil
+		}
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return out, nil
 }
 
 // normaliseAudience applies the OP-wide audience-label normalisation to
@@ -424,14 +432,18 @@ func decodeRequiredAudience(raw json.RawMessage) ([]string, error) {
 }
 
 func decodeAndValidateIDTokenClaims(payload []byte, now time.Time, leeway time.Duration) (idTokenClaims, []string, string, error) {
-	var claims idTokenClaims
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return idTokenClaims{}, nil, "malformed", fmt.Errorf("decode id_token claims: %w", err)
+	raw, err := jose.DecodeClaims(payload)
+	if err != nil {
+		return idTokenClaims{}, nil, reasonMalformed, fmt.Errorf("decode id_token claims: %w", err)
 	}
-	if err := claims.decodeTimes(); err != nil {
+	claims, err := projectIDTokenClaims(raw)
+	if err != nil {
+		return idTokenClaims{}, nil, reasonMalformed, fmt.Errorf("decode id_token claims: %w", err)
+	}
+	if err := claims.decodeTimes(raw); err != nil {
 		return idTokenClaims{}, nil, reasonMissingClaim, err
 	}
-	audience, err := decodeRequiredAudience(claims.AudienceRaw)
+	audience, err := decodeRequiredAudience(raw["aud"])
 	if err != nil {
 		return idTokenClaims{}, nil, reasonMissingClaim, err
 	}
@@ -483,36 +495,53 @@ func classifyIDTokenClaimsErr(err error) string {
 }
 
 // idTokenClaims is the minimal projection of the OIDC Core 1.0 §2
-// id_token claim set the lookup needs.
+// id_token claim set the lookup needs. A zero field is an absent claim.
 type idTokenClaims struct {
-	Issuer          string            `json:"iss"`
-	Subject         string            `json:"sub"`
-	AudienceRaw     json.RawMessage   `json:"aud"`
-	AuthorizedParty string            `json:"azp"`
-	ClientID        string            `json:"client_id"`
-	IssuedAtRaw     json.RawMessage   `json:"iat"`
-	ExpiresAtRaw    json.RawMessage   `json:"exp"`
-	NotBeforeRaw    json.RawMessage   `json:"nbf"`
-	AuthTime        float64           `json:"auth_time"`
-	Confirmation    map[string]string `json:"cnf"`
-	Act             json.RawMessage   `json:"act"`
+	Issuer          string
+	Subject         string
+	AuthorizedParty string
+	ClientID        string
+	AuthTime        int64
+	Confirmation    map[string]string
+	Act             map[string]any
 
-	// Decoded by [idTokenClaims.decodeTimes]; zero when absent.
 	issuedAt, expiresAt, notBefore time.Time
 }
 
-// decodeTimes parses the validity claims under the NumericDate grammar the
-// access-token verifier shares.
-func (c *idTokenClaims) decodeTimes() error {
+// projectIDTokenClaims reads every member but aud and the validity claims,
+// whose faults the caller reports apart.
+func projectIDTokenClaims(raw jose.Claims) (idTokenClaims, error) {
+	var c idTokenClaims
 	var err error
-	if c.issuedAt, _, err = clientauth.ParseNumericDate(c.IssuedAtRaw); err != nil {
-		return fmt.Errorf("iat: %w", err)
+	for name, dst := range map[string]*string{
+		"iss": &c.Issuer, "sub": &c.Subject, "azp": &c.AuthorizedParty, "client_id": &c.ClientID,
+	} {
+		if *dst, _, err = raw.String(name); err != nil {
+			return idTokenClaims{}, err
+		}
 	}
-	if c.expiresAt, _, err = clientauth.ParseNumericDate(c.ExpiresAtRaw); err != nil {
-		return fmt.Errorf("exp: %w", err)
+	if c.AuthTime, err = tokens.DecodeAuthTime(raw); err != nil {
+		return idTokenClaims{}, err
 	}
-	if c.notBefore, _, err = clientauth.ParseNumericDate(c.NotBeforeRaw); err != nil {
-		return fmt.Errorf("nbf: %w", err)
+	if c.Confirmation, err = tokens.DecodeConfirmation(raw); err != nil {
+		return idTokenClaims{}, err
+	}
+	if c.Act, err = decodeAct(raw); err != nil {
+		return idTokenClaims{}, err
+	}
+	return c, nil
+}
+
+// decodeTimes reads iat, exp and nbf.
+func (c *idTokenClaims) decodeTimes(raw jose.Claims) error {
+	for name, dst := range map[string]*time.Time{
+		"iat": &c.issuedAt, "exp": &c.expiresAt, "nbf": &c.notBefore,
+	} {
+		at, _, err := raw.Time(name)
+		if err != nil {
+			return err
+		}
+		*dst = at
 	}
 	return nil
 }

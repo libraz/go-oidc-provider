@@ -258,12 +258,19 @@ func idTokenAuthContext(raw string) (string, []string) {
 	if !ok {
 		return "", nil
 	}
-	var c struct {
-		ACR string   `json:"acr"`
-		AMR []string `json:"amr"`
-	}
-	if err := json.Unmarshal(payload, &c); err != nil {
+	claims, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return "", nil
 	}
-	return c.ACR, c.AMR
+	acr, _, err := claims.String("acr")
+	if err != nil {
+		return "", nil
+	}
+	var amr []string
+	if claims.Has("amr") {
+		if err := json.Unmarshal(claims["amr"], &amr); err != nil {
+			return "", nil
+		}
+	}
+	return acr, amr
 }

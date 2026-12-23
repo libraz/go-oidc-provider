@@ -10,7 +10,6 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 
-	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -304,99 +303,101 @@ func (v *AccessTokenVerifier) now() time.Time {
 	return timex.OrSystem(v.Clock).Now()
 }
 
-// accessTokenWire mirrors [AccessTokenClaims] for decoding. The "aud"
-// field accepts either a string or a []string per RFC 7519 §4.1.3 and
-// is therefore decoded as raw JSON; the "scope" claim is the canonical
-// space-delimited string form (RFC 6749 §3.3) which we split back into
-// the public slice shape.
-type accessTokenWire struct {
-	Issuer               string            `json:"iss"`
-	Subject              string            `json:"sub"`
-	Audience             json.RawMessage   `json:"aud"`
-	ClientID             string            `json:"client_id"`
-	IssuedAt             json.RawMessage   `json:"iat"`
-	ExpiresAt            json.RawMessage   `json:"exp"`
-	NotBefore            json.RawMessage   `json:"nbf"`
-	JTI                  string            `json:"jti"`
-	Scope                string            `json:"scope"`
-	AuthTime             float64           `json:"auth_time"`
-	ACR                  string            `json:"acr"`
-	AMR                  []string          `json:"amr"`
-	Confirmation         map[string]string `json:"cnf"`
-	Gid                  string            `json:"gid,omitempty"`
-	AuthorizationDetails []map[string]any  `json:"authorization_details,omitempty"`
-	UserInfoClaims       map[string]any    `json:"userinfo_claims,omitempty"`
-}
-
 // accessTokenTimes holds the validity claims at full precision; the
 // seconds in [AccessTokenClaims] drop any fraction. An absent claim is zero.
 type accessTokenTimes struct {
 	issuedAt, expiresAt, notBefore time.Time
 }
 
-// decodeTimes parses the validity claims under the NumericDate grammar the
-// assertion verifiers share.
-func (w *accessTokenWire) decodeTimes() (accessTokenTimes, error) {
-	var t accessTokenTimes
-	for _, c := range []struct {
-		name string
-		raw  json.RawMessage
-		dst  *time.Time
-	}{
-		{"iat", w.IssuedAt, &t.issuedAt},
-		{"exp", w.ExpiresAt, &t.expiresAt},
-		{"nbf", w.NotBefore, &t.notBefore},
-	} {
-		at, _, err := clientauth.ParseNumericDate(c.raw)
-		if err != nil {
-			return accessTokenTimes{}, fmt.Errorf("%s: %w", c.name, err)
-		}
-		*c.dst = at
-	}
-	return t, nil
-}
-
-// decodeAccessTokenClaims parses payload into an [AccessTokenClaims].
-// It rejects payloads that are not valid JSON and audience claims that
-// are neither a JSON string nor a JSON array of strings. Unknown
-// fields are tolerated because RFC 9068 §2 explicitly allows extension
-// claims; verification only enforces shapes for the claims this
-// package projects onto [AccessTokenClaims].
+// decodeAccessTokenClaims parses payload into an [AccessTokenClaims], by
+// exact claim name and refusing a repeated one ([jose.DecodeClaims]). A
+// claim of the wrong type is an error; unknown claims are tolerated because
+// RFC 9068 §2 allows extension claims.
 func decodeAccessTokenClaims(payload []byte) (*AccessTokenClaims, accessTokenTimes, error) {
-	var w accessTokenWire
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	// UseNumber preserves integer fidelity for the authorization_details
-	// claim (the only any-typed target); the other claims are typed.
-	dec.UseNumber()
-	if err := dec.Decode(&w); err != nil {
+	claims, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return nil, accessTokenTimes{}, fmt.Errorf("decode payload: %w", err)
 	}
-
-	aud, err := jose.DecodeAudience(w.Audience)
-	if err != nil {
+	out := &AccessTokenClaims{}
+	if out.Audience, err = claims.Audience(); err != nil {
 		return nil, accessTokenTimes{}, err
 	}
-	times, err := w.decodeTimes()
-	if err != nil {
+	var scope string
+	for name, dst := range map[string]*string{
+		"iss": &out.Issuer, "sub": &out.Subject, "client_id": &out.ClientID, "jti": &out.JTI,
+		"scope": &scope, "acr": &out.ACR, "gid": &out.GrantID,
+	} {
+		if *dst, _, err = claims.String(name); err != nil {
+			return nil, accessTokenTimes{}, err
+		}
+	}
+	out.Scope = oidcscope.Parse(scope)
+
+	var times accessTokenTimes
+	for name, dst := range map[string]*time.Time{
+		"iat": &times.issuedAt, "exp": &times.expiresAt, "nbf": &times.notBefore,
+	} {
+		if *dst, _, err = claims.Time(name); err != nil {
+			return nil, accessTokenTimes{}, err
+		}
+	}
+	out.IssuedAt, out.ExpiresAt = UnixOrZero(times.issuedAt), UnixOrZero(times.expiresAt)
+
+	if out.AuthTime, err = DecodeAuthTime(claims); err != nil {
 		return nil, accessTokenTimes{}, err
 	}
-
-	out := &AccessTokenClaims{
-		Issuer:               w.Issuer,
-		Subject:              w.Subject,
-		Audience:             aud,
-		ClientID:             w.ClientID,
-		IssuedAt:             UnixOrZero(times.issuedAt),
-		ExpiresAt:            UnixOrZero(times.expiresAt),
-		JTI:                  w.JTI,
-		Scope:                oidcscope.Parse(w.Scope),
-		AuthTime:             int64(w.AuthTime),
-		ACR:                  w.ACR,
-		AMR:                  w.AMR,
-		Confirmation:         w.Confirmation,
-		GrantID:              w.Gid,
-		AuthorizationDetails: w.AuthorizationDetails,
-		UserInfoClaims:       w.UserInfoClaims,
+	if out.Confirmation, err = DecodeConfirmation(claims); err != nil {
+		return nil, accessTokenTimes{}, err
+	}
+	for name, dst := range map[string]any{
+		"amr": &out.AMR, "authorization_details": &out.AuthorizationDetails, "userinfo_claims": &out.UserInfoClaims,
+	} {
+		if err := decodeMember(claims, name, dst); err != nil {
+			return nil, accessTokenTimes{}, err
+		}
 	}
 	return out, times, nil
+}
+
+// decodeMember decodes the claim name into dst, leaving dst alone when the
+// claim is absent or null. Numbers under an any-typed target keep their digits.
+func decodeMember(claims jose.Claims, name string, dst any) error {
+	if !claims.Has(name) {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(claims[name]))
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("decode %s: %w", name, err)
+	}
+	return nil
+}
+
+// DecodeAuthTime reads auth_time as whole seconds; absent is zero. Unlike the
+// validity claims a zero is tolerated, meaning no authentication instant.
+func DecodeAuthTime(claims jose.Claims) (int64, error) {
+	var at float64
+	if err := decodeMember(claims, "auth_time", &at); err != nil {
+		return 0, err
+	}
+	return int64(at), nil
+}
+
+// DecodeConfirmation reads the RFC 7800 cnf claim, whose members must be
+// strings and must not repeat. An absent claim yields nil.
+func DecodeConfirmation(claims jose.Claims) (map[string]string, error) {
+	var out map[string]string
+	if claims.Has("cnf") {
+		members, err := jose.DecodeClaims(claims["cnf"])
+		if err != nil {
+			return nil, fmt.Errorf("cnf: %w", err)
+		}
+		out = make(map[string]string, len(members))
+		for name := range members {
+			if out[name], _, err = members.String(name); err != nil {
+				return nil, fmt.Errorf("cnf: %w", err)
+			}
+		}
+	}
+	return out, nil
 }
