@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -104,8 +105,39 @@ func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
 
 // The page names the host the user is returned to. A direction control in it
 // would make that host read as another one, so the bundle replaces it. The
-// walk stops at the consent page: the host does not exist.
+// host does not exist, so the walk stops at the consent page.
 func TestSPAConsentShowsRedirectHost(t *testing.T) {
+	page := readSPAConsent(t, url.Values{
+		"client_id":    {"https://rp.example/client"},
+		"redirect_uri": {"https://ex%E2%80%AEample.invalid/cb"},
+	})
+	requireShown(t, page,
+		"Client information published by: rp.example",
+		"You will be returned to: ex\uFFFDample.invalid",
+	)
+}
+
+// Approving the page also shares the claims asked for by name (OIDC Core 1.0
+// §5.5) that no scope on it carries, so the bundle has to list each one.
+func TestSPAConsentShowsClaims(t *testing.T) {
+	page := readSPAConsent(t, url.Values{
+		"client_id":    {"demo-rp"},
+		"redirect_uri": {defaultRPBase + "/me"},
+		"claims":       {`{"userinfo":{"tax_id":null,"a\u202Eb":null},"id_token":{"<b id=injected>":{"essential":true}}}`},
+	})
+	requireShown(t, page,
+		"Approving also shares this information about you:",
+		"tax_id", "a\uFFFDb", "<b id=injected>",
+	)
+	if page.Injected {
+		t.Error("consent page turned markup inside a claim name into an element")
+	}
+}
+
+// readSPAConsent opens the bundle's consent page for an authorization request
+// with params at ../consentdetails.
+func readSPAConsent(t *testing.T, params url.Values) consentPage {
+	t.Helper()
 	chrome := requireChrome(t)
 	executedBrowserCases.Add(1)
 
@@ -113,20 +145,19 @@ func TestSPAConsentShowsRedirectHost(t *testing.T) {
 	defer stop()
 	waitForReady(t, defaultOPIssuer+"/.well-known/openid-configuration")
 
-	authorizeURL := defaultOPIssuer + "/oidc/auth?" + url.Values{
-		"client_id":             {"https://rp.example/client"},
+	query := url.Values{
 		"response_type":         {"code"},
-		"redirect_uri":          {"https://ex%E2%80%AEample.invalid/cb"},
 		"scope":                 {"openid profile"},
 		"state":                 {"browserverify-state"},
 		"code_challenge":        {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
 		"code_challenge_method": {"S256"},
-	}.Encode()
+	}
+	maps.Copy(query, params)
 
 	drive := func() (consentPage, error) {
 		ctx, cancel := newBrowserCtx(chrome)
 		defer cancel()
-		return openSPAConsent(ctx, authorizeURL)
+		return openSPAConsent(ctx, defaultOPIssuer+"/oidc/auth?"+query.Encode())
 	}
 	page, err := drive()
 	if err != nil {
@@ -136,11 +167,12 @@ func TestSPAConsentShowsRedirectHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("browser walkthrough: %v", err)
 	}
+	return page
+}
 
-	for _, want := range []string{
-		"Client information published by: rp.example",
-		"You will be returned to: ex\uFFFDample.invalid",
-	} {
+func requireShown(t *testing.T, page consentPage, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
 		if !strings.Contains(page.Text, want) {
 			t.Errorf("consent page does not show %q; got:\n%+q", want, page.Text)
 		}
