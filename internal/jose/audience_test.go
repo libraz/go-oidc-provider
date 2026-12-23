@@ -26,6 +26,8 @@ func TestDecodeAudience(t *testing.T) {
 		{"number", `5`, nil, true},
 		{"object", `{}`, nil, true},
 		{"mixed array", `["a",5]`, nil, true},
+		{"null element", `["a",null]`, nil, true},
+		{"only a null element", `[null]`, nil, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

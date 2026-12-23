@@ -21,12 +21,20 @@ func DecodeAudience(raw json.RawMessage) ([]string, error) {
 		}
 		return []string{single}, nil
 	}
-	var multi []string
+	// Pointers keep a null element distinguishable from an empty string.
+	var multi []*string
 	if err := json.Unmarshal(raw, &multi); err != nil {
 		return nil, fmt.Errorf("decode aud: %w", err)
 	}
 	if len(multi) == 0 {
 		return nil, nil
 	}
-	return multi, nil
+	out := make([]string, len(multi))
+	for i, v := range multi {
+		if v == nil {
+			return nil, fmt.Errorf("decode aud: element %d is null", i)
+		}
+		out[i] = *v
+	}
+	return out, nil
 }
