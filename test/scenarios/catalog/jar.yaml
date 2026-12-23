@@ -35,8 +35,7 @@ rows:
       When require_signed_request_object is toggled on, the discovery
       document advertises require_signed_request_object=true so RPs
       cannot rely on plaintext requests.
-    status: out-of-scope
-    out_of_scope_reason: v1.0 discovery builder never assigns Document.RequireSignedRequestObject; the FAPI 2.0 Message Signing profile drives the runtime gate but does not surface as the require_signed_request_object metadata field.
+    status: active
 
   - id: JAR-003
     severity: P0

@@ -27,6 +27,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/profile"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -343,10 +344,40 @@ func TestScenario_JAR_001_DiscoveryRequestParameterSupported(t *testing.T) {
 	}
 }
 
-// TestScenario_JAR_002_DiscoveryRequireSignedRequestObject is OOS — see catalog out_of_scope_reason.
+// TestScenario_JAR_002_DiscoveryRequireSignedRequestObject confirms that
+// the FAPI 2.0 Message Signing profile, which refuses unsigned
+// authorization requests, says so in the discovery document.
+//
+// Spec: RFC 9101 §10.5.
 func TestScenario_JAR_002_DiscoveryRequireSignedRequestObject(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: JAR-002 (see catalog out_of_scope_reason)")
+
+	nonces, err := op.NewInMemoryDPoPNonceSource(t.Context(), time.Hour)
+	if err != nil {
+		t.Fatalf("NewInMemoryDPoPNonceSource: %v", err)
+	}
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		op.WithProfile(profile.FAPI2MessageSigning),
+		op.WithFeature(feature.DPoP),
+		op.WithDPoPNonceSource(nonces),
+	))
+	target := tk.Server.URL + "/.well-known/openid-configuration"
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", target, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d want 200", resp.StatusCode)
+	}
+	doc := scenariokit.DecodeJSON(t, resp)
+	if got := doc["require_signed_request_object"]; got != true {
+		t.Errorf("require_signed_request_object=%v want true", got)
+	}
 }
 
 // TestScenario_JAR_003_RequestObjectOverridesOuterParams confirms RFC 9101
