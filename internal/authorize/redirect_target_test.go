@@ -91,6 +91,50 @@ func TestRequest_Validate_RefusesWebTargetWithoutHost(t *testing.T) {
 	}
 }
 
+// TestRequest_Validate_RefusesHostABrowserReadsAsAnother requires a target
+// whose host a browser takes for another one to be refused even when the client
+// record lists it. A host with another name in its xn-- form is no such case.
+func TestRequest_Validate_RefusesHostABrowserReadsAsAnother(t *testing.T) {
+	t.Parallel()
+
+	for host, refused := range map[string]bool{
+		"0x7f.1":            true, // 127.0.0.1
+		"0X7F.0.0.0x":       true,
+		"2130706433":        true,
+		"127.1":             true,
+		"1.2.3.4.":          true, // 1.2.3.4
+		"010.0.0.1":         true, // 8.0.0.1
+		"ＲＰ.example":        true, // rp.example
+		"%EF%BC%B2.example": true,
+		"rp。example":        true,
+		"rp\u00ad.example":  true,
+		"r\u200bp.example":  true,
+		"ℝ.example":         true,
+		"𝐫p.example":        true,
+
+		"127.0.0.1":                false,
+		"[::1]":                    false,
+		"[::ffff:1.2.3.4]":         false,
+		"rp.example":               false,
+		"RP.example.":              false,
+		"1.example":                false,
+		"0x7f.example":             false,
+		"日本.example":               false, // xn--wgv71a.example
+		"bücher.example":           false,
+		"faß.example":              false,
+		"xn--wgv71a.example":       false,
+		"ex%E2%80%AEample.invalid": false, // a browser refuses it
+	} {
+		uri := "https://" + host + "/cb"
+		if got := authorize.SafeRedirectTarget(uri); got == refused {
+			t.Errorf("SafeRedirectTarget(%q) = %t, want %t", uri, got, !refused)
+		}
+		if err := validateRedirect(t, uri, uri); errors.Is(err, authorize.ErrRedirectURIInvalid) != refused {
+			t.Errorf("registered redirect_uri=%q: err=%v, want refused=%t", uri, err, refused)
+		}
+	}
+}
+
 func validateRedirect(t *testing.T, registered, requested string) error {
 	t.Helper()
 	values := goodValues()

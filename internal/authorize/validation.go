@@ -189,8 +189,8 @@ func LoopbackURIMatches(client *store.Client, registered, requested string) bool
 // to: absolute, with a scheme that does not carry its own document or
 // script. A value that does not parse is refused too: browsers strip control
 // characters before reading the scheme, so "java\nscript:" would otherwise
-// pass. So is an http or https value without a host, such as "https:/\host":
-// browsers take the host from what Go reads as the path. Being registered
+// pass. So is an http or https value whose host a browser reads differently:
+// none, as in "https:/\host", or see [browserReadsOtherHost]. Being registered
 // does not prove this: an embedder's ClientStore is not known to have
 // validated its entries.
 func SafeRedirectTarget(raw string) bool {
@@ -202,7 +202,7 @@ func SafeRedirectTarget(raw string) bool {
 	case "", "javascript", "data", "vbscript":
 		return false
 	case "http", "https":
-		return u.Hostname() != ""
+		return u.Hostname() != "" && !browserReadsOtherHost(u.Hostname())
 	}
 	return true
 }
