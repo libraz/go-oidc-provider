@@ -54,10 +54,7 @@ func TestScenario_ITX_074_OpenIDCannotBeRefused(t *testing.T) {
 			params := scenariokit.AuthorizeParams{
 				ClientID: id, RedirectURI: callback, Scope: strings.Join(scopes, " "), PKCE: scenariokit.NewPKCEPair(""),
 			}
-			start, err := browser.Get(tk.Server.URL + "/oidc/auth?" + params.Values().Encode())
-			if err != nil {
-				t.Fatalf("GET /authorize: %v", err)
-			}
+			start := mustPairwiseGET(t, browser, tk.Server.URL+"/oidc/auth?"+params.Values().Encode())
 			_ = start.Body.Close()
 			page := tk.Server.URL + start.Header.Get("Location")
 

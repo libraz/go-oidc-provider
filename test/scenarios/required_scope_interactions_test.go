@@ -47,10 +47,7 @@ func (a *scopeAnswer) Continue(context.Context, op.ContinueInput) (interaction.S
 // answerPage loads the extension's page and submits it.
 func answerPage(t *testing.T, browser *http.Client, page, origin string) *http.Response {
 	t.Helper()
-	shown, err := browser.Get(page)
-	if err != nil {
-		t.Fatalf("GET interaction: %v", err)
-	}
+	shown := mustPairwiseGET(t, browser, page)
 	defer shown.Body.Close()
 	csrf := scenariokit.FindCookie(shown.Cookies(), "__Host-oidc_csrf")
 	prompt := scenariokit.DecodeJSON(t, shown)
@@ -104,10 +101,7 @@ func TestScenario_ITX_075_RequiredScopesHoldForEveryInteraction(t *testing.T) {
 					browser := newBCLBrowser(t, tk)
 					pkce := scenariokit.NewPKCEPair("")
 					params := scenariokit.AuthorizeParams{ClientID: id, RedirectURI: callback, Scope: strings.Join(scopes, " "), PKCE: pkce}
-					start, err := browser.Get(tk.Server.URL + "/oidc/auth?" + params.Values().Encode())
-					if err != nil {
-						t.Fatalf("GET /authorize: %v", err)
-					}
+					start := mustPairwiseGET(t, browser, tk.Server.URL+"/oidc/auth?"+params.Values().Encode())
 					defer start.Body.Close()
 					interactionURL := tk.Server.URL + start.Header.Get("Location")
 
@@ -125,8 +119,8 @@ func TestScenario_ITX_075_RequiredScopesHoldForEveryInteraction(t *testing.T) {
 					var granted *http.Response
 					if page {
 						granted = answerPage(t, browser, interactionURL, tk.Issuer)
-					} else if granted, err = browser.Get(interactionURL); err != nil {
-						t.Fatalf("GET interaction: %v", err)
+					} else {
+						granted = mustPairwiseGET(t, browser, interactionURL)
 					}
 					defer granted.Body.Close()
 					loc, err := url.Parse(granted.Header.Get("Location"))

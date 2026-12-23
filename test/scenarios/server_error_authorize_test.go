@@ -279,7 +279,9 @@ func TestServerErrorEvent_InteractionCallback(t *testing.T) {
 				f.faults.arm(tc.before, errors.New(storeFaultText))
 			}
 			answer := url.Values{"state": {external.Query().Get("state")}, "code": {"c"}}
-			requireWire(t, f.visit(t, browser, "/oidc/callback/test.external?"+answer.Encode()),
+			failed := f.visit(t, browser, "/oidc/callback/test.external?"+answer.Encode())
+			defer failed.Body.Close()
+			requireWire(t, failed,
 				http.StatusInternalServerError, `{"error":"server_error","error_description":"`+tc.desc+`"}`)
 			client := ""
 			if tc.client {

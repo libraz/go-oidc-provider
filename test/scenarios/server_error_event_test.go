@@ -585,7 +585,9 @@ func TestServerErrorEvent_InitiationEndpoints(t *testing.T) {
 
 			f := newServerErrorFixture(t, tc.opts...)
 			f.faults.arm(tc.call, errors.New(storeFaultText))
-			requireWire(t, f.post(t, tc.path, tc.form, nil), http.StatusInternalServerError, tc.body)
+			resp := f.post(t, tc.path, tc.form, nil)
+			defer resp.Body.Close()
+			requireWire(t, resp, http.StatusInternalServerError, tc.body)
 			requireServerErrorEvent(t, f.events, tc.endpoint, tc.stage, f.client.ID, true)
 		})
 	}
@@ -620,6 +622,7 @@ func TestServerErrorEvent_DPoPReplayStore(t *testing.T) {
 				form.Set("grant_type", tc.grant)
 			}
 			resp := f.post(t, tc.path, form, http.Header{"Dpop": {proof}})
+			defer resp.Body.Close()
 			requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, tc.endpoint, "dpop_proof_check", f.client.ID, true)
 		})
