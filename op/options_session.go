@@ -215,7 +215,7 @@ func (c *config) sessionStoreDurable() (durable, reported bool) {
 	if c.store == nil {
 		return false, false
 	}
-	r, ok := c.store.Sessions().(store.SessionDurabilityReporter)
+	r, ok := c.substores().Sessions().(store.SessionDurabilityReporter)
 	if !ok {
 		return false, false
 	}

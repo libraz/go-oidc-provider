@@ -138,7 +138,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			Issuer:            cfg.issuer,
 			Clients:           cfg.clientStore(),
 			UserStore:         claimUsers,
-			Grants:            cfg.store.Grants(),
+			Grants:            cfg.substores().Grants(),
 			SubjectProjector:  subjectProjector,
 			Clock:             cfg.clock,
 			CustomScopeClaims: customScopeClaims(cfg.scopes),
@@ -149,9 +149,9 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			DPoPNonces:             cfg.dpopNonces, // nil leaves the use_dpop_nonce challenge disabled.
 			DPoPHTU:                dpopHTU(cfg, cfg.endpoints.UserInfo, "userinfo_endpoint"),
 			MTLS:                   mtlsVerifier,
-			AccessTokens:           cfg.store.AccessTokens(),
-			OpaqueAccessTokens:     cfg.store.OpaqueAccessTokens(),
-			GrantRevocations:       cfg.store.GrantRevocations(),
+			AccessTokens:           cfg.substores().AccessTokens(),
+			OpaqueAccessTokens:     cfg.substores().OpaqueAccessTokens(),
+			GrantRevocations:       cfg.substores().GrantRevocations(),
 			RevocationStrategy:     cfg.atRevocation,
 			ClientEncJWKs:          encResolver,
 		})),
@@ -165,10 +165,10 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 		strictCORS.Handler(tokenendpoint.Handler(tokenendpoint.Deps{
 			Issuer:                         cfg.issuer,
 			Clients:                        cfg.clientStore(),
-			Codes:                          cfg.store.AuthorizationCodes(),
-			RefreshTokens:                  cfg.store.RefreshTokens(),
+			Codes:                          cfg.substores().AuthorizationCodes(),
+			RefreshTokens:                  cfg.substores().RefreshTokens(),
 			Transactions:                   transactionalStore(cfg.store),
-			Grants:                         cfg.store.Grants(),
+			Grants:                         cfg.substores().Grants(),
 			UserStore:                      claimUsers,
 			SubjectProjector:               subjectProjector,
 			Keys:                           keySet,
@@ -196,16 +196,16 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 			AllowedClientAuthMethods:       cfg.allowedClientAuthMethods(),
 			SecretVerifier:                 cfg.clientSecretVerifier(),
 			RequireSenderConstrainedTokens: cfg.requireSenderConstrainedTokens(),
-			AccessTokens:                   cfg.store.AccessTokens(),
-			OpaqueAccessTokens:             cfg.store.OpaqueAccessTokens(),
+			AccessTokens:                   cfg.substores().AccessTokens(),
+			OpaqueAccessTokens:             cfg.substores().OpaqueAccessTokens(),
 			AccessTokenFormatFor:           cfg.formatForAudience,
-			GrantRevocations:               cfg.store.GrantRevocations(),
+			GrantRevocations:               cfg.substores().GrantRevocations(),
 			RevocationStrategy:             cfg.atRevocation,
 			Audit:                          auditEmitter,
 			CustomGrants:                   customGrants,
 			EnabledGrants:                  enabledGrantWireNames(cfg),
-			DeviceCodes:                    cfg.store.DeviceCodes(),
-			CIBARequests:                   cfg.store.CIBARequests(),
+			DeviceCodes:                    cfg.substores().DeviceCodes(),
+			CIBARequests:                   cfg.substores().CIBARequests(),
 			CIBAMaxPollViolations:          cfg.cibaMaxPollViolations,
 			ClientEncJWKs:                  encResolver,
 			JWTBearer:                      jwtBearer.Verifier,
@@ -241,7 +241,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 	// still keeps its documented DCR deletion hook and does not acquire a new
 	// startup requirement.
 	var bcc *backchannel.Coordinator
-	grants := cfg.store.Grants()
+	grants := cfg.substores().Grants()
 	_, hasGrantClients := grants.(store.GrantClientLister)
 	_, hasGrantSubjects := grants.(store.GrantSubjectLister)
 	needsDCRDeletionBCL := cfg.dcr != nil && !nilcheck.IsNil(grants) && hasGrantClients && hasGrantSubjects
@@ -333,11 +333,11 @@ func mountGrantManagementEndpoint(
 	}
 	handler := strictCORS.Handler(grantmgmtendpoint.Handler(grantmgmtendpoint.Deps{
 		Clients:                  cfg.clientStore(),
-		Grants:                   cfg.store.Grants(),
-		RefreshTokens:            cfg.store.RefreshTokens(),
-		OpaqueAccessTokens:       cfg.store.OpaqueAccessTokens(),
-		AccessTokens:             cfg.store.AccessTokens(),
-		GrantRevocations:         cfg.store.GrantRevocations(),
+		Grants:                   cfg.substores().Grants(),
+		RefreshTokens:            cfg.substores().RefreshTokens(),
+		OpaqueAccessTokens:       cfg.substores().OpaqueAccessTokens(),
+		AccessTokens:             cfg.substores().AccessTokens(),
+		GrantRevocations:         cfg.substores().GrantRevocations(),
 		RevocationStrategy:       cfg.atRevocation,
 		AccessTokenTTL:           cfg.accessTokenTTL,
 		Audit:                    auditEmitter,
@@ -383,7 +383,7 @@ func mountRegistrationEndpoint(
 	if !ok {
 		return
 	}
-	grantSubjects, _ := cfg.store.Grants().(store.GrantSubjectLister)
+	grantSubjects, _ := cfg.substores().Grants().(store.GrantSubjectLister)
 	// The path both mux entries below are keyed on. It is threaded into the
 	// handler so its management-vs-registration discrimination reads the
 	// same base the router mounted under, issuer path included.
@@ -396,8 +396,8 @@ func mountRegistrationEndpoint(
 		RegisterMountPath:                    registerPath,
 		Clock:                                cfg.clock,
 		Clients:                              registry,
-		InitialAccessTokens:                  cfg.store.InitialAccessTokens(),
-		RegistrationAccessTokens:             cfg.store.RegistrationAccessTokens(),
+		InitialAccessTokens:                  cfg.substores().InitialAccessTokens(),
+		RegistrationAccessTokens:             cfg.substores().RegistrationAccessTokens(),
 		Scopes:                               scopes,
 		Open:                                 cfg.dcr.Open,
 		OpenRegistrationDefaultScopes:        append([]string(nil), cfg.dcr.OpenRegistrationDefaultScopes...),
@@ -421,10 +421,10 @@ func mountRegistrationEndpoint(
 		OnClientDeletedSnapshot:              cfg.dcr.OnClientDeletedSnapshot,
 		Backchannel:                          bcc,
 		GrantSubjects:                        grantSubjects,
-		RefreshTokens:                        cfg.store.RefreshTokens(),
-		Grants:                               cfg.store.Grants(),
-		AccessTokens:                         cfg.store.AccessTokens(),
-		OpaqueAccessTokens:                   cfg.store.OpaqueAccessTokens(),
+		RefreshTokens:                        cfg.substores().RefreshTokens(),
+		Grants:                               cfg.substores().Grants(),
+		AccessTokens:                         cfg.substores().AccessTokens(),
+		OpaqueAccessTokens:                   cfg.substores().OpaqueAccessTokens(),
 	}
 	handler := strictCORS.Handler(registrationendpoint.Handler(deps))
 	mux.Handle(registerPath, handler)
@@ -462,7 +462,7 @@ func mountPAREndpoint(
 		strictCORS.Handler(parendpoint.Handler(parendpoint.Deps{
 			Issuer:                     cfg.issuer,
 			Clients:                    cfg.clientStore(),
-			PARs:                       cfg.store.PushedAuthRequests(),
+			PARs:                       cfg.substores().PushedAuthRequests(),
 			Scopes:                     scopes,
 			RequestPolicy:              authorizeRequestPolicy(cfg),
 			ExtensionPolicy:            authorizeExtensionPolicy(cfg, keySet),
@@ -507,8 +507,8 @@ func mountIntrospectionEndpoint(
 			Issuer:                     cfg.issuer,
 			Clients:                    cfg.clientStore(),
 			IntrospectionDelegates:     cfg.introspectionDelegates(),
-			RefreshTokens:              cfg.store.RefreshTokens(),
-			Grants:                     cfg.store.Grants(),
+			RefreshTokens:              cfg.substores().RefreshTokens(),
+			Grants:                     cfg.substores().Grants(),
 			Keys:                       keySet,
 			Scopes:                     scopes,
 			Clock:                      cfg.clock,
@@ -518,9 +518,9 @@ func mountIntrospectionEndpoint(
 			AllowedClientAuthMethods:   cfg.allowedClientAuthMethods(),
 			SecretVerifier:             cfg.clientSecretVerifier(),
 			RequireSignedIntrospection: cfg.requireSignedIntrospection(),
-			AccessTokens:               cfg.store.AccessTokens(),
-			OpaqueAccessTokens:         cfg.store.OpaqueAccessTokens(),
-			GrantRevocations:           cfg.store.GrantRevocations(),
+			AccessTokens:               cfg.substores().AccessTokens(),
+			OpaqueAccessTokens:         cfg.substores().OpaqueAccessTokens(),
+			GrantRevocations:           cfg.substores().GrantRevocations(),
 			RevocationStrategy:         cfg.atRevocation,
 			Audit:                      auditEmitter,
 			ClientEncJWKs:              encResolver,
@@ -548,16 +548,16 @@ func mountRevocationEndpoint(
 		strictCORS.Handler(revokeendpoint.Handler(revokeendpoint.Deps{
 			Issuer:                   cfg.issuer,
 			Clients:                  cfg.clientStore(),
-			RefreshTokens:            cfg.store.RefreshTokens(),
+			RefreshTokens:            cfg.substores().RefreshTokens(),
 			Keys:                     keySet,
 			Clock:                    cfg.clock,
 			AssertionVerifier:        assertionVerifier,
 			CertificateVerifier:      certificateVerifier,
 			AllowedClientAuthMethods: cfg.allowedClientAuthMethods(),
 			SecretVerifier:           cfg.clientSecretVerifier(),
-			AccessTokens:             cfg.store.AccessTokens(),
-			OpaqueAccessTokens:       cfg.store.OpaqueAccessTokens(),
-			GrantRevocations:         cfg.store.GrantRevocations(),
+			AccessTokens:             cfg.substores().AccessTokens(),
+			OpaqueAccessTokens:       cfg.substores().OpaqueAccessTokens(),
+			GrantRevocations:         cfg.substores().GrantRevocations(),
 			RevocationStrategy:       cfg.atRevocation,
 			AccessTokenTTL:           cfg.accessTokenTTL,
 			Audit:                    auditEmitter,
@@ -627,12 +627,12 @@ func mountAuthorizeHandlers(
 	handler := authorizeendpoint.Handler(authorizeendpoint.Deps{
 		Clients:                  cfg.clientStore(),
 		Logger:                   cfg.logger,
-		Codes:                    cfg.store.AuthorizationCodes(),
-		Grants:                   cfg.store.Grants(),
+		Codes:                    cfg.substores().AuthorizationCodes(),
+		Grants:                   cfg.substores().Grants(),
 		Transactions:             transactionalStore(cfg.store),
 		RequestPolicy:            authorizeRequestPolicy(cfg),
 		ExtensionPolicy:          authorizeExtensionPolicy(cfg, keySet),
-		Interactions:             cfg.store.Interactions(),
+		Interactions:             cfg.substores().Interactions(),
 		PARs:                     authorizePARStore(cfg),
 		JARM:                     jarmSigner,
 		JAR:                      jarVerifier,
@@ -732,12 +732,12 @@ func mountEndSessionEndpoint(
 			Clock:              cfg.clock,
 			LocaleResolver:     locales,
 			Backchannel:        bcc,
-			Grants:             cfg.store.Grants(),
-			AccessTokens:       cfg.store.AccessTokens(),
-			RefreshTokens:      cfg.store.RefreshTokens(),
-			OpaqueAccessTokens: cfg.store.OpaqueAccessTokens(),
+			Grants:             cfg.substores().Grants(),
+			AccessTokens:       cfg.substores().AccessTokens(),
+			RefreshTokens:      cfg.substores().RefreshTokens(),
+			OpaqueAccessTokens: cfg.substores().OpaqueAccessTokens(),
 			AccessTokenTTL:     cfg.accessTokenTTL,
-			GrantRevocations:   cfg.store.GrantRevocations(),
+			GrantRevocations:   cfg.substores().GrantRevocations(),
 			RevocationStrategy: cfg.atRevocation,
 			SubjectProjector:   subjectProjector,
 			Audit:              auditEmitter,
@@ -784,7 +784,7 @@ func mountDeviceAuthorizationEndpoint(
 			Issuer:                   cfg.issuer,
 			VerificationURI:          cfg.deviceVerificationURI,
 			Clients:                  cfg.clientStore(),
-			DeviceCodes:              cfg.store.DeviceCodes(),
+			DeviceCodes:              cfg.substores().DeviceCodes(),
 			Scopes:                   scopes,
 			Clock:                    cfg.clock,
 			AssertionVerifier:        assertionVerifier,
@@ -870,7 +870,7 @@ func mountBackchannelAuthenticationEndpoint(
 		strictCORS.Handler(cibaendpoint.Handler(cibaendpoint.Deps{
 			Issuer:                   cfg.issuer,
 			Clients:                  cfg.clientStore(),
-			CIBARequests:             cfg.store.CIBARequests(),
+			CIBARequests:             cfg.substores().CIBARequests(),
 			Scopes:                   scopes,
 			Keys:                     keySet,
 			Clock:                    cfg.clock,
@@ -895,11 +895,6 @@ func mountBackchannelAuthenticationEndpoint(
 			Audit:                    auditEmitter,
 		})),
 	)
-}
-
-func transactionalStore(s store.Store) store.Transactional {
-	tx, _ := s.(store.Transactional)
-	return tx
 }
 
 // buildSectorResolver constructs the [sector.Resolver] the DCR
@@ -1027,5 +1022,5 @@ func authorizePARStore(cfg *config) store.PushedAuthRequestStore {
 	if !featureEnabled(cfg.features, feature.PAR) {
 		return nil
 	}
-	return cfg.store.PushedAuthRequests()
+	return cfg.substores().PushedAuthRequests()
 }

@@ -144,7 +144,7 @@ func (c *config) erasureDeleters() (store.SessionSubjectDeleter, store.AuthnLock
 		sessions store.SessionSubjectDeleter
 		lockouts store.AuthnLockoutDeleter
 	)
-	if s := c.store.Sessions(); !nilcheck.IsNil(s) {
+	if s := c.substores().Sessions(); !nilcheck.IsNil(s) {
 		d, ok := s.(store.SessionSubjectDeleter)
 		if ok {
 			sessions = d

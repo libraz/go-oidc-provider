@@ -51,7 +51,7 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 	if subject == "" {
 		return newConfigurationError("RevokeSubject: subject must not be empty", nil)
 	}
-	grants := p.cfg.store.Grants()
+	grants := p.cfg.substores().Grants()
 	if nilcheck.IsNil(grants) {
 		return newConfigurationError("RevokeSubject: the store has no GrantStore", nil)
 	}
@@ -68,10 +68,10 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 		_, _ = p.cfg.ssfTransmitter.Publish(ctx, ssf.EventSessionRevoked, subject, ssf.Fields{})
 	}
 	revoker := revocation.Revoker{
-		RefreshTokens:      p.cfg.store.RefreshTokens(),
-		OpaqueAccessTokens: p.cfg.store.OpaqueAccessTokens(),
-		AccessTokens:       p.cfg.store.AccessTokens(),
-		GrantRevocations:   p.cfg.store.GrantRevocations(),
+		RefreshTokens:      p.cfg.substores().RefreshTokens(),
+		OpaqueAccessTokens: p.cfg.substores().OpaqueAccessTokens(),
+		AccessTokens:       p.cfg.substores().AccessTokens(),
+		GrantRevocations:   p.cfg.substores().GrantRevocations(),
 		Strategy:           p.cfg.atRevocation,
 		Now:                p.cfg.clock.Now().UTC(),
 		TombstoneRetention: revocation.TombstoneRetention(p.cfg.accessTokenTTL),

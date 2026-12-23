@@ -80,7 +80,7 @@ func (c *config) validateSharedSignals() error {
 // sharedSignalsGrants returns the grant store as the client lister the
 // transmitter reads, or the configuration error naming what is missing.
 func (c *config) sharedSignalsGrants() (store.GrantClientLister, error) {
-	grants, ok := c.store.Grants().(store.GrantClientLister)
+	grants, ok := c.substores().Grants().(store.GrantClientLister)
 	if !ok || nilcheck.IsNil(grants) {
 		return nil, newConfigurationError(
 			"WithSharedSignals requires Store.Grants() to implement store.GrantClientLister", nil,

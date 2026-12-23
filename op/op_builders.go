@@ -50,7 +50,7 @@ func (c *config) clientStore() store.ClientStore {
 	if c.clients != nil {
 		return c.clients
 	}
-	return c.store.Clients()
+	return c.substores().Clients()
 }
 
 // buildClientStore installs the client ID metadata document decorator in
@@ -78,7 +78,7 @@ func buildClientStore(cfg *config, scopes *scoperegistry.Registry) {
 		resources = append(resources, cfg.protectedResources[i].Resource)
 	}
 	cfg.clients = cimd.New(cimd.Config{
-		Inner: cfg.store.Clients(),
+		Inner: cfg.substores().Clients(),
 		Validate: func(raw []byte, documentURL string) (*store.Client, error) {
 			return registrationendpoint.ValidateClientMetadataDocument(raw, documentURL, opts)
 		},
@@ -411,7 +411,7 @@ func buildDPoPVerifier(cfg *config) (*dpop.Verifier, error) {
 		return nil, nil
 	}
 	v, err := dpop.NewVerifier(dpop.VerifierConfig{
-		JTIs:   cfg.store.ConsumedJTIs(),
+		JTIs:   cfg.substores().ConsumedJTIs(),
 		Clock:  cfg.clock,
 		Nonces: cfg.dpopNonces, // nil leaves the §8 / §9 gate disabled.
 		// Emitter is threaded so a future opt-in to the
@@ -543,7 +543,7 @@ func buildJARVerifiers(cfg *config, encSet *keys.EncryptionSet) (jarVerifiers, e
 		Resolver:           jar.NewDefaultResolver(cfg.clock, useShared),
 		Clock:              cfg.clock,
 		RequireNbf:         fapi,
-		JTIs:               cfg.store.ConsumedJTIs(),
+		JTIs:               cfg.substores().ConsumedJTIs(),
 		EncryptionResolver: jarEncryptionResolver(encSet),
 		AllowMissingJTI:    true,
 		MaxLifetime:        maxAge,
@@ -717,7 +717,7 @@ func buildAssertionVerifier(
 ) *clientauth.PrivateKeyJWTVerifier {
 	v := &clientauth.PrivateKeyJWTVerifier{
 		Resolver:     resolver,
-		JTIStore:     cfg.store.ConsumedJTIs(),
+		JTIStore:     cfg.substores().ConsumedJTIs(),
 		Audience:     audience,
 		AuxAudiences: auxAudiences,
 		Clock:        cfg.clock.Now,
@@ -761,7 +761,7 @@ func buildJWTBearerDeps(cfg *config) (jwtBearerDeps, error) {
 	v, err := assertiongrant.New(assertiongrant.Config{
 		Issuers:          issuers,
 		KeySource:        cfg.relyingPartyJWKS(),
-		JTIs:             cfg.store.ConsumedJTIs(),
+		JTIs:             cfg.substores().ConsumedJTIs(),
 		Clock:            cfg.clock,
 		OPIssuer:         cfg.issuer,
 		TokenEndpointURL: absoluteEndpointURL(cfg, cfg.endpoints.Token),
@@ -882,7 +882,7 @@ func buildSessionMachinery(cfg *config) (*cookie.Codec, *sessions.Manager, error
 	}
 	sessMgr, err := sessions.NewManager(sessions.Config{
 		Codec: sessCodec,
-		Store: cfg.store.Sessions(),
+		Store: cfg.substores().Sessions(),
 		Clock: cfg.clock.Now,
 	})
 	if err != nil {
@@ -904,7 +904,7 @@ func buildSessionMachinery(cfg *config) (*cookie.Codec, *sessions.Manager, error
 // embedders that need shared instrumentation override it through
 // [WithBackchannelLogout].
 func buildBackchannelCoordinator(cfg *config, keySet *keys.Set) (*backchannel.Coordinator, error) {
-	grants, ok := cfg.store.Grants().(store.GrantClientLister)
+	grants, ok := cfg.substores().Grants().(store.GrantClientLister)
 	if !ok {
 		return nil, newConfigurationError("Store.Grants() must implement store.GrantClientLister "+
 			"because a grant that mounts the browser authorize endpoint is enabled", nil)

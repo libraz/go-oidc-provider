@@ -177,7 +177,7 @@ func (c *config) validateDeviceCodeGrant() error {
 		// substore-nil branch does not panic on the nil store.
 		return nil
 	}
-	if nilcheck.IsNil(c.store.DeviceCodes()) {
+	if nilcheck.IsNil(c.substores().DeviceCodes()) {
 		return newConfigurationError("the device_code grant requires the configured Store to provide "+
 			"a non-nil DeviceCodes substore (the inmem, sql and dynamodb adapters ship one; "+
 			"the redis adapter does not — route this substore to another backend through storeadapter/composite)", nil)

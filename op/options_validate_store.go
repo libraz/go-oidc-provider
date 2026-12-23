@@ -83,19 +83,19 @@ func (c *config) nilSubstoreErrors() []error {
 	}{
 		{
 			need:    c.grantEnabled(grant.RefreshToken),
-			got:     c.store.RefreshTokens(),
+			got:     c.substores().RefreshTokens(),
 			desc:    "RefreshTokenStore",
 			because: "grant.RefreshToken is enabled",
 		},
 		{
 			need:    needsGrantStore(c.grants),
-			got:     c.store.Grants(),
+			got:     c.substores().Grants(),
 			desc:    "GrantStore",
 			because: "an interactive grant that issues consent records is enabled",
 		},
 		{
 			need:    c.grantManagementEnabled && !needsGrantStore(c.grants),
-			got:     c.store.Grants(),
+			got:     c.substores().Grants(),
 			desc:    "GrantStore",
 			because: "WithGrantManagement serves the grants it holds",
 		},
@@ -138,7 +138,7 @@ func (c *config) validateRefreshRetryStoreCapability() error {
 	if !slices.Contains(c.grants, grant.RefreshToken) || len(c.cookieKeys) == 0 {
 		return nil
 	}
-	refreshTokens := c.store.RefreshTokens()
+	refreshTokens := c.substores().RefreshTokens()
 	if nilcheck.IsNil(refreshTokens) {
 		return nil
 	}
@@ -162,14 +162,14 @@ func (c *config) validateAuthorizeEndpointStoreCapabilities() error {
 		errs = append(errs, newConfigurationError("Store must implement store.Transactional because "+
 			"a grant that mounts the browser authorize endpoint is enabled", nil))
 	}
-	if interactions := c.store.Interactions(); !nilcheck.IsNil(interactions) {
+	if interactions := c.substores().Interactions(); !nilcheck.IsNil(interactions) {
 		if _, ok := interactions.(store.InteractionStoreCAS); !ok {
 			errs = append(errs, newConfigurationError("Store.Interactions() must implement "+
 				"store.InteractionStoreCAS because a grant that mounts "+
 				"the browser authorize endpoint is enabled", nil))
 		}
 	}
-	if grants := c.store.Grants(); !nilcheck.IsNil(grants) {
+	if grants := c.substores().Grants(); !nilcheck.IsNil(grants) {
 		if _, ok := grants.(store.GrantClientLister); !ok {
 			errs = append(errs, newConfigurationError("Store.Grants() must implement "+
 				"store.GrantClientLister because a grant that mounts "+

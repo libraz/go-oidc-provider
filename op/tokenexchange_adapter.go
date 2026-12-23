@@ -26,11 +26,11 @@ func buildExtensionDispatcher(cfg *config, keySet *keys.Set, auditEmitter audit.
 			IDJAGPolicy:        idjagIssuanceAdapter(cfg.idjagIssuancePolicy),
 			Issuer:             cfg.issuer,
 			Keys:               keySet,
-			AccessTokens:       cfg.store.AccessTokens(),
-			GrantRevocations:   cfg.store.GrantRevocations(),
+			AccessTokens:       cfg.substores().AccessTokens(),
+			GrantRevocations:   cfg.substores().GrantRevocations(),
 			RevocationStrategy: cfg.atRevocation,
-			OpaqueAccessTokens: cfg.store.OpaqueAccessTokens(),
-			Grants:             cfg.store.Grants(),
+			OpaqueAccessTokens: cfg.substores().OpaqueAccessTokens(),
+			Grants:             cfg.substores().Grants(),
 			Clients:            cfg.clientStore(),
 			// An opaque subject_token records the OP-internal subject;
 			// the exchanged token must carry the per-client public one a

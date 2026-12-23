@@ -263,7 +263,7 @@ func (c *config) validateCIBAGrant() error {
 		// substore-nil branch does not panic on the nil store.
 		return nil
 	}
-	if nilcheck.IsNil(c.store.CIBARequests()) {
+	if nilcheck.IsNil(c.substores().CIBARequests()) {
 		return newConfigurationError("the CIBA grant requires the configured Store to provide "+
 			"a non-nil CIBARequests substore (the inmem, sql and dynamodb adapters ship one; "+
 			"the redis adapter does not — route this substore to another backend through storeadapter/composite)", nil)

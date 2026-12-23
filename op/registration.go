@@ -632,7 +632,7 @@ func (p *Provider) IssueInitialAccessToken(ctx context.Context, spec InitialAcce
 		ExpiresAt:     now.Add(ttl),
 		CreatedAt:     now,
 	}
-	if err := p.cfg.store.InitialAccessTokens().Put(ctx, rec); err != nil {
+	if err := p.cfg.substores().InitialAccessTokens().Put(ctx, rec); err != nil {
 		return nil, &Error{
 			Code:        codeServerError,
 			Description: "IssueInitialAccessToken: store rejected Put",
@@ -670,7 +670,7 @@ func (p *Provider) RevokeInitialAccessToken(ctx context.Context, id string) erro
 	if id == "" {
 		return newConfigurationError("RevokeInitialAccessToken: id must not be empty", nil)
 	}
-	if err := p.cfg.store.InitialAccessTokens().Delete(ctx, id); err != nil {
+	if err := p.cfg.substores().InitialAccessTokens().Delete(ctx, id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			// Idempotent: the token is already absent, so the
 			// caller's post-condition holds. Surfacing the error

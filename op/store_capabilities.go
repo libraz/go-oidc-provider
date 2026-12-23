@@ -37,27 +37,27 @@ func (c *config) missingStoreCapabilities() []string {
 		}
 	}
 
-	revocations := c.store.GrantRevocations()
+	revocations := c.substores().GrantRevocations()
 	_, ok := revocations.(store.IssuanceRevocationChecker)
 	check(revocations, "GrantRevocations: store.IssuanceRevocationChecker", ok)
 
-	opaque := c.store.OpaqueAccessTokens()
+	opaque := c.substores().OpaqueAccessTokens()
 	_, ok = opaque.(store.OpaqueAccessTokenChainRevoker)
 	check(opaque, "OpaqueAccessTokens: store.OpaqueAccessTokenChainRevoker", ok)
 
 	if c.dcr == nil {
 		return missing
 	}
-	grants := c.store.Grants()
+	grants := c.substores().Grants()
 	_, ok = grants.(store.GrantSubjectLister)
 	check(grants, "Grants: store.GrantSubjectLister", ok)
 	for _, sub := range []struct {
 		label    string
 		substore any
 	}{
-		{"RefreshTokens", c.store.RefreshTokens()},
+		{"RefreshTokens", c.substores().RefreshTokens()},
 		{"Grants", grants},
-		{"AccessTokens", c.store.AccessTokens()},
+		{"AccessTokens", c.substores().AccessTokens()},
 		{"OpaqueAccessTokens", opaque},
 	} {
 		_, ok = sub.substore.(store.RevokeByClient)

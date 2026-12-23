@@ -65,7 +65,7 @@ func (c *config) effectiveSubjectMode() string {
 // refused as a strategy switch.
 func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.Context) error, err error) {
 	current := c.effectiveSubjectMode()
-	meta := c.store.Metadata()
+	meta := c.substores().Metadata()
 	if nilcheck.IsNil(meta) {
 		if c.startupLog() != nil && current != store.SubjectModePublic {
 			c.startupLog().Warn(
@@ -137,7 +137,7 @@ func (c *config) checkAbsentMarkerGate(ctx context.Context, meta store.MetadataS
 // inference to read, so the probe reports "no grants" rather than
 // dereferencing the missing substore.
 func (c *config) storeHasAnyGrant(ctx context.Context) (bool, *Error) {
-	grants := c.store.Grants()
+	grants := c.substores().Grants()
 	if nilcheck.IsNil(grants) {
 		return false, nil
 	}

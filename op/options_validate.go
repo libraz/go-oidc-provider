@@ -253,7 +253,7 @@ func (c *config) validateAccessTokenFormat() error {
 	if !needsOpaque {
 		return nil
 	}
-	if nilcheck.IsNil(c.store.OpaqueAccessTokens()) {
+	if nilcheck.IsNil(c.substores().OpaqueAccessTokens()) {
 		return newConfigurationError("op.WithAccessTokenFormat(AccessTokenFormatOpaque) "+
 			"requires Store.OpaqueAccessTokens() to be non-nil", nil)
 	}
@@ -282,13 +282,13 @@ func (c *config) validateAccessTokenRevocation() error {
 	}
 	if c.atRevocation != store.RevocationStrategyNone {
 		if c.atRevocation == store.RevocationStrategyGrantTombstone &&
-			nilcheck.IsNil(c.store.GrantRevocations()) {
+			nilcheck.IsNil(c.substores().GrantRevocations()) {
 			return newConfigurationError("the access-token revocation strategy RevocationStrategyGrantTombstone "+
 				"(the default) requires Store.GrantRevocations() to be non-nil; implement it, or choose "+
 				"another strategy with WithAccessTokenRevocationStrategy", nil)
 		}
 		if c.atRevocation == store.RevocationStrategyJTIRegistry &&
-			nilcheck.IsNil(c.store.AccessTokens()) {
+			nilcheck.IsNil(c.substores().AccessTokens()) {
 			return newConfigurationError("RevocationStrategyJTIRegistry requires "+
 				"Store.AccessTokens() to be non-nil", nil)
 		}
@@ -626,12 +626,12 @@ func (c *config) validateRegistration() error {
 	if c.dcr == nil {
 		return nil
 	}
-	if nilcheck.IsNil(c.store.InitialAccessTokens()) {
+	if nilcheck.IsNil(c.substores().InitialAccessTokens()) {
 		return newConfigurationError("WithDynamicRegistration requires the configured Store to provide a non-nil "+
 			"InitialAccessTokens substore (the inmem, sql and dynamodb adapters ship one; the redis adapter does not — "+
 			"route this substore to another backend through storeadapter/composite)", nil)
 	}
-	if nilcheck.IsNil(c.store.RegistrationAccessTokens()) {
+	if nilcheck.IsNil(c.substores().RegistrationAccessTokens()) {
 		return newConfigurationError("WithDynamicRegistration requires the configured Store to provide a non-nil "+
 			"RegistrationAccessTokens substore (the inmem, sql and dynamodb adapters ship one; the redis adapter does not — "+
 			"route this substore to another backend through storeadapter/composite)", nil)
