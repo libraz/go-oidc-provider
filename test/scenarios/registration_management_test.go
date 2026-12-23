@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -95,6 +96,15 @@ func rmRegisterClient(t *testing.T, tk *testkit.Provider, body map[string]any) r
 // body=nil means no body; bearer="" means no Authorization header.
 func rmManage(t *testing.T, tk *testkit.Provider, method, path, bearer string, body any) *http.Response {
 	t.Helper()
+	// RFC 7592 §2.2 requires client_id in every update; a map without it
+	// means the test is not about that rule.
+	if m, ok := body.(map[string]any); ok && method == http.MethodPut {
+		if _, set := m["client_id"]; !set {
+			m = maps.Clone(m)
+			m["client_id"] = path[strings.LastIndex(path, "/")+1:]
+			body = m
+		}
+	}
 	var reader io.Reader = http.NoBody
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -634,9 +644,9 @@ func TestScenario_RM_PUT_16_ValidationFailsAsClientMetadata(t *testing.T) {
 	}
 }
 
-// TestScenario_RM_PUT_17_ClientIDMismatchRejected checks that sending
-// a body whose client_id disagrees with the path {client_id} yields
-// 400 invalid_client_metadata "client_id is immutable".
+// TestScenario_RM_PUT_17_ClientIDMismatchRejected checks that a body whose
+// client_id is absent or disagrees with the path {client_id} yields 400
+// invalid_client_metadata "client_id is immutable".
 //
 // Spec: RFC 7592 §2.2.
 func TestScenario_RM_PUT_17_ClientIDMismatchRejected(t *testing.T) {
@@ -647,21 +657,22 @@ func TestScenario_RM_PUT_17_ClientIDMismatchRejected(t *testing.T) {
 	)
 	created := rmRegisterClient(t, tk, nil)
 
-	resp := rmManage(t, tk, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, map[string]any{
-		"redirect_uris": []string{"https://rp.test.invalid/cb"},
-		"client_id":     "trying-to-rename",
-	})
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusBadRequest {
-		raw, _ := io.ReadAll(resp.Body)
-		t.Fatalf("status=%d want 400 body=%s", resp.StatusCode, raw)
-	}
-	body := scenariokit.DecodeJSON(t, resp)
-	if e, _ := body["error"].(string); e != "invalid_client_metadata" {
-		t.Errorf("error=%q want invalid_client_metadata", e)
-	}
-	if d, _ := body["error_description"].(string); d != "client_id is immutable" {
-		t.Errorf("error_description=%q want %q", d, "client_id is immutable")
+	for name, raw := range map[string]string{
+		"mismatch": `{"redirect_uris":["https://rp.test.invalid/cb"],"client_id":"trying-to-rename"}`,
+		"absent":   `{"redirect_uris":["https://rp.test.invalid/cb"]}`,
+	} {
+		resp := rmManage(t, tk, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, json.RawMessage(raw))
+		body := scenariokit.DecodeJSON(t, resp)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status=%d want 400 body=%v", name, resp.StatusCode, body)
+		}
+		if e, _ := body["error"].(string); e != "invalid_client_metadata" {
+			t.Errorf("%s: error=%q want invalid_client_metadata", name, e)
+		}
+		if d, _ := body["error_description"].(string); d != "client_id is immutable" {
+			t.Errorf("%s: error_description=%q want %q", name, d, "client_id is immutable")
+		}
 	}
 }
 

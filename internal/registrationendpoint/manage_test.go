@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,6 +69,15 @@ func (f *dcrFixture) register(tb testing.TB, body any) dcrCreated {
 // supplied method, optional JSON body, and Bearer credential.
 func (f *dcrFixture) manage(tb testing.TB, method, path, bearer string, body any) *http.Response {
 	tb.Helper()
+	// RFC 7592 §2.2 requires client_id in every update; a map without it
+	// means the test is not about that rule.
+	if m, ok := body.(map[string]any); ok && method == http.MethodPut {
+		if _, set := m["client_id"]; !set {
+			m = maps.Clone(m)
+			m["client_id"] = path[strings.LastIndex(path, "/")+1:]
+			body = m
+		}
+	}
 	var reader io.Reader
 	switch v := body.(type) {
 	case nil:
@@ -584,6 +594,27 @@ func TestManage_Update_RejectsClientIDOverride(t *testing.T) {
 	got := decodeBody(t, resp)
 	if got["error"] != "invalid_client_metadata" {
 		t.Errorf("error=%v want invalid_client_metadata", got["error"])
+	}
+}
+
+// TestManage_Update_RequiresClientID refuses an update that does not name
+// its client, exactly like one that names another (RFC 7592 §2.2).
+func TestManage_Update_RequiresClientID(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, op.DynamicRegistration{})
+	created := f.register(t, nil)
+	for _, body := range []string{
+		`{"redirect_uris":["https://rp.test.invalid/callback"]}`,
+		`{"client_id":"","redirect_uris":["https://rp.test.invalid/callback"]}`,
+		`{"client_id":null,"redirect_uris":["https://rp.test.invalid/callback"]}`,
+	} {
+		resp := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken, body)
+		got := decodeBody(t, resp)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || got["error"] != "invalid_client_metadata" {
+			t.Errorf("%s: %d %v, want 400 invalid_client_metadata", body, resp.StatusCode, got)
+		}
 	}
 }
 

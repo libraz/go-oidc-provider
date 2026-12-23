@@ -38,7 +38,7 @@ func TestUpdate_OneTokenAppliesOneUpdate(t *testing.T) {
 	for i := range answers {
 		answers[i] = httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(context.Background(), http.MethodPut, hangupIssuer+"/register/"+hangupClientID,
-			strings.NewReader(fmt.Sprintf(`{"redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none","client_name":"update-%d"}`, i)))
+			strings.NewReader(fmt.Sprintf(`{"client_id":%q,"redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none","client_name":"update-%d"}`, hangupClientID, i)))
 		r.Header.Set("Authorization", "Bearer "+hangupRAT)
 		r.Header.Set("Content-Type", "application/json")
 		done.Go(func() { h.ServeHTTP(answers[i], r) })

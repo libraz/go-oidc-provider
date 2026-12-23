@@ -88,6 +88,7 @@ func TestMetadata_EveryAcceptedMemberIsReported(t *testing.T) {
 			target := server.URL + "/register/" + requiredString(t, created, "client_id")
 			rat := requiredString(t, created, "registration_access_token")
 			reported("GET", doMetadataRequest(t, server.Client(), http.MethodGet, target, rat, nil, http.StatusOK))
+			submitted["client_id"] = created["client_id"]
 			reported("PUT", doMetadataRequest(t, server.Client(), http.MethodPut, target, rat, submitted, http.StatusOK))
 		})
 	}

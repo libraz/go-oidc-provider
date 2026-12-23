@@ -329,7 +329,7 @@ func validateManageUpdateRequest(existing *store.Client, clientID string, extras
 	case len(extras.ClientIDIssuedAt) != 0:
 		return errors.New("request MUST NOT include the client_id_issued_at field")
 	}
-	if extras.ClientID != "" && extras.ClientID != clientID {
+	if extras.ClientID != clientID { // absent included: RFC 7592 §2.2 requires the member
 		return errInvalidClientMetadata("client_id is immutable")
 	}
 	if len(extras.ClientSecret) != 0 {

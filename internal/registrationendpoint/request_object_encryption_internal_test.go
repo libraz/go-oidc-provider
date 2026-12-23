@@ -23,7 +23,7 @@ func TestRequestObjectEncryption_NeedsAKeyOfTheOP(t *testing.T) {
 		"update": func(t *testing.T, algs []string) (bool, string) {
 			t.Helper()
 			s, _ := newHangupStore(t)
-			w := s.serve(t, Deps{RequestObjectEncryptionAlgs: algs}, http.MethodPut, "{"+members+"}")
+			w := s.serve(t, Deps{RequestObjectEncryptionAlgs: algs}, http.MethodPut, `{"client_id":"`+hangupClientID+`",`+members+"}")
 			if w.Code != http.StatusOK && !strings.Contains(w.Body.String(), codeInvalidClientMetadata) {
 				t.Errorf("refusal = %d %s, want invalid_client_metadata", w.Code, w.Body)
 			}

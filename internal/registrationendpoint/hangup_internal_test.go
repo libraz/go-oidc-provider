@@ -120,7 +120,7 @@ func TestUpdate_RollbackOutlivesTheRequest(t *testing.T) {
 	s, st := newHangupStore(t)
 	s.putErr = errors.New("write failed")
 	w := s.serve(t, Deps{}, http.MethodPut,
-		`{"redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none","client_name":"after"}`)
+		`{"client_id":"`+hangupClientID+`","redirect_uris":["https://rp.example.com/cb"],"token_endpoint_auth_method":"none","client_name":"after"}`)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500: %s", w.Code, w.Body)
 	}

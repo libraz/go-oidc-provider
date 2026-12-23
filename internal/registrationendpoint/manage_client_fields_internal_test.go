@@ -140,13 +140,13 @@ func TestPutDispositionsCoverEveryClientField(t *testing.T) {
 	}
 }
 
-// probeRedirectURI is the single member the minimal update document
-// carries. The endpoint refuses a document without redirect_uris, so it
-// is the one metadata member the probe cannot omit.
+// probeRedirectURI is the single metadata member the minimal update
+// document carries beside client_id. The endpoint refuses a document
+// without redirect_uris, so the probe cannot omit it.
 const probeRedirectURI = "https://rp.test.invalid/callback"
 
 // minimalUpdateValues names the members that are legitimately non-zero
-// after an update document that carries redirect_uris and nothing else:
+// after an update document that carries client_id and redirect_uris only:
 // the submitted URI, plus the members [applyMetadataDefaults] fills for
 // a document that omits them.
 //
@@ -167,7 +167,7 @@ var minimalUpdateValues = map[string]any{
 
 // TestUpdateKeepsConfigurationTheMetadataCannotExpress drives the
 // endpoint itself with the smallest document PUT /register/{client_id}
-// accepts: redirect_uris and nothing else. That submission is the
+// accepts: client_id and redirect_uris only. That submission is the
 // strongest probe available — it omits every other member an update can
 // express, so whatever the persisted record still carries is exactly
 // what the update path decided to put there. Rebuilding the record from
@@ -205,7 +205,7 @@ func TestUpdateKeepsConfigurationTheMetadataCannotExpress(t *testing.T) {
 	})
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPut, "/register/"+clientID,
-		strings.NewReader(`{"redirect_uris":["`+probeRedirectURI+`"]}`))
+		strings.NewReader(`{"client_id":"`+clientID+`","redirect_uris":["`+probeRedirectURI+`"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+rawRAT)
 	rec := httptest.NewRecorder()
