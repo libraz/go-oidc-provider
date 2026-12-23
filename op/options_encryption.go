@@ -263,10 +263,12 @@ func (c *config) encryptionInboundEnabled() bool {
 
 // inboundEncryptionAlgs narrows [config.effectiveEncryptionAlgs] to the
 // algs some entry of [WithEncryptionKeyset] can actually decrypt with.
-// It answers only the `request_object_encryption_alg_values_supported`
-// advertisement; every other encryption family negotiates against the
-// relying party's key and is unaffected by which keys the OP itself
-// holds.
+// It answers the `request_object_encryption_alg_values_supported`
+// advertisement and bounds the request_object_encryption_alg a client may
+// register; every other encryption family negotiates against the relying
+// party's key and is unaffected by which keys the OP itself holds. The
+// result is never nil: registration reads an empty list as "none" and nil
+// as "not restricted".
 //
 // An encrypted request object is addressed to the OP, so an advertised
 // alg the OP has no key family for is an offer no RP can take up: it
@@ -282,9 +284,6 @@ func (c *config) encryptionInboundEnabled() bool {
 // whatever the clock happened to read during [op.New]; the runtime
 // gates live in [keys.EncryptionSet].
 func (c *config) inboundEncryptionAlgs() []string {
-	if len(c.encryptionKeyset) == 0 {
-		return nil
-	}
 	advertised := c.effectiveEncryptionAlgs()
 	out := make([]string, 0, len(advertised))
 	for _, raw := range advertised {

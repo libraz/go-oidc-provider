@@ -264,11 +264,11 @@ type ClientMetadata struct {
 	// RequestObjectEncryptionAlg, when non-empty, signals that the
 	// client encrypts its authorization request objects with the
 	// named JWE `alg` (OIDC Dynamic Client Registration 1.0 §2).
-	// The value must be on the OP allow-list (see
-	// [SupportedEncryptionAlgs]); the JAR verifier accepts any
-	// allow-listed alg whose `kid` resolves through the configured
-	// encryption keyset, so the registered value is recorded for the
-	// metadata round-trip rather than enforced per-client.
+	// Registration refuses a value the OP holds no [WithEncryptionKeyset]
+	// key for, so an OP without that option refuses every value. The
+	// registered value does not pin the client: the JAR verifier accepts
+	// any alg on the OP allow-list (see [SupportedEncryptionAlgs]) that a
+	// configured key can decrypt.
 	//
 	// Stable since v1.0.
 	RequestObjectEncryptionAlg string

@@ -72,6 +72,7 @@ func (c *config) validateStaticClients() error {
 		AllowLocalhostLoopback:               c.allowLocalhostRedirectURIs,
 		AllowInsecureBackchannelLogoutForDev: c.allowInsecureBackchannelLogoutForDev,
 		JWEPolicy:                            c.jwePolicy(),
+		RequestObjectEncryptionAlgs:          c.inboundEncryptionAlgs(),
 		SigningAlg:                           string(c.issuingAlg()),
 		MTLSClientAuth:                       c.mtlsClientAuthEnabled(),
 		ProfileAdmitsMTLSClientAuth:          c.profileAdmitsMTLSClientAuth(),
