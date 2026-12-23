@@ -299,8 +299,7 @@ rows:
       For a pairwise client using claims.id_token.sub.value, the
       requested value MUST match the pairwise sub or the OP returns
       login_required (consistent with claims#CL-51 / claims#CL-53).
-    status: out-of-scope
-    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
+    status: active
 
   - id: PW-60
     severity: P0

@@ -12,12 +12,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,9 +27,11 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
@@ -989,29 +993,100 @@ func TestScenario_CL_45_DefaultACRValuesBackfilled(t *testing.T) {
 	}
 }
 
-// clRunAsSignedInAlice signs Alice in on one browser, then sends a
-// prompt=none request naming wantSub from it and returns the callback.
-func clRunAsSignedInAlice(t *testing.T, wantSub string) (*testkit.Provider, *store.Client, string, scenariokit.PKCEPair, scenariokit.CodeFlowResult) {
+// clSignedIn is a browser signed in as DefaultSubject at the OP, and the
+// client that signed it in.
+type clSignedIn struct {
+	tk      *testkit.Provider
+	rp      *store.Client
+	secret  string
+	browser *http.Client
+	params  scenariokit.AuthorizeParams
+	// idToken is the ID Token the sign-in issued, sub what it names the
+	// End-User as.
+	idToken, sub string
+}
+
+// clSignIn signs DefaultSubject in through a client of subjectType.
+func clSignIn(t *testing.T, subjectType string) *clSignedIn {
 	t.Helper()
-	tk := testkit.NewProvider(t)
-	rp, secret := clRegisterRP(t, tk, "rp-cl-sub-value")
+	tk := newPairwiseProvider(t)
 	clSeedAlice(t, tk)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatalf("cookiejar.New: %v", err)
+	const callback = "https://rp-cl-named.example.com/cb"
+	f := &clSignedIn{tk: tk, secret: pwClientSecret, browser: pairwiseBrowserClient(t, tk)}
+	if subjectType == "pairwise" {
+		f.rp = pairwiseClient(t, tk, "rp-cl-named", callback)
+	} else {
+		f.rp = pairwisePublicClient(t, tk, "rp-cl-named", callback)
 	}
-	browser := tk.HTTPClient(jar)
-	params := scenariokit.AuthorizeParams{
-		ClientID: rp.ID, RedirectURI: rp.RedirectURIs[0], Scope: "openid email", PKCE: scenariokit.NewPKCEPair(""),
+	f.params = scenariokit.AuthorizeParams{
+		ClientID: f.rp.ID, RedirectURI: callback, Scope: "openid email", PKCE: scenariokit.NewPKCEPair(""),
 	}
-	if first := scenariokit.RunCodeFlowWithClient(t, tk, browser, scenariokit.DefaultSubject, params); first.Code == "" {
-		t.Fatalf("sign-in flow: %+v", first)
+	f.idToken, f.sub = f.exchange(t, scenariokit.RunCodeFlowWithClient(t, tk, f.browser, scenariokit.DefaultSubject, f.params))
+	if (f.sub == scenariokit.DefaultSubject) != (subjectType == "public") {
+		t.Fatalf("%s client received sub=%q", subjectType, f.sub)
 	}
-	params.Extra = claimsRequestExtra(t, map[string]any{
-		"id_token": map[string]any{"sub": map[string]any{"value": wantSub}},
+	return f
+}
+
+// exchange redeems the code of flow and returns the ID Token and its sub.
+func (f *clSignedIn) exchange(t *testing.T, flow scenariokit.CodeFlowResult) (idToken, sub string) {
+	t.Helper()
+	if flow.Error != "" || flow.Code == "" {
+		t.Fatalf("callback %+v, want a code", flow)
+	}
+	tok := scenariokit.ExchangeCode(t, f.tk, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: f.params.RedirectURI, Verifier: f.params.PKCE.Verifier,
+		ClientID: f.rp.ID, ClientSecret: f.secret,
 	})
+	sub, _ = scenariokit.DecodeJWSClaims(t, tok.IDToken)["sub"].(string)
+	return tok.IDToken, sub
+}
+
+// silent repeats the request with prompt=none and extra.
+func (f *clSignedIn) silent(t *testing.T, extra url.Values) scenariokit.CodeFlowResult {
+	t.Helper()
+	params := f.params
+	params.Extra = extra
 	params.Extra.Set("prompt", "none")
-	return tk, rp, secret, params.PKCE, scenariokit.RunCodeFlowWithClient(t, tk, browser, scenariokit.DefaultSubject, params)
+	return scenariokit.RunCodeFlowWithClient(t, f.tk, f.browser, scenariokit.DefaultSubject, params)
+}
+
+// clSubValue asks for sub through claims.id_token.sub.value.
+func clSubValue(t *testing.T, sub string) url.Values {
+	t.Helper()
+	return claimsRequestExtra(t, map[string]any{
+		"id_token": map[string]any{"sub": map[string]any{"value": sub}},
+	})
+}
+
+// clHint signs an ID Token of the OP with changes applied to the claims of
+// a valid, already expired one.
+func (f *clSignedIn) clHint(t *testing.T, changes map[string]any) string {
+	t.Helper()
+	claims := map[string]any{
+		"iss": f.tk.Issuer, "sub": f.sub, "aud": f.rp.ID, "iat": 1700000000, "exp": 1700003600,
+	}
+	maps.Copy(claims, changes)
+	raw, err := f.tk.SignedJWT(claims)
+	if err != nil {
+		t.Fatalf("SignedJWT: %v", err)
+	}
+	return raw
+}
+
+// requireServed requires a code whose ID Token names the signed-in user.
+func (f *clSignedIn) requireServed(t *testing.T, flow scenariokit.CodeFlowResult) {
+	t.Helper()
+	if _, sub := f.exchange(t, flow); sub != f.sub {
+		t.Errorf("id_token sub=%q want %q", sub, f.sub)
+	}
+}
+
+func clRequireError(t *testing.T, name string, flow scenariokit.CodeFlowResult, want string) {
+	t.Helper()
+	if flow.Error != want || flow.Code != "" {
+		t.Errorf("%s: callback %+v, want %s and no code", name, flow, want)
+	}
 }
 
 // TestScenario_CL_50_SubValueMatchesSessionSubject checks that a request
@@ -1022,22 +1097,19 @@ func clRunAsSignedInAlice(t *testing.T, wantSub string) (*testkit.Provider, *sto
 func TestScenario_CL_50_SubValueMatchesSessionSubject(t *testing.T) {
 	t.Parallel()
 
-	tk, rp, secret, pkce, flow := clRunAsSignedInAlice(t, scenariokit.DefaultSubject)
-	if flow.Error != "" || flow.Code == "" {
-		t.Fatalf("callback %+v, want a code", flow)
-	}
-	tok := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
-		Code: flow.Code, RedirectURI: rp.RedirectURIs[0], Verifier: pkce.Verifier, ClientID: rp.ID, ClientSecret: secret,
-	})
-	if got := scenariokit.DecodeJWSClaims(t, tok.IDToken)["sub"]; got != scenariokit.DefaultSubject {
-		t.Errorf("id_token sub=%v want %q", got, scenariokit.DefaultSubject)
-	}
+	f := clSignIn(t, "public")
+	f.requireServed(t, f.silent(t, clSubValue(t, f.sub)))
 }
 
-// TestScenario_CL_51_PairwiseSubValueMatch is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_51_PairwiseSubValueMatch checks that a pairwise client
+// names the user by the sub it received itself.
+//
+// Spec: OIDC Core 1.0 §5.5.1, §8.1.
 func TestScenario_CL_51_PairwiseSubValueMatch(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-51 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "pairwise")
+	f.requireServed(t, f.silent(t, clSubValue(t, f.sub)))
 }
 
 // TestScenario_CL_52_SubValueMismatchPromptNone checks that a prompt=none
@@ -1048,64 +1120,194 @@ func TestScenario_CL_51_PairwiseSubValueMatch(t *testing.T) {
 func TestScenario_CL_52_SubValueMismatchPromptNone(t *testing.T) {
 	t.Parallel()
 
-	_, _, _, _, flow := clRunAsSignedInAlice(t, "somebody-else")
-	if flow.Error != "login_required" || flow.Code != "" {
-		t.Errorf("callback %+v, want login_required and no code", flow)
+	f := clSignIn(t, "public")
+	clRequireError(t, "another sub", f.silent(t, clSubValue(t, "somebody-else")), "login_required")
+}
+
+// TestScenario_CL_53_PairwiseSubValueMismatchPromptNone checks that neither
+// another sub nor the OP-internal subject names the signed-in user to a
+// pairwise client.
+//
+// Spec: OIDC Core 1.0 §5.5.1, §8.1.
+func TestScenario_CL_53_PairwiseSubValueMismatchPromptNone(t *testing.T) {
+	t.Parallel()
+
+	f := clSignIn(t, "pairwise")
+	clRequireError(t, "another sub", f.silent(t, clSubValue(t, "somebody-else")), "login_required")
+	clRequireError(t, "OP-internal subject", f.silent(t, clSubValue(t, scenariokit.DefaultSubject)), "login_required")
+}
+
+// clLoginPromptData sends a request with extra from a browser nobody is
+// signed in on and returns the data of the password prompt it lands on.
+func clLoginPromptData(t *testing.T, extra func(*clSignedIn) url.Values) map[string]any {
+	t.Helper()
+	tk := testkit.NewProvider(t, testkit.WithOptions(
+		op.WithLoginFlow(op.LoginFlow{Primary: op.PrimaryPassword{Store: inmem.New().UserPasswords()}})))
+	rp, _ := clRegisterRP(t, tk, "rp-cl-no-session")
+	f := &clSignedIn{tk: tk, rp: rp, sub: scenariokit.DefaultSubject, browser: pairwiseBrowserClient(t, tk)}
+	resp := getPairwiseAuthorizeResponse(t, tk, f.browser, scenariokit.AuthorizeParams{
+		ClientID: rp.ID, RedirectURI: rp.RedirectURIs[0], Scope: "openid",
+		PKCE: scenariokit.NewPKCEPair(""), Extra: extra(f),
+	})
+	_ = resp.Body.Close()
+	loc, err := resp.Location()
+	if err != nil {
+		t.Fatalf("/authorize Location: %v", err)
+	}
+	step := mustPairwiseGET(t, f.browser, tk.Server.URL+loc.Path)
+	defer func() { _ = step.Body.Close() }()
+	env := scenariokit.DecodeJSON(t, step)
+	if env["type"] != "auth.password" {
+		t.Fatalf("prompt=%v, want the password prompt", env)
+	}
+	data, _ := env["data"].(map[string]any)
+	return data
+}
+
+// clRequireLocked requires the prompt data to name DefaultSubject as the
+// only account that can complete the sign-in.
+func clRequireLocked(t *testing.T, data map[string]any) {
+	t.Helper()
+	if data["id_token_hint_sub"] != scenariokit.DefaultSubject || data["id_token_hint_locked"] != true {
+		t.Errorf("prompt data=%v, want the sign-in locked to %q", data, scenariokit.DefaultSubject)
 	}
 }
 
-// TestScenario_CL_53_PairwiseSubValueMismatchPromptNone is OOS — see catalog out_of_scope_reason.
-func TestScenario_CL_53_PairwiseSubValueMismatchPromptNone(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: CL-53 (see catalog out_of_scope_reason)")
-}
-
-// TestScenario_CL_54_NoSessionSubValueLogin is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_54_NoSessionSubValueLogin checks that a request naming a
+// user nobody is signed in as reaches the login prompt, which says which
+// account is expected.
+//
+// Spec: OIDC Core 1.0 §5.5.1.
 func TestScenario_CL_54_NoSessionSubValueLogin(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-54 (see catalog out_of_scope_reason)")
+
+	clRequireLocked(t, clLoginPromptData(t, func(f *clSignedIn) url.Values { return clSubValue(t, f.sub) }))
 }
 
-// TestScenario_CL_60_HintSubMatchesSessionSubject is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_60_HintSubMatchesSessionSubject checks that the ID Token
+// the client holds, sent back as id_token_hint, is served from the session.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1.
 func TestScenario_CL_60_HintSubMatchesSessionSubject(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-60 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "public")
+	f.requireServed(t, f.silent(t, url.Values{"id_token_hint": {f.idToken}}))
 }
 
-// TestScenario_CL_61_PairwiseHintSubMatch is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_61_PairwiseHintSubMatch is the pairwise counterpart of
+// CL-60.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1, §8.1.
 func TestScenario_CL_61_PairwiseHintSubMatch(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-61 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "pairwise")
+	f.requireServed(t, f.silent(t, url.Values{"id_token_hint": {f.idToken}}))
 }
 
-// TestScenario_CL_62_HintSubMismatchPromptNone is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_62_HintSubMismatchPromptNone checks that a hint naming
+// another user is answered with login_required under prompt=none.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1.
 func TestScenario_CL_62_HintSubMismatchPromptNone(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-62 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "public")
+	hint := f.clHint(t, map[string]any{"sub": "somebody-else"})
+	clRequireError(t, "another sub", f.silent(t, url.Values{"id_token_hint": {hint}}), "login_required")
 }
 
-// TestScenario_CL_63_PairwiseHintSubMismatchPromptNone is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_63_PairwiseHintSubMismatchPromptNone checks that neither
+// another sub nor the OP-internal subject in a hint names the signed-in
+// user to a pairwise client.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1, §8.1.
 func TestScenario_CL_63_PairwiseHintSubMismatchPromptNone(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-63 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "pairwise")
+	for _, sub := range []string{"somebody-else", scenariokit.DefaultSubject} {
+		hint := f.clHint(t, map[string]any{"sub": sub})
+		clRequireError(t, sub, f.silent(t, url.Values{"id_token_hint": {hint}}), "login_required")
+	}
 }
 
-// TestScenario_CL_64_NoSessionWithHintRoutesToLogin is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_64_NoSessionWithHintRoutesToLogin checks that a hint
+// presented while nobody is signed in reaches the login prompt, which says
+// which account is expected.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1.
 func TestScenario_CL_64_NoSessionWithHintRoutesToLogin(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-64 (see catalog out_of_scope_reason)")
+
+	clRequireLocked(t, clLoginPromptData(t, func(f *clSignedIn) url.Values {
+		return url.Values{"id_token_hint": {f.clHint(t, nil)}}
+	}))
 }
 
-// TestScenario_CL_65_HintSignatureOrAudFailureRejected is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_65_HintSignatureOrAudFailureRejected checks that a hint
+// this OP did not issue to the client is refused, although its sub names
+// the signed-in user.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1.
 func TestScenario_CL_65_HintSignatureOrAudFailureRejected(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-65 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "public")
+	for name, hint := range map[string]string{
+		"foreign key":   clForeignHint(t, f),
+		"another iss":   f.clHint(t, map[string]any{"iss": "https://other.example.com"}),
+		"another aud":   f.clHint(t, map[string]any{"aud": "rp-other"}),
+		"another azp":   f.clHint(t, map[string]any{"aud": []string{f.rp.ID, "rp-other"}, "azp": "rp-other"}),
+		"not a token":   "not-a-token",
+		"tampered body": clTamperedPayload(t, f.idToken),
+	} {
+		clRequireError(t, name, f.silent(t, url.Values{"id_token_hint": {hint}}), "invalid_request")
+	}
 }
 
-// TestScenario_CL_66_ExpiredHintAcceptedForSubMatch is OOS — see catalog out_of_scope_reason.
+// clForeignHint signs the claims of a valid hint with a key the OP does not
+// hold, under the OP's own kid.
+func clForeignHint(t *testing.T, f *clSignedIn) string {
+	t.Helper()
+	raw, err := tokens.SignIDToken(
+		tokens.SigningKey{KeyID: f.tk.SigningKey.KeyID, Signer: testkit.NewSigningKey(t, f.tk.SigningKey.KeyID).Signer},
+		tokens.IDTokenClaims{
+			Issuer: f.tk.Issuer, Subject: f.sub, Audience: []string{f.rp.ID}, IssuedAt: 1700000000, ExpiresAt: 1700003600,
+		})
+	if err != nil {
+		t.Fatalf("SignIDToken: %v", err)
+	}
+	return raw
+}
+
+// clTamperedPayload adds a claim to the payload of raw and keeps its
+// signature.
+func clTamperedPayload(t *testing.T, raw string) string {
+	t.Helper()
+	claims := scenariokit.DecodeJWSClaims(t, raw)
+	claims["extra"] = true
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	parts := strings.Split(raw, ".")
+	parts[1] = base64.RawURLEncoding.EncodeToString(payload)
+	return strings.Join(parts, ".")
+}
+
+// TestScenario_CL_66_ExpiredHintAcceptedForSubMatch checks that an expired
+// ID Token still names its user, while its signature is still verified.
+//
+// Spec: OIDC Core 1.0 §3.1.2.1.
 func TestScenario_CL_66_ExpiredHintAcceptedForSubMatch(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-66 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "public")
+	f.requireServed(t, f.silent(t, url.Values{"id_token_hint": {f.clHint(t, nil)}}))
+	clRequireError(t, "expired and forged",
+		f.silent(t, url.Values{"id_token_hint": {clForeignHint(t, f)}}), "invalid_request")
 }
 
 // TestScenario_CL_70_UngrantedClaimPromptNoneConsentRequired is OOS — see catalog out_of_scope_reason.

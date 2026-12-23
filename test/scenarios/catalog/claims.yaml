@@ -335,8 +335,7 @@ rows:
     behaviour: |
       For a pairwise client, when claims.id_token.sub.value matches
       the pairwise sub for the session, the OP issues the id_token.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
+    status: active
 
   - id: CL-52
     severity: P0
@@ -354,8 +353,7 @@ rows:
       For a pairwise client whose pairwise sub differs from the
       requested sub value with prompt=none, the OP returns
       login_required.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
+    status: active
 
   - id: CL-54
     severity: P1
@@ -364,8 +362,7 @@ rows:
       When no session is established and a sub value is requested,
       the OP redirects the user agent into the login interaction
       with reason claims_id_token_sub_value (or equivalent signal).
-    status: out-of-scope
-    out_of_scope_reason: "The OP routes such a request into the login interaction and refuses any other account at the end of it, but the prompt carries no field naming the requested subject, so the reason signal this row asserts on does not exist. Bindable when op/interaction gains the field."
+    status: active
 
   - id: CL-60
     severity: P0
@@ -373,8 +370,7 @@ rows:
     behaviour: |
       When the id_token_hint sub matches the current session subject,
       the OP allows the request and issues an id_token.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-61
     severity: P0
@@ -382,8 +378,7 @@ rows:
     behaviour: |
       For a pairwise client, when the id_token_hint sub matches the
       pairwise sub, the OP issues the id_token.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-62
     severity: P0
@@ -392,8 +387,7 @@ rows:
       When id_token_hint sub mismatches the current session subject
       and prompt=none was requested, the OP returns login_required
       ("id_token_hint and authenticated subject do not match").
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-63
     severity: P0
@@ -401,8 +395,7 @@ rows:
     behaviour: |
       For a pairwise client whose pairwise sub differs from the hint
       sub with prompt=none, the OP returns login_required.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-64
     severity: P1
@@ -410,8 +403,7 @@ rows:
     behaviour: |
       When no session exists and an id_token_hint is presented, the
       OP routes into the login interaction with reason id_token_hint.
-    status: out-of-scope
-    out_of_scope_reason: "The OP routes such a request into the login interaction and refuses any other account at the end of it, but the prompt carries no field naming the requested subject, so the reason signal this row asserts on does not exist. Bindable when op/interaction gains the field."
+    status: active
 
   - id: CL-65
     severity: P0
@@ -420,8 +412,7 @@ rows:
       When the id_token_hint fails signature verification or its iss,
       aud, or azp checks fail, the OP rejects the request with
       invalid_request.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-66
     severity: P1
@@ -430,8 +421,7 @@ rows:
       An expired id_token_hint is still accepted for sub matching
       purposes on this code path; signature verification, however,
       remains mandatory.
-    status: out-of-scope
-    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
+    status: active
 
   - id: CL-70
     severity: P0

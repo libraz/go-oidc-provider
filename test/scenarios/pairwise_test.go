@@ -1413,10 +1413,19 @@ func TestScenario_PW_53_HintSubComparedAgainstSubjectType(t *testing.T) {
 	}
 }
 
-// TestScenario_PW_54_PairwiseClaimsSubValueMustMatch is OOS — see catalog out_of_scope_reason.
+// TestScenario_PW_54_PairwiseClaimsSubValueMustMatch checks both arms on
+// one browser: the pairwise sub is served, and neither another sub nor the
+// OP-internal subject is.
+//
+// Spec: OIDC Core 1.0 §5.5.1, §8.1.
 func TestScenario_PW_54_PairwiseClaimsSubValueMustMatch(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: PW-54 (see catalog out_of_scope_reason)")
+
+	f := clSignIn(t, "pairwise")
+	for _, sub := range []string{"somebody-else", scenariokit.DefaultSubject} {
+		clRequireError(t, sub, f.silent(t, clSubValue(t, sub)), "login_required")
+	}
+	f.requireServed(t, f.silent(t, clSubValue(t, f.sub)))
 }
 
 // TestScenario_PW_60_SaltRotationInvalidatesAllSubs pins the
