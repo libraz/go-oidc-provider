@@ -75,6 +75,15 @@ func TestScenario_DCR_VAL_15_AlgMembersFollowDiscovery(t *testing.T) {
 		tk := testkit.NewProvider(t, testkit.WithOptions(append(opts, op.WithDynamicRegistration(op.DynamicRegistration{}))...))
 		f := &dcrFixture{tk: tk, endpoint: tk.Server.URL + "/oidc/register"}
 		_, _, doc := fetchDiscovery(t, tk.Server.URL)
+		_, _, _, defaults := f.register(t, nil)
+		for member, want := range servedAlgMembers {
+			if _, advertised := doc[want.list]; !advertised && defaults[member] != nil {
+				t.Errorf("%s: the response defaults %s = %v, which is not advertised", name, member, defaults[member])
+			}
+		}
+		if _, jarm := doc["authorization_signing_alg_values_supported"]; jarm != (defaults["authorization_signed_response_alg"] != nil) {
+			t.Errorf("%s: authorization_signed_response_alg = %v with JARM advertised = %t", name, defaults["authorization_signed_response_alg"], jarm)
+		}
 		for member, want := range servedAlgMembers {
 			_, advertised := doc[want.list]
 			if seen[member] == nil {

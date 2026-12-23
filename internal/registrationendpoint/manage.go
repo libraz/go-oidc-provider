@@ -548,6 +548,10 @@ func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) 
 	if userInfoAlg == "" && c.UserInfoEncryptedResponseAlg != "" {
 		userInfoAlg = profile.opAlg()
 	}
+	authorizationAlg := profile.opAlg()
+	if deps.Discovery != nil && len(deps.Discovery.AuthorizationSigningAlgValuesSupported) == 0 {
+		authorizationAlg = ""
+	}
 	return registrationResponse{
 		ClientID:                          c.ID,
 		ClientIDIssuedAt:                  c.ClientIDIssuedAt,
@@ -599,7 +603,7 @@ func clientToResponse(c *store.Client, deps Deps, rotatedRAT, rawSecret string) 
 		BackchannelLogoutURI:              c.BackchannelLogoutURI,
 		BackchannelLogoutSessionRequired:  c.BackchannelLogoutSessionRequired,
 		UserInfoSignedResponseAlg:         userInfoAlg,
-		AuthorizationSignedResponseAlg:    profile.opAlg(),
+		AuthorizationSignedResponseAlg:    authorizationAlg,
 		RequireSignedRequestObject:        profile.requireSignedRequestObject,
 	}
 }

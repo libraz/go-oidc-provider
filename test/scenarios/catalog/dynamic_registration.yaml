@@ -530,7 +530,8 @@ rows:
       A signing or encryption algorithm member is accepted only when the
       discovery document lists values for its feature. Otherwise the
       registration is refused with invalid_client_metadata naming the
-      member; it is never dropped.
+      member; it is never dropped. The response fills in no default for
+      such a member either.
     status: active
 
   - id: DCR-VAL-16

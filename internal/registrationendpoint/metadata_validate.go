@@ -220,8 +220,8 @@ func validateUnpersistedMetadata(extras metadataExtras, profile profilePolicy) e
 	if err := validateSignedResponseAlg(authorizationSignedResponseSurface(), opAlg, extras.AuthorizationSignedResponseAlg); err != nil {
 		return err
 	}
-	// Every response to the client carries this member, so an update may send
-	// it back whatever the features are.
+	// Not stored, so an update cannot be compared: a client registered while
+	// JARM was on may send the member back.
 	if extras.AuthorizationSignedResponseAlg != "" && profile.stored == nil &&
 		profile.discovery != nil && len(profile.discovery.AuthorizationSigningAlgValuesSupported) == 0 {
 		return errNotServed("authorization_signed_response_alg", "authorization_signing_alg_values_supported")
