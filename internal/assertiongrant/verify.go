@@ -40,6 +40,7 @@ type Verifier struct {
 	clock    timex.Clock
 	opIssuer string
 	tokenURL string
+	algs     []jose.Algorithm
 }
 
 // New returns a [Verifier] for cfg.
@@ -67,12 +68,14 @@ func New(cfg Config) (*Verifier, error) {
 		clock:    timex.OrSystem(cfg.Clock),
 		opIssuer: cfg.OPIssuer,
 		tokenURL: cfg.TokenEndpointURL,
+		algs:     slices.Clone(cfg.AllowedAlgs),
 	}, nil
 }
 
 // PeekIssuer returns the unverified iss of raw, so a caller can apply a
-// per-issuer policy (the allowed-client list) before verifying it. It verifies nothing; a failure is an [*Error] with
-// [ReasonParse] or [ReasonIssuer].
+// per-issuer policy (the allowed-client list) before verifying it. It
+// verifies nothing; a failure is an [*Error] with [ReasonParse] or
+// [ReasonIssuer].
 func PeekIssuer(raw string) (string, error) {
 	jws, _, err := jose.ParseSigned(raw)
 	if err != nil {
@@ -90,10 +93,14 @@ func PeekIssuer(raw string) (string, error) {
 // refusal the client could fix by changing its request has been ruled out,
 // and before issuing anything.
 func (v *Verifier) Verify(ctx context.Context, raw string, client ClientContext) (*Result, error) {
-	// parse: compact JWS only, alg inside the project allow-list, no crit.
-	jws, _, err := jose.ParseSigned(raw)
+	// parse: compact JWS only, alg inside the project allow-list and
+	// [Config.AllowedAlgs], no crit.
+	jws, alg, err := jose.ParseSigned(raw)
 	if err != nil {
 		return nil, reject(ReasonParse, err)
+	}
+	if len(v.algs) > 0 && !slices.Contains(v.algs, alg) {
+		return nil, reject(ReasonParse, fmt.Errorf("%w: %q", jose.ErrAlgorithmNotAllowed, alg))
 	}
 
 	// issuer: read iss unverified only to pick the keys it must verify under.
@@ -192,25 +199,20 @@ func reject(reason Reason, err error) *Error {
 	return &Error{Reason: reason, Err: err}
 }
 
-// checkTyp applies the profile's typ rule: ID-JAG requires oauth-id-jag+jwt
-// (with or without the application/ prefix); plain JWT admits only an absent
-// typ or JWT.
+// checkTyp applies the profile's typ rule: ID-JAG requires oauth-id-jag+jwt;
+// plain JWT admits only an absent typ or JWT.
 func checkTyp(p Profile, typ any, present bool) error {
-	s, isString := typ.(string)
-	if present && !isString {
-		return errors.New("typ is not a string")
-	}
 	switch p {
 	case ProfileIDJAG:
-		if s == jose.TypIDJAG || s == "application/"+jose.TypIDJAG {
+		if jose.IsTyp(typ, jose.TypIDJAG) {
 			return nil
 		}
-		return fmt.Errorf("typ %q is not %s", s, jose.TypIDJAG)
+		return fmt.Errorf("typ %q is not %s", typ, jose.TypIDJAG)
 	case ProfileJWT:
-		if !present || jose.IsTypJWT(s) {
+		if !present || jose.IsTyp(typ, jose.TypJWT) {
 			return nil
 		}
-		return fmt.Errorf("typ %q is not JWT", s)
+		return fmt.Errorf("typ %q is not JWT", typ)
 	default:
 		return errors.New("unknown profile")
 	}

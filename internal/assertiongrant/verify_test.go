@@ -281,11 +281,15 @@ func TestVerify_EdgeTable(t *testing.T) {
 
 		// typ
 		{name: "plain typ JWT", mutate: func(a *assertion) { a.typ = "JWT" }},
+		{name: "plain typ application/JWT", mutate: func(a *assertion) { a.typ = "application/JWT" }},
+		{name: "plain typ jwt", mutate: func(a *assertion) { a.typ = "jwt" }},
 		{name: "plain typ id-jag", mutate: func(a *assertion) { a.typ = "oauth-id-jag+jwt" }, want: assertiongrant.ReasonTyp},
 		{name: "plain typ at+jwt", mutate: func(a *assertion) { a.typ = "at+jwt" }, want: assertiongrant.ReasonTyp},
 		{name: "idjag typ absent", profile: assertiongrant.ProfileIDJAG, mutate: func(a *assertion) { a.typ = "" }, want: assertiongrant.ReasonTyp},
 		{name: "idjag typ JWT", profile: assertiongrant.ProfileIDJAG, mutate: func(a *assertion) { a.typ = "JWT" }, want: assertiongrant.ReasonTyp},
 		{name: "idjag typ with application prefix", profile: assertiongrant.ProfileIDJAG, mutate: func(a *assertion) { a.typ = "application/oauth-id-jag+jwt" }},
+		{name: "idjag typ in another case", profile: assertiongrant.ProfileIDJAG, mutate: func(a *assertion) { a.typ = "Application/OAuth-ID-JAG+JWT" }},
+		{name: "idjag typ application/jwt", profile: assertiongrant.ProfileIDJAG, mutate: func(a *assertion) { a.typ = "application/jwt" }, want: assertiongrant.ReasonTyp},
 
 		// signature
 		{name: "wrong key same kid", mutate: func(a *assertion) { a.key = otherKey }, want: assertiongrant.ReasonSignature},

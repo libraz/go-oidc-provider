@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -160,4 +161,8 @@ type Config struct {
 	OPIssuer string
 	// TokenEndpointURL is the second aud [ProfileJWT] accepts. Empty disables it.
 	TokenEndpointURL string
+	// AllowedAlgs narrows the JWS "alg" values an assertion may carry below
+	// the project allow-list. The op layer populates it from the active
+	// profile. Empty leaves the project allow-list in force.
+	AllowedAlgs []jose.Algorithm
 }
