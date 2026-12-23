@@ -30,35 +30,42 @@ import (
 func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (*Result, error) {
 	var wrong bool
 	for range authn.MaxPersistRetries {
-		rec, err := loadRecord(ctx, st, subject)
+		res, verdict, retry, err := verifyOnce(ctx, st, v, subject, code, admit)
 		if err != nil {
 			return nil, err
 		}
-		if rec == nil {
-			return nil, authn.ErrFactorNotEnrolled
-		}
-
-		previous := cloneRecord(rec)
-		res, verr := v.Verify(ctx, rec, code)
-		if verr == nil && admit != nil {
-			if err := admit(); err != nil {
-				return nil, err
-			}
-		}
-		retry, perr := persistOutcome(ctx, st, previous, res, verr)
-		if perr != nil {
-			return nil, perr
-		}
 		if retry {
-			wrong = wrong || verr != nil
+			wrong = wrong || verdict != nil
 			continue
 		}
-		if wrong && errors.Is(verr, ErrLocked) {
+		if wrong && errors.Is(verdict, ErrLocked) {
 			return res, errLockEngaged
 		}
-		return res, verr
+		return res, verdict
 	}
 	return nil, ErrRetry
+}
+
+// verifyOnce is one pass of [VerifyAndRecord]: read, verify, admit, persist.
+// verdict is the verifier's sentinel, err any other failure, and retry
+// reports that another writer committed first.
+func verifyOnce(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (res *Result, verdict error, retry bool, err error) {
+	rec, err := loadRecord(ctx, st, subject)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if rec == nil {
+		return nil, nil, false, authn.ErrFactorNotEnrolled
+	}
+	previous := cloneRecord(rec)
+	res, verdict = v.Verify(ctx, rec, code)
+	if verdict == nil && admit != nil {
+		if err := admit(); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	retry, err = persistOutcome(ctx, st, previous, res, verdict)
+	return res, verdict, retry, err
 }
 
 // errSubjectMismatch reports a store that answered Get with another

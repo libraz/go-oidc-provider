@@ -59,7 +59,7 @@ func TestAttempt_RefundLeavesLaterWindowAlone(t *testing.T) {
 				if err != nil {
 					t.Fatalf("lockout.New: %v", err)
 				}
-				var stale []*lockout.Attempt
+				stale := make([]*lockout.Attempt, 0, held)
 				for range held {
 					stale = append(stale, mustReserve(t, c))
 				}
