@@ -67,20 +67,24 @@ func TestDynamoDB_SSFVerificationState(t *testing.T) {
 		}
 		return resp.StatusCode, raw
 	}
-	var token struct {
-		AccessToken string `json:"access_token"`
+	// A subtest takes its own token: one from here can expire while it waits.
+	bearer := func(t *testing.T) func(*http.Request) {
+		t.Helper()
+		var token struct {
+			AccessToken string `json:"access_token"`
+		}
+		code, raw := post(t, "/oidc/token", "application/x-www-form-urlencoded", "grant_type=client_credentials&scope=ssf.manage",
+			func(r *http.Request) { r.SetBasicAuth("receiver", secret) })
+		if err := json.Unmarshal(raw, &token); err != nil || token.AccessToken == "" {
+			t.Fatalf("/token = %d %s", code, raw)
+		}
+		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token.AccessToken) }
 	}
-	code, raw := post(t, "/oidc/token", "application/x-www-form-urlencoded", "grant_type=client_credentials&scope=ssf.manage",
-		func(r *http.Request) { r.SetBasicAuth("receiver", secret) })
-	if err := json.Unmarshal(raw, &token); err != nil || token.AccessToken == "" {
-		t.Fatalf("/token = %d %s", code, raw)
-	}
-	bearer := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token.AccessToken) }
 	var stream struct {
 		ID string `json:"stream_id"`
 	}
-	code, raw = post(t, "/oidc/ssf/streams", "application/json",
-		`{"events_requested":["https://schemas.openid.net/secevent/caep/event-type/credential-change"]}`, bearer)
+	code, raw := post(t, "/oidc/ssf/streams", "application/json",
+		`{"events_requested":["https://schemas.openid.net/secevent/caep/event-type/credential-change"]}`, bearer(t))
 	if err := json.Unmarshal(raw, &stream); err != nil || stream.ID == "" {
 		t.Fatalf("/ssf/streams = %d %s", code, raw)
 	}
@@ -104,7 +108,7 @@ func TestDynamoDB_SSFVerificationState(t *testing.T) {
 			t.Parallel()
 			head, tail := `{"stream_id":"`+stream.ID+`","state":"`, `"}`
 			body := head + strings.Repeat(tc.unit, (ssfMaxBody-len(head)-len(tail))/len(tc.unit)) + tail
-			if code, raw := post(t, "/oidc/ssf/verify", "application/json", body, bearer); code != tc.want {
+			if code, raw := post(t, "/oidc/ssf/verify", "application/json", body, bearer(t)); code != tc.want {
 				t.Errorf("/ssf/verify with a body of %d bytes = %d %s, want %d", len(body), code, raw, tc.want)
 			}
 		})
