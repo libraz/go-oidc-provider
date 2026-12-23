@@ -101,8 +101,10 @@ func TestRequestParameters_RefuseControlCharactersAndInvalidUTF8(t *testing.T) {
 		}
 		if tc.values == "json" {
 			bad = map[string]string{
-				"NUL in a value": `{"id_token":{"acr":{"values":["a\u0000"]}}}`,
-				"NUL in a name":  `{"id_token":{"a\u0000":null}}`,
+				"NUL in a value":              `{"id_token":{"acr":{"values":["a\u0000"]}}}`,
+				"NUL in a name":               `{"id_token":{"a\u0000":null}}`,
+				"control character in a name": `{"id_token":{"a\u0001":null}}`,
+				"DEL in a name":               `{"userinfo":{"a\u007f":null}}`,
 			}
 		}
 		t.Run(name, func(t *testing.T) {

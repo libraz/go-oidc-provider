@@ -11,6 +11,8 @@
 package claimsconsent
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
@@ -96,8 +98,8 @@ func (r Rule) Consented(req *authorize.ClaimsRequest, scopes, approved []string)
 	})
 }
 
-// maxApprovedBytes bounds the names one grant holds. A claims parameter is no
-// larger, so the names of one request always fit.
+// maxApprovedBytes bounds the names one grant holds, as [Size] counts them. It
+// is the limit of a claims parameter.
 const maxApprovedBytes = 16 * 1024
 
 // Amend returns the names approved holds after a consent: a declined scope
@@ -114,19 +116,23 @@ func (r Rule) Amend(approved, declined, kept, added []string) []string {
 		}
 	}
 	out = append(out, added...)
-	for Size(out) > maxApprovedBytes && len(out) > len(added) {
-		out = out[1:]
+	for size := Size(out); size > maxApprovedBytes && len(out) > len(added); out = out[1:] {
+		size -= Size(out[:1])
 	}
 	return out
 }
 
-// Size is the room names take in a grant record.
+// Size is the room names take in a grant record, which holds them as JSON: a
+// control character in a name takes six bytes there.
 func Size(names []string) int {
-	size := 0
+	var stored bytes.Buffer
+	enc := json.NewEncoder(&stored)
+	enc.SetEscapeHTML(false)
 	for _, name := range names {
-		size += len(name) + len(`"",`)
+		// A string always encodes. The newline after it counts as its comma.
+		_ = enc.Encode(name)
 	}
-	return size
+	return stored.Len()
 }
 
 // keep returns req with the claims of the OP and those want admits.

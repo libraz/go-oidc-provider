@@ -1,9 +1,12 @@
 package claimsconsent_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -114,5 +117,43 @@ func TestRule_AmendKeepsTheSizeLimit(t *testing.T) {
 	}
 	if got[len(got)-1] != "new" || got[len(got)-2] != held[19] || slices.Contains(got, held[0]) {
 		t.Error("want the oldest names dropped and the newest kept")
+	}
+}
+
+// TestSize_CountsTheStoredText compares the size with the JSON a store writes,
+// where some characters take several bytes.
+func TestSize_CountsTheStoredText(t *testing.T) {
+	t.Parallel()
+
+	r := rule()
+	held := make([]string, 0, 6)
+	for i := range 6 {
+		held = append(held, strconv.Itoa(i)+strings.Repeat("\x01", 2700))
+	}
+	for name, names := range map[string][]string{
+		"none":     nil,
+		"plain":    {"email", "name#ja"},
+		"escaped":  {"a\x01b", `quote"`, `back\slash`, "line\u2028", "tab\t"},
+		"html":     {"<a>&"},
+		"trimmed":  r.Amend(held, nil, nil, []string{"email"}),
+		"one held": r.Amend(held[:1], nil, nil, nil),
+	} {
+		var stored bytes.Buffer
+		enc := json.NewEncoder(&stored)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(names); err != nil {
+			t.Fatal(err)
+		}
+		// The encoder adds a newline; brackets and the last comma even out.
+		want := stored.Len() - len("[]\n") + len(",")
+		if len(names) == 0 {
+			want = 0
+		}
+		if got := claimsconsent.Size(names); got != want {
+			t.Errorf("%s: Size = %d, want %d", name, got, want)
+		}
+		if want > 16*1024 {
+			t.Errorf("%s: the names take %d bytes, over the limit", name, want)
+		}
 	}
 }

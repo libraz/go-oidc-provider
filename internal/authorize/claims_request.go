@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
@@ -72,6 +73,23 @@ func (c *ClaimsRequest) HasUserInfo(name string) bool {
 	}
 	_, ok := c.UserInfo[name]
 	return ok
+}
+
+// wellFormedNames reports whether no claim name holds a control character. A
+// name is an identifier, so the rule of a plain request parameter applies to it
+// and not the one for text inside JSON.
+func (c *ClaimsRequest) wellFormedNames() bool {
+	if c == nil {
+		return true
+	}
+	for _, location := range []map[string]ClaimSpec{c.IDToken, c.UserInfo} {
+		for name := range location {
+			if !httpx.WellFormedParameter("claim_name", name) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // IDTokenSpec returns the ClaimSpec stored under id_token for name and

@@ -74,7 +74,7 @@ func ParseValues(v url.Values) (*Request, error) {
 			return nil, ErrInvalidRequestURI
 		}
 	}
-	state, malformed := singles["state"], false
+	state, malformed := singles["state"], !claims.wellFormedNames()
 	for _, names := range [][]string{singleParseFields, multiParseFields} {
 		if _, ok := httpx.FirstMalformedParameter(v, names); !ok {
 			malformed = true
