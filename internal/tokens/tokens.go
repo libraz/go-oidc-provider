@@ -38,7 +38,6 @@ import (
 	"time"
 
 	josev4 "github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -534,10 +533,9 @@ func NewSigner(key SigningKey, typ string) (josev4.Signer, error) {
 	return signer, nil
 }
 
-// serializeJWT runs the claims through the [jwt] builder and returns
-// the compact-serialised string.
+// serializeJWT signs the claims and returns the compact-serialised string.
 func serializeJWT(signer josev4.Signer, claims map[string]any) (string, error) {
-	out, err := jwt.Signed(signer).Claims(claims).Serialize()
+	out, err := jose.SerializeClaims(signer, claims)
 	if err != nil {
 		return "", fmt.Errorf("tokens: serialise: %w", err)
 	}
