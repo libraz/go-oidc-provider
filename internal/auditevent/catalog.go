@@ -132,6 +132,7 @@ const (
 	AuditClientAuthnFailure          Name = "client_authn.failure"
 	//nolint:gosec // Event name, not a credential.
 	AuditClientAuthnPreviousSecret Name = "client_authn.previous_secret"
+	AuditEndpointServerError       Name = "endpoint.server_error"
 	AuditInteractionRenderFailed   Name = "interaction.render_failed"
 
 	AuditInteractionCallbackRejected Name = "interaction.callback_rejected"
@@ -305,6 +306,7 @@ var definitions = []Definition{
 	{Name: AuditIntrospectionError, Metric: MetricIntrospectionErrors},
 	{Name: AuditClientAuthnFailure, Metric: MetricClientAuthnFailures},
 	{Name: AuditClientAuthnPreviousSecret},
+	{Name: AuditEndpointServerError},
 	{Name: AuditInteractionRenderFailed},
 	{Name: AuditInteractionCallbackRejected},
 	{Name: AuditDCRIATConsumed, Metric: MetricDCR, Label: "iat.consumed"},

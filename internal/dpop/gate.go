@@ -37,6 +37,11 @@ type Gate struct {
 	// see [VerifyInput.AdvertisedHTU]. Empty falls back to the
 	// request-derived URL.
 	HTU []string
+
+	// OnServerError, when set, receives a failure that is not the proof's
+	// fault, such as a replay store that did not answer. The response is
+	// still written by the gate.
+	OnServerError func(ctx context.Context, err error)
 }
 
 // Authenticate runs proof verification, the caller's client
@@ -128,6 +133,9 @@ func (g Gate) Commit(ctx context.Context, w http.ResponseWriter, checked *Checke
 // endpoint shares; see the godoc on [WriteError] for the wire taxonomy,
 // including the RFC 9449 §8 nonce challenge.
 func (g Gate) WriteError(ctx context.Context, w http.ResponseWriter, err error) {
+	if g.OnServerError != nil && !isProofRejection(err) {
+		g.OnServerError(ctx, err)
+	}
 	WriteError(ctx, w, err, NonceSourceFromIssuer(g.Nonces))
 }
 

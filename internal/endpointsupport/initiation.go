@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -48,6 +49,9 @@ func AuthenticateWithDPoP(
 	failureMessage string,
 ) (string, *store.Client, bool) {
 	var client *store.Client
+	gate.OnServerError = func(ctx context.Context, err error) {
+		ReportServerError(ctx, opts.Audit, DPoPFault(opts.Endpoint, client, err))
+	}
 	checked, ok := gate.Authenticate(r.Context(), w, r, func() bool {
 		var authOK bool
 		client, _, authOK = AuthenticateClientAudited(r.Context(), w, r, opts, failureMessage)
@@ -57,6 +61,16 @@ func AuthenticateWithDPoP(
 		return "", nil, false
 	}
 	return checked.Thumbprint(), client, true
+}
+
+// DPoPFault is the [ServerFault] of a DPoP gate that failed for a reason
+// inside the OP. client is nil when the failure precedes authentication.
+func DPoPFault(endpoint auditevent.Endpoint, client *store.Client, err error) ServerFault {
+	fault := ServerFault{Endpoint: endpoint, Stage: auditevent.StageDPoPProofCheck, Err: err}
+	if client != nil {
+		fault.ClientID = client.ID
+	}
+	return fault
 }
 
 // SenderConstraintRejection names the audit event and wording an

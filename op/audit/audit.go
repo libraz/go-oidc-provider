@@ -374,6 +374,44 @@ const (
 	KeyRetiredKidPresented = Event(auditevent.AuditKeyRetiredKidPresented)
 )
 
+// Internal failure events.
+const (
+	// EndpointServerError reports a request the OP could not serve for a
+	// reason of its own: a store that did not answer, a signer that
+	// refused, a random source that failed. The client gets server_error
+	// (or the endpoint's plain 500 or error page).
+	//
+	// The event is error-level, is raised once per failed request, and has
+	// no Prometheus projection. ClientID is set when the client is known.
+	// A request the client itself abandoned raises nothing. A failure that
+	// already has an event of its own (client_authn.failure,
+	// introspection.error and the other *.failed and *.rejected events)
+	// raises that one instead.
+	//
+	// The event names the place and not the cause: the error text of a
+	// store or signer may hold identifiers or credentials, so it is never
+	// recorded here. The store or signer that failed is the embedder's, and
+	// logging its own error is what ties the two together.
+	//
+	// Extras:
+	//
+	//   - "endpoint": backchannel_authentication, device_authorization, par,
+	//     token.
+	//   - "failure_stage": ciba_request_save, client_certificate_read,
+	//     client_keys_fetch, configuration, device_code_save,
+	//     dpop_proof_check, pushed_request_encode, pushed_request_save,
+	//     random_generate.
+	//   - "retryable": false when a one-time credential of the request (an
+	//     authorization code, a refresh token, a device code or an
+	//     auth_req_id) may already be used up, true otherwise.
+	//
+	// Both name sets are closed within a release; a minor release may add
+	// names.
+	//
+	// Stable since v1.6.
+	EndpointServerError = Event(auditevent.AuditEndpointServerError)
+)
+
 // Interaction ceremony events. Fire from /interaction/{uid}, where the
 // configured [interaction.Driver] owns the rendered surface, and from the
 // StepRedirect callback.

@@ -1,6 +1,7 @@
 package cibaendpoint
 
 import (
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
@@ -20,6 +21,7 @@ func (d *Deps) initiationGate() endpointsupport.InitiationGate {
 			AllowedMethods:      d.AllowedClientAuthMethods,
 			Now:                 d.now(),
 			Audit:               d.auditEmitter(),
+			Endpoint:            auditevent.EndpointBackchannelAuthentication,
 		},
 		AuthFailureMessage:      "client authentication failed at backchannel-authentication endpoint",
 		RequireSenderConstraint: d.RequireSenderConstraint,

@@ -104,6 +104,6 @@ func WriteAuthnError(w http.ResponseWriter, err error, usedBasic bool) {
 		WriteOAuthError(w, http.StatusServiceUnavailable, ErrServerError,
 			"client keys are temporarily unavailable")
 	default:
-		WriteServerError(w)
+		WriteReportedServerError(w, "")
 	}
 }

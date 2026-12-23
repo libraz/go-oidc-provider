@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -50,7 +51,7 @@ func verifyTokenMTLS(w http.ResponseWriter, r *http.Request, deps Deps, client *
 			// did not opt into mTLS. Nothing to bind.
 			return &mtlsOutcome{}, true
 		}
-		writeMTLSError(w, r, err)
+		writeMTLSError(w, r, deps, err)
 		return nil, false
 	}
 	if cert == nil {
@@ -85,7 +86,7 @@ func requireMTLSMatch(w http.ResponseWriter, r *http.Request, deps Deps, client 
 		return false
 	}
 	if err := deps.MTLS.ForClient(client.TokenEndpointAuthMethod).VerifyBoundRequest(r, boundThumbprint); err != nil {
-		writeMTLSError(w, r, err)
+		writeMTLSError(w, r, deps, err)
 		return false
 	}
 	return true
@@ -99,7 +100,7 @@ func requireMTLSMatch(w http.ResponseWriter, r *http.Request, deps Deps, client 
 // validation against the configured trust anchors. The wrapped sentinel
 // cause is dropped to avoid leaking timing-side-channel signal; logs
 // retain it via [errors.Unwrap].
-func writeMTLSError(w http.ResponseWriter, r *http.Request, err error) {
+func writeMTLSError(w http.ResponseWriter, r *http.Request, deps Deps, err error) {
 	switch {
 	case errors.Is(err, mtls.ErrNoClientCert):
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,
@@ -113,6 +114,7 @@ func writeMTLSError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		// Malformed, untrusted and unexpected errors share the
 		// certificate-read mapping.
-		endpointsupport.WriteClientCertError(w, r, err)
+		endpointsupport.WriteClientCertError(w, r, err, deps.audit(),
+			endpointsupport.ServerFault{Endpoint: auditevent.EndpointToken})
 	}
 }

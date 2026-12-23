@@ -107,6 +107,23 @@ func WriteError(ctx context.Context, w http.ResponseWriter, err error, nonceSrc 
 	}
 }
 
+// isProofRejection reports whether err refuses the proof itself, as opposed
+// to a fault [WriteError] answers with server_error.
+func isProofRejection(err error) bool {
+	if IsNonceError(err) {
+		return true
+	}
+	for _, target := range []error{
+		ErrProofMalformed, ErrProofMissingJTI, ErrProofSignature, ErrProofIatWindow,
+		ErrProofReplayed, ErrProofHTMMismatch, ErrProofHTUMismatch, ErrProofATHMismatch,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // writeUseDPoPNonce emits the RFC 9449 §8 nonce challenge: a 400
 // JSON envelope with error="use_dpop_nonce" plus a "DPoP-Nonce"
 // response header carrying a fresh value the client should embed in

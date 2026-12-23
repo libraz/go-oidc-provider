@@ -65,6 +65,10 @@ type AuthenticateOpts struct {
 	// [audit.Discard]. Failure-path events stay with the caller's
 	// onFailure hook.
 	Audit audit.Emitter
+
+	// Endpoint names the calling endpoint in the event raised when the
+	// DPoP gate around authentication fails for a reason inside the OP.
+	Endpoint auditevent.Endpoint
 }
 
 // AuthenticateClient resolves the client credentials carried by the

@@ -126,8 +126,7 @@ func verifyIDTokenHint(
 	if err != nil {
 		if errors.Is(err, ciba.ErrIDTokenHintUnverifiable) {
 			emitRejected(ctx, deps, client.ID, "id_token_hint not accepted", "id_token_hint_unverifiable")
-			endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError,
-				"id_token_hint verification is not configured")
+			endpointsupport.WriteReportedServerError(w, "id_token_hint verification is not configured")
 			return "", false
 		}
 		// Every client-facing cause collapses onto one code and one

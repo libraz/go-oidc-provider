@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -56,7 +57,8 @@ type persistInput struct {
 func persist(ctx context.Context, w http.ResponseWriter, deps Deps, in persistInput) {
 	authReqID, err := keys.RandomBase64URL(authReqIDByteLength)
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not allocate auth_req_id")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageRandomGenerate, in.Client.ID, err, "could not allocate auth_req_id"))
 		return
 	}
 	now := deps.now().UTC()
@@ -79,7 +81,8 @@ func persist(ctx context.Context, w http.ResponseWriter, deps Deps, in persistIn
 		Status:         store.CIBARequestStatusPending,
 	}
 	if err := deps.CIBARequests.Save(ctx, rec); err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not persist ciba request")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageCIBARequestSave, in.Client.ID, err, "could not persist ciba request"))
 		return
 	}
 	deps.auditEmitter().Emit(ctx, audit.Event{

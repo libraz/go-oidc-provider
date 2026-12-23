@@ -39,7 +39,7 @@ func TestWriteMTLSError_Mapping(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), tc.err)
+			writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), Deps{}, tc.err)
 
 			if rec.Code != tc.wantStatus {
 				t.Errorf("status=%d want %d", rec.Code, tc.wantStatus)
@@ -62,7 +62,7 @@ func TestWriteMTLSError_UntrustedNotServerError(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), mtls.ErrCertUntrusted)
+	writeMTLSError(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", http.NoBody), Deps{}, mtls.ErrCertUntrusted)
 
 	if rec.Code == http.StatusInternalServerError {
 		t.Fatal("ErrCertUntrusted fell through to 500 server_error")
@@ -88,7 +88,7 @@ func TestWriteMTLSError_ChallengesBasicOnUntrustedCert(t *testing.T) {
 			want = endpointsupport.BasicChallenge
 		}
 		rec := httptest.NewRecorder()
-		writeMTLSError(rec, r, mtls.ErrCertUntrusted)
+		writeMTLSError(rec, r, Deps{}, mtls.ErrCertUntrusted)
 		if got := rec.Header().Get("WWW-Authenticate"); got != want {
 			t.Errorf("basic %t: WWW-Authenticate = %q, want %q", basic, got, want)
 		}

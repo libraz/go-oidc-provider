@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
@@ -243,8 +244,8 @@ func Handler(deps Deps) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if deps.CIBARequests == nil {
 			httpx.StampNoStore(w)
-			endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError,
-				"backchannel-authentication substore is not configured")
+			endpointsupport.FailServerError(r.Context(), w, deps.auditEmitter(),
+				serverFault(auditevent.StageConfiguration, "", nil, "backchannel-authentication substore is not configured"))
 			return
 		}
 		serve(w, r, deps)
@@ -271,7 +272,8 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	mtlsThumbprint, ok := endpointsupport.ExtractMTLSThumbprint(w, r, deps.MTLS.ForClient(client.TokenEndpointAuthMethod))
+	mtlsThumbprint, ok := endpointsupport.ExtractMTLSThumbprint(w, r, deps.MTLS.ForClient(client.TokenEndpointAuthMethod),
+		deps.auditEmitter(), serverFault("", client.ID, nil, ""))
 	if !ok {
 		return
 	}
@@ -385,3 +387,10 @@ func rejectRequest(ctx context.Context, w http.ResponseWriter, deps Deps, client
 
 // rejectFunc is [rejectRequest] bound to one request.
 type rejectFunc func(code, reason, description string)
+
+// serverFault describes a failure of this endpoint inside the OP.
+func serverFault(stage auditevent.FailureStage, clientID string, err error, description string) endpointsupport.ServerFault {
+	return endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointBackchannelAuthentication, Stage: stage, ClientID: clientID, Err: err, Description: description,
+	}
+}

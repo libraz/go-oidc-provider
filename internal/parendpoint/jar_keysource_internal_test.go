@@ -19,13 +19,13 @@ func TestWriteJARError_KeySourceFaultIsServerError(t *testing.T) {
 
 	fault := fmt.Errorf("%w: %w", jar.ErrKeySourceUnavailable, &rpjwks.TransientError{Cause: rpjwks.ErrOverloaded})
 	rec := httptest.NewRecorder()
-	writeJARError(rec, fault)
+	writeJARError(t.Context(), rec, Deps{}, "rp", fault)
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"error":"server_error"`) {
 		t.Fatalf("key-source fault: status=%d body=%s, want 503 server_error", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	writeJARError(rec, jar.ErrSigInvalid)
+	writeJARError(t.Context(), rec, Deps{}, "rp", jar.ErrSigInvalid)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("signature failure: status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}

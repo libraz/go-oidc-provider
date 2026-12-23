@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
@@ -152,13 +153,13 @@ func consumeJARRequestObject(
 	}
 	obj, err := deps.JAR.Verify(ctx, raw, client.ID, client)
 	if err != nil {
-		writeJARError(w, err)
+		writeJARError(ctx, w, deps, client.ID, err)
 		return nil, false
 	}
 	// RFC 9101 §6.3: only the signed object's parameters are used here.
 	merged, err := jar.Merge(values, obj, jar.MergeObjectOnly)
 	if err != nil {
-		writeJARError(w, err)
+		writeJARError(ctx, w, deps, client.ID, err)
 		return nil, false
 	}
 	return merged, true
@@ -172,8 +173,12 @@ func consumeJARRequestObject(
 // across the two surfaces. The description comes from
 // [jar.Description] so the two surfaces cannot disagree about the
 // wording either.
-func writeJARError(w http.ResponseWriter, err error) {
+func writeJARError(ctx context.Context, w http.ResponseWriter, deps Deps, clientID string, err error) {
 	status, code := jar.WireError(err)
+	if code == errServerError {
+		endpointsupport.ReportServerError(ctx, deps.auditEmitter(),
+			serverFault(auditevent.StageClientKeysFetch, clientID, err, ""))
+	}
 	endpointsupport.WriteOAuthError(w, status, code, jar.Description(err))
 }
 
@@ -209,6 +214,7 @@ func authenticateWithDPoP(w http.ResponseWriter, r *http.Request, deps Deps) (st
 			AllowedMethods:      deps.AllowedClientAuthMethods,
 			Now:                 deps.now(),
 			Audit:               deps.auditEmitter(),
+			Endpoint:            auditevent.EndpointPAR,
 		},
 		"client authentication failed at PAR endpoint",
 	)
@@ -315,12 +321,14 @@ func persist(ctx context.Context, w http.ResponseWriter, deps Deps, req *authori
 	snapshot := authorize.SnapshotFrom(req, now)
 	raw, err := authorize.EncodeStored(snapshot)
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not marshal request snapshot")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StagePushedRequestEncode, req.ClientID, err, "could not marshal request snapshot"))
 		return
 	}
 	uri, err := newRequestURI()
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not allocate request_uri")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageRandomGenerate, req.ClientID, err, "could not allocate request_uri"))
 		return
 	}
 	expiresAt := now.Add(deps.TTL)
@@ -335,13 +343,21 @@ func persist(ctx context.Context, w http.ResponseWriter, deps Deps, req *authori
 		// ErrAlreadyExists here means a 32-byte collision under
 		// crypto/rand — fatal randomness fault. Surface server_error so
 		// the operator sees the alarm bell rather than a silent retry.
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not persist pushed authorization request")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StagePushedRequestSave, req.ClientID, err, "could not persist pushed authorization request"))
 		return
 	}
 	writeSuccess(w, successResponse{
 		RequestURI: uri,
 		ExpiresIn:  int64(deps.TTL.Seconds()),
 	})
+}
+
+// serverFault describes a failure of this endpoint inside the OP.
+func serverFault(stage auditevent.FailureStage, clientID string, err error, description string) endpointsupport.ServerFault {
+	return endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointPAR, Stage: stage, ClientID: clientID, Err: err, Description: description,
+	}
 }
 
 // writeSuccess marshals body and writes it with the cache-control and

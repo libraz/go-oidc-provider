@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/devicecode"
 	"github.com/libraz/go-oidc-provider/internal/dpop"
@@ -252,8 +253,8 @@ func Handler(deps Deps) http.Handler {
 		// passing GET/HEAD through to the 405 path first.
 		if deps.DeviceCodes == nil {
 			httpx.StampNoStore(w)
-			endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError,
-				"device-authorization substore is not configured")
+			endpointsupport.FailServerError(r.Context(), w, deps.auditEmitter(),
+				serverFault(auditevent.StageConfiguration, "", nil, "device-authorization substore is not configured"))
 			return
 		}
 		serve(w, r, deps)
@@ -273,7 +274,8 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	mtlsThumbprint, ok := endpointsupport.ExtractMTLSThumbprint(w, r, deps.MTLS.ForClient(client.TokenEndpointAuthMethod))
+	mtlsThumbprint, ok := endpointsupport.ExtractMTLSThumbprint(w, r, deps.MTLS.ForClient(client.TokenEndpointAuthMethod),
+		deps.auditEmitter(), serverFault("", client.ID, nil, ""))
 	if !ok {
 		return
 	}
@@ -321,6 +323,7 @@ func (d *Deps) initiationGate() endpointsupport.InitiationGate {
 			AllowedMethods:      d.AllowedClientAuthMethods,
 			Now:                 d.now(),
 			Audit:               d.auditEmitter(),
+			Endpoint:            auditevent.EndpointDeviceAuthorization,
 		},
 		AuthFailureMessage:      "client authentication failed at device-authorization endpoint",
 		RequireSenderConstraint: d.RequireSenderConstraint,
@@ -400,7 +403,8 @@ type persistInput struct {
 func persist(ctx context.Context, w http.ResponseWriter, deps Deps, in persistInput) {
 	deviceCode, err := keys.RandomBase64URL(deviceCodeByteLength)
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not allocate device_code")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageRandomGenerate, in.Client.ID, err, "could not allocate device_code"))
 		return
 	}
 	now := deps.now().UTC()
@@ -420,7 +424,8 @@ func persist(ctx context.Context, w http.ResponseWriter, deps Deps, in persistIn
 	}
 	userCode, err := saveWithUserCodeRetry(ctx, deps.DeviceCodes, rec)
 	if err != nil {
-		endpointsupport.WriteOAuthError(w, http.StatusInternalServerError, errServerError, "could not persist device-code record")
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageDeviceCodeSave, in.Client.ID, err, "could not persist device-code record"))
 		return
 	}
 	verificationURI := deps.verificationURI()
@@ -500,4 +505,11 @@ func saveWithUserCodeRetry(ctx context.Context, codes store.DeviceCodeStore, rec
 		return userCode, nil
 	}
 	return "", errors.New("devicecodeendpoint: exhausted user_code retry budget")
+}
+
+// serverFault describes a failure of this endpoint inside the OP.
+func serverFault(stage auditevent.FailureStage, clientID string, err error, description string) endpointsupport.ServerFault {
+	return endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointDeviceAuthorization, Stage: stage, ClientID: clientID, Err: err, Description: description,
+	}
 }

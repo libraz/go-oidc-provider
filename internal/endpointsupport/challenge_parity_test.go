@@ -28,7 +28,7 @@ func TestInvalidClient_ChallengesARequestThatUsedBasic(t *testing.T) {
 		}
 		for name, write := range map[string]func(http.ResponseWriter){
 			"untrusted certificate": func(w http.ResponseWriter) {
-				endpointsupport.WriteClientCertError(w, r, mtls.ErrCertUntrusted)
+				endpointsupport.WriteClientCertError(w, r, mtls.ErrCertUntrusted, nil, endpointsupport.ServerFault{})
 			},
 			"public client": func(w http.ResponseWriter) {
 				endpointsupport.RequireConfidentialClient(w, &store.Client{ID: "rp", PublicClient: true}, creds, "confidential only", nil)

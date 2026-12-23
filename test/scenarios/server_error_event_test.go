@@ -1,0 +1,467 @@
+package scenarios_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/audit"
+	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
+	"github.com/libraz/go-oidc-provider/op/testkit"
+	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
+)
+
+// storeFaultText is what the failing store says. It must reach neither the
+// client nor the audit stream.
+const storeFaultText = "dial tcp 10.1.2.3:5432: password authentication failed"
+
+// faultStore is an in-memory store whose named calls can be made to fail.
+type faultStore struct {
+	*inmem.Store
+	faults *storeFaults
+}
+
+type storeFaults struct {
+	mu   sync.Mutex
+	call string
+	err  error
+}
+
+// arm makes call fail with err from now on; every other call works.
+func (f *storeFaults) arm(call string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call, f.err = call, err
+}
+
+func (f *storeFaults) check(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.call == call {
+		return f.err
+	}
+	return nil
+}
+
+func (s faultStore) Clients() store.ClientStore {
+	return faultClients{s.Store.Clients(), s.faults}
+}
+
+func (s faultStore) PushedAuthRequests() store.PushedAuthRequestStore {
+	return faultPARs{s.Store.PushedAuthRequests(), s.faults}
+}
+
+func (s faultStore) DeviceCodes() store.DeviceCodeStore {
+	return faultDeviceCodes{s.Store.DeviceCodes(), s.faults}
+}
+
+func (s faultStore) CIBARequests() store.CIBARequestStore {
+	return faultCIBARequests{s.Store.CIBARequests(), s.faults}
+}
+
+func (s faultStore) ConsumedJTIs() store.ConsumedJTIStore {
+	return faultJTIs{s.Store.ConsumedJTIs(), s.faults}
+}
+
+func (s faultStore) Grants() store.GrantStore {
+	return faultGrants{s.Store.Grants().(store.GrantClientLister), s.faults}
+}
+
+func (s faultStore) RefreshTokens() store.RefreshTokenStore {
+	return faultRefreshTokens{s.Store.RefreshTokens().(refreshBackend), s.faults}
+}
+
+func (s faultStore) SSFStreams() store.SSFStreamStore {
+	return faultStreams{s.Store.SSFStreams(), s.faults}
+}
+
+func (s faultStore) BeginTx(ctx context.Context) (store.Tx, error) {
+	if err := s.faults.check("tx.begin"); err != nil {
+		return nil, err
+	}
+	tx, err := s.Store.BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return faultTx{tx, s.faults}, nil
+}
+
+type faultTx struct {
+	store.Tx
+	faults *storeFaults
+}
+
+func (t faultTx) RefreshTokens() store.RefreshTokenStore {
+	return faultRefreshTokens{t.Tx.RefreshTokens().(refreshBackend), t.faults}
+}
+
+func (t faultTx) Commit() error {
+	if err := t.faults.check("tx.commit"); err != nil {
+		return errors.Join(err, t.Rollback())
+	}
+	return t.Tx.Commit()
+}
+
+type faultUsers struct {
+	store.UserStore
+	faults *storeFaults
+}
+
+func (s faultUsers) FindBySubject(ctx context.Context, sub string) (*store.User, error) {
+	if err := s.faults.check("user.find"); err != nil {
+		return nil, err
+	}
+	return s.UserStore.FindBySubject(ctx, sub)
+}
+
+type faultGrants struct {
+	store.GrantClientLister
+	faults *storeFaults
+}
+
+func (s faultGrants) Find(ctx context.Context, id string) (*store.Grant, error) {
+	if err := s.faults.check("grant.find"); err != nil {
+		return nil, err
+	}
+	return s.GrantClientLister.Find(ctx, id)
+}
+
+type refreshBackend interface {
+	store.RefreshTokenStore
+	store.RefreshRetryResponseStore
+}
+
+type faultRefreshTokens struct {
+	refreshBackend
+	faults *storeFaults
+}
+
+func (s faultRefreshTokens) Find(ctx context.Context, id string) (*store.RefreshToken, error) {
+	if err := s.faults.check("refresh.find"); err != nil {
+		return nil, err
+	}
+	return s.refreshBackend.Find(ctx, id)
+}
+
+func (s faultRefreshTokens) SaveRotationWithRetry(ctx context.Context, successor *store.RefreshToken, sealed []byte) error {
+	if err := s.faults.check("refresh.rotate"); err != nil {
+		return err
+	}
+	return s.refreshBackend.SaveRotationWithRetry(ctx, successor, sealed)
+}
+
+type faultStreams struct {
+	store.SSFStreamStore
+	faults *storeFaults
+}
+
+func (s faultStreams) Create(ctx context.Context, stream *store.SSFStream) error {
+	if err := s.faults.check("stream.create"); err != nil {
+		return err
+	}
+	return s.SSFStreamStore.Create(ctx, stream)
+}
+
+type faultClients struct {
+	store.ClientStore
+	faults *storeFaults
+}
+
+func (s faultClients) GetClient(ctx context.Context, id string) (*store.Client, error) {
+	if err := s.faults.check("client.get"); err != nil {
+		return nil, err
+	}
+	return s.ClientStore.GetClient(ctx, id)
+}
+
+type faultPARs struct {
+	store.PushedAuthRequestStore
+	faults *storeFaults
+}
+
+func (s faultPARs) Save(ctx context.Context, r *store.PushedAuthRequest) error {
+	if err := s.faults.check("par.save"); err != nil {
+		return err
+	}
+	return s.PushedAuthRequestStore.Save(ctx, r)
+}
+
+type faultDeviceCodes struct {
+	store.DeviceCodeStore
+	faults *storeFaults
+}
+
+func (s faultDeviceCodes) FindByDeviceCode(ctx context.Context, id string) (*store.DeviceCode, error) {
+	if err := s.faults.check("device.find"); err != nil {
+		return nil, err
+	}
+	return s.DeviceCodeStore.FindByDeviceCode(ctx, id)
+}
+
+func (s faultDeviceCodes) Save(ctx context.Context, r *store.DeviceCode) error {
+	if err := s.faults.check("device.save"); err != nil {
+		return err
+	}
+	return s.DeviceCodeStore.Save(ctx, r)
+}
+
+type faultCIBARequests struct {
+	store.CIBARequestStore
+	faults *storeFaults
+}
+
+func (s faultCIBARequests) Save(ctx context.Context, r *store.CIBARequest) error {
+	if err := s.faults.check("ciba.save"); err != nil {
+		return err
+	}
+	return s.CIBARequestStore.Save(ctx, r)
+}
+
+type faultJTIs struct {
+	store.ConsumedJTIStore
+	faults *storeFaults
+}
+
+func (s faultJTIs) Mark(ctx context.Context, jti string, expiresAt time.Time) error {
+	if err := s.faults.check("jti.mark"); err != nil {
+		return err
+	}
+	return s.ConsumedJTIStore.Mark(ctx, jti, expiresAt)
+}
+
+// serverErrorFixture is a provider over a [faultStore] with one confidential
+// client and a captured audit stream.
+type serverErrorFixture struct {
+	tk     *testkit.Provider
+	faults *storeFaults
+	events *scenariokit.AuditCapture
+	client *store.Client
+}
+
+const serverErrorSecret = "server-error-secret" //nolint:gosec // test fixture, not a credential.
+
+func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture {
+	t.Helper()
+	backing, faults, events := inmem.New(), &storeFaults{}, scenariokit.NewAuditCapture()
+	opts = append([]op.Option{
+		op.WithStore(faultStore{backing, faults}),
+		op.WithUserStore(faultUsers{backing.Users(), faults}),
+		op.WithAuditLogger(events.Logger()),
+	}, opts...)
+	tk := testkit.NewProvider(t, testkit.WithOptions(opts...))
+	tk.Store = backing
+	backing.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject})
+	hash, err := op.HashClientSecret(serverErrorSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	client := tk.RegisterClient(t, testkit.ClientFixture{
+		ID:                      "server-error-rp",
+		SecretHash:              hash,
+		RedirectURIs:            []string{"https://rp.example/cb"},
+		Scopes:                  []string{"openid", "offline_access", "ssf.manage"},
+		TokenEndpointAuthMethod: "client_secret_basic",
+		GrantTypes: []string{
+			"authorization_code", "refresh_token", "client_credentials",
+			"urn:ietf:params:oauth:grant-type:device_code", cibaURNGrant,
+		},
+	})
+	return &serverErrorFixture{tk: tk, faults: faults, events: events, client: client}
+}
+
+// post sends form to path under the client's credentials.
+func (f *serverErrorFixture) post(t *testing.T, path string, form url.Values, header http.Header) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.tk.Server.URL+"/oidc"+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	for name, values := range header {
+		req.Header[name] = values
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(f.client.ID, serverErrorSecret)
+	resp, err := f.tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	return resp
+}
+
+// requireWire compares the whole answer; the audit event must not change it.
+func requireWire(t *testing.T, resp *http.Response, wantStatus int, wantBody string) {
+	t.Helper()
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if resp.StatusCode != wantStatus || string(raw) != wantBody {
+		t.Errorf("answer = %d %q\nwant     %d %q", resp.StatusCode, raw, wantStatus, wantBody)
+	}
+}
+
+// requireServerErrorEvent asserts that exactly one endpoint.server_error
+// event was raised, that it names the failure and that it carries nothing
+// else.
+func requireServerErrorEvent(t *testing.T, events *scenariokit.AuditCapture, endpoint, stage, clientID string, retryable bool) {
+	t.Helper()
+	got := events.EventsByName(string(audit.EndpointServerError))
+	if len(got) != 1 {
+		t.Fatalf("%d %s events, want 1: %+v", len(got), audit.EndpointServerError, got)
+	}
+	if got[0].Level != slog.LevelError {
+		t.Errorf("level=%v want error", got[0].Level)
+	}
+	extras, client := map[string]string{}, ""
+	for _, a := range got[0].Attrs {
+		switch a.Key {
+		case "client_id":
+			client = a.Value.String()
+		case "extras":
+			for _, extra := range a.Value.Group() {
+				extras[extra.Key] = extra.Value.String()
+			}
+		}
+	}
+	if client != clientID {
+		t.Errorf("client_id=%q want %q", client, clientID)
+	}
+	want := map[string]string{"endpoint": endpoint, "failure_stage": stage, "retryable": strconv.FormatBool(retryable)}
+	if !maps.Equal(extras, want) {
+		t.Errorf("extras=%v want %v", extras, want)
+	}
+	requireNoFaultText(t, events)
+}
+
+// requireNoFaultText asserts that no event repeats what the store said.
+func requireNoFaultText(t *testing.T, events *scenariokit.AuditCapture) {
+	t.Helper()
+	for _, ev := range events.Events() {
+		if text := fmt.Sprintf("%v", ev); strings.Contains(text, storeFaultText) {
+			t.Errorf("an event repeats the store's error: %s", text)
+		}
+	}
+}
+
+// requireNoServerErrorEvent asserts that a failure stays with the one event
+// it already has.
+func requireNoServerErrorEvent(t *testing.T, events *scenariokit.AuditCapture, own audit.Event) {
+	t.Helper()
+	if n := len(events.EventsByName(string(own))); n != 1 {
+		t.Errorf("%d %s events, want 1", n, own)
+	}
+	if n := len(events.EventsByName(string(audit.EndpointServerError))); n != 0 {
+		t.Errorf("%d %s events beside %s, want 0", n, audit.EndpointServerError, own)
+	}
+	requireNoFaultText(t, events)
+}
+
+// TestServerErrorEvent_InitiationEndpoints fails the write each request-
+// initiating endpoint ends in.
+func TestServerErrorEvent_InitiationEndpoints(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, call, path, endpoint, stage, body string
+		opts                                    []op.Option
+		form                                    url.Values
+	}{
+		{
+			name: "par", call: "par.save", path: "/par", endpoint: "par", stage: "pushed_request_save",
+			body: `{"error":"server_error","error_description":"could not persist pushed authorization request"}`,
+			opts: []op.Option{op.WithFeature(feature.PAR)},
+			form: url.Values{
+				"response_type": {"code"}, "redirect_uri": {"https://rp.example/cb"}, "scope": {"openid"},
+				"state": {"s"}, "nonce": {"n"}, "code_challenge_method": {"S256"},
+				"code_challenge": {scenariokit.NewPKCEPair(strings.Repeat("v", 43)).Challenge},
+			},
+		},
+		{
+			name: "device authorization", call: "device.save", path: "/device_authorization",
+			endpoint: "device_authorization", stage: "device_code_save",
+			body: `{"error":"server_error","error_description":"could not persist device-code record"}`,
+			opts: []op.Option{op.WithDeviceCodeGrant(op.DeviceCodeGrant{})},
+			form: url.Values{"scope": {"openid"}},
+		},
+		{
+			name: "backchannel authentication", call: "ciba.save", path: "/bc-authorize",
+			endpoint: "backchannel_authentication", stage: "ciba_request_save",
+			body: `{"error":"server_error","error_description":"could not persist ciba request"}`,
+			opts: []op.Option{op.WithCIBAGrant(op.CIBAGrant{HintResolver: cibaHintResolver{}})},
+			form: url.Values{"scope": {"openid"}, "login_hint": {cibaKnownLoginHint}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, tc.opts...)
+			f.faults.arm(tc.call, errors.New(storeFaultText))
+			requireWire(t, f.post(t, tc.path, tc.form, nil), http.StatusInternalServerError, tc.body)
+			requireServerErrorEvent(t, f.events, tc.endpoint, tc.stage, f.client.ID, true)
+		})
+	}
+}
+
+// TestServerErrorEvent_DPoPReplayStore fails the replay mark of a valid
+// proof at every form endpoint that takes one.
+func TestServerErrorEvent_DPoPReplayStore(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ path, endpoint, grant string }{
+		{"/par", "par", ""},
+		{"/device_authorization", "device_authorization", ""},
+		{"/bc-authorize", "backchannel_authentication", ""},
+	} {
+		t.Run(tc.endpoint, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t,
+				op.WithFeature(feature.PAR), op.WithFeature(feature.DPoP),
+				op.WithDeviceCodeGrant(op.DeviceCodeGrant{}),
+				op.WithCIBAGrant(op.CIBAGrant{HintResolver: cibaHintResolver{}}),
+				scenariokit.WithClientCredentials(),
+			)
+			f.faults.arm("jti.mark", errors.New(storeFaultText))
+			proof := makeDPoPProof(t, newDPoPKey(t), dpopProofOpts{
+				htu: f.tk.Issuer + "/oidc" + tc.path, iat: time.Now(),
+			})
+			form := url.Values{"scope": {"openid"}}
+			if tc.grant != "" {
+				form.Set("grant_type", tc.grant)
+			}
+			resp := f.post(t, tc.path, form, http.Header{"Dpop": {proof}})
+			requireWire(t, resp, http.StatusInternalServerError, `{"error":"server_error"}`)
+			requireServerErrorEvent(t, f.events, tc.endpoint, "dpop_proof_check", f.client.ID, true)
+		})
+	}
+}
+
+// TestServerErrorEvent_OwnEventStandsAlone fails requests whose failure
+// already has an event: no second one is raised.
+func TestServerErrorEvent_OwnEventStandsAlone(t *testing.T) {
+	t.Parallel()
+
+	t.Run("client authentication", func(t *testing.T) {
+		t.Parallel()
+
+		f := newServerErrorFixture(t, op.WithFeature(feature.PAR))
+		f.faults.arm("client.get", errors.New(storeFaultText))
+		requireWire(t, f.post(t, "/par", url.Values{}, nil), http.StatusInternalServerError, `{"error":"server_error"}`)
+		requireNoServerErrorEvent(t, f.events, audit.ClientAuthnFailure)
+	})
+}
