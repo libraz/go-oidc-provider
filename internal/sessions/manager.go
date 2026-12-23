@@ -626,6 +626,41 @@ func (m *Manager) SnapshotGroup(ctx context.Context, chooserGroupID string) ([]*
 	return out, nil
 }
 
+// ResolveGroup returns the live sessions of the chooser group cookieValue
+// names, even when the session it names as current is gone. A logout that
+// removed only part of a group is finished through it.
+//
+//   - [ErrCookieInvalid]: the cookie is empty, does not open, or names a
+//     session that now belongs to another group.
+//   - Rows and a nil error: these sessions are live. The current one is among
+//     them only if it is live too.
+//   - No rows and a nil error: nothing in the group is left.
+//
+// Any other error is a backend failure and proves nothing about the group.
+//
+// It writes nothing: no session is extended and no cookie is issued. The rows
+// say what to log out. They do not say the browser is signed in as any of
+// them; that is [Manager.Resolve]'s answer.
+func (m *Manager) ResolveGroup(ctx context.Context, cookieValue string) ([]*store.Session, error) {
+	payload, err := m.codec.Decode(cookieValue)
+	if err != nil {
+		return nil, err
+	}
+	current, err := m.findSession(ctx, payload.CurrentSessionID)
+	if err != nil && !errors.Is(err, ErrCurrentSessionExpired) {
+		return nil, err
+	}
+	if current != nil && current.ChooserGroupID != payload.ChooserGroupID {
+		return nil, ErrCookieInvalid
+	}
+	rows, err := m.SnapshotGroup(ctx, payload.ChooserGroupID)
+	if err != nil {
+		return nil, err
+	}
+	now := m.clock().UTC()
+	return slices.DeleteFunc(rows, func(s *store.Session) bool { return sessionExpired(s.ExpiresAt, now) }), nil
+}
+
 // LogoutAllSnapshot deletes exactly the rows captured in snapshot. It is
 // idempotent and aggregates independent backend failures so one broken row
 // cannot prevent the remaining group members from being retired. A partial
