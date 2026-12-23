@@ -1216,6 +1216,12 @@ func TestManage_Update_RatPutFailureRollsBackMetadata(t *testing.T) {
 	}
 }
 
+// noClientSwap, embedded beside a store, makes CompareAndSwapClient ambiguous
+// and so takes [store.ClientRegistryCAS] out of the wrapper's method set.
+type noClientSwap struct{}
+
+func (noClientSwap) CompareAndSwapClient() {}
+
 // failingRATStore wraps an [inmem.Store] and fails the next N RAT Put
 // calls. The struct embeds *inmem.Store so every other substore
 // passes through unchanged.
@@ -1225,6 +1231,7 @@ func TestManage_Update_RatPutFailureRollsBackMetadata(t *testing.T) {
 // runs normally).
 type failingRATStore struct {
 	*inmem.Store
+	noClientSwap
 	failNextPut int
 }
 

@@ -114,7 +114,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 			return
 		}
 	}
-	rotated, ok := rotateAndUpdate(ctx, w, deps, existing, canonical, ratAllowedScopes(rat))
+	rotated, ok := rotateAndUpdate(ctx, w, deps, existing, canonical, rat)
 	if !ok {
 		return
 	}
@@ -137,17 +137,17 @@ type rotatedRegistration struct {
 }
 
 // rotateAndUpdate is the persistence path for PUT
-// /register/{client_id}. It mints a fresh RAT, persists the updated
-// client, and overwrites the RAT row, carrying allowedScopes onto the
-// rotated token so the ceiling an operator bound to the original
-// initial access token survives every rotation.
+// /register/{client_id}. It mints a fresh RAT and persists it with the
+// updated client, carrying the presented token's allowed scopes onto the
+// rotated one so the ceiling an operator bound to the original initial
+// access token survives every rotation.
 func rotateAndUpdate(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	existing *store.Client,
 	m ClientMetadata,
-	allowedScopes []string,
+	presented *store.RegistrationAccessToken,
 ) (rotatedRegistration, bool) {
 	rawRAT, err := keys.RandomBase64URL(ratBytes)
 	if err != nil {
@@ -163,48 +163,62 @@ func rotateAndUpdate(
 		return rotatedRegistration{}, false
 	}
 	updated := applyMetadataToClient(existing, m, secretHash)
-	if err := deps.Clients.UpdateClient(ctx, updated); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// Race: the client was deleted between RAT verify and
-			// update. Surface the same invalid_token response so
-			// enumeration cannot tell "deleted" apart from "RAT
-			// invalid".
-			writeInvalidToken(w, deps.Issuer, "registration access token is invalid")
-			return rotatedRegistration{}, false
-		}
-		deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
-		endpointsupport.WriteServerError(w)
-		return rotatedRegistration{}, false
-	}
-	now := deps.now().UTC()
-	ratRec := &store.RegistrationAccessToken{
+	next := &store.RegistrationAccessToken{
 		ClientID:      existing.ID,
 		HashedValue:   patterns.Digest(rawRAT),
-		AllowedScopes: slices.Clone(allowedScopes),
-		CreatedAt:     now,
+		AllowedScopes: slices.Clone(ratAllowedScopes(presented)),
+		CreatedAt:     deps.now().UTC(),
 	}
-	if err := deps.RegistrationAccessTokens.Put(ctx, ratRec); err != nil {
+	switch err := persistUpdate(ctx, deps, existing, updated, presented, next); {
+	case err == nil:
+		return rotatedRegistration{client: updated, rawRAT: rawRAT, rawSecret: rawSecret}, true
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrConflict):
+		// The client was deleted, or another update rotated the token, after
+		// this request authenticated: the presented token is no longer valid.
+		writeInvalidToken(w, deps.Issuer, "registration access token is invalid")
+	default:
+		endpointsupport.WriteServerError(w)
+	}
+	return rotatedRegistration{}, false
+}
+
+// persistUpdate writes the updated client and its rotated token, as one
+// compare-and-swap on the presented token when the registry offers
+// [store.ClientRegistryCAS]. Otherwise the two writes follow each other and
+// a failed second one restores the client.
+func persistUpdate(
+	ctx context.Context, deps Deps, existing, updated *store.Client, presented, next *store.RegistrationAccessToken,
+) error {
+	if cas, ok := deps.Clients.(store.ClientRegistryCAS); ok {
+		err := cas.CompareAndSwapClient(ctx, updated, presented, next)
+		if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
+			deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
+		}
+		return err
+	}
+	if err := deps.Clients.UpdateClient(ctx, updated); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return store.ErrNotFound
+		}
+		deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
+		return errUpdateNotStored
+	}
+	if err := deps.RegistrationAccessTokens.Put(ctx, next); err != nil {
 		deps.logger().Error("dcr.rat.put_failed", "err", err, "client_id", existing.ID)
-		// Best-effort rollback of the metadata update so a partial
-		// write (new metadata + missing rotated RAT) does not
-		// silently land. The register path runs the symmetric
-		// rollback by deleting the freshly inserted client; the
-		// management path restores the prior `existing` snapshot
-		// because the client_id was already in the registry. Errors
-		// here are logged but not surfaced to the caller — the
-		// original 500 is the source of truth and a double failure
-		// is the rare path operator audit must reconcile manually.
 		cleanup, cancel := detachCleanup(ctx)
 		defer cancel()
 		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
 			deps.logger().Error("dcr.client.update_rollback_failed",
 				"err", rollbackErr, "client_id", existing.ID)
 		}
-		endpointsupport.WriteServerError(w)
-		return rotatedRegistration{}, false
+		return errUpdateNotStored
 	}
-	return rotatedRegistration{client: updated, rawRAT: rawRAT, rawSecret: rawSecret}, true
+	return nil
 }
+
+// errUpdateNotStored stands for a failure of the separate writes that says
+// nothing about the presented token, such as a backend's own conflict.
+var errUpdateNotStored = errors.New("registration: client update not stored")
 
 // applyMetadataToClient returns the record PUT /register/{client_id}
 // persists: a copy of the stored client with every field the RFC 7591
