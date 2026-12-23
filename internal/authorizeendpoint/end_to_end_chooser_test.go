@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -850,6 +851,124 @@ func TestEndToEnd_FreshLoginDifferentSubjectStartsNewChooserGroup(t *testing.T) 
 	}
 	if !subjects["user-A"] || subjects["user-B"] {
 		t.Errorf("planted chooser group subjects = %v, want only user-A", subjects)
+	}
+}
+
+// TestEndToEnd_LoginAfterCurrentSessionEndedStartsNewChooserGroup pins the
+// same defence for a cookie whose current session has ended while another
+// account of its group is still live: whoever signs in gets a group of their
+// own, and the live session is neither joined nor ended. /authorize drops a
+// cookie that is already dead; completion meets one that died on the way.
+func TestEndToEnd_LoginAfterCurrentSessionEndedStartsNewChooserGroup(t *testing.T) {
+	t.Parallel()
+
+	const live, ended = "user-A", "user-B"
+	for _, subject := range []string{live, ended, "user-C"} {
+		t.Run(subject+"/expired before the request", func(t *testing.T) {
+			t.Parallel()
+			f := newEndedSessionFlow(t, live, ended)
+			// Only the live account is used before the idle window closes.
+			f.clock.Advance(10 * 24 * time.Hour)
+			if err := f.mgr.Touch(context.Background(), f.liveSession.SessionID); err != nil {
+				t.Fatalf("Touch: %v", err)
+			}
+			f.clock.Advance(5 * 24 * time.Hour)
+			f.assertCurrentEnded(t)
+
+			f.completeLogin(t, f.authorize(t, f.loginValues()), subject)
+			f.assertOwnGroup(t, subject)
+		})
+		t.Run(subject+"/ended during the interaction", func(t *testing.T) {
+			t.Parallel()
+			f := newEndedSessionFlow(t, live, ended)
+			loc := f.authorize(t, f.loginValues())
+			if err := f.tk.Store.Sessions().Delete(context.Background(), f.current.SessionID); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+			f.assertCurrentEnded(t)
+
+			f.completeLogin(t, loc, subject)
+			f.assertOwnGroup(t, subject)
+		})
+	}
+}
+
+// endedSessionFlow is a browser holding a chooser group of two accounts,
+// whose current one the test is about to end.
+type endedSessionFlow struct {
+	*e2eFlow
+	clock       *movableClock
+	mgr         *sessions.Manager
+	liveSession sessions.Outcome
+	current     sessions.Outcome
+	opURL       *url.URL
+}
+
+func newEndedSessionFlow(t *testing.T, live, current string) *endedSessionFlow {
+	t.Helper()
+	clock := newMovableClock(time.Date(2026, 4, 29, 12, 0, 0, 0, time.UTC))
+	cookieKey := []byte(chooserCookieKey)
+	f := &endedSessionFlow{clock: clock, e2eFlow: newE2EFlow(t, "rp-ended-current",
+		testkit.WithClock(clock),
+		testkit.WithOptions(op.WithCookieKeys(cookieKey)),
+	)}
+	f.mgr, _ = newChooserSessionsManager(t, f.tk.Store.Sessions(), cookieKey, clock)
+	for _, sub := range []string{live, current} {
+		f.tk.Store.PutUser(context.Background(), &store.User{Subject: sub})
+	}
+	now := clock.Now()
+	f.liveSession = establishFresh(t, f.mgr, sessions.Login{Subject: live, AuthTime: now}, now)
+	f.current = establishAddAccount(t, f.mgr, f.liveSession.Cookie, sessions.Login{Subject: current, AuthTime: now}, now)
+
+	opURL, err := url.Parse(f.tk.Server.URL)
+	if err != nil {
+		t.Fatalf("parse server URL: %v", err)
+	}
+	f.opURL = opURL
+	f.client.Jar.SetCookies(opURL, []*http.Cookie{{
+		Name: cookie.SessionProfile.Name, Value: f.current.Cookie, Path: "/", Secure: true,
+	}})
+	return f
+}
+
+func (f *endedSessionFlow) loginValues() url.Values {
+	v := f.values()
+	v.Set("prompt", "login")
+	return v
+}
+
+func (f *endedSessionFlow) assertCurrentEnded(t *testing.T) {
+	t.Helper()
+	if _, err := f.mgr.Resolve(context.Background(), f.current.Cookie); !errors.Is(err, sessions.ErrCurrentSessionExpired) {
+		t.Fatalf("Resolve err = %v, want ErrCurrentSessionExpired", err)
+	}
+}
+
+// assertOwnGroup checks the browser now holds a session of subject outside
+// the old group, which still lists exactly the live session.
+func (f *endedSessionFlow) assertOwnGroup(t *testing.T, subject string) {
+	t.Helper()
+	ctx := context.Background()
+	issued := findCookie(f.client.Jar.Cookies(f.opURL), cookie.SessionProfile.Name)
+	if issued == nil {
+		t.Fatal("no session cookie after the login")
+	}
+	active, err := f.mgr.Resolve(ctx, issued.Value)
+	if err != nil {
+		t.Fatalf("Resolve the new session: %v", err)
+	}
+	if active.Session.Subject != subject {
+		t.Errorf("subject = %q, want %q", active.Session.Subject, subject)
+	}
+	if active.Payload.ChooserGroupID == f.liveSession.ChooserGroupID {
+		t.Errorf("the login joined the group of the old cookie %q", active.Payload.ChooserGroupID)
+	}
+	rows, err := f.mgr.Accounts(ctx, f.liveSession.ChooserGroupID)
+	if err != nil {
+		t.Fatalf("Accounts: %v", err)
+	}
+	if len(rows) != 1 || rows[0].SessionID != f.liveSession.SessionID {
+		t.Errorf("old group = %+v, want only the live session %q", rows, f.liveSession.SessionID)
 	}
 }
 
