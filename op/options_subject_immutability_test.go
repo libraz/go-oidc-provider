@@ -357,3 +357,22 @@ func TestSubjectModeGate_FailedNewLeavesNoMarker(t *testing.T) {
 		})
 	}
 }
+
+type typedNilMetadataStore struct{ *inmem.Store }
+
+type metadataTable struct{ store.MetadataStore }
+
+func (typedNilMetadataStore) Metadata() store.MetadataStore { return (*metadataTable)(nil) }
+
+// TestNew_TypedNilMetadataStoreIsAbsent pins that a store returning an unset
+// concrete pointer is treated like one that omits the substore.
+func TestNew_TypedNilMetadataStoreIsAbsent(t *testing.T) {
+	t.Parallel()
+
+	st := inmem.New()
+	if _, err := op.New(op.WithIssuer(validIssuer), op.WithStore(typedNilMetadataStore{st}),
+		op.WithUserStore(st.Users()), op.WithKeyset(validKeyset(t)),
+		op.WithCookieKeys(newRandomCookieKey(t)), fixtureAuthenticator()); err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+}

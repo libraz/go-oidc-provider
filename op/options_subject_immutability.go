@@ -66,7 +66,7 @@ func (c *config) effectiveSubjectMode() string {
 func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.Context) error, err error) {
 	current := c.effectiveSubjectMode()
 	meta := c.store.Metadata()
-	if meta == nil {
+	if nilcheck.IsNil(meta) {
 		if c.startupLog() != nil && current != store.SubjectModePublic {
 			c.startupLog().Warn(
 				"subject-mode immutability gate skipped: store does not implement MetadataStore; switching subject strategies on a populated store will silently reassign sub values.",
