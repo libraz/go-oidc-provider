@@ -497,22 +497,17 @@ func buildJARVerifiers(cfg *config, encSet *keys.EncryptionSet) (jarVerifiers, e
 	if !featureEnabled(cfg.features, feature.JAR) {
 		return jarVerifiers{}, nil
 	}
-	// FAPI 2.0 Message Signing §5.6 mandates "nbf" and a request-object
-	// lifetime no longer than 60 minutes. The library implements that
-	// bound symmetrically: exp must not be more than 60 minutes in the
-	// future, and nbf must not be more than 60 minutes in the past. The
-	// OFCS conformance modules
-	// "ensure-request-object-with-exp-over-60-fails" and
-	// "-with-nbf-over-60-fails" push the claim 70 minutes out and expect
-	// rejection, while the happy-flow shape (nbf=now, exp=now+5min) sits
-	// well within the cap. Every FAPI profile carries the bound, and it
-	// applies to both uses.
+	// FAPI 2.0 Message Signing §5.3.1 mandates "nbf" and a request-object
+	// lifetime no longer than 60 minutes: exp at most 60 minutes after
+	// nbf, and nbf at most 60 minutes in the past. FAPI-CIBA §5.2.2 sets
+	// the same lifetime. The FAPI 2.0 Security Profile is silent, and
+	// Baseline takes the same bound so request objects follow one rule.
 	//
 	// MaxAge is the third arm of the same window and must be raised in
 	// step with MaxLifetime: it caps how old "iat" may be, and the
 	// verifier's own default (10 minutes) is far tighter than the 60
 	// minutes the profile grants. Left unset, a request object minted
-	// 30 minutes ago — conformant by §5.6's own arithmetic, exp still
+	// 30 minutes ago — conformant by §5.3.1's own arithmetic, exp still
 	// in the future — would be refused as stale. [profile.MaxRequestObjectAge]
 	// carries the per-profile value; the largest active profile's bound
 	// wins, and a zero leaves the verifier default in place for

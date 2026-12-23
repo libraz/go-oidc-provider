@@ -1476,7 +1476,7 @@ func TestScenario_CIBA_038_RequestObjectRequiresExpClaim(t *testing.T) {
 // CIBA nbf-claim mandate: a signed Request Object missing nbf is
 // rejected with 400 invalid_request. The JAR verifier flips
 // RequireNbf=true when any FAPI profile is active per FAPI 2.0
-// Message Signing §5.6 (FAPI-CIBA inherits the same rule); the
+// Message Signing §5.3.1 (FAPI-CIBA inherits the same rule); the
 // cibaendpoint handler collapses every JAR sentinel onto
 // invalid_request per CIBA Core §13.
 //

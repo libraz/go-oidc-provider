@@ -36,7 +36,7 @@ const (
 	// the future.
 	//
 	// This default is deliberately tighter than the window FAPI 2.0
-	// Message Signing §5.6 grants a request object (60 minutes). A
+	// Message Signing §5.3.1 grants a request object (60 minutes). A
 	// deployment running under that profile MUST raise
 	// [VerifierConfig.MaxAge] to the profile's bound, otherwise it
 	// rejects request objects the profile declares valid; the
@@ -159,14 +159,14 @@ type VerifierConfig struct {
 	// The field is profile-driven at the op layer. It must not be left
 	// at the default under a profile that grants request objects a
 	// longer window than [DefaultMaxAge] — FAPI 2.0 Message Signing
-	// §5.6 grants 60 minutes — because the age check runs ahead of
+	// §5.3.1 grants 60 minutes — because the age check runs ahead of
 	// [VerifierConfig.MaxLifetime] and would reject a still-valid
 	// object first.
 	MaxAge time.Duration
 
 	// RequireNbf rejects request objects whose "nbf" claim is absent.
 	// RFC 9101 §6.1 marks the claim optional and the zero value follows
-	// it; the FAPI 2.0 Message Signing §5.6 wiring turns the flag on.
+	// it; the FAPI 2.0 Message Signing §5.3.1 wiring turns the flag on.
 	RequireNbf bool
 
 	// AllowMissingNbf cancels [VerifierConfig.RequireNbf], so a caller
@@ -215,10 +215,10 @@ type VerifierConfig struct {
 	// lives at the profile-activation site.
 	AllowMissingJTI bool
 
-	// MaxLifetime, when positive, caps how far "exp" may lie in the
-	// future and how far "nbf" may lie in the past relative to "now".
-	// FAPI 2.0 Message Signing §5.6 mandates a 60-minute window.
-	// Zero leaves the cap disabled (back-compat).
+	// MaxLifetime, when positive, caps the time from "nbf" to "exp" and
+	// how far "nbf" may lie in the past. An object without "nbf" is
+	// measured from "now". FAPI 2.0 Message Signing §5.3.1 sets 60
+	// minutes. Zero leaves the cap disabled.
 	MaxLifetime time.Duration
 
 	// EncryptionResolver, when non-nil, enables JWE-shaped request
@@ -267,7 +267,7 @@ func NewVerifier(cfg VerifierConfig) (*Verifier, error) {
 		allowed[a] = struct{}{}
 	}
 	// Default posture is RFC 9101 §6.1 ("nbf" optional). FAPI 2.0
-	// Message Signing §5.6 mandates nbf; the FAPI profile flips
+	// Message Signing §5.3.1 mandates nbf; the FAPI profile flips
 	// [VerifierConfig.RequireNbf] on at op-level wiring so the
 	// stricter stance lands on FAPI deployments without breaking
 	// non-FAPI back-compat. [VerifierConfig.AllowMissingNbf] remains
@@ -334,7 +334,7 @@ func (v *Verifier) AllowedAlgs() []jose.Algorithm {
 
 // Verify parses raw, fetches the client's keyset, verifies the
 // signature, and validates the claims (RFC 9101 §6.1 + FAPI 2.0
-// Message Signing §5.6). The returned [*Object] carries the parsed
+// Message Signing §5.3.1). The returned [*Object] carries the parsed
 // claim bag with the signature already verified; callers MUST hand
 // it to [Merge] before consuming individual values.
 //
@@ -623,7 +623,7 @@ func jtiExpiry(claims map[string]any, now time.Time, maxAge, skew, maxLifetime t
 }
 
 // validateClaims runs the RFC 9101 §6.1 / FAPI 2.0 Message Signing
-// §5.6 checklist on the verified claim bag.
+// §5.3.1 checklist on the verified claim bag.
 func (v *Verifier) validateClaims(obj *Object, expectedClientID string) error {
 	if err := assertType(obj); err != nil {
 		return err
@@ -644,10 +644,13 @@ func (v *Verifier) validateClaims(obj *Object, expectedClientID string) error {
 		return err
 	}
 	now := v.clock.Now()
-	if err := assertExp(obj, now, v.expCeiling(obj)); err != nil {
+	if err := assertExp(obj, now); err != nil {
 		return err
 	}
 	if err := assertNbf(obj, now, v.maxFutureSkew, v.maxLifetime, v.requireNbf); err != nil {
+		return err
+	}
+	if err := v.assertExpLimit(obj, now); err != nil {
 		return err
 	}
 	if err := assertIat(obj, now, v.maxFutureSkew, v.maxAge, v.requireIAT); err != nil {
@@ -656,21 +659,24 @@ func (v *Verifier) validateClaims(obj *Object, expectedClientID string) error {
 	return nil
 }
 
-// expCeiling returns how far in the future "exp" may lie. A configured
-// MaxLifetime governs when set. Otherwise an object without "iat" is held
-// to the max-age window: nothing else bounds how long it stays
-// acceptable, and [jtiExpiry] retains its replay marker for no longer
-// than that window, so a later exp would outlive the marker. Zero means
-// unbounded, which is safe only because "iat" then bounds acceptance to
-// the same window.
-func (v *Verifier) expCeiling(obj *Object) time.Duration {
+// expLimit returns the latest "exp" the verifier admits, or the zero time
+// when nothing bounds it. A configured MaxLifetime runs from "nbf", which
+// [assertNbf] keeps within the skew of now, so the replay marker of
+// [jtiExpiry] still covers it. Without one an object that has no "iat" is
+// held to the max-age window from now: nothing else bounds how long it stays
+// acceptable, and its replay marker lives no longer than that. No bound is
+// safe only because "iat" then limits acceptance to the same window.
+func (v *Verifier) expLimit(obj *Object, now time.Time) time.Time {
 	if v.maxLifetime > 0 {
-		return v.maxLifetime
+		if nbf, ok := claimSeconds(obj.Claims, "nbf"); ok {
+			return time.Unix(nbf, 0).Add(v.maxLifetime)
+		}
+		return now.Add(v.maxLifetime)
 	}
 	if _, ok := claimSeconds(obj.Claims, "iat"); !ok {
-		return v.maxAge
+		return now.Add(v.maxAge)
 	}
-	return 0
+	return time.Time{}
 }
 
 const requestObjectType = "oauth-authz-req+jwt"
@@ -780,24 +786,24 @@ func assertAudience(obj *Object, issuer string) error {
 	}
 }
 
-// assertExp enforces a non-empty "exp" claim that has not already
-// passed. The verifier does not apply a skew tolerance here: an "exp"
-// in the past is unambiguous. When maxLifetime is positive (see
-// [Verifier.expCeiling]; FAPI 2.0 Message Signing §5.6 imposes a
-// 60-minute cap) the function additionally rejects request objects whose
-// "exp" lies further in the future than that — the strict ceiling matches
-// the OFCS conformance test "ensure-request-object-with-exp-over-60-fails".
-func assertExp(obj *Object, now time.Time, maxLifetime time.Duration) error {
+// assertExp enforces an "exp" claim that has not passed. No skew applies: an
+// "exp" in the past is unambiguous.
+func assertExp(obj *Object, now time.Time) error {
 	exp, ok := claimSeconds(obj.Claims, "exp")
 	if !ok {
 		return fmt.Errorf("%w: missing exp", ErrExpired)
 	}
-	expTime := time.Unix(exp, 0)
-	if !expTime.After(now) {
+	if !time.Unix(exp, 0).After(now) {
 		return ErrExpired
 	}
-	if maxLifetime > 0 && expTime.Sub(now) > maxLifetime {
-		return fmt.Errorf("%w: exp lies more than %s in the future", ErrExpired, maxLifetime)
+	return nil
+}
+
+// assertExpLimit refuses an "exp" later than [Verifier.expLimit].
+func (v *Verifier) assertExpLimit(obj *Object, now time.Time) error {
+	limit := v.expLimit(obj, now)
+	if exp, _ := claimSeconds(obj.Claims, "exp"); !limit.IsZero() && time.Unix(exp, 0).After(limit) {
+		return fmt.Errorf("%w: exp lies beyond the longest lifetime", ErrExpired)
 	}
 	return nil
 }

@@ -130,7 +130,7 @@ func newPrivateKeyJWTFixture(t *testing.T, opts ...op.Option) *fapiFixture {
 // Object claim set every Request-Object scenario starts from. Tests
 // mutate the returned map (drop a claim, push exp out of window)
 // before signing. The exp window is held to 5 minutes which sits
-// comfortably under the FAPI 2.0 Message Signing §5.6 60-minute
+// comfortably under the FAPI 2.0 Message Signing §5.3.1 60-minute
 // MaxLifetime cap (wired in op_builders.go); rows that need to exceed
 // the cap explicitly override exp (e.g. to 70 minutes).
 func (f *fapiFixture) happyRequestObjectClaims() map[string]any {
@@ -345,12 +345,6 @@ func TestScenario_FAPI_V1_015_RequestObjectRequiresNbf(t *testing.T) {
 	t.Skip("out-of-scope: FAPI-V1-015 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_FAPI_V1_016_RequestObjectExpNbfWindow is OOS — see catalog out_of_scope_reason.
-func TestScenario_FAPI_V1_016_RequestObjectExpNbfWindow(t *testing.T) {
-	t.Parallel()
-	t.Skip("out-of-scope: FAPI-V1-016 (see catalog out_of_scope_reason)")
-}
-
 // TestScenario_FAPI_V1_017_HybridSignedRequestProducesIDToken is OOS — see catalog out_of_scope_reason.
 func TestScenario_FAPI_V1_017_HybridSignedRequestProducesIDToken(t *testing.T) {
 	t.Parallel()
@@ -505,33 +499,31 @@ func TestScenario_FAPI_V2_023_RequestObjectRequiresExpAndNbf(t *testing.T) {
 	}
 }
 
-// TestScenario_FAPI_V2_024_RequestObjectExpNbfWindow pins the FAPI
-// 2.0 §5.3.2.1 / Message Signing §5.6 cap on the request object's
-// lifetime relative to "now". The library wires JAR's MaxLifetime to
-// 60 minutes under any FAPI 2.0 profile (op_builders.go); an exp 70
-// minutes ahead exceeds the cap and the JAR.assertExp gate surfaces
-// ErrExpired with the "exp lies more than ... in the future" detail,
-// mapped to invalid_request_object by writeJARError. The 70-minute
-// target matches the OFCS conformance "ensure-request-object-with-
-// exp-over-60-fails" probe so the rejection surface stays
-// unambiguous.
+// TestScenario_FAPI_V2_024_RequestObjectExpNbfWindow pins the two bounds
+// against the OP's clock: a fresh object that expires in 70 minutes, and one
+// whose nbf is 70 minutes old.
 //
-// Spec: FAPI 2.0 §5.3.2.1 / FAPI 2.0 Message Signing §5.6.
+// Spec: FAPI 2.0 Message Signing §5.3.1.
 func TestScenario_FAPI_V2_024_RequestObjectExpNbfWindow(t *testing.T) {
 	t.Parallel()
-
-	f := newFAPIFixture(t)
-	claims := f.happyRequestObjectClaims()
-	// 70 minutes > 60-minute cap → rejected by the FAPI MaxLifetime gate.
-	claims["exp"] = f.clock.t.Add(70 * time.Minute).Unix()
-	signed := f.signES256(t, requestObjectTyp, claims)
-	form := url.Values{
-		"client_id": {f.clientID},
-		"request":   {signed},
+	for name, tc := range map[string]struct{ nbf, exp time.Duration }{
+		"exp 70 minutes ahead": {0, 70 * time.Minute},
+		"nbf 70 minutes old":   {-70 * time.Minute, time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFAPIFixture(t)
+			claims := f.happyRequestObjectClaims()
+			claims["nbf"] = f.clock.t.Add(tc.nbf).Unix()
+			claims["exp"] = f.clock.t.Add(tc.exp).Unix()
+			resp := f.parPost(t, url.Values{
+				"client_id": {f.clientID},
+				"request":   {f.signES256(t, requestObjectTyp, claims)},
+			})
+			defer func() { _ = resp.Body.Close() }()
+			fapiExpectError(t, resp, "invalid_request_object")
+		})
 	}
-	resp := f.parPost(t, form)
-	defer func() { _ = resp.Body.Close() }()
-	fapiExpectError(t, resp, "invalid_request_object")
 }
 
 // TestScenario_FAPI_V2_025_CodePKCEProducesQueryRedirect pins the

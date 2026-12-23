@@ -402,7 +402,7 @@ rows:
       Under FAPI-CIBA profile, a signed Request Object missing the
       nbf claim MUST be rejected with 400 invalid_request. The JAR
       verifier flips RequireNbf=true under FAPI-CIBA per FAPI 2.0
-      Message Signing §5.6; the cibaendpoint handler collapses every
+      Message Signing §5.3.1; the cibaendpoint handler collapses every
       JAR sentinel onto invalid_request per CIBA Core §13.
     status: active
 
@@ -599,4 +599,15 @@ rows:
       carrying the parameter MUST be refused with 400 invalid_request naming
       it. The refusal does not advance the record, so the same auth_req_id
       stays redeemable without the parameter.
+    status: active
+
+  - id: CIBA-055
+    severity: P0
+    spec: FAPI-CIBA §5.2.2
+    behaviour: |
+      Under the FAPI-CIBA profile a signed authentication request whose
+      exp lies more than 60 minutes after its own nbf is refused with 400
+      invalid_request, wherever now lies between the two. A lifetime of 60
+      minutes is accepted, also from a client whose clock runs a few
+      seconds ahead.
     status: active

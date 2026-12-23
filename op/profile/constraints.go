@@ -116,14 +116,15 @@ func MaxAccessTokenTTL(p Profile) time.Duration {
 	return 0
 }
 
-// MaxRequestObjectAge returns the upper bound p places on how old a
-// signed request object's "iat" claim may be by the time it reaches
-// the OP, or 0 when p does not constrain it (the request-object
-// verifier then applies its own, shorter, default).
+// MaxRequestObjectAge returns the longest a signed request object may
+// live under p, or 0 when p does not constrain it (the request-object
+// verifier then applies its own, shorter, default). It bounds the time
+// from "nbf" to "exp", and the age of "nbf" and of "iat" when the object
+// reaches the OP.
 //
-// FAPI 2.0 Message Signing §5.6 bounds a request object's validity
-// window at 60 minutes, and FAPI 2.0 Baseline / FAPI-CIBA inherit the
-// same shape through the request objects they mandate. The library's
+// FAPI 2.0 Message Signing §5.3.1 and FAPI-CIBA §5.2.2 set 60 minutes.
+// The FAPI 2.0 Security Profile has no rule for request objects; the OP
+// applies the same bound to those a Baseline client sends. The library's
 // default cap on "iat" age is deliberately tighter than that, because
 // a general-purpose deployment gains nothing from a long replay
 // window; without this constraint, though, a request object that is
