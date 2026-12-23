@@ -7,7 +7,7 @@
 # 3. PKCE shell snippets produce base64url, not hex.
 # 4. No two examples share a client-secret literal.
 # 5. No example carries a development opt-in it does not need, and the
-#    READMEs count the ones that do correctly.
+#    READMEs state the number of examples correctly.
 # 6. Every op symbol a demo comment names is one package op exports.
 # 7. The hot/cold store examples route the Kinds their comments claim.
 set -euo pipefail

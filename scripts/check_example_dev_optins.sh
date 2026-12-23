@@ -1,23 +1,15 @@
 #!/usr/bin/env bash
-# Assert the two development opt-ins stay honest in both directions.
+# Assert the two development opt-ins stay honest, and the README example
+# count with them.
 #
 # 1. No example carries an opt-in it does not need. A dead
 #    WithAllowLocalhostRedirectURIs() teaches by example that the option is
-#    part of the boilerplate, which is the opposite of what the README
-#    says ("add neither unless the validator has actually rejected your
-#    wiring"). The option compiles and boots either way, so nothing but
-#    a static check notices.
-# 2. Any count the READMEs quote matches the tree. The prose used to
-#    claim every loopback-binding example reaches for both options; the
-#    number has drifted twice since. A reader who believes an inflated
-#    count copies a security-relevant option into a production stack.
-#    A README that does not document the option quotes no count and is
-#    not asked to: the per-option prose lives on the documentation site,
-#    a separate repository this check cannot read, so demanding the
-#    sentence here would only force it back into a file it was moved out
-#    of. The closing line reports how many claims were actually checked,
-#    so the difference between "every claim agrees" and "there were no
-#    claims" stays visible rather than reading as the same green.
+#    part of the boilerplate, when it belongs only in wiring the
+#    validator would otherwise reject. The option compiles and boots
+#    either way, so nothing but a static check notices.
+# 2. Each README states how many examples there are, and the number matches
+#    the tree. A README whose sentence no longer has the expected form
+#    fails too: a check that found no claim has checked nothing.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -64,40 +56,16 @@ done
 loopback_count="$(printf '%s\n' "$loopback_users" | grep -c . || true)"
 bcl_count="$(printf '%s\n' "$bcl_users" | grep -c . || true)"
 
-# claim <file> <option> <sed-body> — the count the README states for an
-# option, normalised to "<count> <total>". The paragraph documenting each
-# option begins with the option name in backticks, so the search starts
-# there and reads the few lines that make up the sentence.
-claim() {
-  awk -v opt="$2" '
-    index($0, "`" opt "`") == 1 { grab = 8 }
-    grab > 0 { buf = buf $0 " "; if (--grab == 0) { print buf; exit } }
-  ' "$1" | sed -nE "$3"
+# check_count <file> <sed-body> — the sed body prints the number of examples
+# the README states.
+check_count() {
+  local stated
+  stated="$(sed -nE "$2" "$1")"
+  [ -n "$stated" ] || die "$1: no example count in the form this check reads"
+  [ "$stated" = "$total" ] || die "$1: states $stated examples but the tree has $total"
 }
 
-claims_checked=0
+check_count README.md 's/.* holds ([0-9]+) runnable demos.*/\1/p'
+check_count README_ja.md 's/.*動作デモが ([0-9]+) 本.*/\1/p'
 
-check_readme() {
-  local file="$1" option="$2" want_count="$3" expr="$4" stated
-  stated="$(claim "$file" "$option" "$expr")"
-  [ -n "$stated" ] || return 0
-  claims_checked=$((claims_checked + 1))
-  [ "$stated" = "$want_count $total" ] ||
-    die "$file: $option is stated as \"$stated\" but the tree has \"$want_count $total\""
-}
-
-# English states the count first ("9 of the 43 examples"), Japanese the
-# total first ("43 例のうち 9 例"), so each language needs its own
-# extraction and the Japanese one swaps the capture groups back.
-#
-# Both leading wildcards end on a non-digit: POSIX ERE has no lazy
-# quantifier, so a bare `.*` swallows all but the last digit of a
-# two-digit count and the check would compare "3" against "43".
-en='s/.*[^0-9]([0-9]+) of the ([0-9]+) examples.*/\1 \2/p'
-ja='s/.*[^0-9]([0-9]+) 例のうち ([0-9]+) 例.*/\2 \1/p'
-check_readme README.md WithAllowLocalhostRedirectURIs "$loopback_count" "$en"
-check_readme README.md WithAllowInsecureOutboundForDev "$bcl_count" "$en"
-check_readme README_ja.md WithAllowLocalhostRedirectURIs "$loopback_count" "$ja"
-check_readme README_ja.md WithAllowInsecureOutboundForDev "$bcl_count" "$ja"
-
-log "example dev opt-ins OK ($loopback_count loopback, $bcl_count insecure-backchannel, of $total examples; $claims_checked README count claim(s) checked)"
+log "example dev opt-ins OK ($loopback_count loopback, $bcl_count insecure-backchannel, of $total examples; README counts match)"
