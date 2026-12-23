@@ -1,0 +1,126 @@
+//go:build browserverify
+
+package browserverify
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+)
+
+// Approving the consent page grants every authorization_details element, so
+// the SPA bundle has to show each one (RFC 9396 §3.1). Whether it does, and
+// whether a value that holds markup stays text, is decided by the bundle's
+// script in the browser; the JSON prompt alone does not tell.
+func TestSPAConsentShowsAuthorizationDetails(t *testing.T) {
+	chrome := requireChrome(t)
+	executedBrowserCases.Add(1)
+
+	stop, _ := startExample(t, "../consentdetails")
+	defer stop()
+	waitForReady(t, defaultOPIssuer+"/.well-known/openid-configuration")
+	waitForReady(t, defaultRPBase+"/")
+
+	const (
+		detailType = "payment_initiation"
+		reference  = "INV-2291"
+		payee      = "<b id=injected>ACME</b>"
+	)
+	authorizeURL := defaultOPIssuer + "/oidc/auth?" + url.Values{
+		"client_id":     {"demo-rp"},
+		"response_type": {"code"},
+		"redirect_uri":  {defaultRPBase + "/me"},
+		"scope":         {"openid profile"},
+		"state":         {"browserverify-state"},
+		// A retry finds the first attempt's grant, which covers the request.
+		"prompt":                {"consent"},
+		"code_challenge":        {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
+		"code_challenge_method": {"S256"},
+		"authorization_details": {`[{"type":"` + detailType + `","reference":"` + reference + `","payee":"` + payee + `"}]`},
+	}.Encode()
+
+	// innerText, unlike textContent, leaves out what the page does not show.
+	const probe = `JSON.stringify({
+  text: document.querySelector('#prompt-form').innerText,
+  headings: Array.from(document.querySelectorAll('#prompt-form h2'), (h) => h.innerText),
+  injected: document.querySelector('#injected') !== null,
+})`
+
+	type consentPage struct {
+		Text     string   `json:"text"`
+		Headings []string `json:"headings"`
+		Injected bool     `json:"injected"`
+	}
+	drive := func() (page consentPage, granted string, err error) {
+		ctx, cancel := newBrowserCtx(chrome)
+		defer cancel()
+
+		if err := chromedp.Do(ctx,
+			chromedp.Navigate(authorizeURL),
+			chromedp.WaitVisible(chromedp.CSS(`#prompt-form input[name="password"]`)),
+			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="username"]`), "demo"),
+			chromedp.SendKeys(chromedp.CSS(`#prompt-form input[name="password"]`), "demo"),
+		); err != nil {
+			return page, "", fmt.Errorf("password prompt: %w", err)
+		}
+		if err := spaSubmit(ctx); err != nil {
+			return page, "", err
+		}
+		if err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#prompt-form ul.scopes`))); err != nil {
+			href, body := spaDump(ctx)
+			return page, "", fmt.Errorf("consent page: %w; at %q with body:\n%s", err, href, body)
+		}
+		raw, err := chromedp.Run(ctx, chromedp.Evaluate[string](probe))
+		if err != nil {
+			return page, "", fmt.Errorf("read the consent page: %w", err)
+		}
+		if err := json.Unmarshal([]byte(raw), &page); err != nil {
+			return page, "", fmt.Errorf("decode the consent page: %w", err)
+		}
+		if err := spaSubmit(ctx); err != nil {
+			return page, "", err
+		}
+		if err := waitURLContains(ctx, "/me"); err != nil {
+			return page, "", err
+		}
+		granted, err = chromedp.Run(ctx, chromedp.Text(chromedp.CSS("body"), chromedp.NodeVisible))
+		return page, granted, err
+	}
+
+	var page consentPage
+	var granted string
+	var err error
+	for attempt := 1; attempt <= 2; attempt++ {
+		if page, granted, err = drive(); err == nil {
+			break
+		}
+		t.Logf("attempt %d/2 failed: %v", attempt, err)
+	}
+	if err != nil {
+		t.Fatalf("browser walkthrough: %v", err)
+	}
+
+	for _, want := range []string{"Approving grants all of the following:", reference, payee} {
+		if !strings.Contains(page.Text, want) {
+			t.Errorf("consent page does not show %q; got:\n%s", want, page.Text)
+		}
+	}
+	if len(page.Headings) != 1 || page.Headings[0] != detailType {
+		t.Errorf("consent page headings = %q, want the detail type %q", page.Headings, detailType)
+	}
+	if page.Injected {
+		t.Error("consent page turned markup inside a value into an element")
+	}
+
+	var details []map[string]any
+	if err := json.Unmarshal([]byte(granted), &details); err != nil {
+		t.Fatalf("decode the granted elements: %v; got:\n%s", err, granted)
+	}
+	if len(details) != 1 || details[0]["type"] != detailType || details[0]["reference"] != reference || details[0]["payee"] != payee {
+		t.Errorf("granted elements = %v, want the requested one", details)
+	}
+}
