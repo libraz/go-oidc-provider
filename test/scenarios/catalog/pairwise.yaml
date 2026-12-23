@@ -88,7 +88,7 @@ rows:
       pairwise rely on jwks_uri as the sole basis for the sector
       identifier (see PW-30 series).
     status: out-of-scope
-    out_of_scope_reason: "Pairwise sector resolution for clients without redirect_uris (CIBA / Device flow) depends on PW-30..PW-32 which are themselves OOS until the OP grows CIBA / Device-flow handlers. PW-13 cannot stand alone: when the dependent flows ship, this row should flip back to pending and bind alongside them."
+    out_of_scope_reason: "No client that registers itself can use these grants: /register accepts only authorization_code and refresh_token, op.New refuses any other AllowedGrantTypes value, and client metadata documents have the same limit. A static client is the operator's statement; one without redirect_uris must carry a sector_identifier_uri (TestPairwise_StaticSeedWithoutRedirectURIs), and jwks_uri is never used as the sector."
 
   - id: PW-14
     severity: P0
@@ -185,7 +185,7 @@ rows:
       have its jwks_uri included in the response array
       ("client's jwks_uri must be included").
     status: out-of-scope
-    out_of_scope_reason: "The blocker is the sector-document fetch, not CIBA. CIBA ships (internal/cibaendpoint) and pairwise issuance is wired end to end, but this row asserts a REGISTRATION-time rule: the client's sector_identifier_uri must list its jwks_uri. Driving it black-box needs the OP's sector resolver to trust an httptest TLS certificate, and the op surface exposes no WithSectorHTTPClient seam to install one — the same blocker that keeps PW-21..PW-27 out of scope. The rule is covered at the resolver level by internal/sector/resolver_test.go. Bind alongside PW-21..PW-27 when a sector-resolver injection point lands. Separately, the pairwise restriction CIBA does enforce is narrower than 'no pairwise CIBA clients': internal/cibaendpoint refuses an id_token_hint from a subject_type=pairwise client, because a pairwise sub names an end user only inside that client's sector; login_hint and login_hint_token stay open to pairwise clients."
+    out_of_scope_reason: "The rule binds a client that registers itself, and none can register for CIBA: /register and client metadata documents accept only authorization_code and refresh_token, and op.New refuses to widen that. For a static client the operator states the sector and the document is not fetched. Allowing CIBA in dynamic registration would make this rule necessary; internal/sector checks redirect_uris only."
 
   - id: PW-31
     severity: P0
@@ -195,7 +195,7 @@ rows:
       sector_identifier_uri MUST have its jwks_uri included in the
       response array.
     status: out-of-scope
-    out_of_scope_reason: Same sector-document fetch blocker as PW-30. The device authorization grant ships (internal/devicecodeendpoint), so the row is no longer waiting on a handler; it is waiting on a way to drive the registration-time sector_identifier_uri fetch from a black-box scenario, which needs the WithSectorHTTPClient seam the op surface does not expose (see PW-21..PW-27). The rule is covered at the resolver level by internal/sector/resolver_test.go.
+    out_of_scope_reason: "Same as PW-30: no client can register itself for the device authorization grant, so there is no registration at which the document could be checked."
 
   - id: PW-32
     severity: P1
@@ -205,7 +205,7 @@ rows:
       jwks_uri serves as the safe sector-binding anchor (consistent
       with the spec's intent for those client types).
     status: out-of-scope
-    out_of_scope_reason: "Same sector-document fetch blocker as PW-30 / PW-31, and a restatement of PW-13 from the CIBA / device-flow side: a client with no redirect_uris anchors its sector on jwks_uri. Both handlers now ship, so the gap is only the missing WithSectorHTTPClient seam that would let a scenario serve the sector document over TLS the resolver trusts (see PW-21..PW-27). Resolver-level coverage lives in internal/sector/resolver_test.go."
+    out_of_scope_reason: "PW-13 restated: these grants are for static clients only, whose sector is the host of their redirect_uris or sector_identifier_uri, never of jwks_uri."
 
   - id: PW-40
     severity: P0
