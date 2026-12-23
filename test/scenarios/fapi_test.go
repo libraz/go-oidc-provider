@@ -160,9 +160,12 @@ func (f *fapiFixture) happyRequestObjectClaims() map[string]any {
 // recorded here for the audit trail but not referenced.
 const fapiPKCEChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
+// requestObjectTyp is the RFC 9101 §4 "typ" of a request object.
+const requestObjectTyp = "oauth-authz-req+jwt"
+
 // signES256 serialises claims as a compact ES256 JWS using the
-// fixture's keypair / kid.
-func (f *fapiFixture) signES256(t *testing.T, claims map[string]any) string {
+// fixture's keypair / kid, under the "typ" header typ.
+func (f *fapiFixture) signES256(t *testing.T, typ josev4.ContentType, claims map[string]any) string {
 	t.Helper()
 	signer, err := josev4.NewSigner(
 		josev4.SigningKey{
@@ -174,7 +177,7 @@ func (f *fapiFixture) signES256(t *testing.T, claims map[string]any) string {
 				Use:       "sig",
 			},
 		},
-		(&josev4.SignerOptions{}).WithType("oauth-authz-req+jwt"),
+		(&josev4.SignerOptions{}).WithType(typ),
 	)
 	if err != nil {
 		t.Fatalf("NewSigner ES256: %v", err)
@@ -199,7 +202,7 @@ func (f *fapiFixture) clientAssertion(t *testing.T) string {
 func (f *fapiFixture) clientAssertionFor(t *testing.T, aud any) string {
 	t.Helper()
 	now := f.clock.t
-	return f.signES256(t, map[string]any{
+	return f.signES256(t, "JWT", map[string]any{
 		"iss": f.clientID,
 		"sub": f.clientID,
 		"aud": aud,
@@ -490,7 +493,7 @@ func TestScenario_FAPI_V2_023_RequestObjectRequiresExpAndNbf(t *testing.T) {
 			f := newFAPIFixture(t)
 			claims := f.happyRequestObjectClaims()
 			delete(claims, tc.drop)
-			signed := f.signES256(t, claims)
+			signed := f.signES256(t, requestObjectTyp, claims)
 			form := url.Values{
 				"client_id": {f.clientID},
 				"request":   {signed},
@@ -521,7 +524,7 @@ func TestScenario_FAPI_V2_024_RequestObjectExpNbfWindow(t *testing.T) {
 	claims := f.happyRequestObjectClaims()
 	// 70 minutes > 60-minute cap → rejected by the FAPI MaxLifetime gate.
 	claims["exp"] = f.clock.t.Add(70 * time.Minute).Unix()
-	signed := f.signES256(t, claims)
+	signed := f.signES256(t, requestObjectTyp, claims)
 	form := url.Values{
 		"client_id": {f.clientID},
 		"request":   {signed},
@@ -546,7 +549,7 @@ func TestScenario_FAPI_V2_025_CodePKCEProducesQueryRedirect(t *testing.T) {
 
 	f := newFAPIFixture(t)
 	claims := f.happyRequestObjectClaims()
-	signed := f.signES256(t, claims)
+	signed := f.signES256(t, requestObjectTyp, claims)
 	form := url.Values{
 		"client_id": {f.clientID},
 		"request":   {signed},

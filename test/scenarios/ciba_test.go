@@ -401,8 +401,8 @@ func (f *cibaFAPIFixture) happyClaims() map[string]any {
 }
 
 // signES256 serialises claims as a compact ES256 JWS using the
-// fixture's keypair / kid.
-func (f *cibaFAPIFixture) signES256(t *testing.T, claims map[string]any) string {
+// fixture's keypair / kid, under the "typ" header typ.
+func (f *cibaFAPIFixture) signES256(t *testing.T, typ josev4.ContentType, claims map[string]any) string {
 	t.Helper()
 	signer, err := josev4.NewSigner(josev4.SigningKey{
 		Algorithm: josev4.ES256,
@@ -412,7 +412,7 @@ func (f *cibaFAPIFixture) signES256(t *testing.T, claims map[string]any) string 
 			Algorithm: string(josev4.ES256),
 			Use:       "sig",
 		},
-	}, (&josev4.SignerOptions{}).WithType("oauth-authz-req+jwt"))
+	}, (&josev4.SignerOptions{}).WithType(typ))
 	if err != nil {
 		t.Fatalf("NewSigner: %v", err)
 	}
@@ -438,7 +438,7 @@ func (f *cibaFAPIFixture) signClientAssertion(t *testing.T) string {
 		"iat": now.Unix(),
 		"jti": freshCIBAJTI(),
 	}
-	return f.signES256(t, claims)
+	return f.signES256(t, "JWT", claims)
 }
 
 // freshCIBAJTI mints a 128-bit random JWT identifier suitable for a
@@ -1437,7 +1437,7 @@ func TestScenario_CIBA_037_BackchannelRequiresSignedRequestObject(t *testing.T) 
 	expectCIBAError(t, body, "invalid_request")
 
 	// Retry with a valid signed Request Object.
-	signed := f.signES256(t, f.happyClaims())
+	signed := f.signES256(t, requestObjectTyp, f.happyClaims())
 	status, body = f.bcAuthorizeFAPIForm(t, url.Values{
 		"request": {signed},
 	})
@@ -1463,7 +1463,7 @@ func TestScenario_CIBA_038_RequestObjectRequiresExpClaim(t *testing.T) {
 
 	claims := f.happyClaims()
 	delete(claims, "exp")
-	signed := f.signES256(t, claims)
+	signed := f.signES256(t, requestObjectTyp, claims)
 
 	status, body := f.bcAuthorizeFAPIForm(t, url.Values{"request": {signed}})
 	if status != http.StatusBadRequest {
@@ -1487,7 +1487,7 @@ func TestScenario_CIBA_039_RequestObjectRequiresNbfClaim(t *testing.T) {
 
 	claims := f.happyClaims()
 	delete(claims, "nbf")
-	signed := f.signES256(t, claims)
+	signed := f.signES256(t, requestObjectTyp, claims)
 
 	status, body := f.bcAuthorizeFAPIForm(t, url.Values{"request": {signed}})
 	if status != http.StatusBadRequest {
@@ -1512,7 +1512,7 @@ func TestScenario_CIBA_040_RequestObjectRequiresJtiClaim(t *testing.T) {
 
 	claims := f.happyClaims()
 	delete(claims, "jti")
-	signed := f.signES256(t, claims)
+	signed := f.signES256(t, requestObjectTyp, claims)
 
 	status, body := f.bcAuthorizeFAPIForm(t, url.Values{"request": {signed}})
 	if status != http.StatusBadRequest {
@@ -1595,7 +1595,7 @@ func TestScenario_CIBA_044_FAPICIBARejectsRequestedExpiryAboveTenMinutes(t *test
 	// requested_expiry=601 — must reject.
 	overSpec := f.happyClaims()
 	overSpec["requested_expiry"] = int64(601)
-	signed := f.signES256(t, overSpec)
+	signed := f.signES256(t, requestObjectTyp, overSpec)
 	status, body := f.bcAuthorizeFAPIForm(t, url.Values{"request": {signed}})
 	if status != http.StatusBadRequest {
 		t.Fatalf("over-spec status=%d want 400 body=%v", status, body)
@@ -1605,7 +1605,7 @@ func TestScenario_CIBA_044_FAPICIBARejectsRequestedExpiryAboveTenMinutes(t *test
 	// requested_expiry=600 — boundary, must succeed.
 	atCap := f.happyClaims()
 	atCap["requested_expiry"] = int64(600)
-	signed = f.signES256(t, atCap)
+	signed = f.signES256(t, requestObjectTyp, atCap)
 	status, body = f.bcAuthorizeFAPIForm(t, url.Values{"request": {signed}})
 	if status != http.StatusOK {
 		t.Fatalf("boundary status=%d want 200 body=%v", status, body)
