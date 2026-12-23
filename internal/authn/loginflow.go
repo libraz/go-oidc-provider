@@ -1074,6 +1074,7 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 	if step.redirect != nil {
 		return o.beginRedirect(ctx, st, step, now)
 	}
+	st = o.suspendForCaptcha(st, step)
 	in := BeginInput{
 		Subject:         o.stepSubject(st, step.kind),
 		ClientID:        st.ClientID,
@@ -1088,6 +1089,9 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 	if err != nil {
 		o.reportBeginFailure(ctx, st, step.kind, err)
 		return st, interaction.Step{}, err
+	}
+	if !step.isCaptcha {
+		st.SuspendedStepKind, st.SuspendedScratch = "", nil
 	}
 	if begin.Prompt != nil {
 		st.ActiveStepKind = step.kind
@@ -1113,18 +1117,36 @@ func (o *Orchestrator) runLoginFlowStep(ctx context.Context, st State, step comp
 	return o.advanceLoginFlow(ctx, st, now)
 }
 
+// suspendForCaptcha sets the factor ceremony in flight aside when step is
+// a captcha about to replace it.
+func (o *Orchestrator) suspendForCaptcha(st State, step compiledStep) State {
+	active, ok := o.cfg.LoginFlow.byKind[st.ActiveStepKind]
+	if step.isCaptcha && ok && !active.isCaptcha && len(st.FactorScratch) > 0 {
+		st.SuspendedStepKind, st.SuspendedScratch = st.ActiveStepKind, st.FactorScratch
+	}
+	return st
+}
+
 // resumeStep asks step's authenticator to re-show the ceremony st already
-// has in flight for it, as on a page reload. A Step without a Prompt means
-// there is nothing to resume and the step begins afresh.
+// has in flight for it, as on a page reload, or had when a captcha
+// interposed. A Step without a Prompt means there is nothing to resume and
+// the step begins afresh.
 func resumeStep(ctx context.Context, st State, step compiledStep, in BeginInput) (interaction.Step, error) {
-	if st.ActiveStepKind != step.kind || len(st.FactorScratch) == 0 {
+	var scratch []byte
+	switch step.kind {
+	case st.ActiveStepKind:
+		scratch = st.FactorScratch
+	case st.SuspendedStepKind:
+		scratch = st.SuspendedScratch
+	}
+	if len(scratch) == 0 {
 		return interaction.Step{}, nil
 	}
 	resumer, ok := step.auth.(StepResumer)
 	if !ok {
 		return interaction.Step{}, nil
 	}
-	return resumer.Resume(ctx, in, st.FactorScratch)
+	return resumer.Resume(ctx, in, scratch)
 }
 
 // stepSubject is the subject handed to the authenticator of the step of
@@ -1287,6 +1309,7 @@ func (o *Orchestrator) recordLoginFlowResult(ctx context.Context, st State, step
 		st.CaptchaFailures = 0
 		st.FailuresSinceCaptcha = 0
 	} else {
+		st.SuspendedStepKind, st.SuspendedScratch = "", nil
 		st = o.appendFactor(st, step.auth, res)
 		o.observeSuccess(ctx, st, now, step.auth.Type())
 	}
@@ -1383,6 +1406,9 @@ func (o *Orchestrator) handleLoginFlowSubmission(ctx context.Context, st State, 
 			// crossing its threshold) can interpose. When no rule fires
 			// the dispatcher falls through to Primary and re-emits the
 			// same factor's prompt.
+			if cont.Prompt != nil && !step.isCaptcha {
+				st.SuspendedStepKind, st.SuspendedScratch = kind, cont.Scratch
+			}
 			st.FactorScratch = nil
 			st.ActiveStepKind = ""
 			next, emitted, aerr := o.advanceLoginFlow(ctx, st, in.Now)

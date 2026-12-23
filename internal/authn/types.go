@@ -168,6 +168,12 @@ type State struct {
 	// active factor terminates (Result or hard error).
 	FactorScratch []byte `json:"factor_scratch,omitempty"`
 
+	// SuspendedStepKind and SuspendedScratch hold the factor ceremony a
+	// captcha interposed on, so that its step can resume once the captcha
+	// is solved. Empty when nothing is suspended.
+	SuspendedStepKind string `json:"suspended_step_kind,omitempty"`
+	SuspendedScratch  []byte `json:"suspended_scratch,omitempty"`
+
 	// RequestedScopes is the scope list the relying party asked for
 	// in the authorize request. The HTTP layer populates it when
 	// initialising the chain; the orchestrator forwards it through
