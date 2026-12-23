@@ -183,6 +183,8 @@ const ChallengeUseDPoPNonce = "use_dpop_nonce"
 //
 //nolint:gosec // G101 false positive: challenge descriptions, not credentials.
 const (
+	bearerDescRepeated       = "The request carries more than one Authorization header"
+	bearerDescDPoPUnbound    = "The access token is not DPoP-bound"
 	bearerDescInvalid        = "The access token is invalid"
 	bearerDescExpiredJWT     = "The access token expired"
 	bearerDescExpiredOpaque  = "The access token has expired"
@@ -292,6 +294,9 @@ var errBearerRevocationLookup = errors.New("bearer: revocation lookup failed")
 // credential is rejected with a bare challenge. Every error is a
 // [*BearerError].
 func AcceptBearer(r *http.Request, deps BearerDeps) (*BearerAccess, error) {
+	if err := refuseRepeatedAuthorization(r); err != nil {
+		return nil, err
+	}
 	raw, ok := BearerFromHeader(r.Header.Get("Authorization"))
 	if !ok {
 		return nil, &BearerError{Status: http.StatusUnauthorized, Scheme: BearerSchemeBearer}
@@ -309,11 +314,45 @@ func AcceptBearer(r *http.Request, deps BearerDeps) (*BearerAccess, error) {
 // non-empty audience must contain the issuer), sender constraint, and
 // for JWTs the revocation lookup last so a malformed or mis-bound token
 // costs no registry round-trip.
+//
+// The challenge names the scheme the request used.
 func AcceptBearerToken(r *http.Request, raw string, deps BearerDeps) (*BearerAccess, error) {
-	if !LooksLikeJWT(raw) && deps.OpaqueAccessTokens != nil {
-		return acceptOpaqueBearer(r, raw, deps)
+	if err := refuseRepeatedAuthorization(r); err != nil {
+		return nil, err
 	}
-	return acceptJWTBearer(r, raw, deps)
+	accept := acceptJWTBearer
+	if !LooksLikeJWT(raw) && deps.OpaqueAccessTokens != nil {
+		accept = acceptOpaqueBearer
+	}
+	access, err := accept(r, raw, deps)
+	if err != nil {
+		var be *BearerError
+		if errors.As(err, &be) && presentedScheme(r) == BearerSchemeDPoP {
+			be.Scheme = BearerSchemeDPoP
+		}
+		return nil, err
+	}
+	return access, nil
+}
+
+// presentedScheme returns the scheme of the request's access token, "" for
+// a token from another channel.
+func presentedScheme(r *http.Request) string {
+	_, scheme, _ := BearerCredentialFromHeader(r.Header.Get("Authorization"))
+	return scheme
+}
+
+// refuseRepeatedAuthorization rejects a request with more than one
+// Authorization header: which one a proxy in front of the OP looked at is
+// not knowable.
+func refuseRepeatedAuthorization(r *http.Request) error {
+	if len(r.Header.Values("Authorization")) <= 1 {
+		return nil
+	}
+	return &BearerError{
+		Status: http.StatusBadRequest, Scheme: BearerSchemeBearer,
+		Code: ErrInvalidRequest, Description: bearerDescRepeated,
+	}
 }
 
 func acceptJWTBearer(r *http.Request, raw string, deps BearerDeps) (*BearerAccess, error) {
@@ -362,8 +401,10 @@ func acceptOpaqueBearer(r *http.Request, raw string, deps BearerDeps) (*BearerAc
 		return nil, invalidBearer(bearerDescRevoked)
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenExpired):
 		return nil, invalidBearer(bearerDescExpiredOpaque)
+	case errors.Is(err, tokens.ErrOpaqueAccessTokenLookup):
+		return nil, bearerStoreFault(err)
 	default:
-		// Unknown, projection failure and store faults are not told apart.
+		// Unknown and projection failure are not told apart.
 		return nil, invalidBearer(bearerDescInvalid)
 	}
 	claims := projectOpaqueBearer(view)
@@ -416,12 +457,16 @@ func checkBearerAudience(issuer string, audience []string) error {
 
 // checkBearerCnf enforces every sender constraint the token carries
 // (RFC 7800): cnf.jkt by DPoP proof, cnf.x5t#S256 by client
-// certificate, both when both are present.
+// certificate, both when both are present. A token without cnf.jkt is
+// refused under the DPoP scheme (RFC 9449 §7.1): its proof would go
+// unchecked while the client takes the token to be bound.
 func checkBearerCnf(r *http.Request, deps BearerDeps, clientID string, cnf map[string]string, raw string) error {
 	if jkt := cnf[tokens.CnfJKT]; jkt != "" {
 		if err := checkBearerDPoP(r, deps, jkt, raw); err != nil {
 			return err
 		}
+	} else if presentedScheme(r) == BearerSchemeDPoP {
+		return invalidDPoP(bearerDescDPoPUnbound)
 	}
 	if x5t := cnf[tokens.CnfX5tS256]; x5t != "" {
 		if err := checkBearerMTLS(r, deps, clientID, x5t); err != nil {
@@ -437,21 +482,29 @@ func checkBearerDPoP(r *http.Request, deps BearerDeps, jkt, raw string) error {
 	}
 	// RFC 9449 §7.1: a DPoP-bound token must arrive under the "DPoP"
 	// scheme, not "Bearer" nor a schemeless form-body channel.
-	if _, scheme, _ := BearerCredentialFromHeader(r.Header.Get("Authorization")); scheme != BearerSchemeDPoP {
+	if presentedScheme(r) != BearerSchemeDPoP {
 		return invalidDPoP(bearerDescDPoPScheme)
 	}
 	if !dpop.HasProof(r) {
 		return invalidDPoP(bearerDescDPoPRequired)
 	}
-	res, err := deps.DPoP.VerifyHTTPRequestAt(r.Context(), r, raw, deps.DPoPHTU)
+	checked, err := deps.DPoP.CheckHTTPRequestAt(r.Context(), r, raw, deps.DPoPHTU)
 	if err != nil {
 		if dpop.IsNonceError(err) {
 			return NewUseDPoPNonceError(deps.DPoPNonces)
 		}
 		return invalidDPoP(bearerDescDPoPRejected)
 	}
-	if res.JKT != jkt {
+	// Compared before the commit, so a proof made with another key does not
+	// take up a replay record.
+	if checked.JKT != jkt {
 		return invalidDPoP(bearerDescDPoPMismatch)
+	}
+	if err := deps.DPoP.Commit(r.Context(), checked); err != nil {
+		if errors.Is(err, dpop.ErrProofReplayed) {
+			return invalidDPoP(bearerDescDPoPRejected)
+		}
+		return bearerStoreFault(err)
 	}
 	return nil
 }

@@ -118,7 +118,7 @@ func newBearerFixture(t *testing.T) *bearerFixture {
 	if err != nil {
 		t.Fatalf("NewSet: %v", err)
 	}
-	st := inmem.New()
+	st := inmem.New(inmem.WithClock(clock))
 	return &bearerFixture{
 		now:    now,
 		signer: tokens.SigningKey{KeyID: "k1", Signer: priv},
