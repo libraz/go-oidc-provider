@@ -30,7 +30,7 @@
 
 services:
   dynamodb:
-    image: amazon/dynamodb-local:2.5.2
+    image: amazon/dynamodb-local:3.3.2
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
 
   op:
@@ -41,7 +41,8 @@ services:
       DYNAMODB_ENDPOINT: http://dynamodb:8000
       AWS_REGION: us-east-1
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      # Loopback only: a bare "8080:8080" publishes on every interface.
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
     depends_on:
       - dynamodb

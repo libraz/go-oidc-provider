@@ -72,8 +72,9 @@ services:
       REDIS_PASSWORD: oidc
       REDIS_DEV_MODE: "1"
     ports:
-      - "8080:8080"
-      - "9090:9090"
+      # Loopback only: a bare "8080:8080" publishes on every interface.
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
     depends_on:
       mysql:
         condition: service_healthy
