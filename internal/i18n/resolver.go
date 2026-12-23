@@ -338,7 +338,7 @@ const maxAcceptLanguageEntries = 20
 // on parseAcceptLanguage about the err-toward-more posture.
 func parseQValue(trailer string) float64 {
 	trailer = strings.TrimSpace(trailer)
-	if !strings.HasPrefix(trailer, "q=") {
+	if len(trailer) < 2 || !strings.EqualFold(trailer[:2], "q=") {
 		return 1.0
 	}
 	q, err := strconv.ParseFloat(strings.TrimSpace(trailer[2:]), 64)

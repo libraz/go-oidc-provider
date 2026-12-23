@@ -409,6 +409,25 @@ func TestResolver_PriorityChain(t *testing.T) {
 	}
 }
 
+// The weight parameter name is case-insensitive (RFC 9110 §5.6.6, §12.4.2),
+// so "Q=0" excludes a language just as "q=0" does.
+func TestResolver_AcceptLanguageWeightNameIsCaseInsensitive(t *testing.T) {
+	t.Parallel()
+
+	bundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	r, err := i18n.NewResolver(i18n.English, bundles...)
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	got := r.Resolve(t.Context(), i18n.Request{AcceptLanguage: "ja;Q=0, en;q=0.8"})
+	if got != i18n.English {
+		t.Errorf("Resolve = %q, want %q", got, i18n.English)
+	}
+}
+
 func TestResolver_PreferredLocaleStoreWins(t *testing.T) {
 	t.Parallel()
 
