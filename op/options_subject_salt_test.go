@@ -165,3 +165,46 @@ func TestSubjectSaltGate_WithoutMetadataStoreWarns(t *testing.T) {
 		}
 	}
 }
+
+// racedStore is a store on which another instance writes key right after this
+// one does, as when two instances start at the same moment on a fresh store.
+type racedStore struct {
+	*inmem.Store
+	key, value string
+}
+
+func (s racedStore) Metadata() store.MetadataStore {
+	return racedMetadata{MetadataStore: s.Store.Metadata(), key: s.key, value: s.value}
+}
+
+type racedMetadata struct {
+	store.MetadataStore
+	key, value string
+}
+
+func (m racedMetadata) Set(ctx context.Context, key, value string) error {
+	if err := m.MetadataStore.Set(ctx, key, value); err != nil || key != m.key {
+		return err
+	}
+	return m.MetadataStore.Set(ctx, key, m.value)
+}
+
+// TestSubjectGates_LosingInstanceFails pins that an instance whose mode or
+// salt another one replaced while both started does not serve: it would issue
+// subs the other instances and its own next start disagree with.
+func TestSubjectGates_LosingInstanceFails(t *testing.T) {
+	t.Parallel()
+
+	for name, raced := range map[string]racedStore{
+		"mode": {inmem.New(), store.SubjectModeKey, store.SubjectModePublic},
+		"salt": {inmem.New(), store.SubjectSaltKey, strings.Repeat("0", 64)},
+	} {
+		_, err := op.New(op.WithIssuer(validIssuer), op.WithStore(raced),
+			op.WithUserStore(raced.Users()), op.WithKeyset(validKeyset(t)),
+			op.WithCookieKeys(newRandomCookieKey(t)), fixtureAuthenticator(),
+			op.WithPairwiseSubject(minSalt()))
+		if !errors.Is(err, op.ErrSubjectModeMismatch) {
+			t.Errorf("%s: op.New err=%v, want ErrSubjectModeMismatch", name, err)
+		}
+	}
+}

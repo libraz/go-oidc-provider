@@ -66,8 +66,9 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 // [ErrSubjectModeMismatch] when a later construction supplies another one.
 // To change the salt, provision a new issuer with its own store and migrate
 // the relying parties. A store that has no fingerprint yet takes the salt
-// it is started with; a store without a MetadataStore cannot be checked and
-// only logs a warning.
+// it is started with, so instances started at the same moment on a fresh
+// store must share the salt. A store without a MetadataStore cannot be
+// checked and only logs a warning.
 //
 // # Migration semantics
 //

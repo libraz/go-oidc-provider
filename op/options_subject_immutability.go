@@ -101,8 +101,8 @@ func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.
 		return nil, err
 	}
 	return c.checkSubjectSalt(ctx, meta, func(ctx context.Context) error {
-		if err := meta.Set(ctx, store.SubjectModeKey, current); err != nil {
-			return newConfigurationError("subject-mode marker write failed", err)
+		if err := recordOnce(ctx, meta, store.SubjectModeKey, current, "subject-mode marker"); err != nil {
+			return err
 		}
 		return c.writeOpInitMarker(ctx, meta)
 	})
@@ -136,11 +136,26 @@ func (c *config) checkSubjectSalt(
 		if err := commitMode(ctx); err != nil {
 			return err
 		}
-		if err := meta.Set(ctx, store.SubjectSaltKey, fingerprint); err != nil {
-			return newConfigurationError("subject salt fingerprint write failed", err)
-		}
-		return nil
+		return recordOnce(ctx, meta, store.SubjectSaltKey, fingerprint, "subject salt fingerprint")
 	}, nil
+}
+
+// recordOnce writes value under key and reads it back. Two instances that
+// start together can both find key absent; the one whose value was replaced
+// fails here instead of serving a mode or salt the store does not record. An
+// overwrite after the read-back stays unnoticed until the next start.
+func recordOnce(ctx context.Context, meta store.MetadataStore, key, value, what string) error {
+	if err := meta.Set(ctx, key, value); err != nil {
+		return newConfigurationError(what+" write failed", err)
+	}
+	recorded, err := meta.Get(ctx, key)
+	if err != nil {
+		return newConfigurationError(what+" read-back failed", err)
+	}
+	if !hmac.Equal([]byte(recorded), []byte(value)) {
+		return subjectModeMismatch("another instance recorded a different " + what + " at the same time")
+	}
+	return nil
 }
 
 // checkAbsentMarkerGate applies the fresh-install / legacy-upgrade
