@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 func TestCloneJSONValueDeepCopiesFastPath(t *testing.T) {
@@ -52,6 +54,34 @@ func TestCloneJSONValueDeepCopiesReflectPath(t *testing.T) {
 		src["typed"].(map[string][]any)["k"][0] != "v" ||
 		src["typed"].(map[string][]any)["k"][1].(map[string]any)["deep"] != "v" {
 		t.Fatalf("mutating the clone reached the source: %v", src)
+	}
+}
+
+// TestPutUser_ClaimsThatContainThemselves copies cycles through a map, a
+// slice and a typed map; without an end the copy exhausts the stack and the
+// process dies.
+func TestPutUser_ClaimsThatContainThemselves(t *testing.T) {
+	t.Parallel()
+
+	claims := map[string]any{"name": "Alice"}
+	list := []any{claims, nil}
+	list[1] = list
+	typed := map[string][]any{}
+	typed["k"] = []any{typed}
+	claims["self"], claims["again"], claims["list"], claims["typed"] = claims, claims, list, typed
+
+	s := New()
+	s.PutUser(t.Context(), &store.User{Subject: "u1", Claims: claims})
+	u, err := s.Users().FindBySubject(t.Context(), "u1")
+	if err != nil {
+		t.Fatalf("FindBySubject: %v", err)
+	}
+	u.Claims["name"] = "Mallory"
+	if self := u.Claims["self"].(map[string]any); self["name"] != "Mallory" || claims["name"] != "Alice" {
+		t.Errorf("copy = %v, source = %v; want a cycle of the copy's own", self["name"], claims["name"])
+	}
+	if _, err := json.Marshal(u.Claims); err == nil {
+		t.Error("the copy lost the cycle")
 	}
 }
 

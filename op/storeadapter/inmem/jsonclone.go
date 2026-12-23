@@ -23,78 +23,73 @@ func cloneMap(in map[string]any) map[string]any {
 	if len(in) == 0 {
 		return nil
 	}
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = cloneJSONValue(v)
-	}
-	return out
+	return cloneJSONValue(in).(map[string]any)
 }
 
 // cloneJSONValue recursively copies maps and slices while preserving their Go
 // type. Claims and authorization details accept arbitrary JSON-compatible
 // values, so cloning only map[string]any / []any would still alias legitimate
-// typed values such as []string or map[string][]any.
-func cloneJSONValue(v any) any {
-	// Plain decoded JSON never needs reflection; anything else falls through.
-	switch x := v.(type) {
-	case nil, string, bool, float64, json.Number:
-		return v
-	case map[string]any:
-		if x == nil {
-			return x
-		}
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = cloneJSONValue(e)
-		}
-		return out
-	case []any:
-		if x == nil {
-			return x
-		}
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = cloneJSONValue(e)
-		}
-		return out
-	}
-	rv := reflect.ValueOf(v)
-	if !rv.IsValid() {
-		return nil
-	}
-	return cloneJSONReflect(rv).Interface()
+// typed values such as []string or map[string][]any. A value that contains
+// itself comes back as a copy that contains itself.
+func cloneJSONValue(v any) any { return jsonCloner{}.value(v) }
+
+// containerID names one map or slice of the value being copied.
+type containerID struct {
+	kind reflect.Type
+	ptr  uintptr
+	len  int
 }
 
-func cloneJSONReflect(v reflect.Value) reflect.Value {
+func idOf(v reflect.Value) containerID { return containerID{v.Type(), v.Pointer(), v.Len()} }
+
+// jsonCloner holds the copy of each container met so far.
+type jsonCloner map[containerID]reflect.Value
+
+func (c jsonCloner) value(v any) any {
+	// Plain decoded JSON never needs reflection; anything else falls through.
+	switch v.(type) {
+	case nil, string, bool, float64, json.Number:
+		return v
+	}
+	return c.reflect(reflect.ValueOf(v)).Interface()
+}
+
+func (c jsonCloner) reflect(v reflect.Value) reflect.Value {
 	switch v.Kind() {
 	case reflect.Interface:
 		if v.IsNil() {
 			return reflect.Zero(v.Type())
 		}
 		out := reflect.New(v.Type()).Elem()
-		out.Set(cloneJSONReflect(v.Elem()))
+		out.Set(reflect.ValueOf(c.value(v.Interface())))
 		return out
-	case reflect.Map:
+	case reflect.Map, reflect.Slice:
 		if v.IsNil() {
 			return reflect.Zero(v.Type())
 		}
-		out := reflect.MakeMapWithSize(v.Type(), v.Len())
-		iter := v.MapRange()
-		for iter.Next() {
-			out.SetMapIndex(iter.Key(), cloneJSONReflect(iter.Value()))
+		if done, ok := c[idOf(v)]; ok {
+			return done
 		}
-		return out
-	case reflect.Slice:
-		if v.IsNil() {
-			return reflect.Zero(v.Type())
-		}
-		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		length := v.Len()
-		for i := range length {
-			out.Index(i).Set(cloneJSONReflect(v.Index(i)))
-		}
-		return out
+		return c.container(v)
 	default:
 		return v
 	}
+}
+
+// container copies a map or slice, noting the copy before what it contains.
+func (c jsonCloner) container(v reflect.Value) reflect.Value {
+	if v.Kind() == reflect.Slice {
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		c[idOf(v)] = out
+		for i := range v.Len() {
+			out.Index(i).Set(c.reflect(v.Index(i)))
+		}
+		return out
+	}
+	out := reflect.MakeMapWithSize(v.Type(), v.Len())
+	c[idOf(v)] = out
+	for iter := v.MapRange(); iter.Next(); {
+		out.SetMapIndex(iter.Key(), c.reflect(iter.Value()))
+	}
+	return out
 }
