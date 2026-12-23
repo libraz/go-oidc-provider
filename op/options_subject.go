@@ -54,7 +54,9 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 //
 // # Salt requirements
 //
-// The salt MUST be at least 32 bytes / 256 bits. Embedders SHOULD
+// The salt MUST be at least 32 bytes / 256 bits, and MUST come from a
+// cryptographic random source: the fingerprint described below lets a
+// reader of the store test guesses of a weak salt offline. Embedders SHOULD
 // supply the salt from a key-management system (KMS, HashiCorp Vault,
 // AWS Secrets Manager); a salt baked into the source tree or a
 // .env file is treated as low-trust by SOC tooling. Re-using the

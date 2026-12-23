@@ -3,6 +3,7 @@ package op
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 
@@ -122,7 +123,10 @@ func (c *config) checkSubjectSalt(
 	if !c.pairwiseEnabled() {
 		return commitMode, nil
 	}
-	fingerprint := hex.EncodeToString(deriveKey(saltFingerprintLabel, c.pairwiseSalt))
+	// HMAC zero-pads or hashes a key that is not 64 bytes long, which maps
+	// different salts to one key; their SHA-256 digests differ.
+	key := sha256.Sum256(c.pairwiseSalt)
+	fingerprint := hex.EncodeToString(deriveKey(saltFingerprintLabel, key[:]))
 	recorded, err := meta.Get(ctx, store.SubjectSaltKey)
 	switch {
 	case err == nil && hmac.Equal([]byte(recorded), []byte(fingerprint)):

@@ -3,6 +3,7 @@ package op_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -74,6 +75,35 @@ func TestSubjectSaltGate_RefusesAnotherSalt(t *testing.T) {
 	}
 	if got := storedSaltFingerprint(t, st); got != recorded {
 		t.Errorf("a refused op.New changed the recorded value from %q to %q", recorded, got)
+	}
+}
+
+// TestSubjectSaltGate_RefusesSaltsHMACTreatsAsOneKey pins that the recorded
+// value differs for salts that HMAC pads or hashes to the same key. A salt
+// read into a fixed-size buffer is one such case.
+func TestSubjectSaltGate_RefusesSaltsHMACTreatsAsOneKey(t *testing.T) {
+	t.Parallel()
+
+	long := bytes.Repeat([]byte("0123456789abcdef"), 5)
+	digest := sha256.Sum256(long)
+	for name, pair := range map[string][2][]byte{
+		"one NUL byte appended":   {minSalt(), append(minSalt(), 0)},
+		"NUL-padded to 64 bytes":  {minSalt(), append(minSalt(), make([]byte, 64-len(minSalt()))...)},
+		"SHA-256 of a long salt":  {long, digest[:]},
+		"line feed byte appended": {minSalt(), append(minSalt(), '\n')},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := inmem.New()
+			for range 2 {
+				if err := newPairwise(t, st, pair[0]); err != nil {
+					t.Fatalf("op.New with the recorded salt: %v", err)
+				}
+			}
+			if err := newPairwise(t, st, pair[1]); !errors.Is(err, op.ErrSubjectModeMismatch) {
+				t.Errorf("op.New with the other salt: err=%v, want ErrSubjectModeMismatch", err)
+			}
+		})
 	}
 }
 
