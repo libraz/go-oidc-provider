@@ -217,18 +217,18 @@ func checkTyp(p Profile, typ any, present bool) error {
 // the full claim map handed to the subject resolver is built once the checks
 // pass.
 type claims struct {
-	raw map[string]json.RawMessage
+	raw jose.Claims
 
 	sub string
 	exp time.Time
 }
 
 func decodeClaims(payload []byte) (*claims, error) {
-	c := &claims{}
-	if err := json.Unmarshal(payload, &c.raw); err != nil {
-		return nil, fmt.Errorf("payload is not a JSON object: %w", err)
+	raw, err := jose.DecodeClaims(payload)
+	if err != nil {
+		return nil, err
 	}
-	return c, nil
+	return &claims{raw: raw}, nil
 }
 
 // issuer returns iss, which must be a non-empty string.
@@ -284,7 +284,7 @@ func (v *Verifier) checkClaims(p Profile, c *claims, now time.Time) error {
 
 // checkExp validates exp and returns it.
 func checkExp(raw json.RawMessage, now time.Time) (time.Time, error) {
-	exp, present, err := clientauth.ParseNumericDate(raw)
+	exp, present, err := jose.ParseNumericDate(raw)
 	if err != nil || !present {
 		return time.Time{}, errors.New("exp missing or not a positive NumericDate")
 	}
@@ -299,7 +299,7 @@ func checkExp(raw json.RawMessage, now time.Time) (time.Time, error) {
 
 // checkNotBefore validates the optional nbf claim.
 func checkNotBefore(raw json.RawMessage, now time.Time) error {
-	nbf, present, err := clientauth.ParseNumericDate(raw)
+	nbf, present, err := jose.ParseNumericDate(raw)
 	if err != nil {
 		return fmt.Errorf("nbf: %w", err)
 	}
@@ -311,7 +311,7 @@ func checkNotBefore(raw json.RawMessage, now time.Time) error {
 
 // checkIssuedAt validates iat, which the ID-JAG profile requires.
 func checkIssuedAt(raw json.RawMessage, p Profile, now time.Time) error {
-	iat, present, err := clientauth.ParseNumericDate(raw)
+	iat, present, err := jose.ParseNumericDate(raw)
 	if err != nil {
 		return fmt.Errorf("iat: %w", err)
 	}
@@ -415,9 +415,9 @@ func checkIDJAGResource(raw json.RawMessage, client ClientContext) ([]string, er
 // checkConfirmation requires cnf to carry exactly one method, jkt or
 // x5t#S256, matching the request's binding.
 func checkConfirmation(raw json.RawMessage, b Binding) error {
-	var cnf map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &cnf); err != nil || cnf == nil {
-		return errors.New("cnf is not an object")
+	cnf, err := jose.DecodeClaims(raw)
+	if err != nil {
+		return fmt.Errorf("cnf: %w", err)
 	}
 	if len(cnf) != 1 {
 		return errors.New("cnf must carry exactly one confirmation method")
