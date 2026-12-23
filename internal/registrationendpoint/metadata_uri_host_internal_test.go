@@ -16,7 +16,7 @@ func policyErrorFor(m ClientMetadata, stored *ClientMetadata) error {
 }
 
 // TestValidatePolicy_DirectionControlInURIHost holds every URI member to one
-// rule, and leaves right-to-left names and a control outside the host alone.
+// rule, and leaves a control percent-encoded outside the host alone.
 func TestValidatePolicy_DirectionControlInURIHost(t *testing.T) {
 	t.Parallel()
 
@@ -54,8 +54,7 @@ func TestValidatePolicy_DirectionControlInURIHost(t *testing.T) {
 			}
 		}
 		for _, uri := range []string{
-			"https://\u05D0\u05D1.example/x", "https://\u9375.example/x", "https://ex\u200Fample.com/x",
-			"https://rp.example.com/\u202Ex", "https://rp.example.com/x?q=%E2%80%AE",
+			"https://xn--4dbc.example/x", "https://rp.example.com/x?q=%E2%80%AE",
 		} {
 			if err := policyErrorFor(build(uri), nil); err != nil {
 				t.Errorf("%s %+q: %v", name, uri, err)
@@ -68,6 +67,107 @@ func TestValidatePolicy_DirectionControlInURIHost(t *testing.T) {
 		if err := policyErrorFor(m, nil); err == nil {
 			t.Errorf("native client: %+q accepted", uri)
 		}
+	}
+}
+
+// TestValidatePolicy_URIMemberSyntax holds every URI member to RFC 3986 and, for
+// http and https, to a host that reads the same in a browser. A stored value
+// passes.
+func TestValidatePolicy_URIMemberSyntax(t *testing.T) {
+	t.Parallel()
+
+	const redirect = "https://rp.example.com/cb"
+	xn, syntax, number := "xn-- form", "RFC 3986", "ends in a number"
+	for uri, want := range map[string]string{
+		"https://rp.example.com/a%5Cb?x=%22":  "",
+		"https://RP_1.a-b.example.com:8443/x": "",
+		"https://rp.example.com./x":           "",
+		"https://1.example.com/x":             "",
+		"https://xn--wgv71a.example/x":        "",
+		"https://192.0.2.1/x":                 "",
+		"https://[2001:db8::1]:8443/x":        "",
+		"https://日本.example/x":                xn,
+		"https://%E6%97%A5.example/x":         xn,
+		"https://ＲＰ.example/x":                xn,
+		"https://rp。example/x":                xn,
+		"https://rp\u00ad.example/x":          xn,
+		"https://0x7f.1/x":                    number,
+		"https://2130706433/x":                number,
+		"https://192.0.2.1./x":                number,
+		"https://192.0.2.010/x":               number,
+		"https://rp..example/x":               "ASCII letters",
+		"https://.rp.example/x":               "ASCII letters",
+		"https://rp\".example/x":              "ASCII letters",
+		"https://rp;a.example/x":              "ASCII letters",
+		"https://[2001:DB8:0::1]/x":           "canonical",
+		"https://[fe80::1%25en0]/x":           "canonical",
+		"https://rp.example.com/日本":           syntax,
+		"https://rp.example.com/a b":          syntax,
+		"https://rp.example.com/a\\b":         syntax,
+		"https://rp.example.com/x?q=\"":       syntax,
+		"https://rp.example.com/x?q=%zz":      syntax,
+		"https://rp.example.com/x?q={tenant}": syntax,
+		"https://rp.example.com/x?q=\u202E":   syntax,
+	} {
+		for _, member := range new(ClientMetadata).uriMembers() {
+			name := member.name
+			wantCode := codeInvalidClientMetadata
+			var value any = uri
+			if strings.HasSuffix(name, "uris") {
+				value = []string{redirect, uri}
+			}
+			m := setMember(t, name, value)
+			if name == memberRedirectURIs {
+				wantCode = codeInvalidRedirectURI
+			} else {
+				m.RedirectURIs = []string{redirect}
+			}
+			if name == "request_uris" { // a request object needs a key
+				m.JWKsURI = "https://rp.example.com/jwks"
+			}
+			err := policyErrorFor(m, nil)
+			var ve *validationError
+			switch {
+			case want == "" && err != nil:
+				t.Errorf("%s %+q: %v", name, uri, err)
+			case want != "" && (!errors.As(err, &ve) || ve.code != wantCode ||
+				!strings.HasPrefix(ve.description, name+" ") || !strings.Contains(ve.description, want)):
+				t.Errorf("%s %+q: error = %v, want %s about %q", name, uri, err, wantCode, want)
+			}
+			if err := policyErrorFor(m, &m); err != nil {
+				t.Errorf("%s %+q as stored: %v", name, uri, err)
+			}
+		}
+	}
+
+	native := func(uri string) error {
+		return policyErrorFor(ClientMetadata{
+			ApplicationType: "native", TokenEndpointAuthMethod: "none", RedirectURIs: []string{uri},
+		}, nil)
+	}
+	for uri, ok := range map[string]bool{
+		"com.example.app:/cb": true, "com.example.app://0x7f.1/cb": true, "com.example.app:/日本": false,
+	} {
+		if err := native(uri); (err == nil) != ok {
+			t.Errorf("native %+q: %v, want accepted=%t", uri, err, ok)
+		}
+	}
+}
+
+// TestParseClientMetadata_RefusesInvalidUTF8 keeps a value from being stored
+// with a replacement character the client never sent.
+func TestParseClientMetadata_RefusesInvalidUTF8(t *testing.T) {
+	t.Parallel()
+
+	for _, body := range []string{
+		"{\"client_name\":\"a\xff\"}", "{\"redirect_uris\":[\"https://rp.example/\xc3\"]}", "{\"x\xff\":1}",
+	} {
+		if _, _, err := parseClientMetadataWithExtras(strings.NewReader(body)); err == nil {
+			t.Errorf("%q accepted", body)
+		}
+	}
+	if _, _, err := parseClientMetadataWithExtras(strings.NewReader(`{"client_name":"日本"}`)); err != nil {
+		t.Errorf("valid UTF-8 refused: %v", err)
 	}
 }
 

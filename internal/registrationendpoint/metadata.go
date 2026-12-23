@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/clone"
@@ -194,6 +195,11 @@ func parseClientMetadataWithExtras(r io.Reader) (ClientMetadata, metadataExtras,
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		return ClientMetadata{}, metadataExtras{}, fmt.Errorf("registrationendpoint: read metadata: %w", err)
+	}
+	// RFC 8259 §8.1. Decoding would turn each such byte into a replacement
+	// character, and two different values into one.
+	if !utf8.Valid(raw) {
+		return ClientMetadata{}, metadataExtras{}, errors.New("registrationendpoint: decode metadata: invalid UTF-8")
 	}
 	var w metadataWire
 	dec := json.NewDecoder(bytes.NewReader(raw))
