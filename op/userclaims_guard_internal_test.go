@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -97,11 +99,23 @@ func TestClaimTypeGuard_DropsAndWarnsOnce(t *testing.T) {
 	}
 }
 
-// TestClaimTypeGuard_DropsNonUnicodeJSON pins that a claim writing its own
-// JSON is left out only when that JSON is not Unicode text.
-func TestClaimTypeGuard_DropsNonUnicodeJSON(t *testing.T) {
+// failingClaim is a claim that panics or fails when it is encoded.
+type failingClaim struct{ err error }
+
+func (c failingClaim) MarshalJSON() ([]byte, error) {
+	if c.err == nil {
+		panic("no value")
+	}
+	return nil, c.err
+}
+
+// TestClaimTypeGuard_DropsUnusableJSON pins that a claim is left out when it
+// has no JSON or one that is not Unicode text, and that the others stay.
+func TestClaimTypeGuard_DropsUnusableJSON(t *testing.T) {
 	t.Parallel()
 
+	loop := []any{nil}
+	loop[0] = loop
 	for name, tc := range map[string]struct {
 		v    any
 		kept bool
@@ -114,7 +128,13 @@ func TestClaimTypeGuard_DropsNonUnicodeJSON(t *testing.T) {
 		"raw JSON, not UTF-8, as a name": {json.RawMessage("{\"\xff\":1}"), false},
 		"string, not UTF-8":              {"a\xff", true},
 		"list with a string, not UTF-8":  {[]string{"a\xff"}, true},
-		"value that does not encode":     {make(chan int), true},
+		"raw JSON, broken":               {json.RawMessage(`{bad`), false},
+		"channel":                        {make(chan int), false},
+		"NaN":                            {math.NaN(), false},
+		"number that is none":            {json.Number("1x"), false},
+		"list that contains itself":      {loop, false},
+		"marshaler that fails":           {failingClaim{err: errors.New("no key")}, false},
+		"marshaler that panics":          {failingClaim{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -129,8 +149,9 @@ func TestClaimTypeGuard_DropsNonUnicodeJSON(t *testing.T) {
 			if _, kept := u.Claims["tenant"]; kept != tc.kept || u.Claims["email"] == nil {
 				t.Errorf("claims = %v, want tenant kept: %t", u.Claims, tc.kept)
 			}
-			if warned := strings.Contains(buf.String(), "claim=tenant"); warned == tc.kept {
-				t.Errorf("warned = %t, want %t: %s", warned, !tc.kept, buf.String())
+			out := buf.String()
+			if warned := strings.Contains(out, "claim=tenant") && strings.Contains(out, "error="); warned == tc.kept {
+				t.Errorf("warned = %t, want %t: %s", warned, !tc.kept, out)
 			}
 		})
 	}

@@ -7,25 +7,36 @@ import (
 	"fmt"
 )
 
-// CheckEncoded returns an error unless [json.Marshal] gives v a JSON that
-// passes [IsUnicode] and has no NUL character in a string. It judges the JSON,
-// so types that write their own are covered. A panic of one is an error too.
-func CheckEncoded(v any) (err error) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			err = fmt.Errorf("jsontext: encoding panicked: %v", rec)
-		}
-	}()
-	text, err := json.Marshal(v)
-	switch {
-	case err != nil:
-		return fmt.Errorf("jsontext: encode: %w", err)
-	case !IsUnicode(text):
-		return errors.New("jsontext: a string is not Unicode text")
-	case holdsNUL(text):
+// CheckEncoded returns an error unless v passes [Encode] with a JSON that has
+// no NUL character in a string.
+func CheckEncoded(v any) error {
+	text, err := Encode(v)
+	if err != nil {
+		return err
+	}
+	if holdsNUL(text) {
 		return errors.New("jsontext: a string holds a NUL character")
 	}
 	return nil
+}
+
+// Encode returns the JSON of v, or an error unless [json.Marshal] gives one
+// that passes [IsUnicode]. It judges the JSON, so types that write their own
+// are covered. A panic of one is an error too.
+func Encode(v any) (text []byte, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			text, err = nil, fmt.Errorf("jsontext: encoding panicked: %v", rec)
+		}
+	}()
+	text, err = json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("jsontext: encode: %w", err)
+	}
+	if !IsUnicode(text) {
+		return nil, errors.New("jsontext: a string is not Unicode text")
+	}
+	return text, nil
 }
 
 // holdsNUL reports whether valid JSON holds a NUL character, which it can only
