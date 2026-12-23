@@ -35,6 +35,7 @@ func (e *KeyRestrictionError) Error() string {
 // JWK exposes the minimal inline-JWKS fields callers outside internal/jose
 // need for key-shape validation without importing go-jose directly.
 type JWK struct {
+	KeyID     string
 	Algorithm string
 	Use       string
 	Key       crypto.PublicKey
@@ -189,11 +190,16 @@ func ParseJWKSet(raw []byte) ([]JWK, error) {
 }
 
 // ParseFetchedJWKSet is [ParseJWKSet] for a document the OP fetched or stored
-// earlier: a key whose "use" and "key_ops" leave it no purpose is ignored.
+// earlier: a private key, and a key whose "use" and "key_ops" leave it no
+// purpose, are ignored.
 func ParseFetchedJWKSet(raw []byte) ([]JWK, error) {
 	set, _, err := DecodeJWKSet(raw)
 	if err != nil {
 		return nil, err
+	}
+	set.Keys = slices.DeleteFunc(set.Keys, func(key josev4.JSONWebKey) bool { return !key.IsPublic() })
+	if len(set.Keys) == 0 {
+		return nil, ErrNoUsableJWK
 	}
 	return publicJWKs(set)
 }
@@ -231,7 +237,7 @@ func publicJWKs(set *josev4.JSONWebKeySet) ([]JWK, error) {
 		if !key.IsPublic() {
 			return nil, ErrUnsupportedKeyShape
 		}
-		out = append(out, JWK{Algorithm: key.Algorithm, Use: key.Use, Key: key.Key})
+		out = append(out, JWK{KeyID: key.KeyID, Algorithm: key.Algorithm, Use: key.Use, Key: key.Key})
 	}
 	return out, nil
 }

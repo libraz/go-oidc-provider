@@ -13,7 +13,6 @@ import (
 	josev4 "github.com/go-jose/go-jose/v4"
 
 	"github.com/libraz/go-oidc-provider/internal/registrationendpoint"
-	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -120,29 +119,7 @@ func TestInlineJWKS_UnusableKeyInDocumentIsSkipped(t *testing.T) {
 				t.Fatalf("the document was refused: %v", err)
 			}
 
-			signer, err := josev4.NewSigner(josev4.SigningKey{Algorithm: josev4.ES256, Key: key}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			signed, err := signer.Sign([]byte("assertion"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			compact, err := signed.CompactSerialize()
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertion, err := josev4.ParseSigned(compact, []josev4.SignatureAlgorithm{josev4.ES256})
-			if err != nil {
-				t.Fatal(err)
-			}
-			keys, err := rpjwks.ParseKeySet(client.JWKs)
-			if err != nil {
-				t.Fatalf("read the client's keys: %v", err)
-			}
-			if _, err := rpjwks.VerifySignature(assertion, keys); err != nil {
-				t.Errorf("the usable key does not verify the client: %v", err)
-			}
+			requireVerifies(t, client.JWKs, key)
 
 			if _, err := validate(t, keySet(unusable)); err == nil {
 				t.Error("a document with no usable key was accepted")

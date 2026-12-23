@@ -818,17 +818,15 @@ func validateAbsoluteURL(field, raw string, rules urlRules) error {
 	return nil
 }
 
-//nolint:gocognit,cyclop // Registration validation keeps mutually exclusive key-source and requirement errors precise.
 func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile profilePolicy) error {
 	if len(m.JWKs) > 0 && m.JWKsURI != "" {
 		return errInvalidClientMetadata("jwks and jwks_uri are mutually exclusive")
 	}
-	parse := internaljose.ParseJWKSet
-	if profile.jwksFetched || profile.jwksKept {
-		parse = internaljose.ParseFetchedJWKSet
-	}
-	if len(m.JWKs) > 0 && !profile.jwksKept {
-		if err := validateInlineJWKS(m.JWKs, parse); err != nil {
+	var keys []internaljose.JWK
+	if len(m.JWKs) > 0 {
+		var err error
+		keys, err = usableInlineKeys(m.JWKs, !profile.jwksFetched && !profile.jwksKept)
+		if err != nil && !profile.jwksKept {
 			return err
 		}
 	}
@@ -853,10 +851,12 @@ func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolic
 		// clientencjwks / assertion resolution remains fail-closed.
 		return nil
 	}
-	keys, err := parse(m.JWKs)
-	if err != nil && !errors.Is(err, internaljose.ErrNoUsableJWK) {
-		return errInvalidClientMetadata("jwks is malformed")
-	}
+	return validateKeyRequirements(keys, requirements, jwePolicy)
+}
+
+// validateKeyRequirements checks that every purpose the metadata asks for has
+// a key among keys.
+func validateKeyRequirements(keys []internaljose.JWK, requirements []jwksRequirement, jwePolicy internaljose.JWEPolicy) error {
 	for _, requirement := range requirements {
 		if requirement.kind == jwksSigningRequirement && hasSigningKey(keys, requirement.alg) {
 			continue
@@ -935,55 +935,6 @@ func dedupeJWKSRequirements(in []jwksRequirement) []jwksRequirement {
 	return out
 }
 
-//nolint:gocognit // Each JWK shape and use rejection maps to a distinct client-metadata error.
-func validateInlineJWKS(raw json.RawMessage, parse func([]byte) ([]internaljose.JWK, error)) error {
-	// The parser ignores members whose key type this build does not
-	// understand (RFC 7517 §5), so a client registering a supported signing
-	// key alongside an unsupported one still registers successfully; only a
-	// set with nothing usable left is rejected.
-	keys, err := parse(raw)
-	if err != nil {
-		var restricted *internaljose.KeyRestrictionError
-		if errors.As(err, &restricted) {
-			return errInvalidClientMetadata("jwks key use and key_ops permit no operation the OP performs with a public key; kid " + httpx.EchoValue(restricted.KeyID))
-		}
-		if errors.Is(err, internaljose.ErrNoUsableJWK) {
-			return errInvalidClientMetadata("jwks must contain at least one supported key")
-		}
-		return errInvalidClientMetadata("jwks is malformed")
-	}
-	if len(keys) == 0 {
-		return errInvalidClientMetadata("jwks must contain at least one key")
-	}
-	for _, key := range keys {
-		if key.Use != "" && key.Use != "sig" && key.Use != "enc" {
-			return errInvalidClientMetadata("jwks contains an unsupported key use")
-		}
-		if key.Algorithm != "" {
-			if jweAlg, ok := internaljose.ParseJWEAlg(key.Algorithm); ok {
-				if key.Use == "sig" {
-					return errInvalidClientMetadata("jwks JWE key must not use use=sig")
-				}
-				if err := internaljose.AssertJWEAlgKeyShape(jweAlg, key.Key); err != nil {
-					return errInvalidClientMetadata("jwks contains an unsupported key")
-				}
-				continue
-			}
-			if key.Use == "enc" {
-				return errInvalidClientMetadata("jwks signing key must not use use=enc")
-			}
-			if err := internaljose.AssertAlgKeyShape(key.Algorithm, key.Key); err != nil {
-				return errInvalidClientMetadata("jwks contains an unsupported key")
-			}
-			continue
-		}
-		if _, _, _, ok := internaljose.KeyShape(key.Key); !ok {
-			return errInvalidClientMetadata("jwks contains an unsupported key")
-		}
-	}
-	return nil
-}
-
 //nolint:gocognit // Key eligibility combines requested, declared, and inferred algorithm shape checks.
 func hasSigningKey(keys []internaljose.JWK, requestedAlg string) bool {
 	for _, key := range keys {
@@ -998,7 +949,7 @@ func hasSigningKey(keys []internaljose.JWK, requestedAlg string) bool {
 			alg = key.Algorithm
 		}
 		if alg == "" {
-			if _, _, _, ok := internaljose.KeyShape(key.Key); ok {
+			if fits, _, _, ok := internaljose.KeyShape(key.Key); ok && internaljose.Algorithm(fits).IsAllowed() {
 				return true
 			}
 			continue

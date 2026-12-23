@@ -48,6 +48,33 @@ func parseKeySet(body []byte, maxKeys int) (*josev4.JSONWebKeySet, error) {
 	return keys, nil
 }
 
+// ParseHandedKeySet is [ParseKeySet] for a set a client or the operator hands
+// over: a key the OP understands and cannot use fails it, because whoever sent
+// the key is there to correct it. Keys meant for another server are returned
+// with the rest, so the caller still has to find one that serves its purpose.
+//
+// A refused key is reported as a [jose.KeyRestrictionError] or
+// [jose.UnusableKeyError], and secret material as [jose.ErrUnsupportedKeyShape].
+func ParseHandedKeySet(body []byte) (*josev4.JSONWebKeySet, error) {
+	keys, declared, decodeErr := jose.DecodeJWKSet(body)
+	if declared > MaxKeys {
+		return nil, fmt.Errorf("jwks contains %d keys (limit %d)", declared, MaxKeys)
+	}
+	public, err := jose.ParseJWKSet(body)
+	if err != nil {
+		return nil, fmt.Errorf("parse jwks: %w", err)
+	}
+	if decodeErr != nil {
+		return nil, fmt.Errorf("parse jwks: %w", decodeErr)
+	}
+	for _, key := range public {
+		if verdict, err := jose.ClassifyJWK(key); verdict == jose.JWKUnusable {
+			return nil, fmt.Errorf("parse jwks: %w", err)
+		}
+	}
+	return keys, nil
+}
+
 // jwksContentTypes is the response media-type allow-list for a fetched JWKS.
 // JWKS servers vary: some emit "application/json", some
 // "application/jwk-set+json" (RFC 7517 §8.5). Anything else (text/html from a
