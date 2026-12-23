@@ -74,8 +74,8 @@ type IDJAGDecision struct {
 	ClientID string
 
 	// Scope is the granted scope, in the audience's namespace. An entry
-	// that is not a scope-token of RFC 6749 §3.3, such as one with a
-	// space, answers server_error.
+	// that is empty or holds a space, which would read as two scopes,
+	// answers server_error.
 	Scope []string
 
 	// Resource is the granted resource values. Each MUST be one of

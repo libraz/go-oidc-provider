@@ -184,8 +184,8 @@ rows:
       Policy outcomes map to errors: op.ErrIDJAGUnknownAudience is 400
       invalid_target, op.ErrIDJAGDenied and a nil decision are 400
       access_denied, any other error is 500 server_error, a decision with no
-      client_id or with a scope entry that is no RFC 6749 §3.3 scope-token
-      is 500 server_error, a resource granted that was not
+      client_id or with a scope entry that is empty or holds a space is 500
+      server_error, a resource granted that was not
       requested is 500 server_error, and a requested resource with none
       granted is 400 invalid_target.
     status: active

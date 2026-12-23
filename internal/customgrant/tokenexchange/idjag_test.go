@@ -586,6 +586,25 @@ func TestIDJAG_PolicyOutcomeMapping(t *testing.T) {
 	}
 }
 
+// TestIDJAG_ScopeOutsideASCII pins that a policy which grants what was asked
+// for is not at fault for a scope name the audience defined itself.
+func TestIDJAG_ScopeOutsideASCII(t *testing.T) {
+	t.Parallel()
+	f := newIDJAGFixture(t, nil)
+	f.policy.decide = func(r IDJAGRequest) (*IDJAGDecision, error) {
+		return &IDJAGDecision{ClientID: idjagRASID, Scope: r.Scope}, nil
+	}
+	req := f.request(t)
+	req.RequestedScope = []string{"日本"}
+	resp, err := f.h.Handle(context.Background(), req)
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if got := decodeJWTPart(t, resp.AccessToken, 1)["scope"]; got != "日本" {
+		t.Errorf("scope = %v, want 日本", got)
+	}
+}
+
 func TestIDJAG_TTLCappedAtFiveMinutesNotBySubjectToken(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -173,7 +174,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	switch {
 	case decision.ClientID == "":
 		reason = "empty_client_id"
-	case !oidcscope.AllTokens(decision.Scope):
+	case slices.ContainsFunc(decision.Scope, func(s string) bool { return s == "" || strings.Contains(s, " ") }):
 		reason = "scope_unusable"
 	case !resourceSubset(decision.Resource, in.resource):
 		reason = "resource_not_requested"
