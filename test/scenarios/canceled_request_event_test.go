@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/audit"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
 // cancelPolicy answers with the end of the request it was asked for.
@@ -24,8 +25,8 @@ func (cancelPolicy) Allow(context.Context, op.TokenExchangeRequest) (*op.TokenEx
 // TestCanceledRequest_OwnEvents ends a store call with the cancellation of the
 // request. A client that left is no fault of the store, so no warning is
 // raised for the read it cut short. A store that cancels itself while the
-// client waits did fail, and a token that outlived its revocation is reported
-// whoever ended the request.
+// client waits did fail, and a session or token that outlived the request that
+// should end it is reported whoever left.
 func TestCanceledRequest_OwnEvents(t *testing.T) {
 	t.Parallel()
 
@@ -40,6 +41,7 @@ func TestCanceledRequest_OwnEvents(t *testing.T) {
 		{name: "exchanged token", path: "/token", call: "opaque.find", own: audit.TokenExchangeSubjectTokenRegistryError},
 		{name: "exchange policy", path: "/token", own: audit.TokenExchangePolicyError},
 		{name: "logout client", path: "/end_session", call: "client.get", own: audit.LogoutClientLookupFailed},
+		{name: "logout session", path: "/end_session", call: "session.find", own: audit.SessionDestroyFailed, kept: true},
 		{name: "revocation lookup", path: "/revoke", call: "opaque.find", own: audit.TokenRevokeFailed, kept: true},
 		{name: "revocation", path: "/revoke", call: "opaque.revoke", own: audit.TokenRevokeFailed, kept: true},
 	} {
@@ -58,6 +60,11 @@ func TestCanceledRequest_OwnEvents(t *testing.T) {
 				case "/end_session":
 					form = url.Values{"client_id": {f.client.ID}}
 				}
+				browser := f.browser(t)
+				if tc.call == "session.find" {
+					scenariokit.CompleteInteraction(t, browser, f.tk.Server.URL+f.interactionPath(t, browser),
+						f.tk.Issuer, scenariokit.DefaultSubject).Body.Close()
+				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				if left {
@@ -67,6 +74,9 @@ func TestCanceledRequest_OwnEvents(t *testing.T) {
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				if tc.path != "/end_session" {
 					req.SetBasicAuth(f.client.ID, serverErrorSecret)
+				}
+				for _, c := range browser.Jar.Cookies(req.URL) {
+					req.AddCookie(c)
 				}
 				f.faults.arm(tc.call, context.Canceled)
 				before := len(f.events.Events())
