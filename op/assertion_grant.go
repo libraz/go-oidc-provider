@@ -69,7 +69,9 @@ type AssertionIssuer struct {
 
 	// JWKS is the issuer's JWK Set inline, in the same JSON
 	// representation as [store.Client.JWKs]. Exactly one of JWKSURI and
-	// JWKS is set.
+	// JWKS is set. [New] refuses a private or symmetric key, a key whose
+	// "use" and "key_ops" permit no public-key operation, and a set without
+	// a key that may verify a signature.
 	JWKS []byte
 
 	// AllowedClients lists the client_ids permitted to redeem this

@@ -1,10 +1,12 @@
 package op
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
 
+	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/op/grant"
@@ -146,21 +148,39 @@ func (c *config) validateAssertionIssuer(i int, iss AssertionIssuer) error {
 		return newConfigurationError(prefix+" must set exactly one of JWKSURI and JWKS", nil)
 	case iss.JWKSURI != "" && !isHTTPSURL(iss.JWKSURI):
 		return newConfigurationError(prefix+".JWKSURI must be an absolute https URL", nil)
-	case len(iss.JWKS) > 0 && !inlineJWKSUsable(iss.JWKS):
-		return newConfigurationError(prefix+".JWKS must parse as a JWK Set with at least one supported key", nil)
 	case len(iss.AllowedClients) == 0:
 		return newConfigurationError(prefix+".AllowedClients must name at least one client_id", nil)
 	case slices.Contains(iss.AllowedClients, ""):
 		return newConfigurationError(prefix+".AllowedClients must not contain an empty client_id", nil)
 	}
-	return nil
+	if len(iss.JWKS) == 0 {
+		return nil
+	}
+	return validateAssertionIssuerJWKS(prefix+".JWKS", iss.JWKS)
 }
 
-// inlineJWKSUsable reports whether raw parses as a JWK Set that keeps at
-// least one key this build can verify with.
-func inlineJWKSUsable(raw []byte) bool {
-	keys, err := rpjwks.ParseKeySet(raw)
-	return err == nil && len(keys.Keys) > 0
+// validateAssertionIssuerJWKS refuses an inline JWK Set that holds a key the
+// OP could not honour, or none that verifies a signature. A key of a type
+// this build does not know is skipped (RFC 7517 §5).
+func validateAssertionIssuerJWKS(field string, raw []byte) error {
+	keys, err := jose.ParseJWKSet(raw)
+	var restricted *jose.KeyRestrictionError
+	switch {
+	case errors.As(err, &restricted):
+		return newConfigurationError(field+": the use and key_ops of key "+strconv.Quote(restricted.KeyID)+
+			" permit no operation the OP performs with a public key", err)
+	case errors.Is(err, jose.ErrUnsupportedKeyShape):
+		return newConfigurationError(field+" must contain public asymmetric keys only", err)
+	case err != nil || len(keys) == 0:
+		return newConfigurationError(field+" must parse as a JWK Set with at least one supported key", err)
+	case !slices.ContainsFunc(keys, func(k jose.JWK) bool { return rpjwks.SigningUsable(k.Use) }):
+		return newConfigurationError(field+" must contain a key that may verify a signature", nil)
+	}
+	// The resolver applies the member cap at run time.
+	if _, err := rpjwks.ParseKeySet(raw); err != nil {
+		return newConfigurationError(field+" is not usable", err)
+	}
+	return nil
 }
 
 // isHTTPSURL reports whether raw parses as an absolute https URL with a
