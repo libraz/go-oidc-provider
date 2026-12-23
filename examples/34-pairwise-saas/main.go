@@ -47,7 +47,7 @@
 //
 //	Pairwise sector resolution prefers
 //	[store.Client.SectorIdentifierURI] and falls back to the host of
-//	the single registered redirect_uri per OIDC Core 1.0 §5. Because
+//	the single registered redirect_uri per OIDC Core 1.0 §8.1. Because
 //	this example registers exactly one redirect_uri per tenant and
 //	the two URIs use distinct hosts (tenant-a.example.com vs
 //	tenant-b.example.com), the fallback yields two stable sectors

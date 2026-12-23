@@ -9,8 +9,8 @@
 //   - scope=openid profile email — full OIDC: id_token + userinfo +
 //     refresh_token (when refresh is enabled).
 //   - scope=api:read              — plain OAuth 2.0: access_token only,
-//     no id_token. /userinfo still works against the access token but
-//     emits no claims a non-OIDC client did not request.
+//     no id_token. /userinfo still accepts the access token and
+//     answers with "sub" alone, since no claim scope was granted.
 //
 // The choice is per-request: the option is a relaxation of the
 // validator, not a global switch. A client whose registered scopes
