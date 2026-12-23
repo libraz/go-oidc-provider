@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/metadata"
@@ -214,9 +215,21 @@ func (v *Verifier) FinishRegistration(ctx context.Context, owners store.PasskeyS
 	}
 
 	out := fromWebauthnCredential(*wc)
+	out.Transports = slices.DeleteFunc(out.Transports, notTransportName)
 	out.CreatedAt = v.clock().Now().UTC()
 	return &out, nil
 }
+
+const maxTransportBytes = 32
+
+// notTransportName reports whether s cannot be a transport name. An unknown
+// name is one: WebAuthn Level 3 §5.2.1 has relying parties accept and store
+// it. registrationMaxBytes bounds how many there can be.
+func notTransportName(s string) bool {
+	return s == "" || len(s) > maxTransportBytes || strings.Trim(s, transportNameBytes) != ""
+}
+
+const transportNameBytes = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
 // parseRegistration parses a registration response within its size bound
 // and refuses one whose credential ID or keys are out of bounds before any
