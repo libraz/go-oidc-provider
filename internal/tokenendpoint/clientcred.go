@@ -8,7 +8,6 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
-	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/clientcred"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -277,7 +276,7 @@ func issueClientCredsResponse(
 		TokenType:            binding.tokenTypeFor(),
 		ExpiresIn:            int64(deps.AccessTokenTTL.Seconds()),
 		Scope:                oidcscope.Join(scope),
-		AuthorizationDetails: authorize.CloneAuthorizationDetails(authorizationDetails),
+		AuthorizationDetails: issuedAuthorizationDetails(deps, resource, accessTokenOverrides{}, authorizationDetails),
 	})
 }
 

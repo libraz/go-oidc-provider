@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -46,6 +47,15 @@ func parseTokenAuthorizationDetails(w http.ResponseWriter, r *http.Request, deps
 		return nil, false
 	}
 	return details, true
+}
+
+// issuedAuthorizationDetails returns the elements of granted assigned to an
+// access token with this audience. The token and the token response both
+// report this set (RFC 9396 §7); the grant and the refresh token keep granted.
+func issuedAuthorizationDetails(deps Deps, resource string, over accessTokenOverrides, granted []map[string]any) []map[string]any {
+	return authorize.CloneAuthorizationDetails(
+		authorizationdetails.ForAudience(granted, accessTokenAudience(deps, resource, over), deps.Issuer),
+	)
 }
 
 func reduceAuthorizationDetails(w http.ResponseWriter, requested, granted []map[string]any) ([]map[string]any, bool) {

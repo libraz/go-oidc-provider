@@ -100,15 +100,16 @@ rows:
 
   - id: RAR-032
     severity: P0
-    spec: RFC 9396 §9.1 / §9.2
+    spec: RFC 9396 §7 / §9.1 / §9.2
     behaviour: |
-      An access token addressed to a resource, and its introspection,
-      carry only the authorization_details elements meant for that
-      resource: an element whose locations is present and does not name
-      the resource is left out, and an element without locations is kept.
-      The token response, and the refresh token introspected by its own
-      client, keep the full granted set. A token requested without a
-      resource names the issuer and keeps every element.
+      An access token addressed to a resource, its introspection, and the
+      token response it is returned in carry only the
+      authorization_details elements meant for that resource: an element
+      whose locations is present and does not name the resource is left
+      out, and an element without locations is kept. The refresh token
+      introspected by its own client keeps the full granted set. A token
+      requested without a resource names the issuer and keeps every
+      element.
     status: active
 
   - id: RAR-033

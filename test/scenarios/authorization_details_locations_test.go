@@ -69,8 +69,8 @@ func rarLocatedProvider(t *testing.T, format store.AccessTokenFormat) *testkit.P
 // rarIDs returns the "id" member of each element in a decoded
 // authorization_details value.
 func rarIDs(v any) []string {
-	var ids []string
 	elems, _ := v.([]any)
+	ids := make([]string, 0, len(elems))
 	for _, el := range elems {
 		m, _ := el.(map[string]any)
 		id, _ := m["id"].(string)
@@ -104,9 +104,10 @@ func assertRARDisclosure(t *testing.T, tk *testkit.Provider, token string, forma
 
 // TestScenario_RAR_032_AccessTokenCarriesDetailsForItsAudience checks that an
 // access token, and its introspection, disclose only the elements meant for
-// the resource it is addressed to, while the client keeps the full set.
+// the resource it is addressed to, that the token response reports the same
+// elements, and that the refresh token keeps the full set.
 //
-// Spec: RFC 9396 §9.1 / §9.2.
+// Spec: RFC 9396 §7 / §9.1 / §9.2.
 func TestScenario_RAR_032_AccessTokenCarriesDetailsForItsAudience(t *testing.T) {
 	t.Parallel()
 	forA := []string{"a", "ab", "any"}
@@ -140,14 +141,14 @@ func TestScenario_RAR_032_AccessTokenCarriesDetailsForItsAudience(t *testing.T) 
 				if tok.StatusCode != http.StatusOK {
 					t.Fatalf("/token status=%d body=%v", tok.StatusCode, tok.Raw)
 				}
-				assertRARIDs(t, "token response", tok.Raw["authorization_details"], all...)
+				assertRARIDs(t, "token response", tok.Raw["authorization_details"], tc.want...)
 				assertRARDisclosure(t, tk, tok.AccessToken, format, tc.readers, tc.want...)
 
 				_, body := postIntrospect(t, tk, tok.RefreshToken, rarClientID, rarSecret)
 				assertRARIDs(t, "refresh token introspection", body["authorization_details"], all...)
 
 				refreshed := rarRefresh(t, tk, tok.RefreshToken)
-				assertRARIDs(t, "refresh response", refreshed["authorization_details"], all...)
+				assertRARIDs(t, "refresh response", refreshed["authorization_details"], tc.want...)
 				at, _ := refreshed["access_token"].(string)
 				assertRARDisclosure(t, tk, at, format, tc.readers, tc.want...)
 			})
@@ -162,7 +163,7 @@ func TestScenario_RAR_032_AccessTokenCarriesDetailsForItsAudience(t *testing.T) 
 				if status != http.StatusOK {
 					t.Fatalf("/token status=%d body=%v", status, body)
 				}
-				assertRARIDs(t, "token response", body["authorization_details"], all...)
+				assertRARIDs(t, "token response", body["authorization_details"], tc.want...)
 				at, _ := body["access_token"].(string)
 				assertRARDisclosure(t, tk, at, format, tc.readers, tc.want...)
 			})

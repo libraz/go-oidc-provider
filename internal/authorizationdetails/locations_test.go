@@ -53,8 +53,9 @@ func TestForAudience(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			details := decodeDetails(t, tc.details)
-			var got []string
-			for _, el := range authorizationdetails.ForAudience(details, tc.audience, locIssuer) {
+			kept := authorizationdetails.ForAudience(details, tc.audience, locIssuer)
+			got := make([]string, 0, len(kept))
+			for _, el := range kept {
 				got = append(got, el["id"].(string))
 			}
 			if !slices.Equal(got, tc.want) {

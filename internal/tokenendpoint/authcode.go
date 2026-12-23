@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
-	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/authcode"
@@ -443,7 +442,7 @@ func issueAuthCodeResponse(
 		RefreshToken:         refreshToken,
 		IDToken:              idToken,
 		Scope:                oidcscope.Join(exchanged.Scope),
-		AuthorizationDetails: authorize.CloneAuthorizationDetails(authorizationDetails),
+		AuthorizationDetails: issuedAuthorizationDetails(deps, exchanged.Resource, accessTokenOverrides{}, authorizationDetails),
 		GrantID:              grantIDForResponse(deps, exchanged.GrantID),
 	})
 }
@@ -578,9 +577,7 @@ func mintAccessToken(
 	if over.TTL <= 0 {
 		over.TTL = deps.AccessTokenTTL
 	}
-	authorizationDetails = authorizationdetails.ForAudience(
-		authorizationDetails, accessTokenAudience(deps, resource, over), deps.Issuer,
-	)
+	authorizationDetails = issuedAuthorizationDetails(deps, resource, over, authorizationDetails)
 	format := store.AccessTokenFormatJWT
 	if !over.ForceJWT {
 		format = accessTokenFormat(deps, resource)

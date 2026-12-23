@@ -44,7 +44,9 @@ type AuthorizationDetailType struct {
 // An access token issued for a resource, and its introspection, carry only
 // the elements meant for that resource: an element whose "locations"
 // (RFC 9396 §2.2) does not name it is left out, and an element without
-// "locations" is kept. The token response lists every granted element.
+// "locations" is kept. The token response lists the same elements. The
+// client still reads the full granted set by introspecting its own refresh
+// token or querying the grant ([WithGrantManagement]).
 //
 // Under a FAPI profile each location MUST be one of the client's registered
 // Resources, or the request is refused with invalid_authorization_details; a

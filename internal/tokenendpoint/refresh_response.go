@@ -107,7 +107,7 @@ func issueRefreshResponse(
 		ExpiresIn:            int64(deps.AccessTokenTTL.Seconds()),
 		IDToken:              idToken,
 		Scope:                oidcscope.Join(exchanged.Scope),
-		AuthorizationDetails: authorize.CloneAuthorizationDetails(authorizationDetails),
+		AuthorizationDetails: issuedAuthorizationDetails(deps, exchanged.Resource, accessTokenOverrides{}, authorizationDetails),
 		GrantID:              chainGrantIDForResponse(deps, exchanged),
 	}
 	if err := rotateOrKeepRefreshToken(ctx, deps, client, exchanged, authCtx, authorizationDetails, binding, &response, rotation); err != nil {
