@@ -133,8 +133,13 @@ func (m *migrator) run(ctx context.Context) error {
 		}
 		return m.baseline(ctx, latest)
 	}
+	return m.applyFiles(ctx, from+1, latest)
+}
+
+// applyFiles applies the migration files first to last, in order.
+func (m *migrator) applyFiles(ctx context.Context, first, last int64) error {
 	files := m.s.Migrations()
-	for n := from + 1; n <= latest; n++ {
+	for n := first; n <= last; n++ {
 		file := migrationStem(n) + ".up.sql"
 		raw, err := fs.ReadFile(files, file)
 		if err != nil {

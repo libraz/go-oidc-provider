@@ -478,24 +478,9 @@ func (s *Store) checkMySQLColumns(ctx context.Context, r runner, key, table stri
 	if s.dialect.name != "mysql" || len(binaryCollationColumns[key])+len(widenedColumns[key]) == 0 {
 		return nil, nil
 	}
-	rows, err := r.QueryContext(ctx, mysqlColumnQuery, s.catalogTableName(table))
+	collations, lengths, err := s.mysqlColumns(ctx, r, table)
 	if err != nil {
-		return nil, fmt.Errorf("oidcsql: inspect columns of %s: %w", table, err)
-	}
-	defer func() { _ = rows.Close() }()
-	collations := map[string]string{}
-	lengths := map[string]int64{}
-	for rows.Next() {
-		var name string
-		var collation databasesql.NullString
-		var length databasesql.NullInt64
-		if err := rows.Scan(&name, &collation, &length); err != nil {
-			return nil, fmt.Errorf("oidcsql: scan columns of %s: %w", table, err)
-		}
-		collations[name], lengths[name] = collation.String, length.Int64
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("oidcsql: iterate columns of %s: %w", table, err)
+		return nil, err
 	}
 	var problems []error
 	for _, col := range binaryCollationColumns[key] {
@@ -514,6 +499,31 @@ func (s *Store) checkMySQLColumns(ctx context.Context, r runner, key, table stri
 		}
 	}
 	return problems, nil
+}
+
+// mysqlColumns reads the collation and character length of every column of
+// table, "" and 0 for a column that has none.
+func (s *Store) mysqlColumns(ctx context.Context, r runner, table string) (map[string]string, map[string]int64, error) {
+	rows, err := r.QueryContext(ctx, mysqlColumnQuery, s.catalogTableName(table))
+	if err != nil {
+		return nil, nil, fmt.Errorf("oidcsql: inspect columns of %s: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	collations := map[string]string{}
+	lengths := map[string]int64{}
+	for rows.Next() {
+		var name string
+		var collation databasesql.NullString
+		var length databasesql.NullInt64
+		if err := rows.Scan(&name, &collation, &length); err != nil {
+			return nil, nil, fmt.Errorf("oidcsql: scan columns of %s: %w", table, err)
+		}
+		collations[name], lengths[name] = collation.String, length.Int64
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("oidcsql: iterate columns of %s: %w", table, err)
+	}
+	return collations, lengths, nil
 }
 
 // pinnedCollation returns the collation the MySQL schema pins on a

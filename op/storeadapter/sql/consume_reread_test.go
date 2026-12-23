@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
+
+const loseWriteTrigger = "CREATE TRIGGER lose_write BEFORE UPDATE ON {table} " +
+	"BEGIN UPDATE {table} SET amr = 'unreadable'; SELECT RAISE(IGNORE); END"
 
 // TestSQLite_ConsumeReportsAFailedReread pins that a Consume which loses
 // its write and then cannot read the record says so: "already consumed"
@@ -64,8 +68,7 @@ func TestSQLite_ConsumeReportsAFailedReread(t *testing.T) {
 			if err := s.Migrate(t.Context()); err != nil {
 				t.Fatalf("Migrate: %v", err)
 			}
-			if _, err := db.ExecContext(t.Context(), "CREATE TRIGGER lose_write BEFORE UPDATE ON "+tc.table+
-				" BEGIN UPDATE "+tc.table+" SET amr = 'unreadable'; SELECT RAISE(IGNORE); END"); err != nil {
+			if _, err := db.ExecContext(t.Context(), strings.ReplaceAll(loseWriteTrigger, "{table}", tc.table)); err != nil {
 				t.Fatalf("create trigger: %v", err)
 			}
 			err = tc.consume(t.Context(), s)

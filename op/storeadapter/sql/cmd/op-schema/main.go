@@ -34,8 +34,10 @@ const (
 	formatFlyway        = "flyway"
 
 	defaultPrefix = "oidc_"
-	dirPerm       = 0o755
-	filePerm      = 0o644
+	// Readable by others: a migration container often runs as another user,
+	// and the DDL holds no secret.
+	dirPerm  = 0o755
+	filePerm = 0o644
 )
 
 func main() {
@@ -120,7 +122,7 @@ func writeMigrations(files fs.FS, format, out string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(out, dirPerm); err != nil {
+	if err := os.MkdirAll(out, dirPerm); err != nil { //nolint:gosec // G301: see dirPerm.
 		return nil, err
 	}
 	written := make([]string, 0, len(entries))
@@ -134,7 +136,7 @@ func writeMigrations(files fs.FS, format, out string) ([]string, error) {
 			return nil, err
 		}
 		path := filepath.Join(out, name)
-		if err := os.WriteFile(path, []byte(content), filePerm); err != nil {
+		if err := os.WriteFile(path, []byte(content), filePerm); err != nil { //nolint:gosec // G306: see filePerm.
 			return nil, err
 		}
 		written = append(written, path)

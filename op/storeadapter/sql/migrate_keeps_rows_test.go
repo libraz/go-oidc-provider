@@ -64,7 +64,9 @@ func fillEveryTable(t *testing.T, db *databasesql.DB, columnsQuery string, numbe
 				marks[n] = fmt.Sprintf("$%d", n+1)
 			}
 		}
-		insert := "INSERT INTO " + table.name + " (" + strings.Join(table.columns, ", ") + ") VALUES (" + strings.Join(marks, ", ") + ")"
+		insert := strings.NewReplacer(
+			"{table}", table.name, "{columns}", strings.Join(table.columns, ", "), "{marks}", strings.Join(marks, ", "),
+		).Replace("INSERT INTO {table} ({columns}) VALUES ({marks})")
 		if _, err := db.ExecContext(t.Context(), insert, values[table.name]...); err != nil {
 			t.Fatalf("fill %s: %v", table.name, err)
 		}
