@@ -93,17 +93,26 @@ func (h *Handlers) poll(w http.ResponseWriter, r *http.Request) {
 			mgmtServerError(w)
 			return
 		}
-		if err := h.pollSign(evs, resp.Sets); err != nil {
+		if err := h.pollSign(ctx, s, evs, resp.Sets); err != nil {
 			mgmtServerError(w)
 			return
 		}
 		resp.MoreAvailable = more
+	} else {
+		evs, _, err := h.events.Pending(ctx, s.ID, 1)
+		if err != nil {
+			mgmtServerError(w)
+			return
+		}
+		resp.MoreAvailable = len(evs) > 0
 	}
 	_ = httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
-// pollSign signs evs with the key active now into sets, keyed by jti.
-func (h *Handlers) pollSign(evs []*store.SSFEvent, sets map[string]string) error {
+// pollSign signs evs with the key active now into sets, keyed by jti. An
+// event whose claims cannot be signed is dropped and audited, as push
+// does: failing the poll would withhold every other SET until it expired.
+func (h *Handlers) pollSign(ctx context.Context, s *store.SSFStream, evs []*store.SSFEvent, sets map[string]string) error {
 	if len(evs) == 0 {
 		return nil
 	}
@@ -113,11 +122,38 @@ func (h *Handlers) pollSign(evs []*store.SSFEvent, sets map[string]string) error
 	}
 	for _, ev := range evs {
 		set, err := Sign(ev.Claims, key)
+		if errors.Is(err, ErrInvalidClaims) {
+			if err := h.pollAbandon(ctx, s, ev, err); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		sets[ev.JTI] = set
 	}
+	return nil
+}
+
+// pollAbandon drops an event that can never be signed.
+func (h *Handlers) pollAbandon(ctx context.Context, s *store.SSFStream, ev *store.SSFEvent, cause error) error {
+	if err := h.events.Ack(ctx, s.ID, []string{ev.JTI}); err != nil {
+		return err
+	}
+	h.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+		Name:     workerEventAbandoned,
+		Level:    audit.LevelError,
+		Message:  "security event token abandoned",
+		ActorID:  s.ClientID,
+		ClientID: s.ClientID,
+		Extras: map[string]any{
+			"stream_id": s.ID,
+			"jti":       ev.JTI,
+			"reason":    workerReasonClaims,
+			"error":     cause.Error(),
+		},
+	})
 	return nil
 }
 

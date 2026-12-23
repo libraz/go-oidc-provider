@@ -284,7 +284,9 @@ func (h *Handlers) createStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A failed enqueue is audited as ssf.enqueue_failed by the
 	// transmitter; the stream exists, so the creation still succeeds.
-	_, _ = h.tx.EnqueueControl(ctx, s, EventVerification, ControlFields{})
+	detached, cancel := Detach(ctx)
+	defer cancel()
+	_, _ = h.tx.EnqueueControl(detached, s, EventVerification, ControlFields{})
 	h.emitStream(ctx, auditevent.AuditSSFStreamCreated, "shared signals stream created", s, nil)
 	_ = httpx.WriteJSON(w, http.StatusCreated, h.streamConfig(s))
 }
@@ -295,7 +297,11 @@ func (h *Handlers) readStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	id := r.URL.Query().Get("stream_id")
+	id, err := mgmtQueryStreamID(r)
+	if err != nil {
+		mgmtWriteBodyError(w, err)
+		return
+	}
 	if id == "" {
 		s, err := h.streams.GetByClient(ctx, clientID)
 		switch {
@@ -358,9 +364,12 @@ func (h *Handlers) deleteStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := r.URL.Query().Get("stream_id")
-	if id == "" {
-		mgmtWriteBodyError(w, mgmtBadRequest("stream_id is required"))
+	id, err := mgmtQueryStreamID(r)
+	if err == nil && id == "" {
+		err = mgmtBadRequest("stream_id is required")
+	}
+	if err != nil {
+		mgmtWriteBodyError(w, err)
 		return
 	}
 	ctx := r.Context()
@@ -389,9 +398,12 @@ func (h *Handlers) readStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := r.URL.Query().Get("stream_id")
-	if id == "" {
-		mgmtWriteBodyError(w, mgmtBadRequest("stream_id is required"))
+	id, err := mgmtQueryStreamID(r)
+	if err == nil && id == "" {
+		err = mgmtBadRequest("stream_id is required")
+	}
+	if err != nil {
+		mgmtWriteBodyError(w, err)
 		return
 	}
 	s, ok := h.ownedStream(r.Context(), w, clientID, id)
@@ -594,6 +606,20 @@ func mgmtStrings(obj mgmtObject, name string) ([]string, bool, error) {
 	return v, true, nil
 }
 
+// mgmtQueryStreamID returns the stream_id query parameter, "" when absent.
+// A query that does not decode, or names two streams, is refused: reading
+// it as absent would answer for a stream the receiver did not ask about.
+func mgmtQueryStreamID(r *http.Request) (string, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", mgmtBadRequest("malformed query string")
+	}
+	if len(q["stream_id"]) > 1 {
+		return "", mgmtBadRequest("stream_id must not be repeated")
+	}
+	return q.Get("stream_id"), nil
+}
+
 func mgmtStreamID(obj mgmtObject) (string, error) {
 	id, _, err := mgmtString(obj, "stream_id")
 	if err != nil {
@@ -618,8 +644,9 @@ func mgmtStatus(obj mgmtObject) (store.SSFStreamStatus, error) {
 }
 
 // checkImmutable refuses an update that tries to change a member the
-// transmitter owns: stream_id is matched by lookup; iss, aud and
-// events_delivered must equal the stored values when sent.
+// transmitter owns: stream_id is matched by lookup; iss, aud,
+// events_delivered and events_supported must equal the transmitter's
+// values when sent.
 func (h *Handlers) checkImmutable(s *store.SSFStream, obj mgmtObject) error {
 	iss, ok, err := mgmtString(obj, "iss")
 	if err != nil {
@@ -648,6 +675,13 @@ func (h *Handlers) checkImmutable(s *store.SSFStream, obj mgmtObject) error {
 	}
 	if sent && !mgmtSameSet(delivered, s.EventsDelivered) {
 		return mgmtBadRequest("events_delivered cannot be set by the receiver")
+	}
+	supported, sent, err := mgmtStrings(obj, "events_supported")
+	if err != nil {
+		return err
+	}
+	if sent && !mgmtSameSet(supported, SupportedEvents()) {
+		return mgmtBadRequest("events_supported cannot be set by the receiver")
 	}
 	return nil
 }

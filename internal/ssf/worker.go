@@ -296,29 +296,38 @@ func (w *Worker) deliverShare(ctx context.Context, share []*store.SSFEvent, now 
 	// Settling must survive Stop: a receiver that already accepted the
 	// SET must not get it again.
 	settle := context.WithoutCancel(ctx)
-	streamID := share[0].StreamID
-	stream, err := w.streams.Get(ctx, streamID)
-	if errors.Is(err, store.ErrNotFound) {
-		for _, ev := range share {
-			w.ack(settle, ev)
-		}
-		return true
-	}
-	if err != nil {
-		w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", streamID, "error", err)
-		return false
-	}
-	if stream.Delivery.Method != store.SSFDeliveryPush {
-		// Switched to poll after the claim; the stream Update already
-		// moved the rows to the poll queue.
-		return false
-	}
+	settled := true
 	for _, ev := range share {
+		// Read per SET, not per share: each push may take seconds, and the
+		// receiver may pause, move or delete the stream meanwhile.
+		stream, err := w.streams.Get(ctx, ev.StreamID)
+		if errors.Is(err, store.ErrNotFound) {
+			w.ack(settle, ev)
+			continue
+		}
+		if err != nil {
+			w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", ev.StreamID, "error", err)
+			return false
+		}
+		if !pushable(stream, ev) {
+			settled = false
+			continue
+		}
 		if !w.deliver(ctx, settle, stream, ev, now) {
 			return false
 		}
 	}
-	return true
+	return settled
+}
+
+// pushable reports whether ev may still be pushed to stream as it stands
+// now. An event the stream's state excludes is left alone: the stream
+// Update already held, dropped or moved its row.
+func pushable(stream *store.SSFStream, ev *store.SSFEvent) bool {
+	if stream.Delivery.Method != store.SSFDeliveryPush {
+		return false
+	}
+	return ev.Kind != store.SSFEventKindEvent || stream.Status == store.SSFStreamEnabled
 }
 
 // workerOutcome is one push's result.
@@ -377,6 +386,10 @@ func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, e
 
 // post sends set to endpoint and classifies the response.
 func (w *Worker) post(ctx context.Context, endpoint, authz, set string) workerOutcome {
+	// NewRequest resolves the host under a timeout of its own; one deadline
+	// over both keeps a push inside the bound the lease is sized for.
+	ctx, cancel := context.WithTimeout(ctx, workerPushTimeout)
+	defer cancel()
 	req, err := w.fetch.NewRequest(ctx, http.MethodPost, endpoint, strings.NewReader(set))
 	if err != nil {
 		return workerOutcome{cause: err}

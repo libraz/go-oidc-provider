@@ -155,6 +155,17 @@ func (t *Transmitter) Publish(ctx context.Context, et EventType, subject string,
 	return n, errors.Join(faults...)
 }
 
+// detachedTimeout bounds store work that outlives its request.
+const detachedTimeout = 10 * time.Second
+
+// Detach returns a context that keeps ctx's values but not its
+// cancellation, bounded by a timeout of its own. A SET recording something
+// already done is enqueued under it: the request that did it may be gone,
+// and nothing would enqueue the SET again.
+func Detach(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), detachedTimeout)
+}
+
 // targets returns the enabled or paused streams, in grant-page order,
 // whose receiver holds a grant for subject and that deliver et.
 func (t *Transmitter) targets(ctx context.Context, et EventType, subject string) ([]*store.SSFStream, error) {

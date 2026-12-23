@@ -166,11 +166,16 @@ func TestPollMaxEventsZeroOnlyAcknowledges(t *testing.T) {
 	jtis := pollEnqueue(t, f, s, 2)
 	w := f.do(t, mgmtScopeRead, http.MethodPost, pollTarget(s.ID), fmt.Sprintf(`{"maxEvents":0,"ack":[%q]}`, jtis[0]))
 	mgmtWantStatus(t, w, http.StatusOK)
-	if got := strings.TrimSpace(w.Body.String()); got != `{"sets":{}}` {
-		t.Errorf("body = %s, want {\"sets\":{}}", got)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"sets":{},"moreAvailable":true}` {
+		t.Errorf("body = %s, want no SETs and moreAvailable", got)
 	}
 	if got := pendingEvents(t, f.st, s.ID); len(got) != 1 || got[0].JTI != jtis[1] {
 		t.Errorf("pending = %v, want only the unacknowledged one", got)
+	}
+	w = f.do(t, mgmtScopeRead, http.MethodPost, pollTarget(s.ID), fmt.Sprintf(`{"maxEvents":0,"ack":[%q]}`, jtis[1]))
+	mgmtWantStatus(t, w, http.StatusOK)
+	if got := strings.TrimSpace(w.Body.String()); got != `{"sets":{}}` {
+		t.Errorf("body with nothing queued = %s, want {\"sets\":{}}", got)
 	}
 }
 
