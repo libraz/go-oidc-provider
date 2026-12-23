@@ -93,6 +93,9 @@ TRUSTSTORE_BUILDER_IMAGE="${TRUSTSTORE_BUILDER_IMAGE:-eclipse-temurin:17}"
 # the box; on Linux we add an extras_hosts entry in OFCS docker-compose.
 ISSUER="https://host.docker.internal:9443"
 LISTEN=":9443"
+# The fapi-ciba profile also serves mtls_endpoint_aliases here, on a listener
+# that requires a client certificate.
+MTLS_LISTEN=":9444"
 MOUNT="/oidc"
 CLIENT_ID="demo-client"
 
@@ -350,6 +353,11 @@ cmd_op_up() {
     store_flags+=(-redis-dsn "${OP_REDIS_DSN}")
   fi
 
+  mtls_flag=()
+  if [[ "${OP_PROFILE:-}" == "fapi-ciba" ]]; then
+    mtls_flag+=(-mtls-listen "${MTLS_LISTEN}")
+  fi
+
   echo "[op-up] starting op-demo on ${LISTEN} (issuer=${ISSUER}, profile=${OP_PROFILE:-basic}, signing-alg=${OP_SIGNING_ALG:-ES256}, dcr=${OP_ENABLE_DCR:-1}, store=${OP_STORE:-inmem})"
   "${BINFILE}" \
     -listen "${LISTEN}" \
@@ -366,6 +374,7 @@ cmd_op_up() {
     "${store_flags[@]}" \
     "${dcr_flag[@]}" \
     "${ca_flag[@]}" \
+    "${mtls_flag[@]}" \
     > "${LOGFILE}" 2>&1 &
   echo $! > "${PIDFILE}"
   sleep 1

@@ -787,6 +787,7 @@ func TestCIBATestModeHandler_GetReturnsApproveByDefault(t *testing.T) {
 //
 //nolint:paralleltest // serial by design — package-level atomic.
 func TestCIBATestModeHandler_PostFlipsAtomic(t *testing.T) {
+	t.Cleanup(func() { cibaTestMode.Store("") }) // the parallel tests resume after this one.
 	for _, mode := range []string{cibaTestModeApprove, cibaTestModeReject, cibaTestModeSlow} {
 		cibaTestMode.Store("")
 		rec := newRecorder()

@@ -32,8 +32,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -75,8 +80,10 @@ import (
 //     multiple-call-to-token-endpoint module exercises the slow_down
 //     ladder more times than the default cap (5) permits, locking the
 //     record to access_denied mid-test under the production default.
-func fapiCIBAOptions() []op.Option {
-	return []op.Option{
+//   - op.WithDiscoveryMetadata(MTLSEndpointAliases) — only with
+//     -mtls-listen; see [mtlsEndpointAliases].
+func fapiCIBAOptions(cfg runConfig) ([]op.Option, error) {
+	opts := []op.Option{
 		op.WithProfile(profile.FAPICIBA),
 		op.WithFeature(feature.MTLS),
 		op.WithGrants(opgrant.AuthorizationCode, opgrant.CIBA, opgrant.RefreshToken),
@@ -85,6 +92,49 @@ func fapiCIBAOptions() []op.Option {
 			PollInterval:      time.Second,
 			MaxPollViolations: 50,
 		}),
+	}
+	if cfg.mtlsListen == "" {
+		return opts, nil
+	}
+	aliases, err := mtlsEndpointAliases(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return append(opts, op.WithDiscoveryMetadata(op.DiscoveryMetadata{MTLSEndpointAliases: aliases})), nil
+}
+
+// mtlsEndpointAliases names the endpoints a client calls with its
+// certificate, at the -mtls-listen port on the issuer's host. The listener
+// serves the same handler as the main one, so every path is the canonical
+// one.
+func mtlsEndpointAliases(cfg runConfig) (map[string]string, error) {
+	issuer, err := url.Parse(cfg.issuer)
+	if err != nil {
+		return nil, fmt.Errorf("op-demo: -issuer: %w", err)
+	}
+	_, port, err := net.SplitHostPort(cfg.mtlsListen)
+	if err != nil {
+		return nil, fmt.Errorf("op-demo: -mtls-listen: %w", err)
+	}
+	base := "https://" + net.JoinHostPort(issuer.Hostname(), port) + cfg.mount
+	return map[string]string{
+		"token_endpoint":                      base + "/token",
+		"backchannel_authentication_endpoint": base + "/bc-authorize",
+		"userinfo_endpoint":                   base + "/userinfo",
+	}, nil
+}
+
+// mtlsAliasServer serves handler to clients that present a certificate. The
+// chain is not verified, as on the main listener: only the leaf's
+// thumbprint is used.
+func mtlsAliasServer(addr string, handler http.Handler) *http.Server {
+	tlsConfig := op.FAPITLSConfig()
+	tlsConfig.ClientAuth = tls.RequireAnyClientCert
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		TLSConfig:         tlsConfig,
 	}
 }
 

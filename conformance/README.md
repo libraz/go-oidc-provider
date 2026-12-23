@@ -49,7 +49,9 @@ That target runs, in order:
    to answer.
 3. `scripts/conformance.sh op-up` — builds and launches `cmd/op-demo`
    on `https://127.0.0.1:9443`, seeded with redirect URIs for all
-   nine plan aliases. PID lands in `conformance/op-demo.pid`, logs
+   nine plan aliases. Under `OP_PROFILE=fapi-ciba` it also listens on
+   `:9444`, which requires a client certificate and is what discovery
+   advertises in `mtls_endpoint_aliases`. PID lands in `conformance/op-demo.pid`, logs
    in `conformance/op-demo.log`.
 4. `scripts/conformance.sh seed-plans` — POSTs each plan template
    from `plans/` to OFCS via its REST API, injecting mtls/mtls2 PEM

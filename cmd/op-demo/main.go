@@ -111,6 +111,11 @@ type runConfig struct {
 	confClientSec string
 	tlsCert       string
 	tlsKey        string
+	// mtlsListen is the address of a second listener that refuses a
+	// connection without a client certificate. Discovery advertises it in
+	// mtls_endpoint_aliases. Only profile fapi-ciba, which binds tokens to
+	// the certificate, takes it; empty leaves it off.
+	mtlsListen string
 	// profile selects the OP security posture. "" / "basic" leaves
 	// the OP vanilla (OIDC Core only); "fapi2-baseline" /
 	// "fapi2-message-signing" / "fapi-ciba" activate the matching
@@ -182,6 +187,7 @@ func mainErr() error {
 		redirectURI = flag.String("redirect-uri", "https://localhost.emobix.co.uk:8443/test/a/op-demo/callback", "comma-separated list of redirect_uri values seeded for the demo client. The OFCS routes each test plan's callback at /test/a/<alias>/callback, so a multi-plan conformance run needs every plan's URI seeded up front.")
 		tlsCert     = flag.String("tls-cert", "", "path to PEM-encoded TLS certificate; empty to serve plain HTTP. Must be paired with -tls-key.")
 		tlsKey      = flag.String("tls-key", "", "path to PEM-encoded TLS private key; empty to serve plain HTTP. Must be paired with -tls-cert.")
+		mtlsListen  = flag.String("mtls-listen", "", "TCP listen address of a second TLS listener that requires a client certificate; discovery advertises it in mtls_endpoint_aliases, on the issuer's host name. Requires -profile=fapi-ciba and -tls-cert. Empty leaves it off.")
 		// confClientID / confClientSec back the second (confidential)
 		// seed client. The OIDC Basic certification plan and the
 		// FAPI 2.0 client_secret_basic test rows expect a client that
@@ -245,6 +251,7 @@ func mainErr() error {
 		confClientSec:        *confClientSec,
 		tlsCert:              *tlsCert,
 		tlsKey:               *tlsKey,
+		mtlsListen:           *mtlsListen,
 		profile:              *profileFlag,
 		fapiClient1JWKS:      *fapiClient1JWKS,
 		fapiClient2JWKS:      *fapiClient2JWKS,
@@ -306,6 +313,13 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		srv.TLSConfig.ClientAuth = tls.RequestClientCert
 	}
 
+	servers := []*http.Server{srv}
+	if cfg.mtlsListen != "" {
+		servers = append(servers, mtlsAliasServer(cfg.mtlsListen, handler))
+	}
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	idleClosed := make(chan struct{})
 	// Shutdown deliberately uses a fresh background context: by the
 	// time this goroutine wakes, the parent ctx is already done, so
@@ -317,8 +331,10 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		logger.Info("op-demo: shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			logger.Error("op-demo: shutdown", "err", err)
+		for _, s := range servers {
+			if err := s.Shutdown(shutdownCtx); err != nil {
+				logger.Error("op-demo: shutdown", "err", err)
+			}
 		}
 		if err := provider.Shutdown(shutdownCtx); err != nil {
 			logger.Error("op-demo: drain", "err", err)
@@ -334,16 +350,30 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		"client_id", cfg.clientID,
 		"tls", tlsEnabled,
 		"fapi_tls", srv.TLSConfig != nil,
+		"mtls_addr", cfg.mtlsListen,
 	)
 
-	var listenErr error
-	if tlsEnabled {
-		listenErr = srv.ListenAndServeTLS(cfg.tlsCert, cfg.tlsKey)
-	} else {
-		listenErr = srv.ListenAndServe()
+	// One listener going down takes the other with it, so discovery never
+	// advertises an address nobody serves.
+	served := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() {
+			if tlsEnabled {
+				served <- s.ListenAndServeTLS(cfg.tlsCert, cfg.tlsKey)
+				return
+			}
+			served <- s.ListenAndServe()
+		}()
 	}
-	if listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
-		return fmt.Errorf("listen: %w", listenErr)
+	var failed error
+	for range servers {
+		if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			failed = errors.Join(failed, fmt.Errorf("listen: %w", err))
+			stop()
+		}
+	}
+	if failed != nil {
+		return failed
 	}
 	<-idleClosed
 	return nil
@@ -364,6 +394,9 @@ func validateRunConfig(cfg runConfig) error {
 	}
 	if len(cfg.redirectURIs) == 0 {
 		return errors.New("op-demo: -redirect-uri must list at least one URI")
+	}
+	if cfg.mtlsListen != "" && (!isCIBAProfile(cfg.profile) || cfg.tlsCert == "") {
+		return errors.New("op-demo: -mtls-listen requires -profile=fapi-ciba and -tls-cert")
 	}
 	issuerURL, err := url.Parse(cfg.issuer)
 	if err != nil || issuerURL.Scheme == "" {
@@ -669,7 +702,7 @@ func profileOptions(ctx context.Context, cfg runConfig, logger *slog.Logger) ([]
 	case profileNameFAPI2MessageSigning:
 		return fapi2MessageSigningOptions(ctx, logger)
 	case profileNameFAPICIBA:
-		return fapiCIBAOptions(), nil
+		return fapiCIBAOptions(cfg)
 	default:
 		return nil, fmt.Errorf("op-demo: unknown -profile %q (expected one of: %s)", cfg.profile, profileNames)
 	}
