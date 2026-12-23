@@ -1,10 +1,12 @@
 package scenarios_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -14,6 +16,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/audit"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
+	"github.com/libraz/go-oidc-provider/op/testkit"
+	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
 )
 
 // TestFailureCause_ReachesNoAuditSink fails a store call and looks for its
@@ -45,6 +51,91 @@ func TestFailureCause_ReachesNoAuditSink(t *testing.T) {
 		if strings.Contains(family.String(), storeFaultText) {
 			t.Errorf("metric %s repeats the store's error", family.GetName())
 		}
+	}
+}
+
+// panicGrant is a custom grant whose handler panics with value.
+type panicGrant struct {
+	faultGrant
+
+	value any
+}
+
+func (g *panicGrant) Handle(context.Context, op.CustomGrantRequest) (op.CustomGrantResponse, error) {
+	panic(g.value)
+}
+
+// TestFailureCause_OfACustomGrantHandler returns each kind of error a handler
+// can. The log names it once, unless the client was told all of it, and no
+// event does.
+func TestFailureCause_OfACustomGrantHandler(t *testing.T) {
+	t.Parallel()
+
+	fault := errors.New(storeFaultText)
+	const refused = `{"error":"invalid_grant","error_description":"the supplied grant could not be honoured"}`
+	for name, tc := range map[string]struct {
+		handler op.CustomGrantHandler
+		status  int
+		body    string
+		reason  string
+		lines   int
+	}{
+		"plain error":       {&faultGrant{err: fault}, http.StatusBadRequest, refused, "handler_error", 1},
+		"panic, an error":   {&panicGrant{value: fault}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", 1},
+		"panic, a text":     {&panicGrant{value: storeFaultText}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", 1},
+		"outage with cause": {&faultGrant{err: &op.Error{Code: "server_error", Cause: fault}}, http.StatusInternalServerError, `{"error":"server_error"}`, "handler_error", 1},
+		"refusal with cause": {
+			&faultGrant{err: &op.Error{Code: "invalid_grant", Cause: fault}},
+			http.StatusBadRequest, `{"error":"invalid_grant"}`, "handler_error", 1,
+		},
+		"refusal": {
+			&faultGrant{err: &op.Error{Code: "invalid_grant", Description: "expired"}},
+			http.StatusBadRequest, `{"error":"invalid_grant","error_description":"expired"}`, "handler_error", 0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, op.WithCustomGrant(tc.handler))
+			f.requireAnswer(t, "/token", url.Values{"grant_type": {faultGrantType}}, tc.status, tc.body)
+			requireOwnEvent(t, f.events, audit.CustomGrantFailed, tc.reason)
+			requireNoFaultText(t, f.events)
+			log := f.operational.String()
+			if got := linesWith(log, storeFaultText); got != tc.lines {
+				t.Errorf("%d log lines name the handler's error, want %d: %s", got, tc.lines, log)
+			}
+			if got := linesWith(log, "event=custom_grant.failed"); got != tc.lines {
+				t.Errorf("%d log lines of custom_grant.failed, want %d: %s", got, tc.lines, log)
+			}
+		})
+	}
+}
+
+// metadataFaultStore cannot read its metadata.
+type metadataFaultStore struct{ *inmem.Store }
+
+func (metadataFaultStore) Metadata() store.MetadataStore { return metadataFault{} }
+
+type metadataFault struct{ store.MetadataStore }
+
+func (metadataFault) Get(context.Context, string) (string, error) {
+	return "", errors.New(storeFaultText)
+}
+
+// TestFailureCause_WhileNewRuns fails the store read op.New makes: the caller
+// gets the error, and neither an event nor the log repeats it.
+func TestFailureCause_WhileNewRuns(t *testing.T) {
+	t.Parallel()
+
+	events, operational := scenariokit.NewAuditCapture(), &lockedBuffer{}
+	_, err := op.New(testkit.MinimalOptions(t, op.WithStore(metadataFaultStore{inmem.New()}),
+		op.WithAuditLogger(events.Logger()), op.WithLogger(slog.New(slog.NewTextHandler(operational, nil))))...)
+	if err == nil || !strings.Contains(err.Error(), storeFaultText) {
+		t.Fatalf("op.New: err = %v, want the store's error", err)
+	}
+	requireNoFaultText(t, events)
+	if strings.Contains(operational.String(), storeFaultText) {
+		t.Errorf("the log repeats what op.New returned: %s", operational.String())
 	}
 }
 

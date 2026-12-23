@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 )
@@ -41,7 +42,7 @@ func validateSectorIdentifierURI(ctx context.Context, deps Deps, m ClientMetadat
 			"sector_identifier_uri", m.SectorIdentifierURI, "err", err)
 		if errors.Is(err, remotecache.ErrOverloaded) {
 			// The OP's own capacity, not a verdict on the metadata.
-			return err
+			return audit.Logged(err, audit.LevelWarn)
 		}
 		return mapSectorError(err)
 	}

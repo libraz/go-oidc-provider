@@ -55,7 +55,7 @@ func renderPrompt(w http.ResponseWriter, r *http.Request, deps resolved, clientI
 		Cause:    err,
 	})
 	const description = "could not render interaction prompt"
-	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, err)
+	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, audit.Logged(err, audit.LevelWarn))
 }
 
 // committingResponseWriter records whether the wrapped writer was

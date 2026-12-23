@@ -477,7 +477,7 @@ func (o *Orchestrator) consumeCallback(ctx context.Context, st State, in Input) 
 // other error pass through for the HTTP layer to classify.
 func (o *Orchestrator) failRedirectCallback(ctx context.Context, st State, step compiledStep, now time.Time, err error) (State, interaction.Step, error) {
 	verdict := classifyFactorError(err)
-	o.recordFactorFailure(ctx, st, now, step.factor, verdict, err)
+	err = o.recordFactorFailure(ctx, st, now, step.factor, verdict, err)
 	st = retireActiveFactorToken(st)
 	if verdict == credentialRejected {
 		return countRejection(st), interaction.Step{}, errRedirectRetryEnded

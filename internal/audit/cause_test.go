@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/redact"
 )
 
 // TestLogCause_SplitsTheCauseFromTheRecord checks that the error reaches the
@@ -19,7 +20,7 @@ func TestLogCause_SplitsTheCauseFromTheRecord(t *testing.T) {
 	t.Parallel()
 
 	var operational, trail bytes.Buffer
-	em := audit.LogCause(slog.New(slog.NewJSONHandler(&operational, nil)),
+	em := audit.LogCause(slog.New(redact.WrapHandler(slog.NewJSONHandler(&operational, nil))),
 		audit.Slog(slog.New(slog.NewJSONHandler(&trail, nil))))
 	em.Emit(context.Background(), audit.Event{
 		Name: "token.revoke_failed", Level: audit.LevelError, Message: "revocation failed", ClientID: "rp-1",
@@ -96,5 +97,37 @@ func TestLogCause_NamesWhatAClientFacingErrorHides(t *testing.T) {
 		if line["error"] != want {
 			t.Errorf("error = %q, want %q", line["error"], want)
 		}
+	}
+}
+
+// TestLogCause_WritesALoggedErrorOnce passes on an error an earlier event
+// named, and counts the lines of the later one.
+func TestLogCause_WritesALoggedErrorOnce(t *testing.T) {
+	t.Parallel()
+
+	refused, other := errors.New("dial db-7: refused"), errors.New("disk full")
+	logged := audit.Logged(refused, audit.LevelWarn)
+	for name, tc := range map[string]struct {
+		cause error
+		level slog.Level
+		lines int
+	}{
+		"logged":                          {logged, slog.LevelInfo, 0},
+		"logged and wrapped":              {clientFacing{fmt.Errorf("lookup: %w", logged)}, slog.LevelInfo, 0},
+		"both logged":                     {errors.Join(logged, audit.Logged(other, audit.LevelError)), slog.LevelInfo, 0},
+		"one of two logged":               {errors.Join(logged, other), slog.LevelInfo, 1},
+		"not logged":                      {refused, slog.LevelInfo, 1},
+		"the logger dropped that warning": {logged, slog.LevelError, 1},
+	} {
+		var operational bytes.Buffer
+		handler := slog.NewJSONHandler(&operational, &slog.HandlerOptions{Level: tc.level})
+		audit.LogCause(slog.New(handler), nil).
+			Emit(context.Background(), audit.Event{Name: "x", Level: audit.LevelError, Cause: tc.cause})
+		if got := bytes.Count(operational.Bytes(), []byte("\n")); got != tc.lines {
+			t.Errorf("%s: %d lines, want %d: %s", name, got, tc.lines, operational.String())
+		}
+	}
+	if audit.Logged(nil, audit.LevelError) != nil || !errors.Is(logged, refused) || logged.Error() != refused.Error() {
+		t.Error("Logged changes what the error is")
 	}
 }

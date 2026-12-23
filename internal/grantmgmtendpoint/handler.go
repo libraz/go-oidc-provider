@@ -264,7 +264,7 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 		})
 		endpointsupport.FailServerError(r.Context(), w, deps.audit(), endpointsupport.ServerFault{
 			Endpoint: auditevent.EndpointGrantManagement, Stage: auditevent.StageGrantRevoke,
-			ClientID: client.ID, Err: err, Description: "could not revoke grant",
+			ClientID: client.ID, Err: audit.Logged(err, audit.LevelError), Description: "could not revoke grant",
 		})
 		return
 	}

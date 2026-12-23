@@ -146,7 +146,7 @@ func HashHighEntropySecret(secret string) (string, error) {
 func NewHighEntropySecret() (secret, stored string, err error) {
 	secret, err = keys.RandomBase64URL(highEntropySecretBytes)
 	if err != nil {
-		return "", "", fmt.Errorf("authn: read client secret: %w", err)
+		return "", "", fmt.Errorf("authn: read random bytes for a client secret failed: %w", err)
 	}
 	stored, err = HashHighEntropySecret(secret)
 	if err != nil {

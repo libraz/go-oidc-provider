@@ -587,7 +587,7 @@ func resolveByClientID(
 				Cause:    err,
 			})
 		}
-		reportLogoutFault(ctx, deps, auditevent.StageClientLookup, "", err)
+		reportLogoutFault(ctx, deps, auditevent.StageClientLookup, "", audit.Logged(err, audit.LevelError))
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return nil, false
 	}

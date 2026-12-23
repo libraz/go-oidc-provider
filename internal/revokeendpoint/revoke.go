@@ -328,7 +328,7 @@ func failRevocation(
 	ctx context.Context, deps Deps, clientID, surface string, stage auditevent.FailureStage, err error,
 ) {
 	deps.fault.Hold(endpointsupport.ServerFault{
-		Endpoint: auditevent.EndpointRevocation, Stage: stage, ClientID: clientID, Err: err,
+		Endpoint: auditevent.EndpointRevocation, Stage: stage, ClientID: clientID, Err: audit.Logged(err, audit.LevelError),
 	})
 	emitRevokeFailed(ctx, deps, clientID, surface, stage, err)
 }

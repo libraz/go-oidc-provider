@@ -13,13 +13,13 @@ import (
 // every structural and policy issue onto this single sentinel so a
 // caller cannot distinguish "you tampered with the encoding" from
 // "you stored a hash with weak parameters" through the error type.
-var ErrInvalidHash = errors.New("password: hash encoding is invalid")
+var ErrInvalidHash = errors.New("password factor: hash encoding is invalid")
 
 // ErrPasswordMismatch is returned by [Verify] when the candidate
 // password does not match the supplied stored hash. The caller MUST
 // surface a generic invalid-credentials prompt: distinguishing
 // mismatch from "username not found" leaks user enumeration.
-var ErrPasswordMismatch = errors.New("password: candidate does not match")
+var ErrPasswordMismatch = errors.New("password factor: candidate does not match")
 
 // Verify reports whether candidate matches the supplied PHC argon2id
 // encoding. Structural issues with the encoded value collapse onto

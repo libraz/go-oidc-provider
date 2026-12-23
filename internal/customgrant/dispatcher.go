@@ -12,6 +12,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
@@ -289,8 +290,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, in DispatchInput) (Response, 
 	d.emitRequested(ctx, in)
 	resp, fail, err := d.attempt(ctx, handler, in)
 	if err != nil {
-		d.emitFailed(ctx, in, fail)
-		return Response{}, err
+		return Response{}, d.emitFailed(ctx, in, fail, err)
 	}
 	return resp, nil
 }
@@ -365,10 +365,12 @@ func cloneClient(c *store.Client) *store.Client {
 // failure describes a rejected dispatch for the single audit emission
 // [Dispatch] makes. reason is a stable enum the dispatcher selects from
 // so SOC tooling can pre-aggregate without parsing free-form text;
-// extras carries whatever the individual gate has to add.
+// extras carries whatever the individual gate has to add, and cause the
+// error behind it when no answer names it.
 type failure struct {
 	reason string
 	extras map[string]any
+	cause  error
 }
 
 // lookup returns the handler registered for grantType, or nil when
@@ -386,12 +388,11 @@ func (d *Dispatcher) lookup(grantType string) Handler {
 
 // invokeHandler runs the handler with panic recovery. A recovered panic
 // is converted into [ErrPanic] and described through the returned
-// [failure], which carries the panic value and the stack trace onto the
-// caller's single audit emission: the recover block deliberately emits
-// nothing itself, because the non-nil error it returns already earns a
-// record from [Dispatch] and a panic would otherwise be counted twice —
-// once at Error level with reason "panic" and once at Info level with
-// reason "handler_error".
+// [failure], which carries the stack trace onto the caller's single audit
+// emission and the panic value, as its cause, to the operational log. The
+// recover block emits nothing itself, because the non-nil error it returns
+// already earns a record from [Dispatch] and a panic would otherwise be
+// counted twice.
 //
 // The stack rides on the audit record so SOC tooling can correlate the
 // crash without it ever reaching the wire response.
@@ -400,19 +401,35 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 		if rec := recover(); rec != nil {
 			fail = failure{
 				reason: "panic",
-				extras: map[string]any{
-					"panic_value": fmt.Sprint(rec),
-					"stack":       string(debug.Stack()),
-				},
+				extras: map[string]any{"stack": string(debug.Stack())},
+				cause:  fmt.Errorf("%w: %v", ErrPanic, rec),
 			}
 			err = ErrPanic
 		}
 	}()
 	resp, err = h.Handle(ctx, req)
 	if err != nil {
-		return resp, failure{reason: "handler_error"}, err
+		return resp, failure{reason: "handler_error", cause: unansweredCause(ctx, err)}, err
 	}
 	return resp, failure{}, nil
+}
+
+// unansweredCause returns err unless the answer to the client says all of it:
+// a handler's coded refusal without a cause. The end of a request its caller
+// gave up on is no failure either.
+func unansweredCause(ctx context.Context, err error) error {
+	if endpointsupport.CallerLeft(ctx, err) {
+		return nil
+	}
+	var coded interface {
+		error
+		OAuthCode() string
+		Unwrap() error
+	}
+	if errors.As(err, &coded) && coded.Unwrap() == nil && coded.Error() == err.Error() {
+		return nil
+	}
+	return err
 }
 
 // validateResponse enforces the post-handler invariants the OP
@@ -626,13 +643,14 @@ func (d *Dispatcher) ReportFailure(ctx context.Context, in DispatchInput, reason
 	if d == nil {
 		return
 	}
-	d.emitFailed(ctx, in, failure{reason: reason})
+	_ = d.emitFailed(ctx, in, failure{reason: reason}, nil)
 }
 
 // emitFailed records a dispatch rejection on the audit sink. A panic is
 // reported at Error level; every other rejection is an ordinary
-// protocol outcome and stays at Info.
-func (d *Dispatcher) emitFailed(ctx context.Context, in DispatchInput, fail failure) {
+// protocol outcome and stays at Info. It returns err for the answer, marked
+// when the event carries its cause.
+func (d *Dispatcher) emitFailed(ctx context.Context, in DispatchInput, fail failure, err error) error {
 	extras := map[string]any{
 		"grant_type": in.GrantType,
 		"reason":     fail.reason,
@@ -653,7 +671,12 @@ func (d *Dispatcher) emitFailed(ctx context.Context, in DispatchInput, fail fail
 		ClientID: ClientIDOf(in.Client),
 		ActorID:  in.SubjectID,
 		Extras:   extras,
+		Cause:    fail.cause,
 	})
+	if fail.cause == nil {
+		return err
+	}
+	return audit.Logged(err, level)
 }
 
 // ClientIDOf returns the client_id string or the empty string when

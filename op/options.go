@@ -1092,7 +1092,12 @@ func WithClock(clock Clock) Option {
 // OAuth/OIDC secrets — access_token, refresh_token, id_token, code,
 // code_verifier, client_secret, password, state, nonce, dpop,
 // authorization, cookie, set-cookie — are masked before they reach
-// the underlying handler. The wrapping is idempotent: passing a
+// the underlying handler. In the message, a string value and the text of an
+// error it also masks `name=value` under those names, a password or secret
+// written `password: value` or as a JSON member, and the password of a
+// connection URL or DSN. An error reaches the handler as its text. A secret
+// in another form is not recognised, nor one inside a value of another type.
+// The wrapping is idempotent: passing a
 // logger whose handler is already redact-wrapped is a no-op.
 // Stable since v1.0.
 func WithLogger(logger *slog.Logger) Option {
@@ -1256,8 +1261,8 @@ func WithJWKSRotationActive(predicate func() bool) Option {
 // mode a broken sink produces.
 //
 // The supplied logger's handler is wrapped with the same redaction
-// hook as [WithLogger] so a regression that puts a token into an
-// audit.Event extras map cannot escape the wire posture.
+// hook as [WithLogger], which says what it masks, so a regression that puts
+// a token into an audit.Event extras map cannot escape the wire posture.
 // Stable since v1.0.
 func WithAuditLogger(logger *slog.Logger) Option {
 	return optionFunc(func(c *config) error {

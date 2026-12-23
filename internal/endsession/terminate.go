@@ -135,6 +135,7 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 					failed = partial.FailedSessionIDs
 				} else {
 					emitDestroyFailed(ctx, deps, "", "", "chooser group could not be read; only the resolved sessions were removed", auditevent.StageSessionLookup, err)
+					sessionErr = audit.Logged(sessionErr, audit.LevelError)
 				}
 			} else {
 				sessionErr = deps.Sessions.LogoutAllSnapshot(ctx, snapshot)
@@ -166,6 +167,7 @@ func terminateSessionForScope(w http.ResponseWriter, r *http.Request, deps Deps,
 		}
 		if sessionErr != nil && (failed == nil || slices.Contains(failed, row.ID)) {
 			emitDestroyFailed(ctx, deps, row.Subject, row.ID, "session logout persistence failed", auditevent.StageSessionDestroy, sessionErr)
+			sessionErr = audit.Logged(sessionErr, audit.LevelError)
 			continue
 		}
 		deps.audit().Emit(ctx, audit.Event{

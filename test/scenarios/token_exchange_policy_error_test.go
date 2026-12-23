@@ -78,6 +78,13 @@ func TestTokenExchangePolicy_ErrorOnTheWireAndInTheAudit(t *testing.T) {
 			if text := fmt.Sprintf("%v", f.events.Events()); strings.Contains(text, "db.internal") {
 				t.Errorf("an event carries the text of the policy's error: %s", text)
 			}
+			wantLines := 0
+			if tc.own == audit.TokenExchangePolicyError || errors.Is(tc.err, secret) {
+				wantLines = 1
+			}
+			if got := linesWith(f.operational.String(), tc.err.Error()); got != wantLines {
+				t.Errorf("%d log lines name the policy's error, want %d: %s", got, wantLines, f.operational.String())
+			}
 			for _, other := range []audit.Event{audit.TokenExchangePolicyError, audit.TokenExchangePolicyDenied} {
 				if n := len(f.events.EventsByName(string(other))); other != tc.own && n != 0 {
 					t.Errorf("%d %s events, want none", n, other)

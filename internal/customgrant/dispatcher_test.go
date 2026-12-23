@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -243,8 +244,8 @@ func TestDispatch_PanicRecovered(t *testing.T) {
 	if failed.Level != audit.LevelError {
 		t.Errorf("panic failure level=%v want %v", failed.Level, audit.LevelError)
 	}
-	if got, _ := failed.Extras["panic_value"].(string); got != "boom" {
-		t.Errorf("extras.panic_value=%v want boom", failed.Extras["panic_value"])
+	if _, ok := failed.Extras["panic_value"]; ok || failed.Cause == nil || !strings.HasSuffix(failed.Cause.Error(), ": boom") {
+		t.Errorf("extras=%v cause=%v, want the panic value in the cause only", failed.Extras, failed.Cause)
 	}
 	if got, _ := failed.Extras["stack"].(string); got == "" {
 		t.Error("extras.stack is empty; the panic record must carry the trace")

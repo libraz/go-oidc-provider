@@ -3,6 +3,8 @@ package redact
 import (
 	"context"
 	"log/slog"
+	"reflect"
+	"regexp"
 	"strings"
 
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
@@ -269,17 +271,22 @@ func (h *handler) WithGroup(name string) slog.Handler {
 	return &handler{next: h.next.WithGroup(name)}
 }
 
-// redactRecord rebuilds r with each attribute passed through
-// redactAttr. The clone preserves time / level / message / pc and
-// only touches the attribute slice, matching the slog convention
-// for transformations.
+// redactRecord rebuilds r with its message through [Mask] and each
+// attribute through redactAttr. The clone preserves time, level and pc.
 func redactRecord(r slog.Record) slog.Record {
-	clone := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	clone := slog.NewRecord(r.Time, r.Level, Mask(r.Message), r.PC)
 	r.Attrs(func(a slog.Attr) bool {
 		clone.AddAttrs(redactAttr(a))
 		return true
 	})
 	return clone
+}
+
+// isNilPointer reports whether err holds a nil pointer, whose Error method may
+// panic. slog prints such a value itself.
+func isNilPointer(err error) bool {
+	v := reflect.ValueOf(err)
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // redactAttr applies the redactor to a single attribute and recurses
@@ -288,6 +295,9 @@ func redactRecord(r slog.Record) slog.Record {
 // redacted too. The recursion is bounded by the caller-supplied
 // nesting; slog itself bounds the depth, so a malicious input cannot
 // induce unbounded recursion here.
+//
+// A string and an error go through [Mask], and the error becomes its text. A
+// value of another type is passed on as it is.
 func redactAttr(a slog.Attr) slog.Attr {
 	a.Value = a.Value.Resolve()
 	if a.Value.Kind() == slog.KindGroup && !IsSensitive(a.Key) {
@@ -298,30 +308,35 @@ func redactAttr(a slog.Attr) slog.Attr {
 		}
 		return slog.Attr{Key: a.Key, Value: slog.GroupValue(out...)}
 	}
-	return ReplaceAttr(nil, a)
+	if a = ReplaceAttr(nil, a); a.Value.Kind() == slog.KindString {
+		return slog.String(a.Key, Mask(a.Value.String()))
+	}
+	if err, ok := a.Value.Any().(error); ok && !isNilPointer(err) {
+		return slog.String(a.Key, Mask(err.Error()))
+	}
+	return a
 }
 
-// Mask rewrites recognised `key=value` pairs in s with the sentinel.
-// It is intended for free-form strings (typically URLs or HTTP
-// header values) that embed query parameters before they reach a
-// log call. The function is conservative: it only touches pairs
-// whose key matches the [sensitiveKeys] catalogue, leaves the
-// surrounding text intact, and never decodes percent-escapes (so a
-// URL with `%26` inside a value is treated as a single value).
+// Mask rewrites the secrets it recognises in free-form text, such as a
+// driver's error or a URL, with the sentinel and leaves the rest as it is:
 //
-// It also masks the password of a `user:password@host` in a URL or a
-// database DSN, which drivers repeat in their connection errors. A secret
-// that stands alone, with no name before it, is not recognised.
+//   - `key=value` where [IsSensitive] matches key, `"key":"value"` likewise,
+//     and `key: value` or `key = value` where key names a password or a
+//     secret. A quoted value is masked whole.
+//   - the password of `scheme://user:password@host` and of the DSN forms
+//     `user:password@net(address)/db` and `user:password@/db`.
 //
-// The implementation is a hand-written parser rather than
-// net/url.ParseQuery so the exact byte layout of the input is
-// preserved: callers logging "code=abc&state=xyz" see
-// "code=[REDACTED]&state=[REDACTED]" rather than a re-encoded form.
+// A secret in any other form is not recognised, and an unquoted password that
+// holds white space may stay in part or in whole.
 func Mask(s string) string {
 	if s == "" {
 		return s
 	}
 	s = maskUserinfo(s)
+	if strings.ContainsAny(s, ":=") {
+		s = maskQuotedJSON(s)
+		s = namedSecret.ReplaceAllString(s, "${1}"+Sentinel)
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	i := 0
@@ -337,9 +352,32 @@ func Mask(s string) string {
 	return b.String()
 }
 
-// maskUserinfo masks the password in each word of s that holds a
-// `scheme://user:password@host` or a `user:password@net(address)`. A password
-// may hold any character but white space, so it ends at the last at sign.
+var (
+	// namedSecret is a password or secret behind its name in prose or a
+	// keyword DSN. The catalogue's other names are left out: "code: 42" or
+	// "id_token: expired" is a diagnosis and not a credential.
+	namedSecret = regexp.MustCompile(`(?i)(\b[\w-]*(?:password|passwd|passcode|pwd|secret)\s*[:=]\s*)` +
+		`(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^\s&,;"']+)`)
+	// jsonMember is a string member of a JSON object.
+	jsonMember = regexp.MustCompile(`"([\w-]+)"(\s*:\s*)"(?:[^"\\]|\\.)*"`)
+)
+
+func maskQuotedJSON(s string) string {
+	if !strings.Contains(s, `"`) {
+		return s
+	}
+	return jsonMember.ReplaceAllStringFunc(s, func(member string) string {
+		m := jsonMember.FindStringSubmatch(member)
+		if !IsSensitive(m[1]) {
+			return member
+		}
+		return `"` + m[1] + `"` + m[2] + `"` + Sentinel + `"`
+	})
+}
+
+// maskUserinfo masks the password in each word of s that holds one before an
+// at sign. A password may hold any character, so it ends at the last at sign
+// of the word. White space ends a word unless the word is quoted.
 func maskUserinfo(s string) string {
 	if !strings.Contains(s, "@") {
 		return s
@@ -347,16 +385,29 @@ func maskUserinfo(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for len(s) > 0 {
-		end := strings.IndexAny(s, " \t\r\n")
-		if end < 0 {
-			end = len(s)
-		} else {
-			end++
-		}
+		end := wordEnd(s)
 		b.WriteString(maskWordUserinfo(s[:end]))
 		s = s[end:]
 	}
 	return b.String()
+}
+
+// wordEnd is the index after the first word of s: a quoted text, or one up to
+// the next white space or the quote that opens a quoted text.
+func wordEnd(s string) int {
+	if s[0] == '"' {
+		if end := strings.IndexByte(s[1:], '"'); end >= 0 {
+			return end + 2
+		}
+	}
+	end := strings.IndexAny(s, " \t\r\n")
+	if end < 0 {
+		end = len(s) - 1
+	}
+	if quote := strings.IndexByte(s[1:end+1], '"'); quote >= 0 && strings.IndexByte(s[quote+2:], '"') >= 0 {
+		return quote + 1
+	}
+	return end + 1
 }
 
 func maskWordUserinfo(word string) string {
@@ -367,7 +418,7 @@ func maskWordUserinfo(word string) string {
 	start := 0
 	if scheme := strings.Index(word, "://"); scheme >= 0 {
 		start = scheme + len("://")
-	} else if !strings.Contains(word[at:], "(") {
+	} else if !strings.HasPrefix(word[at+1:], "/") && !strings.Contains(word[at:], "(") {
 		return word
 	}
 	if start > at {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 )
 
 // Audit event names emitted by the token-exchange handler. Values come from
@@ -46,6 +47,24 @@ func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg,
 		ActorID:  actor,
 		Extras:   extras,
 	})
+}
+
+// emitPolicyFailed records a policy that answered with an error, and returns
+// err for the answer. A request its caller gave up on records nothing.
+func (h *Handler) emitPolicyFailed(ctx context.Context, msg, clientID, actor string, err error) error {
+	if endpointsupport.CallerLeft(ctx, err) {
+		return err
+	}
+	audit.OrDiscard(h.audit).Emit(ctx, audit.Event{
+		Name:     auditPolicyError,
+		Level:    audit.LevelError,
+		Message:  msg,
+		ClientID: clientID,
+		ActorID:  actor,
+		Extras:   map[string]any{"cause": causePolicyFailed},
+		Cause:    err,
+	})
+	return audit.Logged(err, audit.LevelError)
 }
 
 // Failure reasons the token lookup reports and the audit translation

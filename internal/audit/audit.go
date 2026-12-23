@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"maps"
 	"runtime"
@@ -213,7 +214,7 @@ func (e *slogEmitter) Emit(ctx context.Context, ev Event) {
 		if r := recover(); r != nil {
 			slog.Default().Warn("audit emitter: downstream logger panicked",
 				slog.String("event", ev.Name),
-				slog.Any("panic", r),
+				slog.String("panic", redact.Mask(fmt.Sprint(r))),
 			)
 		}
 	}()

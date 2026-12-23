@@ -130,7 +130,7 @@ func admitSessionLookup(w http.ResponseWriter, r *http.Request, deps Deps, looku
 		return true
 	case sessionStoreUnavailable:
 		emitSessionLookupFailed(r.Context(), deps, lookup.err)
-		reportLogoutFault(r.Context(), deps, auditevent.StageSessionLookup, "", lookup.err)
+		reportLogoutFault(r.Context(), deps, auditevent.StageSessionLookup, "", audit.Logged(lookup.err, audit.LevelError))
 		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return false
 	}

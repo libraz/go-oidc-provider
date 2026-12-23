@@ -664,12 +664,7 @@ func (h *Handler) translatePolicyErr(ctx context.Context, client *store.Client, 
 			map[string]any{"error_code": httpx.EchoValue(code), "reason": wireDescription(err)})
 		return err
 	}
-	if !endpointsupport.CallerLeft(ctx, err) {
-		h.emit(ctx, auditPolicyError, audit.LevelError,
-			"token-exchange policy error",
-			customgrant.ClientIDOf(client), subject,
-			map[string]any{"cause": causePolicyFailed})
-	}
+	err = h.emitPolicyFailed(ctx, "token-exchange policy error", customgrant.ClientIDOf(client), subject, err)
 	if code != "" {
 		return err
 	}

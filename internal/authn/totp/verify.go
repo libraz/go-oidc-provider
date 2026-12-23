@@ -203,7 +203,7 @@ func (v *Verifier) Verify(_ context.Context, rec *store.TOTPRecord, code string)
 
 	secret, err := v.Codec.Open(rec.SecretCiphertext, []byte(rec.Subject))
 	if err != nil {
-		return nil, fmt.Errorf("totp: open secret: %w", err)
+		return nil, fmt.Errorf("totp: open sealed key: %w", err)
 	}
 
 	if matched, ok := MatchStep(secret, code, now, v.skew()); ok {

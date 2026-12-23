@@ -43,6 +43,8 @@ type storeFaults struct {
 	err  error
 	// said is the text of the last fault a call answered with.
 	said string
+	// answered counts those faults.
+	answered int
 }
 
 // arm makes call fail with err from now on; every other call works.
@@ -67,15 +69,17 @@ func (f *storeFaults) check(call string) error {
 	}
 	if f.err != nil {
 		f.said = f.err.Error()
+		f.answered++
 	}
 	return f.err
 }
 
-// text is the last fault a call answered with, empty when none did.
-func (f *storeFaults) text() string {
+// told is the last fault a call answered with, empty when none did, and how
+// many calls answered with one.
+func (f *storeFaults) told() (string, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.said
+	return f.said, f.answered
 }
 
 // lockedBuffer is a log sink several goroutines may write to.
@@ -444,6 +448,8 @@ type serverErrorFixture struct {
 	faults *storeFaults
 	events *scenariokit.AuditCapture
 	client *store.Client
+	// operational is what the provider wrote to its WithLogger logger.
+	operational *lockedBuffer
 }
 
 const serverErrorSecret = "server-error-secret"
@@ -452,11 +458,15 @@ func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture 
 	t.Helper()
 	backing, faults, events := inmem.New(), &storeFaults{}, scenariokit.NewAuditCapture()
 	operational := &lockedBuffer{}
-	// The cause of a fault the audit stream reports is in the operational log.
+	// The cause of a fault the audit stream reports is in the operational
+	// log, once for each fault however many events it raises.
 	t.Cleanup(func() {
-		if faults.text() != "" && len(events.EventsByName(string(audit.EndpointServerError))) > 0 &&
-			!strings.Contains(operational.String(), faults.text()) {
-			t.Errorf("the operational log does not name the cause %q: %s", faults.text(), operational.String())
+		said, answered := faults.told()
+		if said == "" || len(events.EventsByName(string(audit.EndpointServerError))) == 0 {
+			return
+		}
+		if lines := linesWith(operational.String(), said); lines < 1 || lines > answered {
+			t.Errorf("%d log lines name the cause %q of %d faults: %s", lines, said, answered, operational.String())
 		}
 	})
 	opts = append([]op.Option{
@@ -485,7 +495,17 @@ func newServerErrorFixture(t *testing.T, opts ...op.Option) *serverErrorFixture 
 			txGrantType, faultGrantType,
 		},
 	})
-	return &serverErrorFixture{tk: tk, faults: faults, events: events, client: client}
+	return &serverErrorFixture{tk: tk, faults: faults, events: events, operational: operational, client: client}
+}
+
+func linesWith(log, text string) int {
+	lines := 0
+	for line := range strings.Lines(log) {
+		if strings.Contains(line, text) {
+			lines++
+		}
+	}
+	return lines
 }
 
 // post sends form to path under the client's credentials.

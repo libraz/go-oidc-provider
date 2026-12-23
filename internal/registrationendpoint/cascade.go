@@ -112,7 +112,7 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable 
 			Extras:   auditevent.FailureExtras(auditevent.StageSSFStreamDelete, retryable),
 			Cause:    err,
 		})
-		return err
+		return audit.Logged(err, audit.LevelError)
 	}
 	deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
 		Name:     string(auditevent.AuditSSFStreamDeleted),

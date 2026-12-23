@@ -626,14 +626,12 @@ func (c *Coordinator) resolveTargets(
 		}
 		if err != nil {
 			fault := fmt.Errorf("resolve client %q: %w", clientID, err)
-			faults = append(faults, fault)
-			c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault)
+			faults = append(faults, c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault))
 			continue
 		}
 		if client == nil {
 			fault := fmt.Errorf("resolve client %q: ClientStore returned nil client without error", clientID)
-			faults = append(faults, fault)
-			c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault)
+			faults = append(faults, c.emitResolutionFailure(ctx, notice, clientID, auditevent.StageClientLookup, fault))
 			continue
 		}
 		if client.BackchannelLogoutURI == "" {
@@ -670,19 +668,20 @@ func (c *Coordinator) projectSubject(ctx context.Context, notice Notice, clientI
 	}
 	if err != nil {
 		fault := fmt.Errorf("project subject for client %q: %w", clientID, err)
-		c.emitResolutionFailure(ctx, notice, clientID, stageSubjectProjection, fault)
-		return "", fault
+		return "", c.emitResolutionFailure(ctx, notice, clientID, stageSubjectProjection, fault)
 	}
 	return projected, nil
 }
 
+// emitResolutionFailure records a client that gets no token. It returns cause
+// for the event of the whole fan-out.
 func (c *Coordinator) emitResolutionFailure(
 	ctx context.Context,
 	notice Notice,
 	clientID string,
 	stage auditevent.FailureStage,
 	cause error,
-) {
+) error {
 	c.emitEvent(ctx, audit.Event{
 		Name:      eventFailed,
 		Level:     audit.LevelError,
@@ -694,6 +693,7 @@ func (c *Coordinator) emitResolutionFailure(
 		Extras:    auditevent.FailureExtras(stage, true),
 		Cause:     cause,
 	})
+	return audit.Logged(cause, audit.LevelError)
 }
 
 // dispatchOne mints, signs, and ships a Logout Token for one

@@ -52,7 +52,7 @@ func retirePriorOpaqueAccessTokens(
 			Extras:   auditevent.FailureExtras(failureStagePriorAccessTokenRevoke, transactional),
 			Cause:    err,
 		})
-		failToken(ctx, w, deps, auditevent.StagePriorAccessTokenRevoke, err)
+		failToken(ctx, w, deps, auditevent.StagePriorAccessTokenRevoke, audit.Logged(err, audit.LevelError))
 		return false
 	}
 	return true

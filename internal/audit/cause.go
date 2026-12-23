@@ -2,7 +2,9 @@ package audit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/redact"
@@ -15,10 +17,29 @@ import (
 //
 // The line carries the event's level and message and, when set, its
 // client_id, endpoint, failure_stage and reason, which tie it to the audit
-// record. An error's text is free-form, so it goes through [redact.Mask].
+// record. A cause that [Logged] marks gets no second line. Masking the
+// secrets in the text is the logger's, see [redact.WrapHandler].
 func LogCause(logger *slog.Logger, next Emitter) Emitter {
 	return causeLogger{logger: logger, next: OrDiscard(next)}
 }
+
+// Logged marks err as the Cause of an event raised at level. A failure that
+// raises a second event passes it on marked, so the log names one error once:
+// with the first event, the specific one. It returns nil for a nil err.
+func Logged(err error, level Level) error {
+	if err == nil {
+		return nil
+	}
+	return &loggedError{error: err, level: level}
+}
+
+type loggedError struct {
+	error
+
+	level Level
+}
+
+func (e *loggedError) Unwrap() error { return e.error }
 
 type causeLogger struct {
 	logger *slog.Logger
@@ -38,11 +59,11 @@ func (c causeLogger) log(ctx context.Context, ev Event) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Default().Warn("audit emitter: operational logger panicked",
-				slog.String("event", ev.Name), slog.Any("panic", r))
+				slog.String("event", ev.Name), slog.String("panic", redact.Mask(fmt.Sprint(r))))
 		}
 	}()
 	level := ev.Level.slogLevel()
-	if !c.logger.Enabled(ctx, level) {
+	if !c.logger.Enabled(ctx, level) || c.written(ctx, ev.Cause) {
 		return
 	}
 	attrs := []slog.Attr{slog.String("event", ev.Name)}
@@ -52,8 +73,24 @@ func (c causeLogger) log(ctx context.Context, ev Event) {
 			attrs = appendIfSet(attrs, key, value)
 		}
 	}
-	attrs = append(attrs, slog.String("error", redact.Mask(causeText(ev.Cause))))
+	attrs = append(attrs, slog.String("error", causeText(ev.Cause)))
 	c.logger.LogAttrs(ctx, level, ev.Message, attrs...)
+}
+
+// written reports whether an earlier line names err. One the logger dropped
+// for its level does not count, nor does one that names a part of err only.
+func (c causeLogger) written(ctx context.Context, err error) bool {
+	switch err := err.(type) { //nolint:errorlint // walks the chain itself
+	case *loggedError:
+		return c.logger.Enabled(ctx, err.level.slogLevel())
+	case interface{ Unwrap() error }:
+		return c.written(ctx, err.Unwrap())
+	case interface{ Unwrap() []error }:
+		inner := err.Unwrap()
+		return len(inner) > 0 && !slices.ContainsFunc(inner, func(err error) bool { return !c.written(ctx, err) })
+	default:
+		return false
+	}
 }
 
 // causeText is the text of err with that of every error it wraps and does not

@@ -49,13 +49,13 @@ const (
 // password set. The error wraps [authn.ErrFactorRetry] so the
 // orchestrator observes the failure and re-emits the password
 // prompt rather than terminating the chain with a 500.
-var ErrInvalidCredentials = fmt.Errorf("password: invalid credentials: %w", authn.ErrFactorRetry)
+var ErrInvalidCredentials = fmt.Errorf("password factor: invalid credentials: %w", authn.ErrFactorRetry)
 
 // ErrFieldMissing is returned by [Authenticator.Continue] when the
 // submission omits the username or password field. The orchestrator's
 // [interaction.FieldSpec] validation should already have caught this;
 // the adapter re-checks at the trust boundary.
-var ErrFieldMissing = fmt.Errorf("password: required field is missing: %w", authn.ErrFactorAbort)
+var ErrFieldMissing = fmt.Errorf("password factor: required field is missing: %w", authn.ErrFactorAbort)
 
 // Authenticator is the [authn.Authenticator] adapter for the built-in
 // PrimaryPassword Step. It wraps a [store.UserPasswordStore] and
@@ -125,7 +125,7 @@ func (a *Authenticator) WithLockout(c *lockout.Counter) *Authenticator {
 // ErrStoreRequired is returned by [NewAuthenticator] when its store
 // argument is nil. Surfacing the configuration error at construction
 // is preferred to a runtime panic on the first Begin.
-var ErrStoreRequired = errors.New("password: store is required")
+var ErrStoreRequired = errors.New("password factor: store is required")
 
 // NewAuthenticator constructs an [Authenticator]. The store argument
 // is required; the function returns an error rather than panicking
@@ -251,7 +251,7 @@ func (a *Authenticator) resolveAndVerify(ctx context.Context, username, candidat
 		if errors.Is(err, lockout.ErrLocked) {
 			return "", ErrInvalidCredentials
 		}
-		return "", fmt.Errorf("password: lockout release: %w", err)
+		return "", fmt.Errorf("password factor: lockout release: %w", err)
 	}
 	if outcome.rehash {
 		a.rehash(ctx, user.Subject, candidate)
@@ -276,7 +276,7 @@ func (a *Authenticator) verifyCandidate(ctx context.Context, hash []byte, candid
 	if scheme != nil {
 		ok, err := scheme.Verify(ctx, hash, candidate)
 		if err != nil {
-			return verifyOutcome{}, fmt.Errorf("password: legacy verify: %w", err)
+			return verifyOutcome{}, fmt.Errorf("password factor: legacy verify: %w", err)
 		}
 		if !ok {
 			return verifyOutcome{err: ErrPasswordMismatch}, nil
@@ -331,7 +331,7 @@ func (a *Authenticator) warnUnrecognized(ctx context.Context, hash []byte) {
 		if logger == nil {
 			logger = slog.Default()
 		}
-		logger.WarnContext(ctx, "password: a stored password hash is not argon2id and no configured legacy scheme recognizes it; "+
+		logger.WarnContext(ctx, "password factor: a stored password hash is not argon2id and no configured legacy scheme recognizes it; "+
 			"logins with such hashes fail. Set PrimaryPassword.LegacySchemes (for example op.BcryptHashScheme()) to verify and migrate them")
 	})
 }
@@ -356,11 +356,11 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 	}
 	if errors.Is(err, store.ErrPasswordHashUpdateUnsupported) {
 		a.unsupportedOnce.Do(func() {
-			logger.InfoContext(ctx, "password: store does not support hash updates; stored hashes are kept")
+			logger.InfoContext(ctx, "password factor: store does not support hash updates; stored hashes are kept")
 		})
 		return
 	}
-	logger.WarnContext(ctx, "password: rehash to argon2id failed; will retry on next login",
+	logger.WarnContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",
 		slog.String("subject", subject), slog.Any("error", err))
 }
 
@@ -377,14 +377,14 @@ func (a *Authenticator) lookupCredential(ctx context.Context, username string) (
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, nil, nil
 		}
-		return nil, nil, fmt.Errorf("password: lookup user: %w", err)
+		return nil, nil, fmt.Errorf("password factor: lookup user: %w", err)
 	}
 	if user == nil {
 		return nil, nil, nil
 	}
 	hash, err := a.store.ReadPasswordHash(ctx, user.Subject)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, nil, fmt.Errorf("password: read hash: %w", err)
+		return nil, nil, fmt.Errorf("password factor: read hash: %w", err)
 	}
 	return user, hash, nil
 }
@@ -401,7 +401,7 @@ func (a *Authenticator) reserve(ctx context.Context, counted bool, user *store.U
 		return nil, true, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("password: lockout reserve: %w", err)
+		return nil, false, fmt.Errorf("password factor: lockout reserve: %w", err)
 	}
 	return attempt, false, nil
 }

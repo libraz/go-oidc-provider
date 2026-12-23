@@ -2,10 +2,12 @@ package metrics
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -72,7 +74,7 @@ func (b *Bridge) safeUpdate(ev audit.Event) {
 		// the audit forwarding path down with it.
 		slog.Default().Warn("metrics bridge: collector update panicked",
 			slog.String("event", ev.Name),
-			slog.Any("panic", r),
+			slog.String("panic", redact.Mask(fmt.Sprint(r))),
 		)
 	}()
 	b.update(ev)

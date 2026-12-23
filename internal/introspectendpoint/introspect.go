@@ -535,7 +535,7 @@ func refreshTokenCnf(rec *store.RefreshToken) map[string]string {
 // A clean miss emits nothing: every rejected token would otherwise
 // raise an event, and the signal that matters would be buried in it.
 func emitLookupFault(ctx context.Context, deps Deps, what string, stage auditevent.FailureStage, clientID string, err error) {
-	holdLookupFault(deps, stage, clientID, err)
+	holdLookupFault(deps, stage, clientID, audit.Logged(err, audit.LevelError))
 	if errors.Is(err, store.ErrNotFound) || endpointsupport.CallerLeft(ctx, err) {
 		return
 	}

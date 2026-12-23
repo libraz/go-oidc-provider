@@ -98,7 +98,7 @@ func classifyFactorError(err error) credentialVerdict {
 // login.* / mfa.* audit names; a lockout goes to the observer feed
 // only; a fault goes to the logger only, so the operator sees the
 // cause without an outage being counted as failed authentication
-// attempts.
+// attempts. It returns err, marked when the log already names it.
 //
 // The switch carries no default clause so the exhaustiveness check
 // binds: a verdict added later has to choose its own stream rather than
@@ -110,7 +110,7 @@ func (o *Orchestrator) recordFactorFailure(
 	factor FactorType,
 	verdict credentialVerdict,
 	err error,
-) {
+) error {
 	switch verdict {
 	case credentialRejected, credentialRejectedFinal:
 		o.observeFailure(ctx, st, now, factor)
@@ -121,7 +121,9 @@ func (o *Orchestrator) recordFactorFailure(
 			slog.String("authenticator_type", string(factor)),
 			slog.Any("error", err),
 		)
+		return opaudit.Logged(err, opaudit.LevelWarn)
 	}
+	return err
 }
 
 // observeSuccess fans out an [AttemptSuccess] event to every

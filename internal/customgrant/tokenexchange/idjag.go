@@ -10,7 +10,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -167,11 +166,7 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 			clientID, subject, map[string]any{"reason": "denied", "audience": in.audience})
 		return accessDenied("ID-JAG issuance denied")
 	case err != nil:
-		if !endpointsupport.CallerLeft(ctx, err) {
-			h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy error",
-				clientID, subject, map[string]any{"cause": causePolicyFailed})
-		}
-		return serverError(err)
+		return serverError(h.emitPolicyFailed(ctx, "token-exchange ID-JAG policy error", clientID, subject, err))
 	}
 	if reason := unusableDecision(decision, in.resource); reason != "" {
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy returned an unusable decision",

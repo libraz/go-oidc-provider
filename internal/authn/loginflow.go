@@ -1364,7 +1364,7 @@ func (o *Orchestrator) handleLoginFlowSubmission(ctx context.Context, st State, 
 		// the credential feed — but they still follow the retry branch.
 		verdict := classifyFactorError(err)
 		if !step.isCaptcha {
-			o.recordFactorFailure(ctx, st, in.Now, step.auth.Type(), verdict, err)
+			err = o.recordFactorFailure(ctx, st, in.Now, step.auth.Type(), verdict, err)
 		}
 		// Soft failures (wrong password, etc.) advance the failure
 		// counter and re-emit the same factor's prompt so the SPA
