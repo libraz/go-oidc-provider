@@ -35,6 +35,10 @@ import (
 // [WithTrustedProxies], so one allow-list can serve both the forwarded
 // client address and the forwarded certificate; [New] fails when both
 // are empty, so a misconfiguration cannot silently widen the allow-list.
+// [New] also refuses a list in force that contains a prefix of length 0
+// (0.0.0.0/0 or ::/0): any peer could then present another client's
+// public certificate and pass as that client. Prefixes that cover every
+// address only together, such as two of length 1, are not detected.
 // An empty HeaderName is rejected at the option site (omit the option to
 // disable the header path).
 //
@@ -135,7 +139,7 @@ func (p *Provider) MTLSProxy() MTLSProxy {
 // [WithTrustedProxies]: it returns the header and the parsed prefixes
 // the verifier enforces. Both values are zero when the option was not
 // configured. It fails when the resolved allow-list is empty or holds an
-// unparsable entry.
+// unparsable entry or a prefix of length 0.
 func (c *config) effectiveMTLSProxy() (string, []netip.Prefix, error) {
 	if c == nil || c.mtlsProxy.header == "" {
 		return "", nil, nil
@@ -152,7 +156,23 @@ func (c *config) effectiveMTLSProxy() (string, []netip.Prefix, error) {
 	if err != nil {
 		return "", nil, newConfigurationError("WithMTLSProxy: TrustedProxies rejected", err)
 	}
+	if p, ok := everyAddressPrefix(prefixes); ok {
+		return "", nil, newConfigurationError("WithMTLSProxy: the trusted proxy list contains "+p.String()+
+			", so any peer could present a client certificate in the "+c.mtlsProxy.header+
+			" header without holding its key; list the addresses of the proxy instead", nil)
+	}
 	return c.mtlsProxy.header, prefixes, nil
+}
+
+// everyAddressPrefix returns the first prefix of length 0, which contains
+// every address of its family.
+func everyAddressPrefix(prefixes []netip.Prefix) (netip.Prefix, bool) {
+	for _, p := range prefixes {
+		if p.Bits() == 0 {
+			return p, true
+		}
+	}
+	return netip.Prefix{}, false
 }
 
 // mtlsProxyConfig projects the effective [WithMTLSProxy] state onto the

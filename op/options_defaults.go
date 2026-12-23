@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
+	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -321,6 +322,7 @@ func (c *config) emitPartialWiringWarnings() {
 		)
 	}
 	c.warnPlainHTTPIssuer()
+	c.warnEveryAddressTrusted()
 	c.warnUserStoreMismatch()
 	c.infoMissingStoreCapabilities()
 	c.warnSessionDurabilityMismatch()
@@ -349,6 +351,25 @@ func (c *config) warnPlainHTTPIssuer() {
 				"credentials travel without TLS; use it for local development "+
 				"only and an https issuer everywhere else",
 			"option", "WithIssuer",
+		)
+	}
+}
+
+// warnEveryAddressTrusted reports a [WithTrustedProxies] prefix that
+// contains every address of its family. [WithMTLSProxy] refuses one.
+func (c *config) warnEveryAddressTrusted() {
+	prefixes, err := mtls.ParseTrustedProxies(c.trustedProxies)
+	if err != nil {
+		return // validateNetwork reported it.
+	}
+	if p, ok := everyAddressPrefix(prefixes); ok {
+		c.startupLog().Warn(
+			"WithTrustedProxies contains "+p.String()+", so every peer of that address "+
+				"family counts as a trusted proxy: X-Forwarded-* is honoured from any of "+
+				"them, audit records and login rules see the connecting peer instead of "+
+				"the client, and a peer can claim any address of the other family; list "+
+				"the addresses of the proxies instead",
+			"option", "WithTrustedProxies",
 		)
 	}
 }

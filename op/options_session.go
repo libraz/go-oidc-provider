@@ -26,6 +26,14 @@ import (
 // different host because the allowlist intersects the value with the
 // canonical issuer.
 //
+// List the addresses of the proxies, not of the clients. With a prefix of
+// length 0 (0.0.0.0/0 or ::/0) every address of that family counts as a
+// proxy: the headers are honoured from any such peer, audit records and
+// login rules see the connecting peer instead of the client, and a peer
+// can claim any address of the other family. [New] logs a warning for it;
+// prefixes that cover every address only together, such as two of length
+// 1, are not detected.
+//
 // CIDRs may be IPv4 or IPv6; both notations are accepted. The option is
 // additive: repeated calls accumulate CIDRs, as [WithTrustedProxyHosts]
 // accumulates hosts. [WithMTLSProxy] uses these CIDRs as the sources it
