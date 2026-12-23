@@ -256,7 +256,7 @@ func (h *Handlers) createStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	switch _, err := h.streams.GetByClient(ctx, clientID); {
+	switch _, err := h.streamOf(ctx, clientID); {
 	case err == nil:
 		mgmtConflict(w)
 		return
@@ -304,7 +304,7 @@ func (h *Handlers) readStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == "" {
-		s, err := h.streams.GetByClient(ctx, clientID)
+		s, err := h.streamOf(ctx, clientID)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			_ = httpx.WriteJSON(w, http.StatusOK, []streamConfigJSON{})
@@ -495,6 +495,11 @@ func (h *Handlers) verify(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.StampNoStore(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// streamOf returns the stream clientID owns, or [store.ErrNotFound].
+func (h *Handlers) streamOf(ctx context.Context, clientID string) (*store.SSFStream, error) {
+	return lookup.Exact(ctx, clientID, h.streams.GetByClient, func(s *store.SSFStream) string { return s.ClientID })
 }
 
 // ownedStream loads stream id and checks that clientID owns it. Another

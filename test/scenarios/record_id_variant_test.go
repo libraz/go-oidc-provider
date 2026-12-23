@@ -2,10 +2,13 @@ package scenarios_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/audit"
@@ -17,20 +20,25 @@ import (
 
 // foldingStore answers a lookup by *id in another case with the record of
 // *id, as a database with a case-insensitive collation does.
+//
+// ratOf does the same for the client_id of a registration access token, so that
+// a test can fold one of the two.
 type foldingStore struct {
 	*inmem.Store
-	id *string
+	id, ratOf *string
 }
 
-func (s foldingStore) stored(id string) string {
-	if strings.EqualFold(id, *s.id) {
-		return *s.id
+func (s foldingStore) stored(id string) string { return fold(id, *s.id) }
+
+func fold(id, stored string) string {
+	if strings.EqualFold(id, stored) {
+		return stored
 	}
 	return id
 }
 
 // newFoldingStore returns an empty store that folds the id it is later given.
-func newFoldingStore() foldingStore { return foldingStore{inmem.New(), new(string)} }
+func newFoldingStore() foldingStore { return foldingStore{inmem.New(), new(string), new(string)} }
 
 // adopt copies a client from tk's own store, which the provider does not read.
 func (s foldingStore) adopt(t *testing.T, tk *testkit.Provider, clientID string) {
@@ -85,6 +93,27 @@ type foldingStreams struct {
 
 func (s foldingStreams) Get(ctx context.Context, id string) (*store.SSFStream, error) {
 	return s.SSFStreamStore.Get(ctx, s.fold.stored(id))
+}
+
+func (s foldingStreams) GetByClient(ctx context.Context, id string) (*store.SSFStream, error) {
+	return s.SSFStreamStore.GetByClient(ctx, s.fold.stored(id))
+}
+
+func (g foldingGrants) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
+	return g.GrantClientLister.FindBySubjectClient(ctx, g.fold.stored(subject), g.fold.stored(clientID))
+}
+
+func (s foldingStore) RegistrationAccessTokens() store.RegistrationAccessTokenStore {
+	return foldingRATs{s.Store.RegistrationAccessTokens(), s}
+}
+
+type foldingRATs struct {
+	store.RegistrationAccessTokenStore
+	fold foldingStore
+}
+
+func (r foldingRATs) GetByClientID(ctx context.Context, id string) (*store.RegistrationAccessToken, error) {
+	return r.RegistrationAccessTokenStore.GetByClientID(ctx, fold(id, *r.fold.ratOf))
 }
 
 // TestGrantManagement_GrantIDInAnotherCaseIsNotFound sends the client's own
@@ -159,4 +188,162 @@ func TestSSF_StreamIDInAnotherCaseIsNotFound(t *testing.T) {
 			t.Errorf("poll %q = %d %v, want %d", streamID, status, body, want)
 		}
 	}
+}
+
+// registerVariants registers two dynamic clients whose IDs differ in case only,
+// each with the registration access token "rat-" + its ID.
+func registerVariants(t *testing.T, st foldingStore) (first, second string) {
+	t.Helper()
+	first, second = "rx-variant", "RX-VARIANT"
+	hash, err := op.HashClientSecret(ssfSecret)
+	if err != nil {
+		t.Fatalf("HashClientSecret: %v", err)
+	}
+	for _, id := range []string{first, second} {
+		if err := st.RegisterClient(t.Context(), &store.Client{
+			ID: id, SecretHash: hash, Source: store.ClientSourceDynamic, RedirectURIs: []string{ssfRedirectURI},
+			Scopes: []string{"openid", "profile", "ssf.read", "ssf.manage"}, ResponseTypes: []string{"code"},
+			GrantTypes: []string{"authorization_code", "client_credentials", txGrantType}, Resources: []string{txTargetAud},
+			TokenEndpointAuthMethod: "client_secret_basic",
+		}); err != nil {
+			t.Fatalf("RegisterClient: %v", err)
+		}
+		digest := sha256.Sum256([]byte("rat-" + id))
+		if err := st.Store.RegistrationAccessTokens().Put(t.Context(), &store.RegistrationAccessToken{
+			ClientID: id, HashedValue: hex.EncodeToString(digest[:]), CreatedAt: time.Now(),
+		}); err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+	}
+	return first, second
+}
+
+// TestSSF_StreamOfAnotherClientIsNotFound gives one client a stream. The client
+// whose ID differs in case neither sees it nor is kept from its own, and does
+// not take it along when it is deleted.
+func TestSSF_StreamOfAnotherClientIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	st := newFoldingStore()
+	tk := newSSFProvider(t, op.WithStore(st), op.WithDynamicRegistration(op.DynamicRegistration{}))
+	owner, other := registerVariants(t, st)
+	id := ssfCreateStream(t, tk, ssfManageToken(t, tk, owner), map[string]any{})
+	*st.id = owner
+
+	token := ssfManageToken(t, tk, other)
+	if status, _, raw := ssfReq(t, tk, http.MethodGet, "/oidc/ssf/streams", &token, nil); status != http.StatusOK || strings.TrimSpace(string(raw)) != "[]" {
+		t.Errorf("streams of the other client = %d %s, want 200 []", status, raw)
+	}
+	ssfCreateStream(t, tk, token, map[string]any{})
+	resp := rmManage(t, tk, http.MethodDelete, tk.Server.URL+"/oidc/register/"+other, "rat-"+other, nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE = %d, want 204", resp.StatusCode)
+	}
+	if _, err := st.Store.SSFStreams().Get(t.Context(), id); err != nil {
+		t.Errorf("stream of the first client after the deletion of the other: %v", err)
+	}
+}
+
+// TestRegistrationManagement_TokenOfAnotherClientIsRefused manages one client
+// with the registration access token of the other.
+func TestRegistrationManagement_TokenOfAnotherClientIsRefused(t *testing.T) {
+	t.Parallel()
+
+	st := newFoldingStore()
+	tk := testkit.NewProvider(t, testkit.WithOptions(op.WithStore(st), op.WithDynamicRegistration(op.DynamicRegistration{})))
+	owner, other := registerVariants(t, st)
+	*st.ratOf = owner
+	for _, tc := range []struct {
+		method, clientID string
+		want             int
+	}{
+		{http.MethodGet, owner, http.StatusOK},
+		{http.MethodGet, other, http.StatusUnauthorized},
+		{http.MethodDelete, other, http.StatusUnauthorized},
+	} {
+		resp := rmManage(t, tk, tc.method, tk.Server.URL+"/oidc/register/"+tc.clientID, "rat-"+owner, nil)
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.clientID, resp.StatusCode, tc.want)
+		}
+	}
+	if _, err := st.GetClient(t.Context(), other); err != nil {
+		t.Errorf("the other client: %v", err)
+	}
+}
+
+// TestTokenExchange_GrantOfAnotherSubjectOrClientIsNotFound exchanges an ID
+// Token over a store that answers with the wider grant of another subject, or
+// of another client.
+func TestTokenExchange_GrantOfAnotherSubjectOrClientIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	const subject, otherSubject = "user-variant", "USER-VARIANT"
+	for _, tc := range []string{"subject", "client"} {
+		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+			st := newFoldingStore()
+			tk := testkit.NewProvider(t, testkit.WithOptions(op.WithStore(st), op.WithUserStore(st.Users()), op.WithTokenExchangeGrant(
+				op.TokenExchangeGrant{Policy: txDecisionPolicy{decision: &op.TokenExchangeDecision{}}},
+			)))
+			wideClient, narrowClient := registerVariants(t, st)
+			wideSubject, narrowSubject := subject, otherSubject
+			if tc == "subject" {
+				narrowClient = wideClient
+			} else {
+				narrowSubject = wideSubject
+			}
+			idToken := func(clientID, sub, scope string) string {
+				st.PutUser(t.Context(), &store.User{Subject: sub})
+				flow := scenariokit.RunCodeFlow(t, tk, sub, scenariokit.AuthorizeParams{
+					ClientID: clientID, RedirectURI: ssfRedirectURI, Scope: scope, PKCE: scenariokit.NewPKCEPair(""),
+				})
+				_, body := variantToken(t, tk, clientID, url.Values{
+					"grant_type": {"authorization_code"}, "code": {flow.Code}, "redirect_uri": {ssfRedirectURI},
+					"code_verifier": {scenariokit.DefaultPKCEVerifier},
+				})
+				token, _ := body["id_token"].(string)
+				if token == "" {
+					t.Fatalf("no id_token for %s at %s: %v", sub, clientID, body)
+				}
+				return token
+			}
+			exchange := func(clientID, token string) (int, map[string]any) {
+				return variantToken(t, tk, clientID, url.Values{
+					"grant_type": {txGrantType}, "subject_token": {token}, "subject_token_type": {ijgIDTokType},
+					"resource": {txTargetAud}, "scope": {"profile"},
+				})
+			}
+			wide, narrow := idToken(wideClient, wideSubject, "openid profile"), idToken(narrowClient, narrowSubject, "openid")
+			if tc == "subject" {
+				*st.id = wideSubject
+			} else {
+				*st.id = wideClient
+			}
+			if status, body := exchange(wideClient, wide); status != http.StatusOK {
+				t.Errorf("with its own grant = %d %v, want 200", status, body)
+			}
+			if status, body := exchange(narrowClient, narrow); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+				t.Errorf("with the grant of another %s = %d %v, want invalid_grant", tc, status, body)
+			}
+		})
+	}
+}
+
+// variantToken posts form to /token as one of the [registerVariants] clients.
+func variantToken(t *testing.T, tk *testkit.Provider, clientID string, form url.Values) (int, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tk.Server.URL+"/oidc/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(clientID, ssfSecret)
+	resp, err := tk.HTTPClient(nil).Do(req)
+	if err != nil {
+		t.Fatalf("POST /token: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode, scenariokit.DecodeJSON(t, resp)
 }

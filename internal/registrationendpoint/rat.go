@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -53,7 +54,8 @@ func verifyRAT(
 		rejectRAT(ctx, w, deps, clientID, "non_dynamic_client", "client is not dynamically registered")
 		return nil, nil, false
 	}
-	stored, err := deps.RegistrationAccessTokens.GetByClientID(ctx, clientID)
+	stored, err := lookup.Exact(ctx, clientID, deps.RegistrationAccessTokens.GetByClientID,
+		func(t *store.RegistrationAccessToken) string { return t.ClientID })
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			rejectRAT(ctx, w, deps, clientID, "rat_missing", "registration access token not on file")

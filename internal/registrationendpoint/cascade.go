@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -96,7 +97,8 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable 
 	if deps.SSFStreams == nil {
 		return nil
 	}
-	stream, err := deps.SSFStreams.GetByClient(ctx, clientID)
+	stream, err := lookup.Exact(ctx, clientID, deps.SSFStreams.GetByClient,
+		func(s *store.SSFStream) string { return s.ClientID })
 	if err == nil {
 		err = deps.SSFStreams.Delete(ctx, stream.ID)
 	}

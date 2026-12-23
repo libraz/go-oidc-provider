@@ -12,6 +12,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 
 	"github.com/libraz/go-oidc-provider/internal/jose"
@@ -253,15 +254,18 @@ func (h *Handler) idTokenGrant(ctx context.Context, subject, clientID string) (*
 	if h.grants == nil {
 		return nil, "no_grant_store", fmt.Errorf("%w: grant store unavailable", errTokenInvalid)
 	}
-	grant, err := h.grants.FindBySubjectClient(ctx, subject, clientID)
+	grant, err := lookup.Exact(ctx, subject, func(ctx context.Context, subject string) (*store.Grant, error) {
+		g, err := h.grants.FindBySubjectClient(ctx, subject, clientID)
+		if err == nil && g != nil && g.ClientID != clientID {
+			return nil, store.ErrNotFound
+		}
+		return g, err
+	}, func(g *store.Grant) string { return g.Subject })
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, "grant_not_found", errTokenInvalid
 		}
 		return nil, reasonStoreError, fmt.Errorf("%w: grant store: %w", errTokenNotJudged, err)
-	}
-	if grant == nil {
-		return nil, "grant_not_found", errTokenInvalid
 	}
 	return grant, "", nil
 }
