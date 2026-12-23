@@ -466,6 +466,12 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil)
 		return customgrant.Response{}, invalidScope("granted scope cannot be empty")
 	}
+	if !identifier.TextValue(filterReservedClaims(extraClaims)) {
+		const reason = "extra_claims_unusable"
+		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange policy returned an unusable decision",
+			customgrant.ClientIDOf(req.Client), subjectView.Subject, map[string]any{"cause": reason})
+		return customgrant.Response{}, serverError(errors.New(reason))
+	}
 	// RFC 8693 §2.1 — a policy decision may only narrow, never broaden.
 	// The granted scope MUST remain a subset of the subject-bounded
 	// requested scope and the granted audience MUST remain a subset of

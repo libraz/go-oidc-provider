@@ -195,7 +195,9 @@ type TokenExchangeDecision struct {
 	// amr / azp / at_hash / c_hash / sid / client_id / jti / scope /
 	// gid / authorization_details / userinfo_claims / act / cnf) are
 	// dropped without error so the policy cannot rewrite the act chain,
-	// hijack the sub, or forge the proof-of-possession binding.
+	// hijack the sub, or forge the proof-of-possession binding. A name or
+	// a string value, at any depth, that is not valid UTF-8 or holds a NUL
+	// byte answers server_error.
 	ExtraClaims map[string]any
 }
 

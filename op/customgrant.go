@@ -340,7 +340,8 @@ type CustomGrantResponse struct {
 	// iat / exp / auth_time / nonce / acr / amr / azp / at_hash /
 	// c_hash / sid); a colliding name yields server_error so the
 	// handler bug surfaces in the audit record rather than silently
-	// shipping a malformed token.
+	// shipping a malformed token. So does a name or a string value, at any
+	// depth, that is not valid UTF-8 or holds a NUL byte.
 	ExtraClaims map[string]any
 }
 
@@ -405,7 +406,8 @@ type BoundAccessToken struct {
 	// (iss / sub / aud / exp / iat / jti / scope / client_id / cnf).
 	// Names that collide with the standard set yield server_error so
 	// the handler bug surfaces in the audit record rather than
-	// silently shipping a malformed token.
+	// silently shipping a malformed token. So does a name or a string
+	// value, at any depth, that is not valid UTF-8 or holds a NUL byte.
 	ExtraClaims map[string]any
 }
 

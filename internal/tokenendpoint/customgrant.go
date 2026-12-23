@@ -539,6 +539,7 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, er
 		errors.Is(err, customgrant.ErrUnusableTTL),
 		errors.Is(err, customgrant.ErrSubjectUnusable),
 		errors.Is(err, customgrant.ErrScopeUnusable),
+		errors.Is(err, customgrant.ErrExtraClaimsUnusable),
 		errors.Is(err, customgrant.ErrPanic),
 		errors.Is(err, customgrant.ErrConflictingAccessTokenForms),
 		errors.Is(err, customgrant.ErrEmptyBoundSubject):

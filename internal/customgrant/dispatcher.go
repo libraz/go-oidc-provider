@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -111,6 +110,10 @@ var (
 	// empty or holds a space, which would read as two scopes. Maps to
 	// server_error.
 	ErrScopeUnusable = errors.New("custom_grant: response scope holds an entry that is empty or has a space")
+
+	// ErrExtraClaimsUnusable signals the handler returned claims with a
+	// string [identifier.TextValue] refuses. Maps to server_error.
+	ErrExtraClaimsUnusable = errors.New("custom_grant: extra claims hold a string with a NUL byte or invalid UTF-8")
 
 	// ErrAudienceNotAllowed signals the handler's response named
 	// an audience the client did not register as a resource. Maps
@@ -311,7 +314,7 @@ func (d *Dispatcher) attempt(ctx context.Context, handler Handler, in DispatchIn
 	// grants the others.
 	view := cloneClient(in.Client)
 	if view != nil {
-		view.Scopes = slices.DeleteFunc(view.Scopes, func(s string) bool { return !oneScope(s) })
+		view.Scopes = oidcscope.Grantable(view.Scopes)
 	}
 	req := Request{
 		Client:         view,
@@ -333,13 +336,6 @@ func (d *Dispatcher) attempt(ctx context.Context, handler Handler, in DispatchIn
 		return Response{}, failure{reason: "response_invalid"}, err
 	}
 	return resp, failure{}, nil
-}
-
-// oneScope reports whether s reaches the client as one scope. Whether s is a
-// scope-token is judged where a scope is configured; a client record written
-// before that rule keeps what it holds.
-func oneScope(s string) bool {
-	return s != "" && !strings.Contains(s, " ")
 }
 
 // cloneClient returns a copy of c that shares no slice, map or pointer
@@ -442,13 +438,17 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 		(resp.BoundAccessToken != nil && !identifier.Acceptable(resp.BoundAccessToken.Subject)) {
 		return ErrSubjectUnusable
 	}
+	if !identifier.TextValue(resp.ExtraClaims) ||
+		(resp.BoundAccessToken != nil && !identifier.TextValue(resp.BoundAccessToken.ExtraClaims)) {
+		return ErrExtraClaimsUnusable
+	}
 	if !resp.IssuesAccessToken() {
 		return nil
 	}
 	if !oidcscope.Subset(resp.Scope, client.Scopes) {
 		return ErrScopeNotAllowed
 	}
-	if slices.ContainsFunc(resp.Scope, func(s string) bool { return !oneScope(s) }) {
+	if slices.ContainsFunc(resp.Scope, func(s string) bool { return !oidcscope.OneScope(s) }) {
 		return ErrScopeUnusable
 	}
 	if !resourceindicator.SubsetLabel(resp.Audience, client.Resources) {
