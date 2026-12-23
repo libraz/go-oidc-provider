@@ -917,6 +917,10 @@ func validateInlineJWKS(raw json.RawMessage) error {
 	// set with nothing usable left is rejected.
 	keys, err := internaljose.ParseJWKSet(raw)
 	if err != nil {
+		var restricted *internaljose.KeyRestrictionError
+		if errors.As(err, &restricted) {
+			return errInvalidClientMetadata("jwks key use and key_ops permit no operation the OP performs with a public key; kid " + restricted.KeyID)
+		}
 		if errors.Is(err, internaljose.ErrNoUsableJWK) {
 			return errInvalidClientMetadata("jwks must contain at least one supported key")
 		}

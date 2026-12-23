@@ -81,3 +81,25 @@ func TestParseJWKSet_PrivateKeyWithKeyOpsIsRefused(t *testing.T) {
 		t.Errorf("err = %v, want ErrUnsupportedKeyShape", err)
 	}
 }
+
+// TestParseJWKSet_RestrictedKeyIsNamed pins that a key [jose.DecodeJWKSet]
+// drops for its restrictions fails the whole parse and is named, beside a
+// usable key and on its own.
+func TestParseJWKSet_RestrictedKeyIsNamed(t *testing.T) {
+	t.Parallel()
+	const usable = `{` + ecMembers + `,"kid":"usable"},`
+	for _, restriction := range []string{
+		`"key_ops":["sign"]`,
+		`"key_ops":["verify"],"use":"enc"`,
+		`"key_ops":"verify"`,
+	} {
+		for _, before := range []string{"", usable} {
+			doc := `{"keys":[` + before + `{` + ecMembers + `,"kid":"restricted",` + restriction + `}]}`
+			_, err := jose.ParseJWKSet([]byte(doc))
+			var got *jose.KeyRestrictionError
+			if !errors.As(err, &got) || got.KeyID != "restricted" {
+				t.Errorf("%s, usable key present = %v: err = %v, want the key named", restriction, before != "", err)
+			}
+		}
+	}
+}

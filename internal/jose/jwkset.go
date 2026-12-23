@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	josev4 "github.com/go-jose/go-jose/v4"
 )
@@ -15,6 +16,17 @@ import (
 // declared at least one member, but none of them could be decoded into a
 // key this build understands.
 var ErrNoUsableJWK = errors.New("jose: JWK set contains no usable key")
+
+// KeyRestrictionError reports a public key whose "use" and "key_ops" members
+// leave it no purpose here, or contradict each other.
+type KeyRestrictionError struct {
+	// KeyID is the key's "kid", empty when it has none.
+	KeyID string
+}
+
+func (e *KeyRestrictionError) Error() string {
+	return "jose: the use and key_ops of JWK " + strconv.Quote(e.KeyID) + " permit no operation"
+}
 
 // JWK exposes the minimal inline-JWKS fields callers outside internal/jose
 // need for key-shape validation without importing go-jose directly.
@@ -46,13 +58,20 @@ type JWK struct {
 // A document that declares no members decodes to an empty set without
 // error; callers that require at least one key check the length themselves.
 func DecodeJWKSet(raw []byte) (*josev4.JSONWebKeySet, int, error) {
+	set, declared, _, err := decodeJWKSet(raw)
+	return set, declared, err
+}
+
+// decodeJWKSet is [DecodeJWKSet] that also reports the first key it dropped
+// for its "use" and "key_ops", nil when there is none.
+func decodeJWKSet(raw []byte) (set *josev4.JSONWebKeySet, declared int, restricted *KeyRestrictionError, err error) {
 	var envelope struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	set := &josev4.JSONWebKeySet{Keys: make([]josev4.JSONWebKey, 0, len(envelope.Keys))}
+	set = &josev4.JSONWebKeySet{Keys: make([]josev4.JSONWebKey, 0, len(envelope.Keys))}
 	for _, member := range envelope.Keys {
 		var key josev4.JSONWebKey
 		// Valid rejects decodable-but-degenerate keys (an RSA exponent of 0,
@@ -63,6 +82,9 @@ func DecodeJWKSet(raw []byte) (*josev4.JSONWebKeySet, int, error) {
 		if key.IsPublic() {
 			use, ok := declaredUse(key, member)
 			if !ok {
+				if restricted == nil {
+					restricted = &KeyRestrictionError{KeyID: key.KeyID}
+				}
 				continue
 			}
 			key.Use = use
@@ -70,9 +92,9 @@ func DecodeJWKSet(raw []byte) (*josev4.JSONWebKeySet, int, error) {
 		set.Keys = append(set.Keys, key)
 	}
 	if len(set.Keys) == 0 && len(envelope.Keys) > 0 {
-		return nil, len(envelope.Keys), ErrNoUsableJWK
+		return nil, len(envelope.Keys), restricted, ErrNoUsableJWK
 	}
-	return set, len(envelope.Keys), nil
+	return set, len(envelope.Keys), restricted, nil
 }
 
 // declaredUse returns the one "use" value that states what key's "use" and
@@ -128,9 +150,14 @@ func keyOpsUse(pub crypto.PublicKey, ops []string) (use string, ok bool) {
 // Members the JOSE layer cannot decode are ignored (see [DecodeJWKSet]); a
 // member that decodes but is not a public asymmetric key is a hard error,
 // because admitting it would store a private or symmetric key as if it were
-// a verification key.
+// a verification key. A key [DecodeJWKSet] drops for its "use" and "key_ops"
+// is a [*KeyRestrictionError]: whoever hands over the document can still
+// correct it, which the reader of a fetched one cannot ask for.
 func ParseJWKSet(raw []byte) ([]JWK, error) {
-	set, _, err := DecodeJWKSet(raw)
+	set, _, restricted, err := decodeJWKSet(raw)
+	if restricted != nil {
+		return nil, restricted
+	}
 	if err != nil {
 		return nil, err
 	}
