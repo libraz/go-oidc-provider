@@ -560,11 +560,10 @@ func resolveClient(
 	}
 }
 
-// resolveByClientID looks id up in the client registry. Both
-// "client unknown" and "store transport fault" surface as the same
-// descClientNotFound description so the wire response is not an
-// existence oracle for client identifiers; the underlying error is
-// preserved in logs (when wired) for operator diagnostics.
+// resolveByClientID looks id up in the client registry. A client that does
+// not exist is a 400. A registry that does not answer fails for a known and
+// an unknown id alike, so its 503 is no existence oracle; nothing was
+// terminated and the browser can repeat the request.
 func resolveByClientID(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -572,27 +571,20 @@ func resolveByClientID(
 	id string,
 ) (*store.Client, bool) {
 	c, err := deps.Clients.GetClient(ctx, id)
-	if err != nil {
-		// Both [store.ErrNotFound] and any transport fault surface
-		// identically on the wire so the response is not an existence
-		// oracle for client identifiers. The audit stream is not the
-		// wire and does carry the difference: a client that does not
-		// exist and a registry that stopped answering call for opposite
-		// operator responses, and "unknown client" on every request is
-		// what a failing registry looks like from the outside.
-		//
-		// A clean miss emits nothing. Every mistyped client_id would
-		// otherwise raise an event and bury the one that matters.
-		if !errors.Is(err, store.ErrNotFound) {
-			deps.audit().Emit(ctx, audit.Event{
-				Name:     string(auditevent.AuditLogoutClientLookupFailed),
-				Level:    audit.LevelError,
-				Message:  "client registry lookup failed; the request is refused but the client was not judged",
-				ClientID: id,
-				Extras:   map[string]any{"reason": "store_unavailable"},
-			})
-		}
+	if errors.Is(err, store.ErrNotFound) {
 		writeLogoutError(w, http.StatusBadRequest, descClientNotFound)
+		return nil, false
+	}
+	if err != nil {
+		deps.audit().Emit(ctx, audit.Event{
+			Name:     string(auditevent.AuditLogoutClientLookupFailed),
+			Level:    audit.LevelError,
+			Message:  "client registry lookup failed; the request is refused but the client was not judged",
+			ClientID: id,
+			Extras:   map[string]any{"reason": "store_unavailable"},
+		})
+		reportLogoutFault(ctx, deps, auditevent.StageClientLookup, "", err)
+		writeLogoutError(w, http.StatusServiceUnavailable, descInternalError)
 		return nil, false
 	}
 	return c, true

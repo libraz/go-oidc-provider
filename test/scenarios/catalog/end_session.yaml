@@ -192,11 +192,10 @@ rows:
       `aud` is not a registered client, v1.0 returns HTML 400 with
       the static description "invalid client"
       (internal/endsession.verifyIDTokenHint succeeds, the resolved aud
-      is then handed to internal/endsession.resolveByClientID which
-      collapses ErrNotFound and any transport fault onto
-      descClientNotFound). The same description is reused
-      for an unknown `client_id` parameter (ES-008), so the wire
-      surface is not an existence oracle either way.
+      is then handed to internal/endsession.resolveByClientID). The
+      same description is reused for an unknown `client_id` parameter
+      (ES-008). A client registry that does not answer is HTML 503,
+      for a registered and an unknown client alike.
     status: active
 
   - id: ES-017

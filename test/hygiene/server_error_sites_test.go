@@ -27,6 +27,7 @@ var serverErrorSites = map[string]string{
 	"internal/endpointsupport/errorresponse.go WriteAuthnError":             "returns the failed stage for the caller to report",
 	"internal/endpointsupport/server_error.go FailPlain":                    "calls ReportServerError",
 	"internal/endpointsupport/server_error.go FailServerError":              "calls ReportServerError",
+	"internal/endsession/handler.go resolveByClientID":                      "calls reportLogoutFault",
 	"internal/endsession/handler.go serve":                                  "calls reportLogoutFault",
 	"internal/endsession/page.go failLogout":                                "calls reportLogoutFault",
 	"internal/endsession/session.go admitSessionLookup":                     "calls reportLogoutFault",
