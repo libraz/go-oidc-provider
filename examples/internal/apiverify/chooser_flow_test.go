@@ -253,8 +253,9 @@ func (b *browser) signIn(authorizeURL string, submit promptSubmitter, creds exam
 // sign in as the second, then ask again. The assertion is on the second
 // chooser render — one prompt listing both accounts — because that is
 // the example's headline deliverable and the only state that proves the
-// add-account link did what the doc says it does.
-func runChooserAddAccountFlow(t *testing.T, dir, baseURL string, params url.Values, submit promptSubmitter, first, second exampleUser) {
+// add-account link did what the doc says it does. It returns that second
+// page so a caller can assert on how its template rendered.
+func runChooserAddAccountFlow(t *testing.T, dir, baseURL string, params url.Values, submit promptSubmitter, first, second exampleUser) string {
 	t.Helper()
 	p := buildAndStart(t, dir)
 	defer p.kill()
@@ -303,6 +304,7 @@ func runChooserAddAccountFlow(t *testing.T, dir, baseURL string, params url.Valu
 			t.Errorf("the chooser does not offer %q; rendered labels were %v:\n%s", want, labels, page)
 		}
 	}
+	return page
 }
 
 // cloneParams copies v so a variant request can add prompt= without

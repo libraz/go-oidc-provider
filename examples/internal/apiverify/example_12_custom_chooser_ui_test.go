@@ -2,7 +2,10 @@
 
 package apiverify
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // 12's deliverable is the HTMLUI.Chooser template: a page listing every
 // account in the browser's chooser group, each pickable, with a link
@@ -14,10 +17,15 @@ import "testing"
 // precondition rather than the deliverable, and passed throughout the
 // period when the default surface could not render a chooser at all.
 func TestExample12CustomChooserUI(t *testing.T) {
-	runChooserAddAccountFlow(t, "../../12-custom-chooser-ui", "http://127.0.0.1:8080",
-		authorizeParams("demo-rp", "http://localhost:8081/callback", "openid profile email"),
+	params := authorizeParams("demo-rp", "http://localhost:8081/callback", "openid profile email")
+	params.Set("ui_locales", "ja")
+	page := runChooserAddAccountFlow(t, "../../12-custom-chooser-ui", "http://127.0.0.1:8080",
+		params,
 		htmlSubmitter{},
 		exampleUser{username: "alice", password: "alice-password", label: "Alice Example"},
 		exampleUser{username: "bob", password: "bob-password", label: "Bob Example"},
 	)
+	if !strings.Contains(page, `<html lang="ja">`) {
+		t.Errorf("the chooser does not declare the locale the OP resolved:\n%s", page)
+	}
 }

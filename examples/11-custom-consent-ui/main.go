@@ -4,17 +4,15 @@
 // HTML template the library renders at consent time instead of the
 // built-in screen.
 // The library passes a canonical [interaction.ConsentTemplateData]
-// context (Client, Scopes, StateRef, CSRFToken, ApprovedScopesField,
-// SubmitMethod, SubmitAction) to the template; the embedder controls
-// branding, layout and copy.
+// context (Client, Scopes, Locale, StateRef, CSRFToken,
+// ApprovedScopesField, SubmitMethod, SubmitAction) to the template; the
+// embedder controls branding, layout and copy.
 //
-// Localization is not one of them. ConsentTemplateData carries no
-// locale and no message bundle, so the template renders one fixed
-// language. The two paths that do see the
-// OP's chosen locale today are [op.WithLocaleBundle] over the built-in
-// consent screen, and a full [op.DriverUI] driver, which
-// receives it on Prompt.Locale. For surfaces outside the ceremony
-// (emails, out-of-band pages) the resolver is reachable through
+// Locale is the language the OP resolved for the prompt, and the page
+// declares it on <html lang>. No message bundle comes with it: the copy
+// here is English only, so a production template selects its own
+// translation by .Locale. For surfaces outside the ceremony (emails,
+// out-of-band pages) the resolver is reachable through
 // [op.Provider.LocaleResolver].
 //
 // Run with the example build tag:
@@ -73,7 +71,7 @@ button { padding: .6rem 1.4rem; font-size: 1rem; }
 `
 
 const consentTemplateSrc = `<!doctype html>
-<html lang="en">
+<html lang="{{.Locale}}">
 <head><meta charset="utf-8"><title>Authorize {{.Client.Name}}</title>
 <link rel="stylesheet" href="` + consentStylesheetPath + `"></head>
 <body>

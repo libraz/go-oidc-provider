@@ -4,8 +4,8 @@
 // library renders for prompt=select_account instead of letting the
 // JSON driver hand the chooser envelope to a SPA. The library
 // passes a canonical [interaction.ChooserTemplateData] context
-// (Accounts, AddAccountURL, StateRef, CSRFToken, SessionIDField,
-// SubmitMethod, SubmitAction) to the template; the embedder
+// (Accounts, AddAccountURL, Locale, StateRef, CSRFToken,
+// SessionIDField, SubmitMethod, SubmitAction) to the template; the embedder
 // controls every other aspect of the render. The flow contrasts
 // with example 13, which drives the same chooser via the JSON
 // driver for SPA front-ends.
@@ -58,7 +58,7 @@ import (
 )
 
 const chooserTemplateSrc = `<!doctype html>
-<html lang="en">
+<html lang="{{.Locale}}">
 <head><meta charset="utf-8"><title>Choose an account</title></head>
 <body>
   <h1>Choose an account</h1>
