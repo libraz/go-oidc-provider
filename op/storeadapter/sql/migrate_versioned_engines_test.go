@@ -293,10 +293,10 @@ func mysqlEngine(t *testing.T) versionedEngine {
 			t.Helper()
 			out := queryLines(t, db, `
 				SELECT CONCAT('column ', TABLE_NAME, '.', COLUMN_NAME, ' ', COLUMN_TYPE, ' nullable=', IS_NULLABLE,
-					' collation=', IFNULL(COLLATION_NAME, '-'), ' default=', IFNULL(COLUMN_DEFAULT, 'NULL'))
+					' collation=', IFNULL(COLLATION_NAME, '-'), ' default=', IFNULL(COLUMN_DEFAULT, 'NULL'), ' extra=', EXTRA)
 				FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> ?`, exclude)
 			out = append(out, queryLines(t, db, `
-				SELECT CONCAT('index ', TABLE_NAME, '.', INDEX_NAME, '[', SEQ_IN_INDEX, ']=', COLUMN_NAME, ' nonunique=', NON_UNIQUE)
+				SELECT CONCAT('index ', TABLE_NAME, '.', INDEX_NAME, '[', SEQ_IN_INDEX, ']=', COLUMN_NAME, ' prefix=', IFNULL(SUB_PART, '-'), ' nonunique=', NON_UNIQUE)
 				FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> ?`, exclude)...)
 			slices.Sort(out)
 			return out
@@ -429,6 +429,20 @@ func runVersionedEngineTests(t *testing.T, e versionedEngine) {
 		assertSameShape(t, "Migrate does not reach the migration chain's schema",
 			e.shape(t, db, versionTable), e.chainShape(t, s))
 		assertVersionRows(t, db, "(7, false)")
+	})
+
+	// Migrate runs the files, so only the shipped DDL can show that a file
+	// and v1.sql disagree.
+	t.Run("shipped schema equals the chain schema", func(t *testing.T) {
+		t.Parallel()
+
+		db := e.openDB(t)
+		s := e.newStore(t, db)
+		if _, err := db.ExecContext(t.Context(), s.Schema()); err != nil {
+			t.Fatalf("apply Store.Schema: %v", err)
+		}
+		assertSameShape(t, "v1.sql and the migration chain build different schemas; missing is what only the chain has",
+			e.shape(t, db, versionTable), e.chainShape(t, s))
 	})
 
 	// A file before the recorded version is never re-run: each of 000002,

@@ -227,6 +227,23 @@ func TestMigrations_ChainEqualsMigrateSQLite(t *testing.T) {
 	}
 }
 
+// TestSchema_EqualsTheMigrationChainSQLite compares the shipped DDL with the
+// migration files; Migrate runs the files, so comparing it proves nothing
+// about v1.sql.
+func TestSchema_EqualsTheMigrationChainSQLite(t *testing.T) {
+	t.Parallel()
+
+	s, shipped := newVersionedSQLite(t)
+	execAll(t, shipped, s.Schema())
+	chained := openMigrationSQLite(t)
+	applyMigrationChain(t, chained, s.Migrations(), false)
+	want, got := sqliteSchemaShape(t, chained), sqliteSchemaShape(t, shipped)
+	if !slices.Equal(got, want) {
+		t.Errorf("v1.sql and the migration chain build different schemas\nonly the chain: %v\nonly v1.sql: %v",
+			setDifference(want, got), setDifference(got, want))
+	}
+}
+
 // setDifference returns the entries of a that b lacks.
 func setDifference(a, b []string) []string {
 	var out []string

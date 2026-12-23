@@ -19,7 +19,7 @@ func postgresSchemaShape(t *testing.T, db *databasesql.DB, exclude string) []str
 
 	var out []string
 	for _, query := range []string{
-		`SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' nullable=' || is_nullable || ' default=' || COALESCE(column_default, 'NULL')
+		`SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || '(' || COALESCE(character_maximum_length::text, '') || ') nullable=' || is_nullable || ' default=' || COALESCE(column_default, 'NULL')
 			FROM information_schema.columns WHERE table_schema = current_schema() AND table_name <> $1`,
 		`SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename <> $1`,
 	} {
