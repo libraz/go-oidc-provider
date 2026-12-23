@@ -144,10 +144,10 @@ type PublicClient struct {
 	BackchannelLogoutURI string
 
 	// ApplicationType mirrors OIDC Dynamic Client Registration 1.0's
-	// "application_type" metadata. Typical values are "native" and
-	// "web". The library does not enforce a specific value but
-	// surfaces it through discovery / introspection so embedders can
-	// drive their own routing on it.
+	// "application_type" metadata: "web" (the default when empty) or
+	// "native". Any other value is refused by [New]. A native client may
+	// use custom-scheme redirect URIs, and its loopback redirect URIs
+	// match on any port.
 	ApplicationType string
 
 	// SubjectType requests a particular OIDC subject_type ("public"

@@ -194,9 +194,10 @@ type Client struct {
 	Source ClientSource
 
 	// ApplicationType mirrors OpenID Connect Dynamic Client Registration
-	// 1.0 §2 application_type. The library does not branch on the value
-	// in v1.0; it is stored so RFC 7592 GET / PUT can echo the metadata
-	// the client originally registered.
+	// 1.0 §2 application_type: "web" or "native". A native client may use
+	// custom-scheme redirect URIs, and its loopback redirect URIs match on
+	// any port. Registration and static seeds refuse any other value; one
+	// already stored stays valid until the client changes it.
 	ApplicationType string
 
 	// SubjectType records the OIDC subject_type the client requested at

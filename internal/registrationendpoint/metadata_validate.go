@@ -124,6 +124,8 @@ func validatePolicy(
 	canonical.UserInfoSignedResponseAlg = normalizeSignedResponseAlg(canonical.UserInfoSignedResponseAlg)
 	publicClient := isPublicAuthMethod(canonical.TokenEndpointAuthMethod)
 	checks := []func() error{
+		// First, because the redirect rules follow from it.
+		func() error { return validateApplicationType(canonical.ApplicationType, profile.stored) },
 		func() error {
 			return validateRedirectURIs(canonical.RedirectURIs, canonical.ApplicationType, hasImplicitResponseType(canonical.ResponseTypes), allowLocalhostLoopback, publicClient)
 		},
@@ -458,6 +460,17 @@ func applyMetadataDefaults(m ClientMetadata, allowedResponseTypes []string, opAl
 		out.ApplicationType = defaultApplicationType
 	}
 	return out
+}
+
+// validateApplicationType admits the two values OIDC Dynamic Client
+// Registration 1.0 §2 defines, and a stored value sent back unchanged. The
+// other rules read an unknown stored value as web.
+func validateApplicationType(value string, stored *ClientMetadata) error {
+	if value == defaultApplicationType || value == applicationTypeNative ||
+		stored != nil && value == stored.ApplicationType {
+		return nil
+	}
+	return errInvalidClientMetadata(`application_type must be "web" or "native"`)
 }
 
 // validateGrantTypes enforces the AllowedGrantTypes whitelist. An
