@@ -108,7 +108,7 @@ func (s *Signer) IssueScoped(sessionID, scope string, issuedAt time.Time) (strin
 }
 
 // Verify validates that token was issued by this Signer for sessionID, that
-// the HMAC tag is intact, and that issuedAt is within maxAge of now. A
+// the HMAC tag is intact, and that now is before issuedAt plus maxAge. A
 // maxAge of zero disables the freshness check (used for session-lifetime
 // tokens that must remain valid until logout).
 func (s *Signer) Verify(token, sessionID string, now time.Time, maxAge time.Duration) error {
@@ -154,7 +154,7 @@ func (s *Signer) VerifyScoped(token, sessionID, scope string, now time.Time, max
 		return ErrTokenInvalid
 	}
 	if maxAge > 0 {
-		if age > maxAge {
+		if age >= maxAge {
 			return ErrTokenInvalid
 		}
 	}
