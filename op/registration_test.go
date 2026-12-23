@@ -521,6 +521,38 @@ func TestProvider_IssueInitialAccessToken_RejectsNegativeTTL(t *testing.T) {
 	}
 }
 
+// The store keeps the tag in 255 characters; a longer one is the caller's
+// mistake, not a failure of the store.
+func TestProvider_IssueInitialAccessToken_BoundsTheTag(t *testing.T) {
+	t.Parallel()
+
+	clock := dcrFixedClock()
+	s := inmem.New(inmem.WithClock(clock))
+	provider, err := op.New(append(dcrBaseOpts(t, s, clock),
+		op.WithDynamicRegistration(op.DynamicRegistration{}),
+	)...)
+	if err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+	for tag, ok := range map[string]bool{
+		"": true, strings.Repeat("印", 255): true,
+		strings.Repeat("t", 256): false, "a\x00b": false, "a\xffb": false,
+	} {
+		_, err := provider.IssueInitialAccessToken(t.Context(), op.InitialAccessTokenSpec{Tag: tag})
+		if ok {
+			if err != nil {
+				t.Errorf("tag %.10q: %v", tag, err)
+			}
+			continue
+		}
+		assertConfigurationError(t, err, "IssueInitialAccessToken", "Tag must be")
+	}
+	for _, scope := range []string{"a\x00b", "a\xffb"} {
+		_, err := provider.IssueInitialAccessToken(t.Context(), op.InitialAccessTokenSpec{AllowedScopes: []string{"openid", scope}})
+		assertConfigurationError(t, err, "IssueInitialAccessToken", "AllowedScopes[1] must be")
+	}
+}
+
 func TestProvider_IssueInitialAccessToken_RejectsNegativeMaxUses(t *testing.T) {
 	t.Parallel()
 

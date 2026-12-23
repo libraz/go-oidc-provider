@@ -248,11 +248,11 @@ func assertConfigurationError(t *testing.T, err error, want ...string) {
 	t.Helper()
 	var opErr *op.Error
 	if !errors.As(err, &opErr) || opErr.Code != "configuration_error" {
-		t.Fatalf("ForgetSubject = %v, want a configuration_error *op.Error", err)
+		t.Fatalf("err = %v, want a configuration_error *op.Error", err)
 	}
 	for _, w := range want {
 		if !strings.Contains(err.Error(), w) {
-			t.Errorf("ForgetSubject error %q does not contain %q", err.Error(), w)
+			t.Errorf("error %q does not contain %q", err.Error(), w)
 		}
 	}
 }

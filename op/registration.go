@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
+	"strconv"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -414,12 +417,14 @@ type InitialAccessTokenSpec struct {
 
 	// AllowedScopes constrains the scope values a client registered
 	// via this IAT may request. Empty means the OP applies its global
-	// scope policy without an extra IAT-level filter.
+	// scope policy without an extra IAT-level filter. A scope that is
+	// not valid UTF-8 or has a NUL byte is rejected.
 	AllowedScopes []string
 
 	// Tag is an opaque operator-supplied identifier surfaced in audit
 	// logs (e.g. "tenant-acme-2026-04"). The library writes it into
-	// the IAT record verbatim and never interprets the value.
+	// the IAT record verbatim and never interprets the value. A tag over
+	// 255 characters, with a NUL byte or with invalid UTF-8 is rejected.
 	Tag string
 }
 
@@ -598,9 +603,10 @@ func defaultRegistrationResponseTypes() []string {
 // Returns [ErrDynamicRegistrationDisabled] when [WithDynamicRegistration]
 // was not configured. Every other failure is an [*Error] callers can
 // branch on with [errors.As], and the code separates the two kinds: a
-// rejected argument (a negative TTL or MaxUses) carries
-// configuration_error, while a failure of the underlying store or of
-// credential generation carries server_error. The split matters because
+// rejected argument (a negative TTL or MaxUses, a Tag or an AllowedScopes
+// entry no shipped store can hold) carries configuration_error, while a
+// failure of the underlying store or of credential generation carries
+// server_error. The split matters because
 // only the first is worth retrying with different input.
 func (p *Provider) IssueInitialAccessToken(ctx context.Context, spec InitialAccessTokenSpec) (*InitialAccessTokenIssued, error) {
 	if p.cfg.dcr == nil {
@@ -611,6 +617,16 @@ func (p *Provider) IssueInitialAccessToken(ctx context.Context, spec InitialAcce
 	}
 	if spec.MaxUses < 0 {
 		return nil, newConfigurationError("IssueInitialAccessToken: MaxUses must not be negative", nil)
+	}
+	if !identifier.Storable(spec.Tag) {
+		return nil, newConfigurationError("IssueInitialAccessToken: Tag must be at most "+strconv.Itoa(identifier.MaxLen)+
+			" characters of valid UTF-8 without a NUL byte", nil)
+	}
+	for i, scope := range spec.AllowedScopes {
+		if !identifier.Fits(scope, math.MaxInt) {
+			return nil, newConfigurationError("IssueInitialAccessToken: AllowedScopes["+strconv.Itoa(i)+
+				"] must be valid UTF-8 without a NUL byte", nil)
+		}
 	}
 	ttl := spec.TTL
 	if ttl == 0 {
