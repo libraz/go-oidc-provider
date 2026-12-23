@@ -492,6 +492,16 @@ rows:
       not support it.
     status: active
 
+  - id: DCR-VAL-12
+    severity: P1
+    spec: RFC 3986 §3.2.3 / §3.5
+    behaviour: |
+      Every single-URL and URL-list metadata member except
+      request_uris is refused when it carries a "#", even with an
+      empty fragment, and every member is refused when its port is
+      outside 1-65535.
+    status: active
+
   - id: DCR-ERR-01
     severity: P0
     spec: RFC 7591 §3.2.2

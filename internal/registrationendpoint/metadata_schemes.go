@@ -36,23 +36,9 @@ func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhos
 	if raw == "" {
 		return errInvalidRedirectURI("redirect_uri must not be empty")
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return errInvalidRedirectURI("redirect_uri is not a valid URL")
-	}
-	if !u.IsAbs() {
-		return errInvalidRedirectURI("redirect_uri must be absolute")
-	}
-	// The delimiter is what the check is about, not the fragment's
-	// content: RFC 6749 §3.1.2 forbids a fragment component, and a bare
-	// trailing "#" is an empty one. Testing the parsed fragment alone
-	// would admit it, leaving a registered value that a user agent
-	// truncates before the OP ever sees it — so the stored URI and the
-	// URI presented at /authorize could never be the same string. A
-	// literal "#" inside a path or query must arrive percent-encoded, so
-	// an unescaped one is always the delimiter.
-	if strings.Contains(raw, "#") {
-		return errInvalidRedirectURI("redirect_uri must not contain a fragment")
+	u, problem := parseMetadataURI(raw, false)
+	if problem != "" {
+		return errInvalidRedirectURI("redirect_uri " + problem)
 	}
 	if applicationType == applicationTypeNative {
 		return validateNativeRedirectURIScheme(u, allowLocalhostLoopback)
@@ -152,17 +138,9 @@ func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLo
 	if raw == "" {
 		return errInvalidClientMetadata("post_logout_redirect_uris entry must not be empty (loopback http requires 127.0.0.1, [::1], or localhost when AllowLocalhostLoopback is set)")
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " is not a valid URL (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
-	}
-	if !u.IsAbs() {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " must be an absolute URL (loopback http requires the explicit scheme://host form)")
-	}
-	// See the matching note in [validateRedirectURI]: the delimiter is
-	// the check, so a bare trailing "#" is rejected too.
-	if strings.Contains(raw, "#") {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " must not contain a fragment (loopback http URIs are compared byte-for-byte at /end_session)")
+	u, problem := parseMetadataURI(raw, false)
+	if problem != "" {
+		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
 	}
 	if applicationType == applicationTypeNative {
 		return validateNativePostLogoutScheme(u, allowLocalhostLoopback)

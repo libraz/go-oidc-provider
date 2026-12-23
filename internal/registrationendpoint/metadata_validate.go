@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
@@ -748,24 +749,45 @@ type urlRules struct {
 	allowLoopbackHTTP bool
 }
 
+// parseMetadataURI applies the rules every URI member shares, whatever its
+// scheme: it parses, is absolute, has no fragment unless allowFragment, and
+// names a port a client can connect to. problem is empty on success and
+// otherwise completes a sentence that starts with the member name.
+//
+// The fragment rule looks for the delimiter: a bare trailing "#" is an empty
+// fragment that a user agent drops, so the stored value could never be
+// matched. A literal "#" elsewhere must arrive percent-encoded.
+func parseMetadataURI(raw string, allowFragment bool) (u *url.URL, problem string) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, "is not a valid URL"
+	}
+	if !u.IsAbs() {
+		return nil, "must be absolute"
+	}
+	if !allowFragment && strings.Contains(raw, "#") {
+		return nil, "must not contain a fragment"
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return nil, "must use a port between 1 and 65535"
+		}
+	}
+	return u, ""
+}
+
 // validateAbsoluteURL applies the https-only absolute-URL rules, varied by
 // rules. An empty raw is accepted.
 func validateAbsoluteURL(field, raw string, rules urlRules) error {
 	if raw == "" {
 		return nil
 	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return errInvalidClientMetadata(field + " is not a valid URL")
-	}
-	if !u.IsAbs() {
-		return errInvalidClientMetadata(field + " must be absolute")
+	u, problem := parseMetadataURI(raw, rules.allowFragment)
+	if problem != "" {
+		return errInvalidClientMetadata(field + " " + problem)
 	}
 	if !rules.allowLoopbackHTTP && u.Scheme != "https" {
 		return errInvalidClientMetadata(field + " must use https")
-	}
-	if !rules.allowFragment && u.Fragment != "" {
-		return errInvalidClientMetadata(field + " must not contain a fragment")
 	}
 	if u.Host == "" || u.Hostname() == "" {
 		return errInvalidClientMetadata(field + " must include a host")

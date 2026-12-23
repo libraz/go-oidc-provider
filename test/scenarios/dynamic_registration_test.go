@@ -1555,3 +1555,33 @@ func TestScenario_DCR_ERR_03_NoInternalDetailLeak(t *testing.T) {
 		})
 	}
 }
+
+// TestScenario_DCR_VAL_12_URIMembersShareOneShape pins that no URI member
+// accepts a fragment delimiter or an unusable port that another refuses.
+//
+// Spec: RFC 3986 §3.2.3 / §3.5.
+func TestScenario_DCR_VAL_12_URIMembersShareOneShape(t *testing.T) {
+	t.Parallel()
+
+	tk := newPairwiseDCRProvider(t)
+	for _, member := range []string{
+		"redirect_uris", "post_logout_redirect_uris", "jwks_uri", "logo_uri", "client_uri", "policy_uri",
+		"tos_uri", "initiate_login_uri", "backchannel_logout_uri", "sector_identifier_uri",
+	} {
+		for raw, rule := range map[string]string{
+			"https://rp.example.com/x#":      "fragment",
+			"https://rp.example.com:0/x":     "port",
+			"https://rp.example.com:99999/x": "port",
+		} {
+			body := map[string]any{"redirect_uris": []string{"https://rp.example.com/cb"}, member: raw}
+			if strings.HasSuffix(member, "uris") {
+				body[member] = []string{raw}
+			}
+			status, resp := postPairwiseRegistration(t, tk, body)
+			desc, _ := resp["error_description"].(string)
+			if status != http.StatusBadRequest || !strings.Contains(desc, rule) {
+				t.Errorf("%s=%s: %d %v, want 400 naming the %s", member, raw, status, resp, rule)
+			}
+		}
+	}
+}
