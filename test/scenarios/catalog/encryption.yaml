@@ -199,15 +199,12 @@ rows:
     severity: P0
     spec: RFC 7519 §5.2 / RFC 9101 §6.1
     behaviour: |
-      A JAR / PAR request_object that nests JWE-of-JWE-of-...-of-JWS
-      beyond the OP's structural depth ceiling (10 total JOSE layers,
-      counting each JWE peel and the inner JWS) MUST be rejected with
-      a 400 invalid_request_object envelope. The boundary is
-      deliberately chosen so the existing per-layer 1 MiB plaintext
-      cap and the depth cap together bound the total decrypt work an
-      attacker can force per request. The wire-error class is
-      collapsed onto the malformed-request-object family so an
-      attacker cannot probe for the cap value via wire-code variation.
+      A JAR / PAR request_object is at most one JWE around one JWS. A
+      JWE inside a JWE MUST be rejected with a 400
+      invalid_request_object envelope, before any private-key operation
+      on the inner layer, so nesting cannot multiply the decrypt work an
+      unauthenticated request can force. The wire error is that of a
+      malformed request object.
     status: active
 
   - id: ENC-036

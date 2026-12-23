@@ -250,8 +250,8 @@ func algMatchesKeyFamily(alg jose.JWEAlg, family string) bool {
 // notifications carry ctx. It implements
 // [jose.ContextualEncryptionKeyResolver] so a decryption caller
 // holding a request context can pin it onto the resolver before handing
-// the resolver to [jose.Decrypt] / [jose.DecryptChain],
-// whose signatures have no context to thread.
+// the resolver to [jose.Decrypt], whose signature has no context to
+// thread.
 //
 // Without the pin the retired-kid audit event reaches the embedder's
 // sink with no request correlation, which is the difference between

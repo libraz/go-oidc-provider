@@ -465,26 +465,16 @@ func (v *Verifier) refreshedKeys(
 }
 
 // maybeDecrypt detects a JWE-shaped raw (5-segment compact form per
-// RFC 7516 §3.1) and peels every nested JWE layer through the
-// configured [EncryptionResolver] until the plaintext is no longer
-// JWE-shaped. The final non-JWE plaintext is expected to be a JWS the
+// RFC 7516 §3.1) and removes that one JWE layer through the configured
+// [EncryptionResolver]. The plaintext is expected to be a JWS the
 // downstream [Parse] consumes — OIDC §6.1 mandates a signed inner
-// payload, so a JWE wrapping plain JSON would fail at JWS parsing
-// regardless and the verifier does not special-case it.
+// payload — so a JWE around plain JSON or around another JWE fails there
+// as [ErrParse], the latter without a second private-key operation.
 //
 // A 3-segment raw (compact JWS) is returned unchanged. Any other
 // segment count is left to [Parse] to reject as [ErrParse]; the
-// segment-count gate exists only so we do not call [jose.DecryptChain]
+// segment-count gate exists only so we do not call [jose.Decrypt]
 // against a JWS by mistake.
-//
-// Nested JWE-of-JWE-of-JWS chains are honoured up to a total of
-// [jose.MaxJOSENestingDepth] JOSE layers (counting both the JWE peels
-// and the inner JWS the caller parses). The chain budget passed to
-// [jose.DecryptChain] reserves one slot for the final JWS so a
-// JWE-of-JWS chain costs depth=2 and the boundary case sits at
-// 9 JWEs + 1 JWS = 10 layers. The 11th layer is rejected with
-// [jose.ErrJWENestingTooDeep], which collapses onto [ErrParse] so the
-// wire layer surfaces invalid_request_object uniformly.
 //
 // JWE-shaped raw without a configured resolver returns
 // [ErrEncryptionUnsupported] (the OP cannot honour the request
@@ -497,14 +487,13 @@ func (v *Verifier) refreshedKeys(
 //     [ErrDecryptFailed] (kid-unknown is folded into the failure
 //     class so an attacker cannot enumerate the OP's encryption
 //     keyset through the wire response).
-//   - Every other JOSE sentinel — including [jose.ErrJWENestingTooDeep]
-//     — maps to [ErrParse] so the wire layer surfaces
-//     invalid_request_object uniformly.
+//   - Every other JOSE sentinel maps to [ErrParse] so the wire layer
+//     surfaces invalid_request_object uniformly.
 //
 // ctx is pinned onto the resolver when it implements
 // [jose.ContextualEncryptionKeyResolver], so the audit event a rotating
 // encryption keyset fires for a retired kid names the request object
-// that presented it. [jose.DecryptChain] itself takes no context: the
+// that presented it. [jose.Decrypt] itself takes no context: the
 // JOSE layer does no I/O and has nothing to cancel.
 func (v *Verifier) maybeDecrypt(ctx context.Context, raw string) (string, error) {
 	if !jose.LooksLikeJWE(raw) {
@@ -517,12 +506,7 @@ func (v *Verifier) maybeDecrypt(ctx context.Context, raw string) (string, error)
 	if contextual, ok := decrypter.(jose.ContextualEncryptionKeyResolver); ok {
 		decrypter = contextual.WithContext(ctx)
 	}
-	// Reserve one slot of [jose.MaxJOSENestingDepth] for the inner
-	// JWS [Parse] consumes after this function returns; the rest of
-	// the budget bounds how many JWE layers DecryptChain may peel.
-	// The boundary therefore lands at 9 JWE peels + 1 JWS parse =
-	// MaxJOSENestingDepth layers total.
-	out, err := jose.DecryptChain(raw, decrypter, jose.MaxJOSENestingDepth-1)
+	out, err := jose.Decrypt(raw, decrypter)
 	if err != nil {
 		return "", mapJWEError(err)
 	}
@@ -533,14 +517,7 @@ func (v *Verifier) maybeDecrypt(ctx context.Context, raw string) (string, error)
 // wire-error taxonomy. The mapping mirrors the doc on
 // [Verifier.maybeDecrypt] and lives in one place so a future audit
 // can verify the wire-error envelope is uniform across kid-unknown,
-// decrypt-failed, decrypt-succeeded-but-malformed-plaintext, and
-// nesting-too-deep paths.
-//
-// [jose.ErrJWENestingTooDeep] folds onto [ErrParse] so the wire layer
-// surfaces invalid_request_object — a deeply nested JWE chain is a
-// malformed request object from the verifier's perspective, and
-// distinguishing it on the wire would only help an attacker
-// enumerate the depth cap.
+// decrypt-failed, and decrypt-succeeded-but-malformed-plaintext paths.
 func mapJWEError(err error) error {
 	switch {
 	case errors.Is(err, jose.ErrJWEAlgNotAllowed),

@@ -609,22 +609,10 @@ func TestScenario_ENC_032_DefaultJWEInventoryFromKeystore(t *testing.T) {
 	}
 }
 
-// TestScenario_ENC_035_NestedJWEDepthCapRejected pins the structural
-// depth ceiling on nested JWE-of-JWE-of-...-of-JWS request objects
-// (see internal/jose.MaxJOSENestingDepth). The JAR / PAR verifier
-// budgets internal/jose.MaxJOSENestingDepth total JOSE layers; a
-// chain whose JWE wrappers + inner JWS exceed that ceiling MUST be
-// rejected with a 400 invalid_request_object envelope (the same wire
-// shape ENC-030 / ENC-031 pin for unsupported alg / enc — the failure
-// class is collapsed so an attacker probing for the cap value via
-// wire-code variation learns nothing).
-//
-// The test wraps a happy-path inner JWS in internal/jose.MaxJOSENestingDepth
-// JWE layers — one over the budget — and asserts the /authorize endpoint
-// responds with a 400 carrying error=invalid_request_object. The pair
-// (cap minus one accepted by ENC-040, cap plus one rejected here)
-// pins both sides of the inequality so a regression flipping ">" to
-// ">=" surfaces immediately.
+// TestScenario_ENC_035_NestedJWEDepthCapRejected pins that a request object
+// is at most one JWE around one JWS: a JWE inside a JWE is refused with the
+// 400 invalid_request_object envelope ENC-030 / ENC-031 pin. The accepted
+// side of the bound, one JWE, is ENC-040.
 //
 // Spec: RFC 7519 §5.2 (Nested JWT) + RFC 9101 §6.1.
 func TestScenario_ENC_035_NestedJWEDepthCapRejected(t *testing.T) {
@@ -634,13 +622,8 @@ func TestScenario_ENC_035_NestedJWEDepthCapRejected(t *testing.T) {
 	pkce := scenariokit.NewPKCEPair("")
 	signed := f.signES256(t, f.happyClaims(pkce))
 
-	// Build MaxJOSENestingDepth JWE layers around the inner JWS.
-	// One JWE alone counts as depth=2 (one JWE + one JWS); to reach
-	// MaxJOSENestingDepth+1 total JOSE layers we wrap the JWS in
-	// MaxJOSENestingDepth JWEs.
-	const overBudget = 10 // mirrors internal/jose.MaxJOSENestingDepth
 	payload := signed
-	for range overBudget {
+	for range 2 {
 		payload = scenariokit.EncryptJWE(t, payload, f.encPub, f.encKID, "RSA-OAEP-256", "A256GCM")
 	}
 
