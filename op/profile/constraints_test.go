@@ -59,7 +59,8 @@ func TestRequiresPKCE(t *testing.T) {
 		{"oauth21", profile.OAuth21, true},
 		{"fapi2-baseline", profile.FAPI2Baseline, true},
 		{"fapi2-message-signing", profile.FAPI2MessageSigning, true},
-		{"fapi-ciba", profile.FAPICIBA, false},
+		{"fapi-ciba", profile.FAPICIBA, true},
+		{"oidc-core", profile.OIDCCore, false},
 		{"zero", profile.Profile(0), false},
 		{"unknown", profile.Profile(99), false},
 	}
@@ -70,6 +71,27 @@ func TestRequiresPKCE(t *testing.T) {
 				t.Errorf("RequiresPKCE(%s) = %v, want %v", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRequiresPKCE_EveryProfileButTheOptOut walks every declared profile, so
+// a new one cannot leave the code flow weaker than declaring no profile.
+func TestRequiresPKCE_EveryProfileButTheOptOut(t *testing.T) {
+	t.Parallel()
+
+	seen := 0
+	for i := range 256 {
+		p := profile.Profile(i)
+		if !p.IsValid() {
+			continue
+		}
+		seen++
+		if got, want := profile.RequiresPKCE(p), p != profile.OIDCCore; got != want {
+			t.Errorf("RequiresPKCE(%s) = %v, want %v", p, got, want)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no declared profile found")
 	}
 }
 

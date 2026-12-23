@@ -38,9 +38,8 @@ func (c *config) requireSenderConstrainedTokens() bool {
 // is good practice on every flow — but the OpenID Connect Basic
 // certification profile drives the OP without PKCE because OIDC
 // Core 1.0 predates RFC 7636. Treating PKCE as profile-conditional
-// resolves the conflict: vanilla deployments accept the spec-
-// compliant non-PKCE path, while every FAPI 2.0 deployment keeps
-// the stronger MUST the profile mandates.
+// resolves the conflict: only [profile.OIDCCore] accepts the spec-
+// compliant non-PKCE path, and every other profile keeps the MUST.
 //
 // Multiple profiles MAY be active simultaneously; the helper
 // returns true on the first profile that requires PKCE so a

@@ -162,23 +162,19 @@ func PARLifetimeCeiling(p Profile) time.Duration {
 // the OpenID Connect Basic certification suite drives the OP without
 // PKCE because OIDC Core 1.0 predates RFC 7636. Treating PKCE as
 // profile-conditional resolves the conflict: [OIDCCore] accepts the
-// spec-compliant non-PKCE path, while OAuth 2.1 and every FAPI 2.0
-// deployment keep the stronger MUST (FAPI 2.0 §2.1.1, citing RFC 7636).
+// spec-compliant non-PKCE path, while every other profile keeps the
+// stronger MUST (FAPI 2.0 §2.1.1, citing RFC 7636).
 //
-// [OAuth21] returns true: mandatory PKCE is the one requirement that
-// profile carries, and it is the library default. [OIDCCore] returns
-// false: it is the explicit opt-out for legacy clients.
-//
-// [FAPICIBA] returns false because the CIBA flow has no /authorize
-// redirect — the client posts directly to /bc-authorize and there is
-// no code_challenge step the gate could attach to. The helper is
-// intentionally conservative: a future profile that needs PKCE will be
-// added here rather than relied on as the default.
+// [OAuth21], the library default, carries this one requirement, so any
+// profile answering false would make declaring it weaker than declaring
+// nothing. [OIDCCore] is the only opt-out. [FAPICIBA] returns true for
+// that reason: CIBA itself has no code_challenge, but an OP declaring the
+// profile may serve the authorization_code grant beside it.
 func RequiresPKCE(p Profile) bool {
 	switch p {
-	case OAuth21, FAPI2Baseline, FAPI2MessageSigning:
+	case OAuth21, FAPI2Baseline, FAPI2MessageSigning, FAPICIBA:
 		return true
-	case FAPICIBA, OIDCCore, profileUnspecified:
+	case OIDCCore, profileUnspecified:
 		return false
 	default:
 		return false
@@ -207,8 +203,8 @@ func RequiresPKCE(p Profile) bool {
 // wire their own [Policy.NonceRequired]; a future profile that needs
 // it will be added here rather than relied on as the default.
 //
-// [FAPICIBA] returns false because the CIBA flow has no /authorize
-// redirect — there is no nonce parameter on the wire.
+// [FAPICIBA] returns false: the profile places no nonce requirement on
+// a code flow served beside CIBA.
 func RequiresNonce(p Profile) bool {
 	switch p {
 	case OAuth21, OIDCCore, FAPICIBA, profileUnspecified, FAPI2Baseline, FAPI2MessageSigning:
@@ -229,8 +225,8 @@ func RequiresNonce(p Profile) bool {
 // [RequiresPKCE] holds — elevating it here would reject conformant
 // OAuth 2.1 clients for no security gain.
 //
-// [FAPICIBA] returns false because the CIBA flow has no /authorize
-// redirect — there is no state or nonce parameter on the wire.
+// [FAPICIBA] returns false: the profile places no state or nonce
+// requirement on a code flow served beside CIBA.
 func RequiresStateOrNonce(p Profile) bool {
 	switch p {
 	case FAPI2Baseline, FAPI2MessageSigning:
@@ -254,8 +250,8 @@ func RequiresStateOrNonce(p Profile) bool {
 // posture without the financial-grade requirements — leave this false
 // so the direct-form /authorize path stays functional.
 //
-// [FAPICIBA] returns false because the CIBA flow does not exercise
-// /authorize at all — there is no PAR push step in CIBA.
+// [FAPICIBA] returns false: the profile places no PAR requirement on a
+// code flow served beside CIBA.
 func RequiresPAR(p Profile) bool {
 	switch p {
 	case FAPI2Baseline, FAPI2MessageSigning:
