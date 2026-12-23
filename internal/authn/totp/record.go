@@ -30,42 +30,51 @@ import (
 func VerifyAndRecord(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (*Result, error) {
 	var wrong bool
 	for range authn.MaxPersistRetries {
-		res, verdict, retry, err := verifyOnce(ctx, st, v, subject, code, admit)
+		p, err := verifyOnce(ctx, st, v, subject, code, admit)
 		if err != nil {
 			return nil, err
 		}
-		if retry {
-			wrong = wrong || verdict != nil
+		if p.lost {
+			wrong = wrong || p.verdict != nil
 			continue
 		}
-		if wrong && errors.Is(verdict, ErrLocked) {
-			return res, errLockEngaged
+		if wrong && errors.Is(p.verdict, ErrLocked) {
+			return p.res, errLockEngaged
 		}
-		return res, verdict
+		return p.res, p.verdict
 	}
 	return nil, ErrRetry
 }
 
+// pass is the outcome of one [verifyOnce].
+type pass struct {
+	res *Result
+
+	// verdict is the verifier's sentinel, nil for a correct code.
+	verdict error
+
+	// lost reports that another writer committed first.
+	lost bool
+}
+
 // verifyOnce is one pass of [VerifyAndRecord]: read, verify, admit, persist.
-// verdict is the verifier's sentinel, err any other failure, and retry
-// reports that another writer committed first.
-func verifyOnce(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (res *Result, verdict error, retry bool, err error) {
+func verifyOnce(ctx context.Context, st store.TOTPStore, v *Verifier, subject, code string, admit func() error) (pass, error) {
 	rec, err := loadRecord(ctx, st, subject)
 	if err != nil {
-		return nil, nil, false, err
+		return pass{}, err
 	}
 	if rec == nil {
-		return nil, nil, false, authn.ErrFactorNotEnrolled
+		return pass{}, authn.ErrFactorNotEnrolled
 	}
 	previous := cloneRecord(rec)
-	res, verdict = v.Verify(ctx, rec, code)
+	res, verdict := v.Verify(ctx, rec, code)
 	if verdict == nil && admit != nil {
 		if err := admit(); err != nil {
-			return nil, nil, false, err
+			return pass{}, err
 		}
 	}
-	retry, err = persistOutcome(ctx, st, previous, res, verdict)
-	return res, verdict, retry, err
+	lost, err := persistOutcome(ctx, st, previous, res, verdict)
+	return pass{res: res, verdict: verdict, lost: lost}, err
 }
 
 // errSubjectMismatch reports a store that answered Get with another
