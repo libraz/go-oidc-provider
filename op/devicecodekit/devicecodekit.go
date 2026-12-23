@@ -564,6 +564,10 @@ func pendingRecord(rec *store.DeviceCode, lookupErr error) (*store.DeviceCode, e
 	if lookupErr != nil {
 		return nil, mapNotFound(lookupErr)
 	}
+	if rec == nil {
+		// A nil record alongside a nil error violates the store contract.
+		return nil, ErrUnknownDeviceCode
+	}
 	if rec.Status != store.DeviceCodeStatusPending {
 		return nil, ErrAlreadyDecided
 	}
@@ -646,6 +650,10 @@ func VerifyUserCodeByAttemptKey(ctx context.Context, deps *Deps, attemptKey, sub
 		return false, ErrUnknownDeviceCode
 	}
 	rec, lookupErr := deps.DeviceCodes.FindByUserCode(ctx, canonical)
+	if lookupErr == nil && rec == nil {
+		// A nil record alongside a nil error violates the store contract.
+		lookupErr = store.ErrNotFound
+	}
 	if lookupErr != nil {
 		if errors.Is(lookupErr, store.ErrNotFound) {
 			emitManualAttemptMismatch(ctx, deps, limiter, attemptKey, "")
@@ -704,6 +712,15 @@ func VerifyUserCodeWithAttemptKey(ctx context.Context, deps *Deps, attemptKey, s
 // the record [store.DeviceCodeStore.FindByUserCode] returns, never values
 // carried in the URL: a user approving a phished user_code otherwise cannot
 // tell what they are authorizing (RFC 8628 §5.4).
+//
+// The helper cannot see the browser request, so the page that calls it MUST:
+//   - accept approval only as a state-changing request (POST) that passes a
+//     CSRF check, never by following a link such as verification_uri_complete;
+//   - take subject and authTime from the authenticated session that CSRF
+//     check is bound to, never from the submitted form;
+//   - apply its own authentication policy, including any MFA or step-up the
+//     requesting client or scopes call for, before calling. The device grant
+//     issues tokens on this approval alone and enforces no acr.
 func ApproveUserCode(ctx context.Context, deps *Deps, userCode, subject string, authTime time.Time) error {
 	if !deps.hasDeviceCodes() {
 		return ErrInvalidArgument
@@ -906,6 +923,10 @@ func Revoke(ctx context.Context, deps *Deps, deviceCodeID, reason string) error 
 	// pre-revocation lifecycle state. Revoke below is still the
 	// authoritative atomic transition: Consume may race this lookup.
 	rec, err := deps.DeviceCodes.FindByDeviceCode(ctx, deviceCodeID)
+	if err == nil && rec == nil {
+		// A nil record alongside a nil error violates the store contract.
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		return mapNotFound(err)
 	}
