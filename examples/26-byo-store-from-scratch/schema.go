@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS vault_renewal_slips (
     relying_party        TEXT NOT NULL,
     principal            TEXT NOT NULL,
     principal_is_wire    INTEGER NOT NULL,
+    issued_principal     TEXT NOT NULL,
     ledger_id            TEXT NOT NULL,
     requested_scope      TEXT NOT NULL,
     resource_hint        TEXT NOT NULL,

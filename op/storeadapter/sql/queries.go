@@ -387,10 +387,10 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 	// [isExpired]. A zero expires_at opts out of expiry.
 	const notExpiredGuard = " AND " + liveGuard
 	const authCodeCols = "id, client_id, grant_id, subject, redirect_uri, scope, resource, code_challenge, code_challenge_method, nonce, state, dpop_jkt, auth_time, acr, amr, authorization_details, claims, authorization_recorded, expires_at, consumed_at, created_at"
-	const refreshFindCols = "id, client_id, subject, subject_public, grant_id, scope, resource, origin, auth_time, acr, amr, authorization_details, access_token_extra, claims, authorization_recorded, chain_id, parent_id, consumed_at, expires_at, created_at, dpop_jkt, mtls_cert_thumbprint, nonce, revoked"
+	const refreshFindCols = "id, client_id, subject, subject_public, issued_subject, grant_id, scope, resource, origin, auth_time, acr, amr, authorization_details, access_token_extra, claims, authorization_recorded, chain_id, parent_id, consumed_at, expires_at, created_at, dpop_jkt, mtls_cert_thumbprint, nonce, revoked"
 	//nolint:gosec // a column list naming the token-hash column, not a credential.
-	const opaqueAccessTokenCols = "token_hash, grant_id, subject, client_id, audience, scope, acr, amr, auth_time, authorization_details, claims, authorization_recorded, chain_id, dpop_jkt, mtls_cert_thumb, issued_at, expires_at, revoked"
-	const refreshSaveCols = "id, client_id, grant_id, parent_id, subject, subject_public, scope, resource, origin, auth_time, acr, amr, authorization_details, access_token_extra, claims, authorization_recorded, chain_id, dpop_jkt, mtls_cert_thumbprint, nonce, revoked, expires_at, consumed_at, created_at"
+	const opaqueAccessTokenCols = "token_hash, grant_id, subject, issued_subject, client_id, audience, scope, acr, amr, auth_time, authorization_details, claims, authorization_recorded, chain_id, dpop_jkt, mtls_cert_thumb, issued_at, expires_at, revoked"
+	const refreshSaveCols = "id, client_id, grant_id, parent_id, subject, subject_public, issued_subject, scope, resource, origin, auth_time, acr, amr, authorization_details, access_token_extra, claims, authorization_recorded, chain_id, dpop_jkt, mtls_cert_thumbprint, nonce, revoked, expires_at, consumed_at, created_at"
 	//nolint:gosec // a column list, not a credential.
 	const accessTokenCols = "jti, grant_id, subject, client_id, scopes, issued_at, expires_at, revoked"
 	const grantTombstoneCols = "grant_id, revoked_at, access_revoked_at, expires_at, reason"

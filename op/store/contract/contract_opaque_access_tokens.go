@@ -32,6 +32,7 @@ import (
 //nolint:gochecknoglobals // sub-test table; declared once so [Run] can iterate.
 var opaqueAccessTokenCases = []subtest{
 	{"SaveFind", opaqueATSaveFind},
+	{"IssuedSubjectRoundTrip", opaqueATIssuedSubjectRoundTrip},
 	{"FindMissing", opaqueATFindMissing},
 	{"DuplicateSave", opaqueATDuplicateSave},
 	{"RevokeByID", opaqueATRevokeByID},
@@ -101,6 +102,28 @@ func opaqueATSaveFind(t *testing.T, f Factory) {
 		}
 	} else if len(got.AuthorizationDetails) != 0 || len(got.Claims) != 0 {
 		t.Fatalf("unrecorded row carries details=%v claims=%v", got.AuthorizationDetails, got.Claims)
+	}
+}
+
+// opaqueATIssuedSubjectRoundTrip pins that IssuedSubject comes back as
+// written and that a store never fills in one that was saved empty.
+func opaqueATIssuedSubjectRoundTrip(t *testing.T, f Factory) {
+	b := f(t)
+	at := requireOpaqueAccessTokens(t, b.Store)
+	ctx := context.Background()
+	for _, want := range []string{"Pairwise-Sub", ""} {
+		tok := newOpaqueAT(b.Now(), "oat-issued-"+want, "grant-1")
+		tok.IssuedSubject = want
+		if err := at.Save(ctx, tok); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		got, err := at.Find(ctx, tok.ID)
+		if err != nil {
+			t.Fatalf("Find: %v", err)
+		}
+		if got.IssuedSubject != want {
+			t.Fatalf("IssuedSubject = %q, want %q", got.IssuedSubject, want)
+		}
 	}
 }
 

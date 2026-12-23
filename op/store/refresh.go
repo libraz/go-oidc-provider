@@ -34,6 +34,16 @@ type RefreshToken struct {
 	// set it because their subject comes from an already-issued token.
 	SubjectPublic bool
 
+	// IssuedSubject is the "sub" the client received with the chain's first
+	// tokens, copied unchanged onto every rotation. A refresh whose client
+	// record would now yield another "sub" is refused, because a refreshed
+	// ID Token must keep the original one (OIDC Core 1.0 §12.2). Empty on a
+	// record written before the field existed or by a backend that does not
+	// store it; the next rotation then records the current value.
+	//
+	// Stable since v1.6.
+	IssuedSubject string
+
 	// GrantID points at the [Grant] record that captures the user's
 	// consent for this token's scopes.
 	GrantID string

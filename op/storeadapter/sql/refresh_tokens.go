@@ -135,7 +135,7 @@ func (s *refreshStore) insert(ctx context.Context, run runner, t *store.RefreshT
 	}
 	_, err = run.ExecContext(ctx, s.parent.queries.refreshSave,
 		idDigest, t.ClientID, t.GrantID, parentDigest, t.Subject,
-		boolToInt64(t.SubjectPublic), encodeStrings(t.Scope), t.Resource,
+		boolToInt64(t.SubjectPublic), t.IssuedSubject, encodeStrings(t.Scope), t.Resource,
 		string(t.Origin), timeToInt64(t.AuthTime), t.ACR, encodeStrings(t.AMR),
 		details, extra, claims, boolToInt64(t.AuthorizationRecorded), t.ChainID,
 		t.DPoPJKT, t.MTLSCertThumbprint, t.Nonce, boolToInt64(t.Revoked),
@@ -269,7 +269,7 @@ func (s *refreshStore) lookupWithQuery(
 		origin   string
 	)
 	err := s.runner().QueryRowContext(ctx, query, keys[0], keys[1]).Scan(
-		&stored, &t.ClientID, &t.Subject, &subPub, &t.GrantID,
+		&stored, &t.ClientID, &t.Subject, &subPub, &t.IssuedSubject, &t.GrantID,
 		&scope, &t.Resource, &origin, &authTime, &t.ACR, &amr, &details, &extra,
 		&claims, &recorded, &t.ChainID, &parent, &consumed, &expires, &created,
 		&t.DPoPJKT, &t.MTLSCertThumbprint, &t.Nonce, &revoked,

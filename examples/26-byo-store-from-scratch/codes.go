@@ -185,12 +185,12 @@ const (
 	refreshInsert = `
 INSERT INTO vault_renewal_slips
   (token_secret_digest, relying_party, principal, ledger_id, requested_scope,
-   resource_hint, principal_is_wire, origin_kind, auth_epoch, acr_value,
+   resource_hint, principal_is_wire, issued_principal, origin_kind, auth_epoch, acr_value,
    amr_values, authorization_detail, access_token_extra, parent_secret_digest,
    retry_sealed,
    dpop_thumb, mtls_thumb, nonce_echo, is_void, expires_epoch, consumed_epoch,
    issued_epoch)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	// refreshRetrySelect joins the successor row that carries the sealed
 	// response back to the predecessor it is keyed by, because the
@@ -214,7 +214,7 @@ WHERE successor.parent_secret_digest = ? AND successor.retry_sealed IS NOT NULL
 	// twice, the handle path binds (digest, verbatim). See refreshKeys.
 	refreshSelect = `
 SELECT token_secret_digest, relying_party, principal, ledger_id, requested_scope,
-       resource_hint, principal_is_wire, origin_kind, auth_epoch, acr_value,
+       resource_hint, principal_is_wire, issued_principal, origin_kind, auth_epoch, acr_value,
        amr_values, authorization_detail, access_token_extra, parent_secret_digest,
        dpop_thumb, mtls_thumb, nonce_echo, is_void, expires_epoch, consumed_epoch,
        issued_epoch
@@ -361,7 +361,7 @@ func (s *refreshStore) insert(ctx context.Context, q querier, t *store.RefreshTo
 	_, err := q.ExecContext(ctx, refreshInsert,
 		digest(t.ID), t.ClientID, t.Subject, t.GrantID,
 		encodeStrings(t.Scope), t.Resource, boolToInt(t.SubjectPublic),
-		string(t.Origin), epochOf(t.AuthTime), t.ACR, encodeStrings(t.AMR),
+		t.IssuedSubject, string(t.Origin), epochOf(t.AuthTime), t.ACR, encodeStrings(t.AMR),
 		encodeObjectArray(t.AuthorizationDetails), encodeMap(t.AccessTokenExtra),
 		digestNullable(t.ParentID), sealed,
 		t.DPoPJKT, t.MTLSCertThumbprint, t.Nonce, boolToInt(t.Revoked),
@@ -461,7 +461,7 @@ func (s *refreshStore) lookup(ctx context.Context, id string, keys [2]string) (*
 	)
 	err := s.q.QueryRowContext(ctx, refreshSelect, keys[0], keys[1]).Scan(
 		&stored, &t.ClientID, &t.Subject, &t.GrantID, &scope,
-		&t.Resource, &subPub, &origin, &authE, &t.ACR, &amr, &details, &extra,
+		&t.Resource, &subPub, &t.IssuedSubject, &origin, &authE, &t.ACR, &amr, &details, &extra,
 		&parent, &t.DPoPJKT, &t.MTLSCertThumbprint, &t.Nonce, &void,
 		&expires, &consumed, &created,
 	)

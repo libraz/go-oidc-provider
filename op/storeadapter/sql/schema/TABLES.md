@@ -162,6 +162,7 @@ Substore: `Store.RefreshTokens()`
 - `parent_id`
 - `subject`
 - `subject_public`
+- `issued_subject` (v1.6.0)
 - `scope`
 - `resource`
 - `origin`
@@ -202,6 +203,7 @@ Substore: `Store.OpaqueAccessTokens()`
 - `token_hash`
 - `grant_id`
 - `subject`
+- `issued_subject` (v1.6.0)
 - `client_id`
 - `audience`
 - `scope`

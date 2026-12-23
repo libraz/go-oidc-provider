@@ -100,9 +100,9 @@ var widenedColumns = map[string][]widenedColumn{
 var binaryCollationColumns = map[string][]string{
 	"clients":                    {"id"},
 	"authorization_codes":        {"client_id", "subject"},
-	"refresh_tokens":             {"client_id", "subject"},
+	"refresh_tokens":             {"client_id", "subject", "issued_subject"},
 	"access_tokens":              {"client_id", "subject"},
-	"opaque_access_tokens":       {"subject", "client_id"},
+	"opaque_access_tokens":       {"subject", "issued_subject", "client_id"},
 	"grants":                     {"client_id", "subject"},
 	"sessions":                   {"subject"},
 	"par_records":                {"client_id"},
@@ -274,6 +274,8 @@ var schemaReleases = []schemaRelease{
 		{"device_codes", []string{"acr", "amr"}},
 		{"ciba_requests", []string{"amr"}},
 		{"clients", []string{"userinfo_signed_response_alg"}},
+		{"refresh_tokens", []string{"issued_subject"}},
+		{"opaque_access_tokens", []string{"issued_subject"}},
 	}, nil},
 }
 

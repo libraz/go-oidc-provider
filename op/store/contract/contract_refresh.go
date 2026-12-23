@@ -17,6 +17,7 @@ import (
 var refreshCases = []subtest{
 	{"SaveFindConsume", refreshSaveFindConsume},
 	{"ParentIDRoundTrip", refreshParentIDRoundTrip},
+	{"IssuedSubjectRoundTrip", refreshIssuedSubjectRoundTrip},
 	{"RevokeChain", refreshRevokeChain},
 	{"RevokeChainMissing", refreshRevokeChainMissing},
 	{"RevokeByGrant", refreshRevokeByGrant},
@@ -52,6 +53,56 @@ func refreshSaveOntoRevokedParent(t *testing.T, f Factory) {
 		t.Fatalf("Save onto revoked parent: want ErrAlreadyConsumed, got %v", err)
 	}
 	assertRevoked(t, b.Store, child.ID)
+}
+
+// refreshIssuedSubjectRoundTrip pins that IssuedSubject comes back as
+// written, on the root and on a rotation, and that a store never fills in
+// one that was saved empty.
+func refreshIssuedSubjectRoundTrip(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	tokens := b.Store.RefreshTokens()
+	save := func(rt *store.RefreshToken) error { return tokens.Save(ctx, rt) }
+	saves := map[string]func(*store.RefreshToken) error{"Save": save}
+	if retry, ok := tokens.(store.RefreshRetryResponseStore); ok {
+		saves["SaveRotationWithRetry"] = func(rt *store.RefreshToken) error {
+			return retry.SaveRotationWithRetry(ctx, rt, []byte("sealed"))
+		}
+	}
+	for name, saveRotation := range saves {
+		for _, want := range []string{"Pairwise-Sub", ""} {
+			rootID := "issued-root-" + name + want
+			root := newRefresh(b.Now(), rootID, nil)
+			root.IssuedSubject = want
+			child := newRefresh(b.Now(), "issued-child-"+name+want, &rootID)
+			child.IssuedSubject = want
+			if err := save(root); err != nil {
+				t.Fatalf("Save root: %v", err)
+			}
+			assertIssuedSubject(t, tokens, rootID, want)
+			if err := saveRotation(child); err != nil {
+				t.Fatalf("%s rotation: %v", name, err)
+			}
+			assertIssuedSubject(t, tokens, child.ID, want)
+		}
+	}
+}
+
+// assertIssuedSubject reads the token through Find and then Consume.
+func assertIssuedSubject(t *testing.T, tokens store.RefreshTokenStore, id, want string) {
+	t.Helper()
+	found, err := tokens.Find(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Find %s: %v", id, err)
+	}
+	consumed, err := tokens.Consume(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Consume %s: %v", id, err)
+	}
+	if found.IssuedSubject != want || consumed.IssuedSubject != want {
+		t.Fatalf("%s: IssuedSubject = %q from Find, %q from Consume, want %q",
+			id, found.IssuedSubject, consumed.IssuedSubject, want)
+	}
 }
 
 func refreshSaveFindConsume(t *testing.T, f Factory) {

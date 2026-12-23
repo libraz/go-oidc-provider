@@ -34,6 +34,16 @@ type OpaqueAccessToken struct {
 	// empty for non-user grants (client_credentials).
 	Subject string
 
+	// IssuedSubject is the "sub" the token was issued with. /userinfo and
+	// introspection answer with it, so a later change of the client's
+	// metadata does not change the "sub" of a live token (OIDC Core 1.0
+	// §5.3.2). Empty on a record written before the field existed or by a
+	// backend that does not store it; readers then derive the value from
+	// the client's current metadata.
+	//
+	// Stable since v1.6.
+	IssuedSubject string
+
 	// ClientID identifies the issuing client. Same-client-only
 	// introspection is enforced by the wiring layer so the ClientID
 	// stored here is the gate.

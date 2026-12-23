@@ -56,7 +56,7 @@ func (s *opaqueAccessTokenStore) Save(ctx context.Context, tok *store.OpaqueAcce
 		return err
 	}
 	_, err = s.runner().ExecContext(ctx, s.parent.queries.opaqueAccessTokenSave,
-		hash, tok.GrantID, tok.Subject, tok.ClientID, tok.Audience,
+		hash, tok.GrantID, tok.Subject, tok.IssuedSubject, tok.ClientID, tok.Audience,
 		encodeStrings(tok.Scope), tok.ACR, encodeStrings(tok.AMR),
 		timeToInt64(tok.AuthTime), details, claims, boolToInt64(tok.AuthorizationRecorded),
 		tok.ChainID, tok.DPoPJKT, tok.MTLSCertThumbprint,
@@ -102,7 +102,7 @@ func (s *opaqueAccessTokenStore) Find(ctx context.Context, id string) (*store.Op
 	// target is bound so the column count agrees with the SELECT.
 	var hashOut []byte
 	err := s.runner().QueryRowContext(ctx, s.parent.queries.opaqueAccessTokenFind, hash).Scan(
-		&hashOut, &tok.GrantID, &tok.Subject, &tok.ClientID, &tok.Audience,
+		&hashOut, &tok.GrantID, &tok.Subject, &tok.IssuedSubject, &tok.ClientID, &tok.Audience,
 		&scope, &tok.ACR, &amr,
 		&authTime, &details, &claims, &recorded, &tok.ChainID, &tok.DPoPJKT, &tok.MTLSCertThumbprint,
 		&issued, &expires, &revoked,
