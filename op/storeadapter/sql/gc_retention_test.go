@@ -61,7 +61,7 @@ func newGCFixture(t *testing.T) gcFixture {
 		if err := s.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{
 			URI: "urn:ietf:params:oauth:request_uri:" + name, ClientID: "client-1",
 			RawParams: []byte("response_type=code"),
-			ExpiresAt: expiresAt, CreatedAt: cutoff.Add(-time.Hour),
+			ExpiresAt: expiresAt.Add(-parRetention), CreatedAt: cutoff.Add(-48 * time.Hour),
 		}); err != nil {
 			t.Fatalf("Save PAR %s: %v", name, err)
 		}
@@ -161,8 +161,8 @@ func TestSQLite_GC_LeavesLiveRecordsReadable(t *testing.T) {
 	if _, err := f.store.AuthorizationCodes().Find(ctx, "code-live"); err != nil {
 		t.Errorf("Find live authorization code after the sweep: %v", err)
 	}
-	if _, err := f.store.PushedAuthRequests().Find(ctx, "urn:ietf:params:oauth:request_uri:live"); err != nil {
-		t.Errorf("Find live PAR record after the sweep: %v", err)
+	if _, err := f.store.PushedAuthRequests().Consume(ctx, "urn:ietf:params:oauth:request_uri:live"); err != nil {
+		t.Errorf("Consume a PAR record expired within its retention after the sweep: %v", err)
 	}
 	if _, err := f.store.Interactions().Find(ctx, "interaction-live"); err != nil {
 		t.Errorf("Find live interaction after the sweep: %v", err)

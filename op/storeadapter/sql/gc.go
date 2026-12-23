@@ -16,8 +16,8 @@ type GCStats struct {
 	// so this is normally the largest count.
 	AuthorizationCodes int64
 
-	// PushedAuthRequests is the number of expired PAR records deleted,
-	// including records that were never redeemed.
+	// PushedAuthRequests is the number of PAR records deleted, a day after
+	// they expired, including records that were never redeemed.
 	PushedAuthRequests int64
 
 	// Interactions is the number of expired interaction records
@@ -68,6 +68,10 @@ func (s GCStats) Total() int64 {
 // for forensics; passing the current time reclaims everything expired.
 // Rows whose expires_at is zero are treated as "no expiry" and are
 // never deleted.
+//
+// A PAR record goes a day later than the others: a request_uri presented in
+// time is redeemed when the login completes, which may be well past the
+// record's own expiry.
 //
 // Deleting an expired access-token, revocation or consumed-JTI row never
 // weakens replay detection or revocation: an expired row is by contract
@@ -152,7 +156,7 @@ func (s *Store) GC(ctx context.Context, cutoff time.Time) (GCStats, error) {
 		count *int64
 	}{
 		{"authorizationCodes", "authorization_codes", query(s.queries.authCodeGC, cut), &stats.AuthorizationCodes},
-		{"pushedAuthRequests", "par_records", query(s.queries.parGC, cut), &stats.PushedAuthRequests},
+		{"pushedAuthRequests", "par_records", query(s.queries.parGC, timeToInt64(cutoff.Add(-parRetention))), &stats.PushedAuthRequests},
 		{"interactions", "interactions", query(s.queries.interactionGC, cut), &stats.Interactions},
 		{"sessions", "sessions", query(s.queries.sessionGC, cut), &stats.Sessions},
 		{"refreshTokens", "refresh_tokens", query(s.queries.refreshGC, cut, cut), &stats.RefreshTokens},
@@ -238,3 +242,9 @@ func (s *Store) sweep(ctx context.Context, query string, args []any) (int64, err
 	}
 	return res.RowsAffected()
 }
+
+// parRetention is how long GC keeps a pushed authorization request past its
+// own ExpiresAt. Find gates expiry at presentation, and a login it admitted
+// may still redeem the record an hour or more later; a day clears every such
+// login.
+const parRetention = 24 * time.Hour

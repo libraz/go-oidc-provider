@@ -17,6 +17,9 @@ import (
 // build only under the testcontainers tag; running the identical fixture on
 // all three is what makes a divergence visible as a divergence.
 
+// parRetention is how long past its expiry the sweep keeps a PAR record.
+const parRetention = 24 * time.Hour
+
 func TestSQLite_GC(t *testing.T) {
 	t.Parallel()
 	runGCAcrossEngine(t, newSQLiteFactory(t))
@@ -57,7 +60,7 @@ func runGCAcrossEngine(t *testing.T, f contract.Factory) {
 	if err := s.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{
 		URI: "urn:ietf:params:oauth:request_uri:dead", ClientID: "client-1",
 		RawParams: []byte("response_type=code"),
-		ExpiresAt: cutoff.Add(-time.Hour), CreatedAt: cutoff.Add(-2 * time.Hour),
+		ExpiresAt: cutoff.Add(-parRetention - time.Hour), CreatedAt: cutoff.Add(-48 * time.Hour),
 	}); err != nil {
 		t.Fatalf("Save expired PAR: %v", err)
 	}

@@ -28,7 +28,7 @@ func TestRunGC_SweepsAtStartAndStopsWithContext(t *testing.T) {
 	}
 	if err := s.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{
 		URI: "urn:par:expired", ClientID: "c", RawParams: []byte("a=b"),
-		ExpiresAt: base.Add(-time.Minute), CreatedAt: base.Add(-time.Hour),
+		ExpiresAt: base.Add(-parRetention - time.Minute), CreatedAt: base.Add(-48 * time.Hour),
 	}); err != nil {
 		t.Fatalf("save par: %v", err)
 	}

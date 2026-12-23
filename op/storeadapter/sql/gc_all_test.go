@@ -42,7 +42,7 @@ func TestStoreGC_SweepsEverySubstore(t *testing.T) {
 		Scope: []string{"openid"}, ExpiresAt: expiry, CreatedAt: base,
 	}))
 	must("par", s.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{
-		URI: "urn:par:expired", ClientID: "c", RawParams: []byte("a=b"), ExpiresAt: expiry, CreatedAt: base,
+		URI: "urn:par:expired", ClientID: "c", RawParams: []byte("a=b"), ExpiresAt: expiry.Add(-parRetention), CreatedAt: base.Add(-parRetention),
 	}))
 	must("par live", s.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{
 		URI: "urn:par:live", ClientID: "c", RawParams: []byte("a=b"), ExpiresAt: live, CreatedAt: base,
