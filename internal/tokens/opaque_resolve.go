@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -105,6 +106,10 @@ func ResolveOpaqueAccessToken(
 	raw string,
 	now time.Time,
 ) (*OpaqueAccessTokenView, error) {
+	// No token of this OP is such a value, and not every store can look it up.
+	if !identifier.Text(raw) {
+		return nil, ErrOpaqueAccessTokenUnknown
+	}
 	rec, err := opts.Store.Find(ctx, raw)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

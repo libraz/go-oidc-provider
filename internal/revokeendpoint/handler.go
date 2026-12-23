@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -185,6 +186,11 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 	token := r.PostForm.Get("token")
 	if token == "" {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest, "token is required")
+		return
+	}
+	// No token of this OP is such a value, and not every store can look it up.
+	if !identifier.Text(token) {
+		writeSuccess(w)
 		return
 	}
 	hint := r.PostForm.Get("token_type_hint")

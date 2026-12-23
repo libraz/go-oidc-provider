@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -115,6 +116,10 @@ func resolveToken(
 	verifier *tokens.AccessTokenVerifier,
 	authenticatedClientID, token, hint string,
 ) response {
+	// No token of this OP is such a value, and not every store can look it up.
+	if !identifier.Text(token) {
+		return inactive()
+	}
 	// The JWT branch only makes sense when the token actually looks
 	// like a JWS; a non-JWT-shaped token would always miss there, so
 	// short-circuit to opaque immediately to avoid pointless verifier
