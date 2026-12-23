@@ -36,6 +36,10 @@ import (
 // seconds. The usual Result rules (a subject for a primary step, UserVerified
 // at AAL3) apply as for any factor.
 //
+// The subject MUST exist in the user store by the time the sign-in ends; a
+// subject the store answers with store.ErrNotFound is refused. Creating the
+// account inside Callback is the supported way to sign in a first-time user.
+//
 // The callback request line carries the upstream "code" in its query, so the
 // embedder's access logs see it. The code is single-use and bound to the PKCE
 // verifier the OP holds, but log retention should be set accordingly.
