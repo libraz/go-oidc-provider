@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	josev4 "github.com/go-jose/go-jose/v4"
@@ -704,17 +703,13 @@ const requestObjectType = "oauth-authz-req+jwt"
 // media type is RECOMMENDED, not REQUIRED, so a request object that
 // omits typ entirely — as RFC 9101 permits and many RPs emit — is
 // accepted. When typ IS present it must name a request object
-// (optionally with the "application/" media-type prefix); any other
-// declared type is rejected so a JWT minted for a different purpose
-// cannot be replayed here. The comparison is case-insensitive because
-// media types are case-insensitive (RFC 2045 §5.1).
+// ([jose.IsTyp]); any other declared type is rejected so a JWT minted
+// for a different purpose cannot be replayed here.
 func assertType(obj *Object) error {
-	switch strings.ToLower(obj.Type) {
-	case "", requestObjectType, "application/" + requestObjectType:
-		return nil
-	default:
+	if obj.Type != "" && !jose.IsTyp(obj.Type, requestObjectType) {
 		return ErrTypeInvalid
 	}
+	return nil
 }
 
 // assertNoNestedRequest enforces RFC 9101 §6.1: the request object
