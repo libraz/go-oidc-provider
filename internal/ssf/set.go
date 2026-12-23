@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 )
@@ -99,7 +100,7 @@ func BuildClaims(c Claims) ([]byte, error) {
 	if c.TxN != "" {
 		out["txn"] = c.TxN
 	}
-	b, err := json.Marshal(out)
+	b, err := authorize.EncodeStored(out)
 	if err != nil {
 		return nil, fmt.Errorf("ssf: marshal SET claims: %w", err)
 	}
