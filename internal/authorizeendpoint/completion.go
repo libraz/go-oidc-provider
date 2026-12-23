@@ -200,7 +200,7 @@ func resumeInteractionCompletion(
 		renderServerError(w, r, deps.failing(auditevent.StageSessionLookup, rec.ClientID), "could not refresh session", err)
 		return
 	}
-	code, _, err := ensureDurableCompletion(r.Context(), deps, req, intent)
+	code, err := ensureDurableCompletion(r.Context(), deps, req, intent)
 	if err != nil {
 		failDurableCompletion(w, r, deps, rec, req, err)
 		return
@@ -244,15 +244,8 @@ func failDurableCompletion(
 	req *authorize.Request,
 	err error,
 ) {
-	var code, description string
-	switch {
-	case errors.Is(err, errGrantNotOwned):
-		code, description = errInvalidGrant, "grant_id is not owned by this subject/client"
-	case errors.Is(err, errGrantDetailsTooLarge):
-		code, description = errInvalidRequest, "the grant would hold too many authorization_details"
-	case errors.Is(err, store.ErrAlreadyConsumed):
-		code, description = errAccessDenied, "request_uri is no longer valid"
-	default:
+	code, description, ok := commitRefusal(err)
+	if !ok {
 		renderServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, rec.ClientID), "authorization completion unavailable", err)
 		return
 	}
@@ -349,8 +342,8 @@ func ensureDurableCompletion(
 	deps resolved,
 	req *authorize.Request,
 	intent *authorize.CompletionIntent,
-) (*store.AuthorizationCode, bool, error) {
-	return retryOnGrantConflict(ctx, func() (*store.AuthorizationCode, bool, error) {
+) (*store.AuthorizationCode, error) {
+	return retryOnGrantConflict(ctx, func() (*store.AuthorizationCode, error) {
 		return attemptDurableCompletion(ctx, deps, req, intent)
 	})
 }
@@ -360,21 +353,21 @@ func attemptDurableCompletion(
 	deps resolved,
 	req *authorize.Request,
 	intent *authorize.CompletionIntent,
-) (*store.AuthorizationCode, bool, error) {
+) (*store.AuthorizationCode, error) {
 	if existing, err := deps.Codes.Find(ctx, intent.CodeID); err == nil {
 		if !authorizationCodeMatches(existing, req, completionCodeBinding(intent, req, ""), false) {
-			return nil, false, errors.New("authorizeendpoint: stable authorization code collision")
+			return nil, errors.New("authorizeendpoint: stable authorization code collision")
 		}
-		return existing, false, nil
+		return existing, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
-		return nil, false, fmt.Errorf("authorizeendpoint: find stable authorization code: %w", err)
+		return nil, fmt.Errorf("authorizeendpoint: find stable authorization code: %w", err)
 	}
 	if deps.Transactions == nil {
-		return nil, false, errors.New("authorizeendpoint: transactional store unavailable")
+		return nil, errors.New("authorizeendpoint: transactional store unavailable")
 	}
 	tx, err := deps.Transactions.BeginTx(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("authorizeendpoint: begin completion transaction: %w", err)
+		return nil, fmt.Errorf("authorizeendpoint: begin completion transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
@@ -427,7 +420,7 @@ func attemptDurableCompletion(
 		)
 	}
 	emitDetailsDropped(ctx, deps, grant, dropped)
-	return code, true, nil
+	return code, nil
 }
 
 func recoverCompletionAfterTxError(
@@ -437,28 +430,28 @@ func recoverCompletionAfterTxError(
 	req *authorize.Request,
 	intent *authorize.CompletionIntent,
 	cause error,
-) (*store.AuthorizationCode, bool, error) {
+) (*store.AuthorizationCode, error) {
 	// Release backend transaction locks before probing the outer store. This
 	// also handles the race where another terminal POST committed the same
 	// stable code while this transaction was waiting to begin.
 	if err := tx.Rollback(); err != nil {
-		return nil, false, errors.Join(cause, fmt.Errorf("rollback completion transaction: %w", err))
+		return nil, errors.Join(cause, fmt.Errorf("rollback completion transaction: %w", err))
 	}
 	if existing, err := deps.Codes.Find(ctx, intent.CodeID); err == nil {
 		if authorizationCodeMatches(existing, req, completionCodeBinding(intent, req, ""), false) {
-			return existing, false, nil
+			return existing, nil
 		}
-		return nil, false, errors.Join(
+		return nil, errors.Join(
 			cause,
 			errors.New("authorizeendpoint: stable authorization code collision"),
 		)
 	} else if !errors.Is(err, store.ErrNotFound) {
-		return nil, false, errors.Join(
+		return nil, errors.Join(
 			cause,
 			fmt.Errorf("authorizeendpoint: recover stable authorization code: %w", err),
 		)
 	}
-	return nil, false, cause
+	return nil, cause
 }
 
 func completionCodeBinding(intent *authorize.CompletionIntent, req *authorize.Request, grantID string) codeBinding {

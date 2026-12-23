@@ -55,7 +55,7 @@ func mintAndRedirect(
 		emitServerError(w, r, deps.failing(auditevent.StageRandomGenerate, req.ClientID), req, "could not allocate code", err)
 		return
 	}
-	durableGrant, parFailure, err := commitSilentAuthorization(
+	durableGrant, err := commitSilentAuthorization(
 		r.Context(),
 		deps,
 		req,
@@ -66,11 +66,11 @@ func mintAndRedirect(
 		projected,
 		codeID,
 	)
-	if err != nil && parFailure {
-		emitAuthorizeError(w, r, deps, req, errAccessDenied, "request_uri is no longer valid")
-		return
-	}
 	if err != nil {
+		if code, description, ok := commitRefusal(err); ok {
+			emitAuthorizeError(w, r, deps, req, code, description)
+			return
+		}
 		// A terminal-validation refusal keeps its own wire code: the
 		// silent exit is subject to the same invariants as the
 		// interactive one, so an RP sees the same answer whichever exit
@@ -80,6 +80,7 @@ func mintAndRedirect(
 			emitAuthorizeError(w, r, deps, req, code, description)
 			return
 		}
+		deps.spent = req.PARRequestURI != "" && errors.Is(err, errCommitUnsettled) && !errors.Is(err, store.ErrConflict)
 		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, req.ClientID), req, "could not commit authorization code", err)
 		return
 	}
@@ -104,9 +105,7 @@ func mintAndRedirect(
 }
 
 // commitSilentAuthorization persists the silent authorization — the grant
-// the code hangs off and the code itself — inside one transaction, and
-// reports whether a failure came from the PAR consumption so the caller
-// can answer access_denied instead of server_error.
+// the code hangs off and the code itself — inside one transaction.
 //
 // It shares [retryOnGrantConflict] with the interaction-completion path
 // because it shares the hazard: a returning user with two tabs open
@@ -126,11 +125,15 @@ func commitSilentAuthorization(
 	reported grantAuthContext,
 	projected projectedSubject,
 	codeID string,
-) (*store.Grant, bool, error) {
-	return retryOnGrantConflict(ctx, func() (*store.Grant, bool, error) {
+) (*store.Grant, error) {
+	return retryOnGrantConflict(ctx, func() (*store.Grant, error) {
 		return attemptSilentAuthorization(ctx, deps, req, client, active, hint, reported, projected, codeID)
 	})
 }
+
+// errCommitUnsettled reports a commit that failed without telling whether it
+// took effect, as when the answer of the database was lost.
+var errCommitUnsettled = errors.New("authorizeendpoint: commit silent transaction")
 
 func attemptSilentAuthorization(
 	ctx context.Context,
@@ -142,19 +145,19 @@ func attemptSilentAuthorization(
 	reported grantAuthContext,
 	projected projectedSubject,
 	codeID string,
-) (*store.Grant, bool, error) {
+) (*store.Grant, error) {
 	if deps.Transactions == nil {
-		return nil, false, errors.New("authorizeendpoint: transactional store unavailable")
+		return nil, errors.New("authorizeendpoint: transactional store unavailable")
 	}
 	tx, err := deps.Transactions.BeginTx(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("authorizeendpoint: begin silent transaction: %w", err)
+		return nil, fmt.Errorf("authorizeendpoint: begin silent transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
 	durableGrant, dropped, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	// The silent exit's terminal gate. The decision matrix approved this
 	// mint against the session and the grant as they were when the
@@ -175,7 +178,7 @@ func attemptSilentAuthorization(
 		ConsentFromCachedGrant: hint.autoGrant == nil,
 		Grant:                  durableGrant,
 	}); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	now := deps.now().UTC()
 	binding := codeBinding{
@@ -190,10 +193,10 @@ func attemptSilentAuthorization(
 	}
 	code := newAuthorizationCode(req, binding, durableGrant, now, deps.AuthCodeTTL)
 	if err := consumePARIfNeeded(ctx, txDeps, req); err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	if err := txDeps.Codes.Save(ctx, code); err != nil {
-		return nil, false, fmt.Errorf("authorizeendpoint: save silent code: %w", err)
+		return nil, fmt.Errorf("authorizeendpoint: save silent code: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		// A database may durably commit and then lose the ACK. Release the
@@ -201,11 +204,11 @@ func attemptSilentAuthorization(
 		_ = tx.Rollback()
 		committedCode, findErr := deps.Codes.Find(ctx, codeID)
 		if findErr != nil || !authorizationCodeMatches(committedCode, req, binding, true) {
-			return nil, false, fmt.Errorf("authorizeendpoint: commit silent transaction: %w", err)
+			return nil, fmt.Errorf("%w: %w", errCommitUnsettled, err)
 		}
 	}
 	emitDetailsDropped(ctx, deps, durableGrant, dropped)
-	return durableGrant, false, nil
+	return durableGrant, nil
 }
 
 // resolveSilentGrant produces the durable grant a silent mint hangs its

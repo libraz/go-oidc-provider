@@ -42,24 +42,20 @@ const maxCommitAttempts = 3
 // request_uri — while an attempt whose commit did land is recognised on
 // re-entry rather than repeated.
 //
-// commit's second result is the caller's own flag (whether a code was
-// freshly minted, whether the failure came from the PAR consumption) and
-// passes through untouched.
-func retryOnGrantConflict[T any](ctx context.Context, commit func() (T, bool, error)) (T, bool, error) {
+// When ctx ends during a retry the result is the error of ctx, so a request
+// its client gave up on is not read as a failure of the store.
+func retryOnGrantConflict[T any](ctx context.Context, commit func() (T, error)) (T, error) {
 	for attempt := 1; ; attempt++ {
-		value, flag, err := commit()
+		value, err := commit()
 		// The bound is compared with >= rather than ==: an equality test
 		// would never hold if the constant were ever edited to zero, and
 		// the loop would spin forever on exactly the contention it exists
 		// to bound.
 		if err == nil || !errors.Is(err, store.ErrConflict) || attempt >= maxCommitAttempts {
-			return value, flag, err
+			return value, err
 		}
-		if ctx.Err() != nil {
-			// The caller went away mid-retry. Report the conflict that
-			// caused the retry rather than the cancellation, so the reason
-			// the attempt was in flight is not lost.
-			return value, flag, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return value, ctxErr
 		}
 	}
 }

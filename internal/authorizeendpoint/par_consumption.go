@@ -3,6 +3,7 @@ package authorizeendpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 
@@ -136,9 +137,9 @@ func resolvePARIfNeeded(
 // The function is a no-op when the request did not originate from /par
 // (req.PARRequestURI == "") or when the PAR substore is not wired.
 //
-// Returns nil on success, [store.ErrAlreadyConsumed] if a parallel code
-// emission already redeemed the URI, and any other error verbatim from
-// the store. Callers MUST invoke this immediately before persisting the
+// Returns nil on success, [errRequestURISpent] if a parallel code emission
+// already redeemed the URI or the store no longer knows it, and any other
+// error verbatim from the store. Callers MUST invoke this immediately before persisting the
 // authorization code so the consume happens atomically with the code's
 // existence.
 func consumePARIfNeeded(ctx context.Context, deps resolved, req *authorize.Request) error {
@@ -146,7 +147,28 @@ func consumePARIfNeeded(ctx context.Context, deps resolved, req *authorize.Reque
 		return nil
 	}
 	_, err := deps.PARs.Consume(ctx, req.PARRequestURI)
+	if errors.Is(err, store.ErrAlreadyConsumed) || errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("%w: %w", errRequestURISpent, err)
+	}
 	return err
+}
+
+// errRequestURISpent reports that a request_uri can no longer be redeemed.
+var errRequestURISpent = errors.New("authorizeendpoint: request_uri is consumed or unknown")
+
+// commitRefusal returns the answer to a commit that failed because of the
+// request. ok is false for any other failure, which is the OP's.
+func commitRefusal(err error) (code, description string, ok bool) {
+	switch {
+	case errors.Is(err, errGrantNotOwned):
+		return errInvalidGrant, "grant_id is not owned by this subject/client", true
+	case errors.Is(err, errGrantDetailsTooLarge):
+		return errInvalidRequest, "the grant would hold too many authorization_details", true
+	case errors.Is(err, errRequestURISpent):
+		return errAccessDenied, "request_uri is no longer valid", true
+	default:
+		return "", "", false
+	}
 }
 
 // renderAuthorizeError writes the pre-redirect-trust failure envelope
