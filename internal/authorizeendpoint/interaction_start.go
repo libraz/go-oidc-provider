@@ -108,7 +108,7 @@ func initialAuthnState(
 	if registration {
 		subject = ""
 	}
-	interactionsRun := initialInteractionsRun(req, existing, willRunChooser || addAccount || registration)
+	interactionsRun := initialInteractionsRun(req, existing, hint.reauth || willRunChooser || addAccount || registration)
 	// The first-party auto-grant is not derived from any subject's cached
 	// grant, so the bindsOtherSubject refusal above does not apply to it.
 	autoGranted := hint.autoGrant != nil || hint.consentAutoGranted
@@ -142,17 +142,18 @@ func initialAuthnState(
 // initialInteractionsRun decides whether the built-in consent interaction
 // starts out already marked as run.
 //
-// bindsOtherSubject reports that the chain is expected to bind an account
-// other than the cookie-resolved one — the chooser picking a sibling
-// session, an AddAccountURL-derived login joining a second account to
-// the group, or a prompt=create chain binding the account its
+// bindsOtherSubject reports that the chain may bind an account other than
+// the cookie-resolved one — a re-authentication, the chooser picking a
+// sibling session, an AddAccountURL-derived login joining a second account
+// to the group, or a prompt=create chain binding the account its
 // Registration step creates. The grant the dispatcher looked up
 // describes the *current* subject, so it says nothing about what the
 // incoming one has approved: pre-marking consent there would carry one
 // account's approval over to another. The terminal gate re-runs the coverage predicate against the
 // bound subject and fails the ceremony closed, so the pre-mark does not
 // leak a code — it costs the second account its consent screen and, with
-// it, the whole authorization.
+// it, the whole authorization. [tickInteraction] takes the decision for the
+// bound account instead.
 //
 // Otherwise the pre-marking uses the same coverage predicate the
 // dispatcher used to decide it needed an interaction at all, so a

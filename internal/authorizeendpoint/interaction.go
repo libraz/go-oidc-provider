@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/authn/consent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/csrf"
@@ -237,11 +238,7 @@ func dispatchTick(
 	submission *interaction.FormSubmission,
 ) {
 	now := deps.now().UTC()
-	next, step, err := deps.Authn.Tick(r.Context(), authnState, authn.Input{
-		Submission:  submission,
-		Now:         now,
-		ChooserPick: chooserPick(deps, state, now),
-	})
+	next, step, err := tickInteraction(r.Context(), deps, state, authnState, submission, now)
 	if err != nil {
 		failTick(w, r, deps, rec, state, next, now, err)
 		return
@@ -303,6 +300,43 @@ func dispatchTick(
 	}
 	stampPromptLocale(r, deps, &prompt, next, state)
 	renderPrompt(w, r, deps, rec.ClientID, prompt)
+}
+
+// tickInteraction runs one orchestrator tick, passing over the consent
+// screen when the subject the chain just bound already holds a covering
+// grant. The door cannot answer that for a chain that may bind another
+// account, so the answer is taken here, for the account actually bound.
+//
+// An account being added always sees its consent screen: that request is
+// rebuilt from the chooser, which does not carry prompt=consent over.
+func tickInteraction(
+	ctx context.Context,
+	deps resolved,
+	state authorize.RequestState,
+	authnState authn.State,
+	submission *interaction.FormSubmission,
+	now time.Time,
+) (authn.State, interaction.Step, error) {
+	in := authn.Input{
+		Submission:  submission,
+		Now:         now,
+		ChooserPick: chooserPick(deps, state, now),
+	}
+	next, step, err := deps.Authn.Tick(ctx, authnState, in)
+	reachedConsent := err == nil && step.Prompt != nil &&
+		next.ActiveInteractionName == consent.Name && authnState.ActiveInteractionName != consent.Name
+	if !reachedConsent || next.ChooserAddAccount || deps.Grants == nil {
+		return next, step, err
+	}
+	grant, err := findGrantForConsentDecision(ctx, deps.Grants, next.Subject, state.Library.ClientID)
+	if err != nil || !consentAlreadyCovered(state.Library.ToRequest(), grant) {
+		// An unreadable grant shows the screen, which grants nothing by itself.
+		return next, step, nil
+	}
+	next.InteractionsRun[consent.Name] = true
+	next.ActiveInteractionName = ""
+	in.Submission = nil
+	return deps.Authn.Tick(ctx, next, in)
 }
 
 // failTick completes an errored tick: persist whatever the failure

@@ -1,7 +1,6 @@
 package authorizeendpoint_test
 
 import (
-	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -26,9 +25,8 @@ const (
 // screen.
 //
 // The account that ends up authenticated must never receive an
-// authorization code for scopes it did not approve. Either the consent
-// ceremony runs for it, or the attempt terminates without a code —
-// inheriting the first account's consent is not an outcome.
+// authorization code for scopes it did not approve, and must not lose the
+// authorization over it either: the consent ceremony runs for it.
 //
 // The same-subject counterpart (the second pass mints for the account
 // that already consented, with no repeat ceremony) is pinned by
@@ -113,25 +111,40 @@ func TestEndToEnd_ReauthSubjectSwitchNeverInheritsConsent(t *testing.T) {
 			if err != nil {
 				t.Fatalf("inspect consent prompt: %v", err)
 			}
-			if prompted {
-				// The second account is being asked to approve for
-				// itself, which is the whole point.
-				return
-			}
-			if resp.StatusCode != http.StatusFound {
-				t.Fatalf("chain neither prompted for consent nor terminated: status=%d", resp.StatusCode)
-			}
-			final, err := resp.Location()
-			if err != nil {
-				t.Fatalf("Location after credential submission: %v", err)
-			}
-			if code := final.Query().Get("code"); code != "" {
-				t.Fatalf("%s received code %q with no consent ceremony of its own: %s",
-					switchSubjectSecond, code, final)
-			}
-			if final.Query().Get("error") == "" {
-				t.Fatalf("terminal redirect carries neither a code nor an error: %s", final)
+			if !prompted {
+				t.Fatalf("%s was not asked for its own consent: status=%d location=%q",
+					switchSubjectSecond, resp.StatusCode, resp.Header.Get("Location"))
 			}
 		})
+	}
+}
+
+// TestEndToEnd_ReauthSubjectSwitchUsesOwnGrant is the counterpart: an account
+// that already consented is not asked again when it signs in over another
+// account's session, because its own grant is the one consulted.
+func TestEndToEnd_ReauthSubjectSwitchUsesOwnGrant(t *testing.T) {
+	t.Parallel()
+
+	f := newE2EFlow(t, "rp-switch-own-grant")
+	reauth := f.values()
+	reauth.Set("prompt", "login")
+	f.completeLogin(t, f.authorize(t, f.values()), switchSubjectFirst)
+	f.completeLogin(t, f.authorize(t, reauth), switchSubjectSecond)
+
+	resp, _ := f.submitSubject(t, f.interactionURL(f.authorize(t, reauth)), switchSubjectFirst)
+	defer resp.Body.Close()
+	prompted, _, err := testkit.IsConsentPrompt(resp)
+	if err != nil {
+		t.Fatalf("inspect consent prompt: %v", err)
+	}
+	if prompted {
+		t.Fatal("an account with a covering grant was asked for consent again")
+	}
+	final, err := resp.Location()
+	if err != nil {
+		t.Fatalf("Location: %v", err)
+	}
+	if final.Query().Get("code") == "" {
+		t.Fatalf("no code in %s", final)
 	}
 }
