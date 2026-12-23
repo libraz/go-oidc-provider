@@ -103,18 +103,18 @@ func renderBrowserError(w http.ResponseWriter, r *http.Request, driver interacti
 	stampCeremonyHeaders(w)
 	if driver != nil && wantsHTMLResponse(r) {
 		if er, ok := driver.(interaction.ErrorRenderer); ok {
-			if err := er.RenderError(w, r, interaction.ErrorPrompt{
+			rw := &committingResponseWriter{ResponseWriter: w}
+			err := er.RenderError(rw, r, interaction.ErrorPrompt{
 				Code:        code,
 				Description: description,
 				State:       state,
 				Status:      status,
-			}); err == nil {
+			})
+			// A renderer that failed after it started writing owns the
+			// response; an envelope appended here would land inside its page.
+			if err == nil || rw.committed {
 				return
 			}
-			// Fall through to JSON: a partial HTML write may have
-			// already touched the response, but renderJSONError is
-			// idempotent against headers already stamped and a second
-			// status code call is a no-op on net/http.
 		}
 	}
 	renderJSONError(w, status, code, description)
