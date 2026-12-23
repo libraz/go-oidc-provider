@@ -256,9 +256,12 @@ func (s *clientStore) staticClientInsert(
 	case err == nil:
 		declared := *desired
 		if !exact && len(declared.JWKs) > 0 {
-			// Compare like with like: the item holds the document's encoding.
-			if declared.JWKs, err = json.Marshal(declared.JWKs); err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrInvalidDocument, err)
+			// Compare like with like: the item holds a document's encoding,
+			// which escapes HTML or not depending on the release.
+			for _, c := range []*store.Client{existing, &declared} {
+				if c.JWKs, err = json.Marshal(c.JWKs); err != nil {
+					return nil, fmt.Errorf("%w: %w", ErrInvalidDocument, err)
+				}
 			}
 		}
 		if !store.StaticClientEquivalent(existing, &declared) {

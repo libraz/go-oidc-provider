@@ -64,15 +64,33 @@ func TestReconcileStaticClients_AcceptsAnUnchangedFormattedJWKS(t *testing.T) {
 	}
 }
 
+// An item without the exact key set holds only the document's copy, written
+// with HTML escaping by v1.5 and without it since.
 func TestReconcileStaticClients_ItemWithoutExactJWKS(t *testing.T) {
 	t.Parallel()
+	for name, encode := range map[string]func(any) (types.AttributeValue, error){
+		"escaped": marshalSwapDoc, "not escaped": marshalDoc,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			reconcileWithoutExactJWKS(t, encode)
+		})
+	}
+}
 
+func reconcileWithoutExactJWKS(t *testing.T, encode func(any) (types.AttributeValue, error)) {
+	t.Helper()
 	clients, api := newOneItemClients(t)
 	stored := &store.Client{ID: "c", JWKs: []byte(formattedJWKS), Source: store.ClientSourceStatic}
 	if err := clients.RegisterClient(t.Context(), stored); err != nil {
 		t.Fatalf("RegisterClient: %v", err)
 	}
 	delete(api.item, attrJWKS)
+	doc, err := encode(stored)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	api.item[attrDoc] = doc
 	if err := clients.ReconcileStaticClients(t.Context(), []*store.Client{stored}); err != nil {
 		t.Fatalf("unchanged client against the document copy: %v", err)
 	}
