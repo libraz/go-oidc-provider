@@ -71,10 +71,22 @@ func privateNetworkOption(t OutboundTarget) string {
 
 // WithAllowPrivateNetwork suppresses the SSRF deny-list for the listed
 // outbound fetches. The default posture rejects a URL whose host is a
-// literal "localhost", resolves to a loopback / link-local / RFC 1918 /
-// ULA address, or uses a non-http(s) scheme; the OP does this so an
-// attacker-controlled URL value cannot pivot it onto an internal service.
-// Cloud metadata addresses stay refused whatever the value.
+// literal "localhost" or resolves to an address in one of these ranges, so
+// an attacker-controlled URL value cannot pivot the OP onto an internal
+// service:
+//
+//   - loopback, link-local, RFC 1918 and IPv6 unique local or site-local;
+//   - shared address space, 100.64.0.0/10 (RFC 6598), which carrier-grade
+//     NAT, overlay networks and some cluster pod networks use;
+//   - 0.0.0.0/8, 192.0.0.0/24, benchmarking, multicast, reserved and
+//     discard-only ranges, and SRv6 segment identifiers;
+//   - IPv4-compatible, 6to4, Teredo and local-use NAT64 (64:ff9b:1::/48)
+//     addresses. A 64:ff9b::/96 NAT64 address is judged by the IPv4
+//     address it carries, so a public host behind DNS64 stays reachable.
+//
+// Listing a target lifts all of these ranges for it, not RFC 1918 alone.
+// Cloud metadata and workload credential endpoints, and any scheme other
+// than http or https, stay refused whatever the value.
 //
 // This is network reach for deployments whose relying parties live on a
 // private network (on-prem, service mesh, internal RPs); it is legitimate
