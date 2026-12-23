@@ -11,13 +11,13 @@ module github.com/libraz/go-oidc-provider/examples/internal/browserverify
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	// Held at v0.16.0: v0.17+ makes Run/Evaluate generic and drops ByQuery,
 	// so every harness call site has to move together; cdproto moves with it.
-	github.com/chromedp/cdproto v0.160.7
-	github.com/chromedp/chromedp v0.24.0
+	github.com/chromedp/cdproto v0.162.6
+	github.com/chromedp/chromedp v0.24.8
 )
 
 require github.com/go-json-experiment/json v1.27.2 // indirect

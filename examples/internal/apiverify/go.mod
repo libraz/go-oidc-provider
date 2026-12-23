@@ -15,7 +15,7 @@ module github.com/libraz/go-oidc-provider/examples/internal/apiverify
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/libraz/go-oidc-provider v1.5.0
 
