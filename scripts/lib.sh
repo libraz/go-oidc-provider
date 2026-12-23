@@ -204,12 +204,15 @@ tool_modules() {
 # module_tags prints the comma-separated build tags the Go files of the module
 # in directory $1 carry, leaving out the modules nested below it.
 module_tags() {
-  local gomod found
+  local gomod nested found
   local -a files=('*.go')
+  # Without git the list is empty, and tagged files would go unread unnoticed.
+  nested="$(cd "$1" && git ls-files '*/go.mod')" || die "cannot list the files of $1 with git"
   while IFS= read -r gomod; do
-    files+=(":(exclude)${gomod%/go.mod}")
-  done < <(cd "$1" && git ls-files '*/go.mod')
-  found="$(cd "$1" && { git grep -hE --untracked '^//go:build ' -- "${files[@]}" || true; } | sed 's,^//go:build ,,' | sort -u)"
+    [ -z "$gomod" ] || files+=(":(exclude)${gomod%/go.mod}")
+  done <<<"$nested"
+  found="$(cd "$1" && { git grep -hE --untracked '^//go:build ' -- "${files[@]}" || [ "$?" -eq 1 ]; } | sed 's,^//go:build ,,' | sort -u)" ||
+    die "cannot search the files of $1 with git"
   case "$found" in
     *[!A-Za-z0-9_$'\n']*) die "module_tags reads single build tags only, $1 has: $found" ;;
   esac

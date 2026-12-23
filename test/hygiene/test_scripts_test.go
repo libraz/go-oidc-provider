@@ -78,3 +78,26 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 		})
 	}
 }
+
+// TestVetFailsWithoutGit pins that a tree git cannot read fails the script.
+// The build tags come from git, and an analyser passes over a file whose tag
+// it is not given.
+func TestVetFailsWithoutGit(t *testing.T) {
+	t.Parallel()
+
+	root, bin := repoRoot(t), t.TempDir()
+	for name, script := range map[string]string{
+		"git": "#!/bin/sh\necho 'fatal: not a git repository' >&2\nexit 128\n",
+		"go":  "#!/bin/sh\nexit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil { //nolint:gosec // the stand-in has to be executable.
+			t.Fatalf("write the stand-in %s: %v", name, err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), filepath.Join(root, "scripts", "vet.sh")) //nolint:gosec // fixed path under the repository.
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "with git") {
+		t.Errorf("error = %v, want a failure that names git:\n%s", err, out)
+	}
+}
