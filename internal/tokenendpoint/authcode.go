@@ -638,10 +638,12 @@ type accessTokenOverrides struct {
 	// there is none. Nil for grants with no such authorization.
 	Authorization *authContext
 
-	// ACR is the acr a grant without an [Authorization] stamps on the
-	// token in either shape (CIBA). It never switches on the claims-request
-	// handling Authorization implies. Ignored when Authorization is set.
+	// ACR and AMR are what a grant without an [Authorization] stamps on the
+	// token in either shape (device, CIBA). They never switch on the
+	// claims-request handling Authorization implies. Ignored when
+	// Authorization is set.
 	ACR string
+	AMR []string
 
 	// ChainID is the refresh chain the token goes out with; the opaque
 	// shape records it so a rotation of that chain retires the token and
@@ -724,6 +726,7 @@ func mintJWTAccessToken(
 		claims.AMR = append([]string(nil), a.AMR...)
 	} else {
 		claims.ACR = over.ACR
+		claims.AMR = append([]string(nil), over.AMR...)
 	}
 	signed, err := tokens.SignAccessToken(activeSigningKey(deps), claims)
 	if err != nil {
@@ -806,6 +809,7 @@ func mintOpaqueAccessToken(
 		rec.Claims = cloneClaimsMap(a.EncodedClaims)
 	} else {
 		rec.ACR = over.ACR
+		rec.AMR = append([]string(nil), over.AMR...)
 	}
 	if err := deps.OpaqueAccessTokens.Save(ctx, rec); err != nil {
 		return "", err

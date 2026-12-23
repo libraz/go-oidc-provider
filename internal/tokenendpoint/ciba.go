@@ -80,6 +80,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 		Audience: authorized.Audience,
 		AuthTime: authorized.AuthTime,
 		ACR:      authorized.ACR,
+		AMR:      authorized.AMR,
 	}, user, binding, polledIssuance{
 		Origin:                store.RefreshOriginCIBA,
 		DiscardGrantOnFailure: true,

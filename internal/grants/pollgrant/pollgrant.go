@@ -20,6 +20,8 @@ type Record struct {
 	Scope        []string
 	Resource     []string
 	AuthTime     time.Time
+	ACR          string
+	AMR          []string
 	DPoPJKT      string
 	MTLSCertS256 string
 }
@@ -47,6 +49,9 @@ type Approval struct {
 	Audience []string
 	Subject  string
 	AuthTime time.Time
+	// ACR and AMR are what the approval asserted, never inferred.
+	ACR string
+	AMR []string
 	// SenderConstraint is "dpop", "mtls", "dpop+mtls" or "bearer".
 	SenderConstraint string
 }
@@ -85,6 +90,8 @@ func Authorize(
 		Audience:         slices.Clone(rec.Resource),
 		Subject:          rec.Subject,
 		AuthTime:         rec.AuthTime,
+		ACR:              rec.ACR,
+		AMR:              slices.Clone(rec.AMR),
 		SenderConstraint: binding,
 	}, nil
 }

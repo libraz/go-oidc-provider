@@ -191,6 +191,7 @@ type polledRedemption struct {
 	Audience []string
 	AuthTime time.Time
 	ACR      string
+	AMR      []string
 }
 
 // polledIssuance carries the per-grant differences of credential assembly.
@@ -255,6 +256,7 @@ func preparePolledResponse(
 		Scope:    append([]string(nil), red.Scope...),
 		AuthTime: red.AuthTime,
 		ACR:      red.ACR,
+		AMR:      append([]string(nil), red.AMR...),
 	}})
 	if err != nil {
 		return preparedPolledResponse{}, err
@@ -294,7 +296,7 @@ func preparePolledResponse(
 		authTime,
 		binding,
 		nil,
-		accessTokenOverrides{ChainID: chainID, ACR: red.ACR},
+		accessTokenOverrides{ChainID: chainID, ACR: red.ACR, AMR: red.AMR},
 	)
 	if err != nil {
 		return preparedPolledResponse{}, err
@@ -307,6 +309,7 @@ func preparePolledResponse(
 			Now:         now,
 			AuthTime:    authTime,
 			ACR:         red.ACR,
+			AMR:         red.AMR,
 			Extra:       idTokenExtraClaims(deps, user, red.Scope, nil),
 		})
 		if err != nil {
@@ -325,7 +328,7 @@ func preparePolledResponse(
 	refreshIn.Binding = binding
 	refreshIn.Origin = opt.Origin
 	refreshIn.ChainID = chainID
-	refreshIn.AuthCtx = authContext{AuthTime: authTime, ACR: red.ACR}
+	refreshIn.AuthCtx = authContext{AuthTime: authTime, ACR: red.ACR, AMR: red.AMR}
 	refreshToken, err = issueRefreshToken(ctx, deps, refreshIn)
 	if err != nil {
 		return preparedPolledResponse{}, err
@@ -354,6 +357,7 @@ type polledIDTokenInput struct {
 	Now         time.Time
 	AuthTime    int64
 	ACR         string
+	AMR         []string
 	Extra       map[string]any
 }
 
@@ -371,6 +375,7 @@ func mintPolledIDToken(deps Deps, in polledIDTokenInput) (string, error) {
 	claims.AtHash = atHash
 	claims.AuthTime = in.AuthTime
 	claims.ACR = in.ACR
+	claims.AMR = append([]string(nil), in.AMR...)
 	claims.Extra = in.Extra
 	return tokens.SignIDToken(key, claims)
 }

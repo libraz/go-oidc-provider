@@ -76,6 +76,8 @@ func handleDeviceCode(w http.ResponseWriter, r *http.Request, deps Deps) {
 		Scope:    authorized.Scope,
 		Audience: authorized.Audience,
 		AuthTime: authorized.AuthTime,
+		ACR:      authorized.ACR,
+		AMR:      authorized.AMR,
 	}, user, binding, polledIssuance{
 		GrantID: devicecode.GrantID(in.DeviceCode),
 		Origin:  store.RefreshOriginDeviceCode,

@@ -152,6 +152,10 @@ type Authorized struct {
 	// claim when present; it MUST NOT infer a value from requested
 	// ACRValues.
 	ACR string
+
+	// AMR lists the authentication methods the approval asserted. Empty
+	// means it asserted none; the caller then omits the amr claim.
+	AMR []string
 }
 
 // Authorize applies the CIBA-specific authorization gates:
@@ -186,6 +190,8 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 		Scope:        in.Record.Scope,
 		Resource:     in.Record.Resource,
 		AuthTime:     in.Record.AuthTime,
+		ACR:          in.Record.ACR,
+		AMR:          in.Record.AMR,
 		DPoPJKT:      in.Record.DPoPJKT,
 		MTLSCertS256: in.Record.MTLSCertS256,
 	}, pollgrant.Presented{
@@ -207,7 +213,8 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 		Subject:          approval.Subject,
 		AuthTime:         approval.AuthTime,
 		SenderConstraint: approval.SenderConstraint,
-		ACR:              in.Record.ACR,
+		ACR:              approval.ACR,
+		AMR:              approval.AMR,
 	}, nil
 }
 

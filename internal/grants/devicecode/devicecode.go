@@ -132,6 +132,11 @@ type Authorized struct {
 	// issued id_token requires the auth_time claim.
 	AuthTime time.Time
 
+	// ACR and AMR are the authentication context the approval asserted.
+	// Empty means it asserted none; the caller then omits the claim.
+	ACR string
+	AMR []string
+
 	// SenderConstraint names the binding stamped on the eventual
 	// access token: "dpop", "mtls", "dpop+mtls" (record committed to
 	// both methods and the poll satisfied both), or "bearer". The
@@ -172,6 +177,8 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 		Scope:        in.Record.Scope,
 		Resource:     in.Record.Resource,
 		AuthTime:     in.Record.AuthTime,
+		ACR:          in.Record.ACR,
+		AMR:          in.Record.AMR,
 		DPoPJKT:      in.Record.DPoPJKT,
 		MTLSCertS256: in.Record.MTLSCertS256,
 	}, pollgrant.Presented{
@@ -192,6 +199,8 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 		Audience:         approval.Audience,
 		Subject:          approval.Subject,
 		AuthTime:         approval.AuthTime,
+		ACR:              approval.ACR,
+		AMR:              approval.AMR,
 		SenderConstraint: approval.SenderConstraint,
 	}, nil
 }
