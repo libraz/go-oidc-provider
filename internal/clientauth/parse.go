@@ -2,13 +2,13 @@ package clientauth
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
 // credentialSingleValuedParams is the closed list of credential-bearing
@@ -150,21 +150,20 @@ func unverifiedAssertionClientID(assertion string) (string, error) {
 	if err != nil {
 		return "", ErrAssertionMalformed
 	}
-	var claims struct {
-		Iss string `json:"iss"`
-		Sub string `json:"sub"`
-	}
-	if err := json.Unmarshal(body, &claims); err != nil {
+	claims, err := jose.DecodeClaims(body)
+	if err != nil {
 		return "", ErrAssertionMalformed
 	}
-	switch {
-	case claims.Iss != "":
-		return claims.Iss, nil
-	case claims.Sub != "":
-		return claims.Sub, nil
-	default:
-		return "", ErrAssertionMalformed
+	for _, name := range []string{"iss", "sub"} {
+		id, _, err := claims.String(name)
+		if err != nil {
+			return "", ErrAssertionMalformed
+		}
+		if id != "" {
+			return id, nil
+		}
 	}
+	return "", ErrAssertionMalformed
 }
 
 // formCredentials is the de-structured view of the credential-bearing

@@ -2,7 +2,6 @@ package clientauth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -341,38 +340,25 @@ func checkAssertionAlgPin(ctx context.Context, resolver JWKSResolver, clientID s
 // reconciling the "aud" claim's polymorphic shape. audIsString reports
 // whether "aud" was encoded as a single JSON string rather than an array.
 func decodeAssertionClaims(payload []byte) (claims assertionClaims, audIsString bool, err error) {
-	var raw struct {
-		Iss string          `json:"iss"`
-		Sub string          `json:"sub"`
-		Aud json.RawMessage `json:"aud"`
-		Jti string          `json:"jti"`
-		Iat json.RawMessage `json:"iat"`
-		Nbf json.RawMessage `json:"nbf"`
-		Exp json.RawMessage `json:"exp"`
-	}
-	if err := json.Unmarshal(payload, &raw); err != nil {
+	raw, err := jose.DecodeClaims(payload)
+	if err != nil {
 		return assertionClaims{}, false, err
 	}
-	claims = assertionClaims{issuer: raw.Iss, subject: raw.Sub, jti: raw.Jti}
-	if claims.audience, err = jose.DecodeAudience(raw.Aud); err != nil {
-		return assertionClaims{}, false, err
-	}
-	for _, date := range []struct {
-		name string
-		raw  json.RawMessage
-		dst  *time.Time
-	}{
-		{"iat", raw.Iat, &claims.issuedAt},
-		{"nbf", raw.Nbf, &claims.notBefore},
-		{"exp", raw.Exp, &claims.expiresAt},
-	} {
-		if *date.dst, _, err = ParseNumericDate(date.raw); err != nil {
-			return assertionClaims{}, false, fmt.Errorf("%s: %w", date.name, err)
+	for name, dst := range map[string]*string{"iss": &claims.issuer, "sub": &claims.subject, "jti": &claims.jti} {
+		if *dst, _, err = raw.String(name); err != nil {
+			return assertionClaims{}, false, err
 		}
 	}
-	var single string
-	audIsString = json.Unmarshal(raw.Aud, &single) == nil
-	return claims, audIsString, nil
+	if claims.audience, err = raw.Audience(); err != nil {
+		return assertionClaims{}, false, err
+	}
+	for name, dst := range map[string]*time.Time{"iat": &claims.issuedAt, "nbf": &claims.notBefore, "exp": &claims.expiresAt} {
+		if *dst, _, err = raw.Time(name); err != nil {
+			return assertionClaims{}, false, err
+		}
+	}
+	_, _, err = raw.String("aud")
+	return claims, raw.Has("aud") && err == nil, nil
 }
 
 // validateAssertionClaims enforces the standard claim invariants
