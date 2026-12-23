@@ -152,7 +152,8 @@ func keyOpsUse(pub crypto.PublicKey, ops []string) (use string, ok bool) {
 // because admitting it would store a private or symmetric key as if it were
 // a verification key. A key [DecodeJWKSet] drops for its "use" and "key_ops"
 // is a [*KeyRestrictionError]: whoever hands over the document can still
-// correct it, which the reader of a fetched one cannot ask for.
+// correct it, which the reader of a fetched one cannot ask for. That reader
+// calls [ParseFetchedJWKSet].
 func ParseJWKSet(raw []byte) ([]JWK, error) {
 	set, _, restricted, err := decodeJWKSet(raw)
 	if restricted != nil {
@@ -161,6 +162,20 @@ func ParseJWKSet(raw []byte) ([]JWK, error) {
 	if err != nil {
 		return nil, err
 	}
+	return publicJWKs(set)
+}
+
+// ParseFetchedJWKSet is [ParseJWKSet] for a document the OP fetched or stored
+// earlier: a key whose "use" and "key_ops" leave it no purpose is ignored.
+func ParseFetchedJWKSet(raw []byte) ([]JWK, error) {
+	set, _, err := DecodeJWKSet(raw)
+	if err != nil {
+		return nil, err
+	}
+	return publicJWKs(set)
+}
+
+func publicJWKs(set *josev4.JSONWebKeySet) ([]JWK, error) {
 	out := make([]JWK, 0, len(set.Keys))
 	for _, key := range set.Keys {
 		// crypto.PublicKey is an alias for `any`, so the previous

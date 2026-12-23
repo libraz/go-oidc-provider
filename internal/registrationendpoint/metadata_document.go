@@ -83,7 +83,7 @@ func metadataDocumentAuthMethod(m clientauth.Method) bool {
 // the returned Scopes are the document's own request. Failures are
 // [validationError] values whose code callers record.
 func ValidateClientMetadataDocument(raw []byte, documentURL string, opts MetadataDocumentOptions) (*store.Client, error) {
-	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs}
+	profile := profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requireSignedRequestObject: opts.RequireSignedRequestObject, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, jwksFetched: true}
 	m, err := parseMetadataDocument(raw, documentURL, profile)
 	if err != nil {
 		return nil, err

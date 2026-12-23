@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,13 @@ type profilePolicy struct {
 	// sectorKept marks an update that leaves the stored pairwise sector's
 	// basis alone, so [validatePairwiseMetadata] does not judge it again.
 	sectorKept bool
+	// jwksFetched marks a jwks the OP fetched, whose unusable keys are
+	// ignored: no caller is there to correct them.
+	jwksFetched bool
+	// jwksKept marks an update that carries the stored jwks, which is not
+	// judged again; keyNeedsKept lists what it already had to provide for.
+	jwksKept     bool
+	keyNeedsKept []jwksRequirement
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -142,7 +150,7 @@ func validatePolicy(
 		func() error {
 			return validateIntrospectionResponseEncryption(canonical.IntrospectionEncryptedResponseAlg, canonical.IntrospectionEncryptedResponseEnc, jwePolicy)
 		},
-		func() error { return validateJWKSConfiguration(canonical, jwePolicy) },
+		func() error { return validateJWKSConfiguration(canonical, jwePolicy, profile) },
 		func() error {
 			if profile.sectorKept {
 				return nil
@@ -804,16 +812,22 @@ func validateAbsoluteURL(field, raw string, rules urlRules) error {
 }
 
 //nolint:gocognit,cyclop // Registration validation keeps mutually exclusive key-source and requirement errors precise.
-func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolicy) error {
+func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolicy, profile profilePolicy) error {
 	if len(m.JWKs) > 0 && m.JWKsURI != "" {
 		return errInvalidClientMetadata("jwks and jwks_uri are mutually exclusive")
 	}
-	if len(m.JWKs) > 0 {
-		if err := validateInlineJWKS(m.JWKs); err != nil {
+	parse := internaljose.ParseJWKSet
+	if profile.jwksFetched || profile.jwksKept {
+		parse = internaljose.ParseFetchedJWKSet
+	}
+	if len(m.JWKs) > 0 && !profile.jwksKept {
+		if err := validateInlineJWKS(m.JWKs, parse); err != nil {
 			return err
 		}
 	}
-	requirements := jwksRequirements(m)
+	requirements := slices.DeleteFunc(jwksRequirements(m), func(r jwksRequirement) bool {
+		return profile.jwksKept && slices.ContainsFunc(profile.keyNeedsKept, r.sameKey)
+	})
 	if len(requirements) == 0 {
 		return nil
 	}
@@ -832,8 +846,8 @@ func validateJWKSConfiguration(m ClientMetadata, jwePolicy internaljose.JWEPolic
 		// clientencjwks / assertion resolution remains fail-closed.
 		return nil
 	}
-	keys, err := internaljose.ParseJWKSet(m.JWKs)
-	if err != nil {
+	keys, err := parse(m.JWKs)
+	if err != nil && !errors.Is(err, internaljose.ErrNoUsableJWK) {
 		return errInvalidClientMetadata("jwks is malformed")
 	}
 	for _, requirement := range requirements {
@@ -857,6 +871,11 @@ type jwksRequirement struct {
 	kind  int
 	alg   string
 	field string
+}
+
+// sameKey reports whether the same keys satisfy r and other.
+func (r jwksRequirement) sameKey(other jwksRequirement) bool {
+	return r.kind == other.kind && r.alg == other.alg
 }
 
 func jwksRequirements(m ClientMetadata) []jwksRequirement {
@@ -910,12 +929,12 @@ func dedupeJWKSRequirements(in []jwksRequirement) []jwksRequirement {
 }
 
 //nolint:gocognit // Each JWK shape and use rejection maps to a distinct client-metadata error.
-func validateInlineJWKS(raw json.RawMessage) error {
+func validateInlineJWKS(raw json.RawMessage, parse func([]byte) ([]internaljose.JWK, error)) error {
 	// The parser ignores members whose key type this build does not
 	// understand (RFC 7517 §5), so a client registering a supported signing
 	// key alongside an unsupported one still registers successfully; only a
 	// set with nothing usable left is rejected.
-	keys, err := internaljose.ParseJWKSet(raw)
+	keys, err := parse(raw)
 	if err != nil {
 		var restricted *internaljose.KeyRestrictionError
 		if errors.As(err, &restricted) {
@@ -1147,6 +1166,18 @@ func keepsPairwiseSector(existing *store.Client, m ClientMetadata) bool {
 	return m.SubjectType == existing.SubjectType &&
 		m.SectorIdentifierURI == existing.SectorIdentifierURI &&
 		sameStringSet(m.RedirectURIs, existing.RedirectURIs)
+}
+
+// keepsJWKS reports whether an update carries the stored jwks. The two are
+// compared as JSON, because a store or a client may reformat the document.
+func keepsJWKS(existing *store.Client, m ClientMetadata) bool {
+	if len(m.JWKs) == 0 || len(existing.JWKs) == 0 {
+		return false
+	}
+	var stored, sent any
+	return json.Unmarshal(existing.JWKs, &stored) == nil &&
+		json.Unmarshal(m.JWKs, &sent) == nil &&
+		reflect.DeepEqual(stored, sent)
 }
 
 func sameStringSet(a, b []string) bool {

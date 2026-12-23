@@ -103,3 +103,22 @@ func TestParseJWKSet_RestrictedKeyIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// TestParseFetchedJWKSet_RestrictedKeyIsIgnored pins that a fetched set is
+// read without the restricted key, and refused when nothing else is left. A
+// private key stays a refusal.
+func TestParseFetchedJWKSet_RestrictedKeyIsIgnored(t *testing.T) {
+	t.Parallel()
+	const restricted = `{` + ecMembers + `,"key_ops":["sign"]}`
+	keys, err := jose.ParseFetchedJWKSet([]byte(`{"keys":[` + restricted + `,` + ecSigJWK + `]}`))
+	if err != nil || len(keys) != 1 {
+		t.Errorf("keys = %+v, err = %v, want the usable key alone", keys, err)
+	}
+	if _, err := jose.ParseFetchedJWKSet([]byte(`{"keys":[` + restricted + `]}`)); !errors.Is(err, jose.ErrNoUsableJWK) {
+		t.Errorf("err = %v, want ErrNoUsableJWK", err)
+	}
+	private := `{` + ecMembers + `,"d":"jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"}`
+	if _, err := jose.ParseFetchedJWKSet([]byte(`{"keys":[` + private + `]}`)); !errors.Is(err, jose.ErrUnsupportedKeyShape) {
+		t.Errorf("err = %v, want ErrUnsupportedKeyShape", err)
+	}
+}
