@@ -52,6 +52,8 @@ var concurrencyCases = []subtest{
 	{"DeviceCodeApproveDenyHasOneWinner", concurrentDeviceCodeApproveDeny},
 	{"DeviceCodeApproveDenyByUserCodeHasOneWinner", concurrentDeviceCodeApproveDenyByUserCode},
 	{"DeviceCodeRevokeConsumeSettleOnOneTransition", concurrentDeviceCodeRevokeConsume},
+	{"DeviceCodePollsNeverUndoConsume", concurrentDeviceCodePollConsume},
+	{"CIBAPollsNeverUndoConsume", concurrentCIBAPollConsume},
 	{"DeviceCodeSameUserCodeSaveHasOneWinner", concurrentDeviceCodeSameUserCodeSave},
 	{"CIBAApproveDenyHasOneWinner", concurrentCIBAApproveDeny},
 }
@@ -182,49 +184,50 @@ func assertOneConsumeWinner(t *testing.T, op string, errs []error) {
 //
 //nolint:gochecknoglobals // coverage map checked against the interfaces; read-only.
 var singleWinnerCases = map[methodRef]string{
-	{iface: "AuthorizationCodeStore", method: "Consume"}:                    "Concurrency/AuthorizationCodeConsumeHasOneWinner",
-	{iface: "RefreshTokenStore", method: "Consume"}:                         "Concurrency/RefreshConsumeHasOneWinner",
-	{iface: "RefreshTokenStore", method: "Save"}:                            "Concurrency/RefreshRotationRacingRevokeChainLeavesNoLiveDescendant",
-	{iface: "RefreshRetryResponseStore", method: "SaveRotationWithRetry"}:   "Concurrency/RefreshRotationHasOneWinner",
-	{iface: "PushedAuthRequestStore", method: "Consume"}:                    "Concurrency/PushedAuthRequestConsumeHasOneWinner",
-	{iface: "DeviceCodeStore", method: "Consume"}:                           "Concurrency/DeviceCodeConsumeHasOneWinner",
-	{iface: "DeviceCodeStore", method: "Save"}:                              "Concurrency/DeviceCodeSameUserCodeSaveHasOneWinner",
-	{iface: "CIBARequestStore", method: "Consume"}:                          "Concurrency/CIBAConsumeHasOneWinner",
-	{iface: "InitialAccessTokenStore", method: "IncrementUses"}:             "Concurrency/IATIncrementUsesHasOneWinner",
-	{iface: "GrantStore", method: "Save"}:                                   "Concurrency/GrantAmendKeepsEveryWriterScope",
-	{iface: "GrantRevocationStore", method: "RevokeGrant"}:                  "Concurrency/RevokeGrantKeepsTheWidestWindow",
-	{iface: "SessionStore", method: "Touch"}:                                "SessionStore/TouchLeavesEveryOtherField",
-	{iface: "SessionSubjectDeleter", method: "Touch"}:                       "SessionStore/TouchLeavesEveryOtherField",
-	{iface: "AuthnLockoutDeleter", method: "CompareAndSwap"}:                "RunAuthnLockouts/ConcurrentSameVersionHasOneWinner",
-	{iface: "ConsumedJTIStore", method: "Mark"}:                             "ConsumedJTIStore/ConcurrentMarkHasOneWinner",
-	{iface: "InteractionStoreCAS", method: "CompareAndSwap"}:                "InteractionStore/ConcurrentCompareAndSwapHasOneWinner",
-	{iface: "InteractionStoreCAS", method: "DeleteIfUnchanged"}:             "InteractionStore/ConcurrentDeleteIfUnchangedHasOneWinner",
-	{iface: "EmailOTPStore", method: "CompareAndSwap"}:                      "RunEmailOTPs/ConcurrentCompareAndSwapHasOneWinner",
-	{iface: "EmailOTPStore", method: "Consume"}:                             "RunEmailOTPs/ConcurrentConsumeHasOneWinner",
-	{iface: "TOTPStore", method: "CompareAndSwap"}:                          "RunTOTPs/ConcurrentCompareAndSwapHasOneWinner",
-	{iface: "TOTPStore", method: "Accept"}:                                  "RunTOTPs/ConcurrentAcceptHasOneWinner",
-	{iface: "AuthnLockoutStore", method: "CompareAndSwap"}:                  "RunAuthnLockouts/ConcurrentSameVersionHasOneWinner",
-	{iface: "RecoveryStore", method: "Consume"}:                             "RunRecoveryCodes/ConcurrentConsumeHasOneWinner",
-	{iface: "PasskeyStore", method: "Put"}:                                  "RunPasskeys/ConcurrentCrossSubjectPutHasOneOwner",
-	{iface: "PasskeyStore", method: "UpdateAssertion"}:                      "RunPasskeys/ConcurrentUpdateAssertionKeepsHighestSignCount",
-	{iface: "DeviceCodeStore", method: "Approve"}:                           "Concurrency/DeviceCodeApproveDenyHasOneWinner",
-	{iface: "DeviceCodeStore", method: "Deny"}:                              "Concurrency/DeviceCodeApproveDenyHasOneWinner",
-	{iface: "DeviceCodeStore", method: "ApproveByUserCode"}:                 "Concurrency/DeviceCodeApproveDenyByUserCodeHasOneWinner",
-	{iface: "DeviceCodeStore", method: "DenyByUserCode"}:                    "Concurrency/DeviceCodeApproveDenyByUserCodeHasOneWinner",
-	{iface: "DeviceCodeStore", method: "Revoke"}:                            "Concurrency/DeviceCodeRevokeConsumeSettleOnOneTransition",
-	{iface: "DeviceCodeStore", method: "IncrementUserCodeStrike"}:           "DeviceCodeStore/ConcurrentCountersRecordEveryIncrement",
-	{iface: "DeviceCodeStore", method: "IncrementPollViolation"}:            "DeviceCodeStore/ConcurrentCountersRecordEveryIncrement",
-	{iface: "DeviceCodeStore", method: "IncrementUserCodeStrikeByUserCode"}: "DeviceCodeStore/ConcurrentUserCodeStrikesByUserCodeRecordEveryIncrement",
-	{iface: "CIBARequestStore", method: "Approve"}:                          "Concurrency/CIBAApproveDenyHasOneWinner",
-	{iface: "CIBARequestStore", method: "Deny"}:                             "Concurrency/CIBAApproveDenyHasOneWinner",
-	{iface: "CIBARequestStore", method: "IncrementPollViolation"}:           "CIBARequestStore/ConcurrentPollViolationsRecordEveryIncrement",
-	{iface: "SSFEventStore", method: "ClaimDue"}:                            "RunSSF/ClaimDueHasOneWinner",
-	{iface: "SSFEventStore", method: "Enqueue"}:                             "RunSSF/EnqueueRacingVerificationsKeepOne",
-	{iface: "SSFStreamStore", method: "Create"}:                             "RunSSF/StreamCreateRacingClientHasOneWinner",
-	{iface: "SSFStreamStore", method: "Update"}:                             "RunSSF/UpdateRacingNoticesKeepOne",
-	{iface: "SSFStreamStoreCAS", method: "CompareAndSwap"}:                  "RunSSF/ConcurrentCompareAndSwapHasOneWinner",
-	{iface: "ClientRegistryCAS", method: "CompareAndSwapClient"}:            "ClientRegistryCAS/ConcurrentCompareAndSwapHasOneWinner",
-	{iface: "StaticClientReconciler", method: "ReconcileStaticClients"}:     "StaticClientReconciler/ConcurrentEquivalentReconcileSucceeds",
+	{iface: "AuthorizationCodeStore", method: "Consume"}:                              "Concurrency/AuthorizationCodeConsumeHasOneWinner",
+	{iface: "RefreshTokenStore", method: "Consume"}:                                   "Concurrency/RefreshConsumeHasOneWinner",
+	{iface: "RefreshTokenStore", method: "Save"}:                                      "Concurrency/RefreshRotationRacingRevokeChainLeavesNoLiveDescendant",
+	{iface: "RefreshRetryResponseStore", method: "SaveRotationWithRetry"}:             "Concurrency/RefreshRotationHasOneWinner",
+	{iface: "PushedAuthRequestStore", method: "Consume"}:                              "Concurrency/PushedAuthRequestConsumeHasOneWinner",
+	{iface: "DeviceCodeStore", method: "Consume"}:                                     "Concurrency/DeviceCodeConsumeHasOneWinner",
+	{iface: "DeviceCodeStore", method: "Save"}:                                        "Concurrency/DeviceCodeSameUserCodeSaveHasOneWinner",
+	{iface: "CIBARequestStore", method: "Consume"}:                                    "Concurrency/CIBAConsumeHasOneWinner",
+	{iface: "InitialAccessTokenStore", method: "IncrementUses"}:                       "Concurrency/IATIncrementUsesHasOneWinner",
+	{iface: "GrantStore", method: "Save"}:                                             "Concurrency/GrantAmendKeepsEveryWriterScope",
+	{iface: "GrantRevocationStore", method: "RevokeGrant"}:                            "Concurrency/RevokeGrantKeepsTheWidestWindow",
+	{iface: "SessionStore", method: "Touch"}:                                          "SessionStore/TouchLeavesEveryOtherField",
+	{iface: "ConsumedJTIStore", method: "Mark"}:                                       "ConsumedJTIStore/ConcurrentMarkHasOneWinner",
+	{iface: "InteractionStoreCAS", method: "CompareAndSwap"}:                          "InteractionStore/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "InteractionStoreCAS", method: "DeleteIfUnchanged"}:                       "InteractionStore/ConcurrentDeleteIfUnchangedHasOneWinner",
+	{iface: "EmailOTPStore", method: "CompareAndSwap"}:                                "RunEmailOTPs/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "EmailOTPStore", method: "Consume"}:                                       "RunEmailOTPs/ConcurrentConsumeHasOneWinner",
+	{iface: "TOTPStore", method: "CompareAndSwap"}:                                    "RunTOTPs/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "TOTPStore", method: "Accept"}:                                            "RunTOTPs/ConcurrentAcceptHasOneWinner",
+	{iface: "AuthnLockoutStore", method: "CompareAndSwap"}:                            "RunAuthnLockouts/ConcurrentSameVersionHasOneWinner",
+	{iface: "RecoveryStore", method: "Consume"}:                                       "RunRecoveryCodes/ConcurrentConsumeHasOneWinner",
+	{iface: "PasskeyStore", method: "Put"}:                                            "RunPasskeys/ConcurrentCrossSubjectPutHasOneOwner",
+	{iface: "PasskeyStore", method: "UpdateAssertion"}:                                "RunPasskeys/ConcurrentUpdateAssertionKeepsHighestSignCount",
+	{iface: "DeviceCodeStore", method: "Approve"}:                                     "Concurrency/DeviceCodeApproveDenyHasOneWinner",
+	{iface: "DeviceCodeStore", method: "Deny"}:                                        "Concurrency/DeviceCodeApproveDenyHasOneWinner",
+	{iface: "DeviceCodeStore", method: "ApproveByUserCode"}:                           "Concurrency/DeviceCodeApproveDenyByUserCodeHasOneWinner",
+	{iface: "DeviceCodeStore", method: "DenyByUserCode"}:                              "Concurrency/DeviceCodeApproveDenyByUserCodeHasOneWinner",
+	{iface: "DeviceCodeStore", method: "Revoke"}:                                      "Concurrency/DeviceCodeRevokeConsumeSettleOnOneTransition",
+	{iface: "DeviceCodeStore", method: "IncrementUserCodeStrike"}:                     "DeviceCodeStore/ConcurrentCountersRecordEveryIncrement",
+	{iface: "DeviceCodeStore", method: "IncrementPollViolation"}:                      "DeviceCodeStore/ConcurrentCountersRecordEveryIncrement",
+	{iface: "DeviceCodeStore", method: "IncrementUserCodeStrikeByUserCode"}:           "DeviceCodeStore/ConcurrentUserCodeStrikesByUserCodeRecordEveryIncrement",
+	{iface: "DeviceCodeStoreAuthContext", method: "ApproveWithAuthContext"}:           "ApprovalAuthContext/ConcurrentApproveDenyHasOneWinner",
+	{iface: "DeviceCodeStoreAuthContext", method: "ApproveByUserCodeWithAuthContext"}: "ApprovalAuthContext/ConcurrentApproveDenyHasOneWinner",
+	{iface: "CIBARequestStoreAuthContext", method: "ApproveWithAuthContext"}:          "ApprovalAuthContext/ConcurrentApproveDenyHasOneWinner",
+	{iface: "CIBARequestStore", method: "Approve"}:                                    "Concurrency/CIBAApproveDenyHasOneWinner",
+	{iface: "CIBARequestStore", method: "Deny"}:                                       "Concurrency/CIBAApproveDenyHasOneWinner",
+	{iface: "CIBARequestStore", method: "IncrementPollViolation"}:                     "CIBARequestStore/ConcurrentPollViolationsRecordEveryIncrement",
+	{iface: "SSFEventStore", method: "ClaimDue"}:                                      "RunSSF/ClaimDueHasOneWinner",
+	{iface: "SSFEventStore", method: "Enqueue"}:                                       "RunSSF/EnqueueRacingVerificationsKeepOne",
+	{iface: "SSFStreamStore", method: "Create"}:                                       "RunSSF/StreamCreateRacingClientHasOneWinner",
+	{iface: "SSFStreamStore", method: "Update"}:                                       "RunSSF/UpdateRacingNoticesKeepOne",
+	{iface: "SSFStreamStoreCAS", method: "CompareAndSwap"}:                            "RunSSF/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "ClientRegistryCAS", method: "CompareAndSwapClient"}:                      "ClientRegistryCAS/ConcurrentCompareAndSwapHasOneWinner",
+	{iface: "StaticClientReconciler", method: "ReconcileStaticClients"}:               "StaticClientReconciler/ConcurrentEquivalentReconcileSucceeds",
 }
 
 // AssertConcurrentInteractionCAS pins the atomicity
@@ -1045,4 +1048,73 @@ func amendGrantScopeOnce(ctx context.Context, txr store.Transactional, id, scope
 		return err
 	}
 	return tx.Commit()
+}
+
+// pollRaceRounds repeats the poll races: whether a stale poll lands after
+// the redemption is down to one interleaving per round.
+const pollRaceRounds = 8
+
+// concurrentDeviceCodePollConsume pins that a poll observation never undoes
+// a transition. A backend that reads the record, stamps the poll and writes
+// the whole record back restores Approved over Consumed, and one approval
+// then issues tokens twice.
+func concurrentDeviceCodePollConsume(t *testing.T, f Factory) {
+	b := f(t)
+	dc := requireDeviceCodes(t, b.Store)
+	ctx := context.Background()
+	for round := range pollRaceRounds {
+		id := "dc-poll-consume-" + strconv.Itoa(round)
+		if err := dc.Save(ctx, newDeviceCode(b.Now(), id, "AAAA-07"+strconv.Itoa(10+round))); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		if err := dc.Approve(ctx, id, "sub-race", b.Now()); err != nil {
+			t.Fatalf("Approve: %v", err)
+		}
+		racePollsAgainstConsume(t,
+			func() { _, _ = dc.FindByDeviceCode(ctx, id+"-warmup") },
+			func(i int) error {
+				return dc.RecordPoll(ctx, id, b.Now().Add(time.Duration(i)*time.Second), 5*time.Second)
+			},
+			func() error { _, err := dc.Consume(ctx, id); return err },
+		)
+	}
+}
+
+// concurrentCIBAPollConsume is [concurrentDeviceCodePollConsume] for
+// [store.CIBARequestStore].
+func concurrentCIBAPollConsume(t *testing.T, f Factory) {
+	b := f(t)
+	requests := requireCIBA(t, b.Store)
+	ctx := context.Background()
+	for round := range pollRaceRounds {
+		req := newCIBARequest(b.Now(), "ciba-poll-consume-"+strconv.Itoa(round))
+		if err := requests.Save(ctx, req); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		if err := requests.Approve(ctx, req.ID, req.Subject, "", b.Now()); err != nil {
+			t.Fatalf("Approve: %v", err)
+		}
+		racePollsAgainstConsume(t,
+			func() { _, _ = requests.FindByAuthReqID(ctx, req.ID+"-warmup") },
+			func(i int) error {
+				return requests.RecordPoll(ctx, req.ID, b.Now().Add(time.Duration(i)*time.Second), 5*time.Second)
+			},
+			func() error { _, err := requests.Consume(ctx, req.ID); return err },
+		)
+	}
+}
+
+// racePollsAgainstConsume races one redemption against several polls, then
+// redeems again: only the raced redemption may succeed.
+func racePollsAgainstConsume(t *testing.T, warm func(), poll func(i int) error, consume func() error) {
+	t.Helper()
+	attempts := append([]func() error{consume}, everyRacer(poll)...)
+	for i, err := range race(warm, attempts...) {
+		if err != nil {
+			t.Fatalf("attempt %d (0 is Consume, the rest RecordPoll): %v", i, err)
+		}
+	}
+	if err := consume(); !errors.Is(err, store.ErrAlreadyConsumed) {
+		t.Fatalf("second Consume after polls raced the first = %v, want ErrAlreadyConsumed", err)
+	}
 }

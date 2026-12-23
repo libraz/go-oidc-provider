@@ -167,6 +167,17 @@ type DeviceCode struct {
 	// (per OIDC Core 1.0 §2 / store.Client.RequireAuthTime).
 	AuthTime time.Time
 
+	// ACR is the Authentication Context Class Reference the approving
+	// user's authentication satisfied, stamped by
+	// [DeviceCodeStoreAuthContext]. Empty means the approval asserted
+	// none; token issuance MUST NOT infer one.
+	ACR string
+
+	// AMR lists the authentication methods the approving user completed
+	// (RFC 8176), stamped with ACR. Empty means the approval asserted
+	// none.
+	AMR []string
+
 	// DenyReason names the cause of denial when Status is
 	// DeviceCodeStatusDenied. The library populates this with
 	// "user_denied", "user_code_lockout", or an embedder-supplied
@@ -354,4 +365,31 @@ type DeviceCodeStore interface {
 	// (Pending, Denied) so the token endpoint can map the cause
 	// onto the matching wire error.
 	Consume(ctx context.Context, deviceCode string) (*DeviceCode, error)
+}
+
+// DeviceCodeStoreAuthContext is an optional extension of
+// [DeviceCodeStore] whose approval records how the approving user
+// authenticated, so the token endpoint can issue acr and amr for a device
+// authorization.
+//
+// The library detects support via a runtime type assertion on the
+// [DeviceCodeStore]. Without it a device code is approved through
+// [DeviceCodeStore.ApproveByUserCode], which leaves [DeviceCode.ACR] and
+// [DeviceCode.AMR] empty.
+// A decorator that embeds the base interface must forward this one
+// explicitly.
+//
+// Stable since v1.6.
+type DeviceCodeStoreAuthContext interface {
+	DeviceCodeStore
+
+	// ApproveWithAuthContext is [DeviceCodeStore.Approve] that also
+	// stamps acr and amr. All four values and the status MUST be written
+	// by one atomic operation conditioned on the record being Pending;
+	// the errors are those of Approve. acr and amr may be empty.
+	ApproveWithAuthContext(ctx context.Context, deviceCode, subject, acr string, amr []string, authTime time.Time) error
+
+	// ApproveByUserCodeWithAuthContext is the user_code-keyed variant of
+	// ApproveWithAuthContext. userCode is the canonical normalised value.
+	ApproveByUserCodeWithAuthContext(ctx context.Context, userCode, subject, acr string, amr []string, authTime time.Time) error
 }

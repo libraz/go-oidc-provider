@@ -168,11 +168,26 @@ func (s *deviceCodeStore) FindByUserCode(_ context.Context, userCode string) (*s
 }
 
 func (s *deviceCodeStore) Approve(_ context.Context, deviceCode, subject string, authTime time.Time) error {
-	return s.transition(deviceCode, approveMutation(subject, authTime))
+	return s.transition(deviceCode, approveMutation(subject, "", nil, authTime))
 }
 
 func (s *deviceCodeStore) ApproveByUserCode(_ context.Context, userCode, subject string, authTime time.Time) error {
-	return s.transitionByUserCode(userCode, approveMutation(subject, authTime))
+	return s.transitionByUserCode(userCode, approveMutation(subject, "", nil, authTime))
+}
+
+// ApproveWithAuthContext implements [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveWithAuthContext(
+	_ context.Context, deviceCode, subject, acr string, amr []string, authTime time.Time,
+) error {
+	return s.transition(deviceCode, approveMutation(subject, acr, amr, authTime))
+}
+
+// ApproveByUserCodeWithAuthContext implements
+// [store.DeviceCodeStoreAuthContext].
+func (s *deviceCodeStore) ApproveByUserCodeWithAuthContext(
+	_ context.Context, userCode, subject, acr string, amr []string, authTime time.Time,
+) error {
+	return s.transitionByUserCode(userCode, approveMutation(subject, acr, amr, authTime))
 }
 
 func (s *deviceCodeStore) Deny(_ context.Context, deviceCode, reason string) error {
@@ -184,13 +199,15 @@ func (s *deviceCodeStore) DenyByUserCode(_ context.Context, userCode, reason str
 }
 
 // approveMutation moves a Pending record to Approved for subject.
-func approveMutation(subject string, authTime time.Time) func(*store.DeviceCode) error {
+func approveMutation(subject, acr string, amr []string, authTime time.Time) func(*store.DeviceCode) error {
 	return func(rec *store.DeviceCode) error {
 		if rec.Status != store.DeviceCodeStatusPending {
 			return store.ErrConflict
 		}
 		rec.Status = store.DeviceCodeStatusApproved
 		rec.Subject = subject
+		rec.ACR = acr
+		rec.AMR = slices.Clone(amr)
 		rec.AuthTime = authTime
 		return nil
 	}
@@ -332,9 +349,15 @@ func cloneDeviceCode(c *store.DeviceCode) *store.DeviceCode {
 	out := *c
 	out.Scope = slices.Clone(c.Scope)
 	out.Resource = slices.Clone(c.Resource)
+	out.AMR = slices.Clone(c.AMR)
 	if c.LastPolledAt != nil {
 		t := *c.LastPolledAt
 		out.LastPolledAt = &t
 	}
 	return &out
 }
+
+var (
+	_ store.DeviceCodeStoreAuthContext  = (*deviceCodeStore)(nil)
+	_ store.CIBARequestStoreAuthContext = (*cibaRequestStore)(nil)
+)

@@ -101,7 +101,14 @@ func (s *cibaRequestStore) FindByAuthReqID(_ context.Context, authReqID string) 
 	return out, nil
 }
 
-func (s *cibaRequestStore) Approve(_ context.Context, authReqID, subject, acr string, authTime time.Time) error {
+func (s *cibaRequestStore) Approve(ctx context.Context, authReqID, subject, acr string, authTime time.Time) error {
+	return s.ApproveWithAuthContext(ctx, authReqID, subject, acr, nil, authTime)
+}
+
+// ApproveWithAuthContext implements [store.CIBARequestStoreAuthContext].
+func (s *cibaRequestStore) ApproveWithAuthContext(
+	_ context.Context, authReqID, subject, acr string, amr []string, authTime time.Time,
+) error {
 	return s.transition(authReqID, func(rec *store.CIBARequest) error {
 		if rec.Subject != "" && rec.Subject != subject {
 			return store.ErrConflict
@@ -112,6 +119,7 @@ func (s *cibaRequestStore) Approve(_ context.Context, authReqID, subject, acr st
 		rec.Status = store.CIBARequestStatusApproved
 		rec.Subject = subject
 		rec.ACR = acr
+		rec.AMR = slices.Clone(amr)
 		rec.AuthTime = authTime
 		return nil
 	})
@@ -200,6 +208,7 @@ func cloneCIBARequest(c *store.CIBARequest) *store.CIBARequest {
 	out.Scope = slices.Clone(c.Scope)
 	out.Resource = slices.Clone(c.Resource)
 	out.ACRValues = slices.Clone(c.ACRValues)
+	out.AMR = slices.Clone(c.AMR)
 	if c.LastPolledAt != nil {
 		t := *c.LastPolledAt
 		out.LastPolledAt = &t

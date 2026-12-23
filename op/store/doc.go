@@ -26,6 +26,10 @@
 //     client registration ([ClientRegistry]) and the back-channel logout
 //     audience view ([GrantClientLister]) are extensions for this reason.
 //
+// A decorator that embeds a core interface hides every extension of the value
+// it wraps, because only the core methods are promoted: it must forward each
+// extension explicitly, and must not declare one its wrapped value lacks.
+//
 // An extension whose absence would break a configured flow MUST be verified at
 // op.New, not discovered at request time. The condition that makes an extension
 // mandatory is derived from the grant set, the feature set, and the options

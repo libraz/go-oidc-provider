@@ -48,11 +48,13 @@ var allStoreInterfaces = []reflect.Type{
 	typeOf[store.AuthnLockoutStore](),
 	typeOf[store.AuthorizationCodeStore](),
 	typeOf[store.CIBARequestStore](),
+	typeOf[store.CIBARequestStoreAuthContext](),
 	typeOf[store.ClientRegistry](),
 	typeOf[store.ClientRegistryCAS](),
 	typeOf[store.ClientStore](),
 	typeOf[store.ConsumedJTIStore](),
 	typeOf[store.DeviceCodeStore](),
+	typeOf[store.DeviceCodeStoreAuthContext](),
 	typeOf[store.EmailOTPStore](),
 	typeOf[store.GrantClientLister](),
 	typeOf[store.GrantRevocationStore](),
@@ -102,7 +104,7 @@ var allStoreInterfaces = []reflect.Type{
 // monotonic or widening updates (UpdateAssertion, RevokeGrant, Touch),
 // a rotation with one winner (SaveRotationWithRetry), and the
 // closed-state-machine transitions out of Pending (Approve,
-// ApproveByUserCode, Deny, DenyByUserCode, Revoke).
+// ApproveByUserCode, their WithAuthContext variants, Deny, DenyByUserCode, Revoke).
 //
 // Every one of them is satisfiable by a read-decide-write implementation
 // that passes the sequential cases. Matching by name rather than by an
@@ -115,6 +117,8 @@ var singleWinnerNames = []string{
 	"Accept",
 	"Approve",
 	"ApproveByUserCode",
+	"ApproveByUserCodeWithAuthContext",
+	"ApproveWithAuthContext",
 	"ClaimDue",
 	"CompareAndSwap",
 	"CompareAndSwapClient",
@@ -256,18 +260,28 @@ func txIDKeyedConsumeAccessors() []string {
 
 // singleWinnerSurface reports every (interface, method) pair in the
 // store package whose name is one of [singleWinnerNames], followed by
-// [atomicWrites].
+// [atomicWrites]. A method an extension takes over from the interface it
+// embeds counts for that interface only.
 func singleWinnerSurface() []methodRef {
 	var out []methodRef
 	for _, iface := range allStoreInterfaces {
 		for i := range iface.NumMethod() {
 			name := iface.Method(i).Name
-			if slices.Contains(singleWinnerNames, name) {
+			if slices.Contains(singleWinnerNames, name) && !inheritedMethod(iface, name) {
 				out = append(out, methodRef{iface: iface.Name(), method: name})
 			}
 		}
 	}
 	return append(out, atomicWrites...)
+}
+
+// inheritedMethod reports whether iface has the method from a narrower
+// registered interface it extends.
+func inheritedMethod(iface reflect.Type, method string) bool {
+	return slices.ContainsFunc(allStoreInterfaces, func(base reflect.Type) bool {
+		_, declares := base.MethodByName(method)
+		return declares && base.NumMethod() < iface.NumMethod() && iface.Implements(base)
+	})
 }
 
 // assertCovers fails when the harness drives no case for something the

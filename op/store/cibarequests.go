@@ -140,6 +140,12 @@ type CIBARequest struct {
 	// token issuance MUST NOT infer one from ACRValues.
 	ACR string
 
+	// AMR lists the authentication methods the user completed on the
+	// authentication device (RFC 8176), stamped by
+	// [CIBARequestStoreAuthContext]. Empty means the approval asserted
+	// none.
+	AMR []string
+
 	// BindingMessage is the human-readable string the client supplied
 	// for display on the authentication device (CIBA Core §7.1). The
 	// library length-caps the value at 50 characters and rejects
@@ -315,4 +321,26 @@ type CIBARequestStore interface {
 	// Denied) so the token endpoint can map the cause onto the
 	// matching wire error.
 	Consume(ctx context.Context, authReqID string) (*CIBARequest, error)
+}
+
+// CIBARequestStoreAuthContext is an optional extension of
+// [CIBARequestStore] whose approval also records the authentication
+// methods the user completed, so the token endpoint can issue amr. It is
+// the counterpart of [DeviceCodeStoreAuthContext].
+//
+// The library detects support via a runtime type assertion on the
+// [CIBARequestStore]. Without it a request is approved through
+// [CIBARequestStore.Approve], which leaves [CIBARequest.AMR] empty.
+// A decorator that embeds the base interface must forward this one
+// explicitly.
+//
+// Stable since v1.6.
+type CIBARequestStoreAuthContext interface {
+	CIBARequestStore
+
+	// ApproveWithAuthContext is [CIBARequestStore.Approve] that also
+	// stamps amr. All values and the status MUST be written by one atomic
+	// operation conditioned on the record being Pending; the subject rule
+	// and the errors are those of Approve. acr and amr may be empty.
+	ApproveWithAuthContext(ctx context.Context, authReqID, subject, acr string, amr []string, authTime time.Time) error
 }
