@@ -382,7 +382,8 @@ func TestScenario_PAR_002_DiscoveryRequirePAR(t *testing.T) {
 	t.Parallel()
 
 	tk := testkit.NewProvider(t, testkit.WithOptions(
-		op.WithProfile(profile.FAPI2Baseline), op.WithFeature(feature.DPoP)))
+		op.WithProfile(profile.FAPI2Baseline), op.WithFeature(feature.DPoP),
+	))
 	status, _, doc := fetchDiscovery(t, tk.Server.URL)
 	if status != http.StatusOK {
 		t.Fatalf("status=%d want 200", status)
