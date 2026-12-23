@@ -104,6 +104,9 @@ jobs:
       - name: golangci-lint
         run: make lint
 
+      - name: Test the gate tools
+        run: scripts/test_tools.sh
+
       - name: Catalog, stability and documentation gates
         run: scripts/static_gates.sh
 

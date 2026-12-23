@@ -46,13 +46,7 @@ done < <(public_modules)
 
 "$SCRIPT_DIR/test.sh" --race
 
-# The gates below are only worth as much as the tools behind them, and the
-# tools live in modules the shipping inventory deliberately excludes, so
-# their own tests would otherwise never run here.
-while IFS=$'\t' read -r mod pkgs; do
-  log "go test $pkgs ($mod)"
-  (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go test -p "$test_parallel" "-parallel=$test_parallel" "$pkgs")
-done < <(tool_modules)
+"$SCRIPT_DIR/test_tools.sh"
 
 "$SCRIPT_DIR/static_gates.sh"
 
