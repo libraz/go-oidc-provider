@@ -684,7 +684,8 @@ func (failingPARSaves) Save(context.Context, *store.PushedAuthRequest) error {
 func newPARSaveFaultProvider(t *testing.T, features ...feature.Flag) *testkit.Provider {
 	t.Helper()
 	backing := inmem.New()
-	opts := []op.Option{op.WithStore(parSaveFaultStore{backing}), op.WithUserStore(backing.Users())}
+	opts := make([]op.Option, 0, 2+len(features))
+	opts = append(opts, op.WithStore(parSaveFaultStore{backing}), op.WithUserStore(backing.Users()))
 	for _, f := range features {
 		opts = append(opts, op.WithFeature(f))
 	}
