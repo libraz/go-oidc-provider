@@ -553,6 +553,14 @@ const (
 	//
 	// Stable since v1.6.
 	DCRCascadeSSFStreamDeleteFailed = Event(auditevent.AuditDCRCascadeSSFStreamDeleteFailed)
+
+	// DCRCascadeSubjectSnapshotFailed fires when a client was deleted but
+	// the subjects holding its grants could not be listed before. No
+	// Back-Channel Logout was sent for them and the hook that receives them
+	// was not called; the credentials are revoked all the same.
+	//
+	// Stable since v1.6.
+	DCRCascadeSubjectSnapshotFailed = Event(auditevent.AuditDCRCascadeSubjectSnapshotFailed)
 )
 
 // Device-flow events. Fire from the /device_authorization endpoint,

@@ -428,7 +428,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	if !ok {
 		return
 	}
-	snapshot := snapshotDeletedClient(ctx, deps, client)
+	snapshot, snapshotErr := snapshotDeletedClient(ctx, deps, client)
 	// The stream goes before the client; see [deleteSSFStream]. A failure
 	// leaves the registration in place for the RP to retry.
 	if err := deleteSSFStream(ctx, deps, clientID); err != nil {
@@ -469,6 +469,14 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// skipped; see [cascadeRevokeByClient].
 	cascadeRevokeByClient(cleanup, deps, clientID)
 	_ = deleteSSFStream(cleanup, deps, clientID) // reported by the helper
+	if snapshotErr != nil {
+		deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
+			Name:     string(auditevent.AuditDCRCascadeSubjectSnapshotFailed),
+			Level:    audit.LevelError,
+			Message:  "dynamic client deletion sent no back-channel logout and called no snapshot hook",
+			ClientID: clientID,
+		})
+	}
 	notifyClientDeleted(ctx, deps, clientID, snapshot)
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRClientDeleted,
@@ -508,14 +516,14 @@ func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapsh
 
 // snapshotDeletedClient captures what the notifications need before the
 // client and its grants are gone. It is empty when that cannot be read.
-func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client) backchannel.ClientDeletionSnapshot {
+func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client) (backchannel.ClientDeletionSnapshot, error) {
 	if client == nil || deps.GrantSubjects == nil {
-		return backchannel.ClientDeletionSnapshot{}
+		return backchannel.ClientDeletionSnapshot{}, nil
 	}
 	page, err := deps.GrantSubjects.ListSubjectsByClient(ctx, client.ID, "", deps.MaxDeleteSubjects)
 	if err != nil {
 		deps.logger().Error("dcr.client.subject_snapshot_failed", "err", err, "client_id", client.ID)
-		return backchannel.ClientDeletionSnapshot{}
+		return backchannel.ClientDeletionSnapshot{}, err
 	}
 	if page.NextCursor != "" {
 		deps.logger().Warn("dcr.client.subject_snapshot_bounded", "client_id", client.ID, "limit", deps.MaxDeleteSubjects)
@@ -527,7 +535,7 @@ func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client)
 		Client:     cloneClientForDeletion(client),
 		Subjects:   slices.Clone(page.Subjects),
 		NextCursor: page.NextCursor,
-	}
+	}, nil
 }
 
 func cloneClientForDeletion(client *store.Client) *store.Client {

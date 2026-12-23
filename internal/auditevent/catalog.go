@@ -154,6 +154,7 @@ const (
 	//nolint:gosec // Event name, not a credential.
 	AuditDCRCascadeOpaqueAccessTokenRevokeFailed Name = "dcr.cascade.opaque_access_token_revoke_failed"
 	AuditDCRCascadeSSFStreamDeleteFailed         Name = "dcr.cascade.ssf_stream_delete_failed"
+	AuditDCRCascadeSubjectSnapshotFailed         Name = "dcr.cascade.subject_snapshot_failed"
 
 	AuditDeviceAuthorizationIssued          Name = "device_authorization.issued"
 	AuditDeviceAuthorizationRejected        Name = "device_authorization.rejected"
@@ -324,6 +325,7 @@ var definitions = []Definition{
 	{Name: AuditDCRCascadeAccessTokenRevokeFailed, Metric: MetricDCR, Label: "cascade.access_token_revoke_failed"},
 	{Name: AuditDCRCascadeOpaqueAccessTokenRevokeFailed, Metric: MetricDCR, Label: "cascade.opaque_access_token_revoke_failed"},
 	{Name: AuditDCRCascadeSSFStreamDeleteFailed, Metric: MetricDCR, Label: "cascade.ssf_stream_delete_failed"},
+	{Name: AuditDCRCascadeSubjectSnapshotFailed, Metric: MetricDCR, Label: "cascade.subject_snapshot_failed"},
 	{Name: AuditDeviceAuthorizationIssued, Metric: MetricDeviceAuthorization, Label: "issued"},
 	{Name: AuditDeviceAuthorizationRejected, Metric: MetricDeviceAuthorization, Label: "rejected"},
 	{Name: AuditDeviceAuthorizationUnboundRejected, Metric: MetricDeviceAuthorization, Label: "unbound_rejected"},
