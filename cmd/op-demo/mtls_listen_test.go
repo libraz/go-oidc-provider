@@ -9,9 +9,11 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -33,7 +36,9 @@ type cibaRig struct {
 	bare, holder *http.Client
 }
 
-func startCIBARig(t *testing.T) *cibaRig {
+// cibaConfig is a configuration with both listeners, and the key its
+// clients sign with.
+func cibaConfig(t *testing.T) (runConfig, *ecdsa.PrivateKey) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -64,6 +69,12 @@ func startCIBARig(t *testing.T) *cibaRig {
 	cfg.profile = profileNameFAPICIBA
 	cfg.fapiClient1JWKS, cfg.fapiClient2JWKS = jwksPath, jwksPath
 	cfg.cibaAutoApproveDelay = time.Millisecond
+	return cfg, key
+}
+
+func startCIBARig(t *testing.T) *cibaRig {
+	t.Helper()
+	cfg, key := cibaConfig(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var (
@@ -79,7 +90,7 @@ func startCIBARig(t *testing.T) *cibaRig {
 		}
 	})
 
-	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	cert, err := tls.LoadX509KeyPair(cfg.tlsCert, cfg.tlsKey)
 	if err != nil {
 		t.Fatalf("LoadX509KeyPair: %v", err)
 	}
@@ -231,6 +242,37 @@ func TestMTLSListener_MainTokenEndpointRequiresTheCertificate(t *testing.T) {
 	status, body = r.redeem(t, r.holder, r.aliases["token_endpoint"], r.authReqID(t))
 	if status != http.StatusOK || body["access_token"] == nil {
 		t.Errorf("with a certificate at the alias: status %d, body %v; want tokens", status, body)
+	}
+}
+
+// TestRun_MTLSListenerFailureStopsTheMainListener holds the second address
+// so that listener cannot start. run has to return that error with the main
+// listener down, or discovery would go on naming an address nobody serves.
+func TestRun_MTLSListenerFailureStopsTheMainListener(t *testing.T) {
+	t.Parallel()
+	taken, err := net.Listen("tcp", "127.0.0.1:0") //nolint:noctx // held for the whole test, nothing to cancel.
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = taken.Close() }()
+	cfg, _ := cibaConfig(t)
+	cfg.mtlsListen = taken.Addr().String()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var (
+		runErr error
+		wg     sync.WaitGroup
+	)
+	wg.Go(func() { runErr = run(ctx, cfg, slog.New(slog.DiscardHandler)) })
+	waitRunDone(t, &wg)
+
+	if !errors.Is(runErr, syscall.EADDRINUSE) {
+		t.Errorf("run = %v, want the listen error of -mtls-listen", runErr)
+	}
+	if conn, err := net.DialTimeout("tcp", cfg.listen, time.Second); err == nil { //nolint:noctx // bounded by its own timeout.
+		_ = conn.Close()
+		t.Error("the main listener still accepts connections")
 	}
 }
 
