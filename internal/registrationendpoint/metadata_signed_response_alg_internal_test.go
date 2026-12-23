@@ -24,7 +24,8 @@ func TestSignedResponseAlgSurfacesAgreeWithDiscovery(t *testing.T) {
 	t.Parallel()
 
 	doc := discovery.Build(discovery.Input{
-		Issuer: "https://op.test.invalid",
+		Issuer:          "https://op.test.invalid",
+		GrantsSupported: []string{"authorization_code"},
 		Features: discovery.Features{
 			AuthorizeEndpoint: true,
 			JARM:              true,

@@ -334,7 +334,7 @@ func ValidateMTLSEndpointAliases(meta Metadata, in Input) error {
 	}
 	for key := range meta.MTLSEndpointAliases {
 		if !mtlsAliasEndpointEnabled(key, in) {
-			return fmt.Errorf("discovery: mtls endpoint alias %q names an endpoint that is not enabled or mounted", key)
+			return fmt.Errorf("discovery: mtls endpoint alias %q names an endpoint the OP does not advertise", key)
 		}
 	}
 	return nil
@@ -350,13 +350,9 @@ func mtlsAliasEndpointEnabled(key string, in Input) bool {
 	case "revocation_endpoint":
 		return in.Features.Revoke && in.Endpoints.Revoke != ""
 	case "userinfo_endpoint":
-		// /userinfo is mounted independently of the browser authorization
-		// flow (for example, a client-credentials-only OP can still expose
-		// it for bearer access tokens), so do not couple this alias to
-		// AuthorizeEndpoint.
-		return in.Endpoints.UserInfo != ""
+		return admitOpenIDScope(in.GrantsSupported) && in.Endpoints.UserInfo != ""
 	case "registration_endpoint":
-		return in.Features.DynamicRegistration && in.Endpoints.Register != ""
+		return advertisesRegistration(in) && in.Endpoints.Register != ""
 	case "device_authorization_endpoint":
 		return in.Features.DeviceCodeGrant && in.Endpoints.DeviceAuthorization != ""
 	case "pushed_authorization_request_endpoint":
@@ -561,17 +557,6 @@ func Build(in Input) Document {
 	applyJARMFeature(in, &doc)
 	applyEndpointAuthMirrors(in, &doc)
 	doc.RequirePushedAuthorizationRequests = in.RequirePAR
-	// RFC 9207: every authorization response (success and error)
-	// carries an "iss" parameter set to the OP's issuer. The library
-	// emits it unconditionally — it is defense-in-depth against
-	// mix-up attacks and is mandated by FAPI 2.0 §5.3.2.2.
-	doc.AuthorizationResponseIssParameterSupported = true
-	// OIDC Core 1.0 §5.5: advertise "claims" support when the OP has
-	// not opted out. The library default is true (the parser is
-	// always wired); op.WithClaimsParameterDisabled() flips
-	// this to false so the field is dropped from the wire and the
-	// authorize / par parsers ignore the parameter.
-	doc.ClaimsParameterSupported = in.ClaimsParameterSupported
 	applyClaimsSupported(in, &doc)
 	applyACRValuesSupported(in, &doc)
 	applyAuthorizationDetailsTypesSupported(in, &doc)
@@ -615,11 +600,11 @@ func applyCIBAFeature(in Input, doc *Document) {
 // The direction matters. id_token / userinfo / authorization (JARM) /
 // introspection are encrypted *to* the relying party, using a key taken
 // from that party's JWKS, so the OP needs no encryption key of its own
-// to serve them; they are advertised whenever the OP negotiates JWE at
-// all, gated only by their own protocol feature where one applies.
+// to serve them; they are gated by their own protocol feature, or by a
+// grant that admits the openid scope, and by nothing else.
 // request_object travels the other way — it is encrypted to the OP —
 // so it is advertised only when the OP holds a decryption keyset
-// ([Features.EncryptionInbound]) and JAR is enabled.
+// ([Features.EncryptionInbound]) and an endpoint takes request objects.
 //
 // The direction also decides which alg list applies. The outbound four
 // negotiate against a key the relying party owns, so the embedder's
@@ -643,10 +628,12 @@ func applyEncryptionFeature(in Input, doc *Document) {
 		return
 	}
 
-	doc.IDTokenEncryptionAlgValuesSupported = algs
-	doc.IDTokenEncryptionEncValuesSupported = encs
-	doc.UserInfoEncryptionAlgValuesSupported = algs
-	doc.UserInfoEncryptionEncValuesSupported = encs
+	if admitOpenIDScope(in.GrantsSupported) {
+		doc.IDTokenEncryptionAlgValuesSupported = algs
+		doc.IDTokenEncryptionEncValuesSupported = encs
+		doc.UserInfoEncryptionAlgValuesSupported = algs
+		doc.UserInfoEncryptionEncValuesSupported = encs
+	}
 
 	if in.Features.JARM {
 		doc.AuthorizationEncryptionAlgValuesSupported = algs
@@ -657,10 +644,19 @@ func applyEncryptionFeature(in Input, doc *Document) {
 		doc.IntrospectionEncryptionEncValuesSupported = encs
 	}
 	inbound := slices.Clone(in.InboundEncryptionAlgsSupported)
-	if in.Features.EncryptionInbound && in.Features.JAR && len(inbound) > 0 {
+	if in.Features.EncryptionInbound && takesRequestObject(in) && len(inbound) > 0 {
 		doc.RequestObjectEncryptionAlgValuesSupported = inbound
 		doc.RequestObjectEncryptionEncValuesSupported = encs
 	}
+}
+
+// admitOpenIDScope reports whether one of grants can issue an ID Token and an
+// access token that /userinfo accepts. client_credentials and jwt-bearer
+// refuse the openid scope, and /userinfo refuses their access tokens.
+func admitOpenIDScope(grants []string) bool {
+	return slices.ContainsFunc(grants, func(g string) bool {
+		return g != "client_credentials" && g != "urn:ietf:params:oauth:grant-type:jwt-bearer"
+	})
 }
 
 // newBaseDocument seeds the document with the fields every OP publishes
@@ -669,49 +665,36 @@ func applyEncryptionFeature(in Input, doc *Document) {
 // add the remaining feature-conditional fields.
 func newBaseDocument(in Input) Document {
 	doc := Document{
-		Issuer:           in.Issuer,
-		TokenEndpoint:    join(in.Issuer, in.MountPrefix, in.Endpoints.Token),
-		UserInfoEndpoint: join(in.Issuer, in.MountPrefix, in.Endpoints.UserInfo),
-		JWKSURI:          join(in.Issuer, in.MountPrefix, in.Endpoints.JWKS),
+		Issuer:        in.Issuer,
+		TokenEndpoint: join(in.Issuer, in.MountPrefix, in.Endpoints.Token),
+		JWKSURI:       join(in.Issuer, in.MountPrefix, in.Endpoints.JWKS),
 		// RFC 8414 §2 marks response_types_supported REQUIRED with no
 		// carve-out, so the member stays on the wire even for an OP that
 		// mounts no authorization endpoint. The empty array is the honest
 		// value there: no response_type is accepted at all.
-		ResponseTypesSupported: []string{},
-		// OIDC Core §3.1.2.1 / Form Post Response Mode 1.0: "query" is
-		// the implicit default for response_type=code; "form_post"
-		// delivers the same parameters via a self-submitting POST body
-		// to keep them out of access-log / Referer surfaces. JARM adds
-		// the four "*.jwt" variants on top when the feature is on
-		// ([applyJARMFeature]).
-		ResponseModesSupported:            []string{"query", "form_post"},
+		ResponseTypesSupported:            []string{},
 		GrantTypesSupported:               in.GrantsSupported,
 		SubjectTypesSupported:             subjectTypesFor(in.PairwiseEnabled),
-		PromptValuesSupported:             promptValuesFor(in.PromptCreate),
 		IDTokenSigningAlgValuesSupported:  []string{issuingAlg(in)},
-		UserInfoSigningAlgValuesSupported: []string{issuingAlg(in)},
 		ScopesSupported:                   append([]string(nil), in.ScopesSupported...),
-		CodeChallengeMethodsSupported:     []string{"S256"},
 		TokenEndpointAuthMethodsSupported: defaultAuthMethods(in.AuthMethodsSupported),
 		BackchannelLogoutSessionSupported: false,
+	}
+	if admitOpenIDScope(in.GrantsSupported) {
+		doc.UserInfoEndpoint = join(in.Issuer, in.MountPrefix, in.Endpoints.UserInfo)
+		doc.UserInfoSigningAlgValuesSupported = []string{issuingAlg(in)}
 	}
 	applyAuthorizeEndpoint(in, &doc)
 	return doc
 }
 
-// applyAuthorizeEndpoint publishes the members that only carry meaning
-// when the OP mounts the browser authorization endpoint: the endpoint
-// URL, the response_type values it accepts, the RP-Initiated Logout
-// endpoint, and the Back-Channel Logout capability flag. A logout token
-// is only ever emitted from a session teardown that starts at
-// /end_session, which in turn exists only alongside /authorize, so the
-// three travel together.
+// applyAuthorizeEndpoint publishes the members that describe /authorize and
+// what exists only beside it. RFC 8414 §2 ties authorization_endpoint to the
+// grants that use it; the parameters, response modes and response parameters
+// of that endpoint follow it.
 //
-// RFC 8414 §2 makes authorization_endpoint REQUIRED "unless no grant
-// types are supported that use the authorization endpoint" — which is
-// exactly this gate. Without it a machine-to-machine deployment would
-// advertise routes its router never registered and hand the RP a bare
-// 404 with no OAuth error body.
+// Back-Channel Logout is advertised here because a new client can only gain a
+// session, and so a logout token, through /authorize.
 func applyAuthorizeEndpoint(in Input, doc *Document) {
 	if !in.Features.AuthorizeEndpoint {
 		return
@@ -719,6 +702,14 @@ func applyAuthorizeEndpoint(in Input, doc *Document) {
 	doc.AuthorizationEndpoint = join(in.Issuer, in.MountPrefix, in.Endpoints.Authorize)
 	doc.EndSessionEndpoint = join(in.Issuer, in.MountPrefix, in.Endpoints.EndSession)
 	doc.ResponseTypesSupported = []string{"code"}
+	// "form_post" keeps the response out of access logs and Referer headers;
+	// [applyJARMFeature] adds the "*.jwt" modes.
+	doc.ResponseModesSupported = []string{"query", "form_post"}
+	doc.CodeChallengeMethodsSupported = []string{"S256"}
+	doc.PromptValuesSupported = promptValuesFor(in.PromptCreate)
+	doc.ClaimsParameterSupported = in.ClaimsParameterSupported
+	// RFC 9207: every authorization response carries "iss".
+	doc.AuthorizationResponseIssParameterSupported = true
 	doc.BackchannelLogoutSupported = true
 }
 
@@ -766,13 +757,35 @@ func applyFeatureEndpoints(in Input, doc *Document) {
 	}
 	if in.GrantManagementEnabled {
 		doc.GrantManagementEndpoint = join(in.Issuer, in.MountPrefix, in.Endpoints.GrantManagement)
-		doc.GrantManagementActionsSupported = slices.Clone(in.GrantManagementActions)
-		doc.GrantManagementActionRequired = in.GrantManagementActionRequired
+		doc.GrantManagementActionsSupported = grantManagementActions(in)
+		doc.GrantManagementActionRequired = in.GrantManagementActionRequired && in.Features.AuthorizeEndpoint
 	}
 }
 
-// applyJARFeature publishes the RFC 9101 request-object metadata when
-// JAR is enabled.
+// grantManagementActions returns the advertised actions. Without /authorize
+// only those of the grant management endpoint remain: "create", "replace" and
+// "merge" are values of an authorization request parameter.
+func grantManagementActions(in Input) []string {
+	if in.Features.AuthorizeEndpoint {
+		return slices.Clone(in.GrantManagementActions)
+	}
+	var out []string
+	for _, action := range in.GrantManagementActions {
+		if action == "query" || action == "revoke" {
+			out = append(out, action)
+		}
+	}
+	return out
+}
+
+// takesRequestObject reports whether an endpoint of this OP reads a request
+// object: /authorize and /par, or the CIBA endpoint.
+func takesRequestObject(in Input) bool {
+	return in.Features.JAR && (in.Features.AuthorizeEndpoint || in.Features.CIBAGrant)
+}
+
+// applyJARFeature publishes the RFC 9101 request-object metadata when an
+// endpoint takes request objects.
 //
 // Wire-shape detail: "request_uri" is honoured in two forms. The
 // RFC 9126 §2.2 PAR form (urn:ietf:params:oauth:request_uri:*) is
@@ -785,17 +798,20 @@ func applyFeatureEndpoints(in Input, doc *Document) {
 // Embedders that want a narrower advertisement override the document
 // via [op.WithDiscoveryMetadata].
 func applyJARFeature(in Input, doc *Document) {
-	if !in.Features.JAR {
+	if !takesRequestObject(in) {
 		return
 	}
 	doc.RequestParameterSupported = true
-	doc.RequireSignedRequestObject = in.RequireSignedRequestObject
-	// The CIBA endpoint takes "request" but not "request_uri", so without
-	// /authorize nothing accepts one.
+	// RFC 9101 §10.1: the JWS algs the verifier accepts on request objects,
+	// narrowed by the active profile. A client narrows further with
+	// [op/store.Client.RequestObjectSigningAlg].
+	doc.RequestObjectSigningAlgValuesSupported = clientSigningAlgs(in)
+	// The CIBA endpoint takes "request" but not "request_uri", and has its
+	// own rule for unsigned requests.
 	if !in.Features.AuthorizeEndpoint {
-		doc.RequestObjectSigningAlgValuesSupported = clientSigningAlgs(in)
 		return
 	}
+	doc.RequireSignedRequestObject = in.RequireSignedRequestObject
 	doc.RequestURIParameterSupported = true
 	// RFC 9101 §5.2.2 leaves the registration policy to the OP; the
 	// library is strict (FAPI 2.0 Message Signing posture) and refuses
@@ -808,12 +824,6 @@ func applyJARFeature(in Input, doc *Document) {
 	// them itself at /par and resolves them from its own store without
 	// any outbound request.
 	doc.RequireRequestURIRegistration = true
-	// RFC 9101 §10.1: advertise the JWS alg values the verifier
-	// accepts on request objects: the project-wide allow-list
-	// (internal/jose), narrowed by the active profile. Operators that
-	// want to pin a narrower set per-client use
-	// [op/store.Client.RequestObjectSigningAlg].
-	doc.RequestObjectSigningAlgValuesSupported = clientSigningAlgs(in)
 }
 
 // applyDPoPFeature publishes the RFC 9449 §5.1 alg list when DPoP is
@@ -870,11 +880,17 @@ func applyProfileNarrowing(in Input, doc *Document) {
 	)
 }
 
-// applyDynamicRegistration publishes the registration endpoint and the
-// initial-access-token auth method when RFC 7591 dynamic registration
-// is enabled.
+// advertisesRegistration reports whether a registration can succeed. The
+// endpoint admits only authorization_code clients and their refresh_token;
+// without that grant it stays mounted for the clients that already exist.
+func advertisesRegistration(in Input) bool {
+	return in.Features.DynamicRegistration && in.Features.AuthorizeEndpoint
+}
+
+// applyDynamicRegistration publishes the registration endpoint and its auth
+// methods.
 func applyDynamicRegistration(in Input, doc *Document) {
-	if !in.Features.DynamicRegistration {
+	if !advertisesRegistration(in) {
 		return
 	}
 	doc.RegistrationEndpoint = join(in.Issuer, in.MountPrefix, in.Endpoints.Register)

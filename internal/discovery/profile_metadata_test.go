@@ -74,6 +74,7 @@ func TestBuild_JARWithoutAuthorizeEndpoint(t *testing.T) {
 	t.Parallel()
 	in := baseInput()
 	in.Features.AuthorizeEndpoint = false
+	in.Features.CIBAGrant = true
 	in.Features.JAR = true
 	doc := discovery.Build(in)
 	if !doc.RequestParameterSupported || len(doc.RequestObjectSigningAlgValuesSupported) == 0 {

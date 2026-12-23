@@ -96,7 +96,8 @@ type Document struct {
 
 	// RegistrationEndpoint is the absolute URL of the RFC 7591 Dynamic
 	// Client Registration endpoint. Only emitted when the
-	// DynamicRegistration feature is enabled.
+	// DynamicRegistration feature is enabled and the OP has the
+	// authorization_code grant every registered client needs.
 	RegistrationEndpoint string `json:"registration_endpoint,omitempty"`
 
 	// GrantManagementEndpoint is the absolute URL of the OAuth 2.0
@@ -105,7 +106,8 @@ type Document struct {
 	GrantManagementEndpoint string `json:"grant_management_endpoint,omitempty"`
 
 	// GrantManagementActionsSupported lists the grant_management_action
-	// values the OP accepts. Only emitted when the feature is enabled.
+	// values the OP accepts: "query" and "revoke" alone without an
+	// authorization endpoint. Only emitted when the feature is enabled.
 	GrantManagementActionsSupported []string `json:"grant_management_actions_supported,omitempty"`
 
 	// GrantManagementActionRequired advertises whether an authorization
@@ -194,10 +196,9 @@ type Document struct {
 	// uses when serving the JWT-shape UserInfo response (OIDC Core 1.0
 	// §5.3.2 / OIDC Discovery 1.0 §3 "userinfo_signing_alg_values_supported").
 	// The value mirrors the ID-token signing posture since
-	// the signing key is shared. The field is always emitted because the
-	// JWT-shape UserInfo path is unconditionally available — clients
+	// the signing key is shared. Emitted with userinfo_endpoint: clients
 	// opt in by setting Accept: application/jwt on the userinfo request.
-	UserInfoSigningAlgValuesSupported []string `json:"userinfo_signing_alg_values_supported"`
+	UserInfoSigningAlgValuesSupported []string `json:"userinfo_signing_alg_values_supported,omitempty"`
 
 	// ScopesSupported lists the scope values the OP advertises in
 	// discovery. The op layer assembles the list from the OpenID
@@ -207,8 +208,8 @@ type Document struct {
 	ScopesSupported []string `json:"scopes_supported"`
 
 	// CodeChallengeMethodsSupported lists the PKCE methods the OP
-	// accepts. v1.0 is "S256" only ("plain" is forbidden).
-	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported"`
+	// accepts at /authorize: "S256" only. Omitted without that endpoint.
+	CodeChallengeMethodsSupported []string `json:"code_challenge_methods_supported,omitempty"`
 
 	// TokenEndpointAuthMethodsSupported lists the client authentication
 	// methods accepted at /token.
@@ -268,10 +269,9 @@ type Document struct {
 	MTLSEndpointAliases map[string]string `json:"mtls_endpoint_aliases,omitempty"`
 
 	// ResponseModesSupported lists the response_mode values the OP
-	// accepts at /authorize. The baseline ["query", "form_post"] is
-	// published unconditionally rather than left to the spec's implicit
-	// defaults, so a client can read the accepted set off the document
-	// instead of inferring it. Enabling JARM appends the "query.jwt",
+	// accepts at /authorize, and is omitted without that endpoint. The
+	// baseline ["query", "form_post"] is published rather than left to
+	// the spec's implicit defaults. Enabling JARM appends the "query.jwt",
 	// "fragment.jwt", "form_post.jwt" and "jwt" variants.
 	ResponseModesSupported []string `json:"response_modes_supported,omitempty"`
 
@@ -299,8 +299,8 @@ type Document struct {
 	// AuthorizationResponseIssParameterSupported reports whether the
 	// OP returns the RFC 9207 "iss" parameter on authorization
 	// responses. Defensive against mix-up attacks; FAPI 2.0 §5.3.2.2
-	// mandates it. The library always emits "iss" so the field is
-	// always true when emitted (omitempty drops the false default).
+	// mandates it. The library always emits "iss", so the field is true
+	// whenever the OP has an authorization endpoint.
 	AuthorizationResponseIssParameterSupported bool `json:"authorization_response_iss_parameter_supported,omitempty"`
 
 	// IDTokenEncryptionAlgValuesSupported lists the JWE alg values
@@ -309,7 +309,7 @@ type Document struct {
 	// "id_token_encryption_alg_values_supported"). The recipient key
 	// comes from the client's own JWKS, so the field is emitted
 	// whenever the OP negotiates JWE at all — op.WithEncryptionKeyset
-	// is not required.
+	// is not required — and has a grant that issues ID tokens.
 	IDTokenEncryptionAlgValuesSupported []string `json:"id_token_encryption_alg_values_supported,omitempty"`
 
 	// IDTokenEncryptionEncValuesSupported lists the JWE enc values

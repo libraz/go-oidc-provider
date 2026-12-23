@@ -203,7 +203,7 @@ func TestBuild_DynamicRegistrationAuthMethodsReflectOpenMode(t *testing.T) {
 			Token:    "/token",
 			Register: "/register",
 		},
-		Features: discovery.Features{DynamicRegistration: true},
+		Features: discovery.Features{AuthorizeEndpoint: true, DynamicRegistration: true},
 	}
 	closed := discovery.Build(base)
 	if got := closed.RegistrationEndpointAuthMethodsSupported; len(got) != 1 || got[0] != "initial_access_token" {
@@ -228,7 +228,8 @@ func TestValidateMTLSEndpointAliasesRequiresMountedEndpoint(t *testing.T) {
 			UserInfo:   "/userinfo",
 			Introspect: "/introspect",
 		},
-		Features: discovery.Features{Introspect: false, MTLS: true},
+		Features:        discovery.Features{Introspect: false, MTLS: true},
+		GrantsSupported: []string{"authorization_code"},
 	}
 	if err := discovery.ValidateMTLSEndpointAliases(meta, in); err == nil {
 		t.Fatal("ValidateMTLSEndpointAliases accepted an alias for disabled introspection")

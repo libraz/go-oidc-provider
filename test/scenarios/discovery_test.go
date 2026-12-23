@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sort"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
+	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
@@ -625,6 +627,113 @@ func TestScenario_DIS_036_RequestObjectMetadataConsistent(t *testing.T) {
 				doc["request_object_signing_alg_values_supported"])
 		}
 	})
+}
+
+// withoutLogin serves an OP that has no login flow, which the grants other
+// than authorization_code do not need.
+func withoutLogin(t *testing.T, extra ...op.Option) string {
+	t.Helper()
+	st := inmem.New()
+	provider, err := op.New(append([]op.Option{
+		op.WithIssuer(testkit.DefaultIssuer),
+		op.WithStore(st),
+		op.WithUserStore(st.Users()),
+		op.WithKeyset(op.Keyset{testkit.NewSigningKey(t, "sig")}),
+		op.WithCookieKeys(testkit.NewCookieKey(t)),
+	}, extra...)...)
+	if err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+	server := httptest.NewServer(provider)
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// TestScenario_DIS_037_NoAuthorizeMembersWithoutTheGrant checks the document
+// of OPs whose grants use no authorization endpoint.
+//
+// Spec: RFC 8414 §2 / OIDC Discovery §3.
+func TestScenario_DIS_037_NoAuthorizeMembersWithoutTheGrant(t *testing.T) {
+	t.Parallel()
+
+	ciba := op.WithCIBAGrant(op.CIBAGrant{HintResolver: op.HintResolverFunc(
+		func(context.Context, op.HintKind, string) (string, error) { return "alice", nil },
+	)})
+	for name, tc := range map[string]struct {
+		opts           []op.Option
+		requestObjects bool
+		openID         bool
+	}{
+		"client_credentials": {opts: []op.Option{op.WithGrants(grant.ClientCredentials)}},
+		"device_code":        {opts: []op.Option{op.WithGrants(grant.DeviceCode)}, openID: true},
+		"ciba":               {opts: []op.Option{op.WithGrants(grant.CIBA), ciba}, requestObjects: true, openID: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, _, doc := fetchDiscovery(t, withoutLogin(t, append(tc.opts, op.WithFeature(feature.JAR))...))
+			for _, member := range []string{
+				"authorization_endpoint", "response_modes_supported", "code_challenge_methods_supported",
+				"prompt_values_supported", "claims_parameter_supported",
+				"authorization_response_iss_parameter_supported",
+				"require_request_uri_registration", "require_signed_request_object",
+			} {
+				if got, present := doc[member]; present {
+					t.Errorf("%s = %v, want it absent", member, got)
+				}
+			}
+			if types, ok := doc["response_types_supported"].([]any); !ok || len(types) != 0 {
+				t.Errorf("response_types_supported = %v, want []", doc["response_types_supported"])
+			}
+			for member, want := range map[string]bool{
+				"request_parameter_supported":     tc.requestObjects,
+				"request_uri_parameter_supported": false,
+			} {
+				if doc[member] != want {
+					t.Errorf("%s = %v, want %t", member, doc[member], want)
+				}
+			}
+			for member, want := range map[string]bool{
+				"request_object_signing_alg_values_supported": tc.requestObjects,
+				"userinfo_endpoint":                           tc.openID,
+				"userinfo_signing_alg_values_supported":       tc.openID,
+				"id_token_encryption_alg_values_supported":    tc.openID,
+				"userinfo_encryption_alg_values_supported":    tc.openID,
+			} {
+				if got, present := doc[member]; present != want {
+					t.Errorf("%s = %v (present %t), want present %t", member, got, present, want)
+				}
+			}
+		})
+	}
+}
+
+// TestScenario_DIS_038_RegistrationEndpointNeedsAnAdmissibleGrant checks that
+// an OP no client can register with keeps the endpoint out of the document and
+// still answers the management requests.
+//
+// Spec: RFC 8414 §2 / RFC 7591 §3.
+func TestScenario_DIS_038_RegistrationEndpointNeedsAnAdmissibleGrant(t *testing.T) {
+	t.Parallel()
+
+	base := withoutLogin(t, op.WithGrants(grant.ClientCredentials), op.WithDynamicRegistration(op.DynamicRegistration{}))
+	_, _, doc := fetchDiscovery(t, base)
+	for _, member := range []string{"registration_endpoint", "registration_endpoint_auth_methods_supported"} {
+		if got, present := doc[member]; present {
+			t.Errorf("%s = %v, want it absent", member, got)
+		}
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/oidc/register/some-client", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /register: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /register/{client_id} without a token = %d, want 401 from the mounted endpoint", resp.StatusCode)
+	}
 }
 
 // TestScenario_DIS_040_DiscoveryEndpointsAreCORSOpen verifies that

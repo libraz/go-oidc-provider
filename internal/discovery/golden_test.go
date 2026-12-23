@@ -175,3 +175,12 @@ func TestDiscovery_Golden_MinimalProfile(t *testing.T) {
 	})
 	golden.JSON(t, doc, "testdata/discovery_minimal.golden.json")
 }
+
+// TestDiscovery_Golden_MachineToMachine locks the document of an OP whose only
+// grant is client_credentials, with every option it allows turned on.
+func TestDiscovery_Golden_MachineToMachine(t *testing.T) {
+	t.Parallel()
+
+	in := gatedInput([]string{grantCC}, true)
+	golden.JSON(t, discovery.Build(in), "testdata/discovery_machine_to_machine.golden.json")
+}

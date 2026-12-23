@@ -207,6 +207,34 @@ rows:
       fields are omitted entirely.
     status: active
 
+  - id: DIS-037
+    severity: P1
+    spec: RFC 8414 §2 / OIDC Discovery §3
+    behaviour: |
+      An OP without the authorization_code grant has no authorization
+      endpoint, and the document MUST NOT describe its parameters or
+      responses: response_modes_supported,
+      code_challenge_methods_supported, prompt_values_supported,
+      claims_parameter_supported,
+      authorization_response_iss_parameter_supported and the request_uri
+      members are absent or false. response_types_supported is REQUIRED
+      and is the empty array. Request objects stay advertised only when
+      the CIBA endpoint takes them. userinfo_endpoint and the encryption
+      members of ID Tokens and UserInfo are present only when an enabled
+      grant admits the openid scope.
+    shape: identity
+    status: active
+
+  - id: DIS-038
+    severity: P1
+    spec: RFC 8414 §2 / RFC 7591 §3
+    behaviour: |
+      registration_endpoint MUST NOT be advertised when no registration
+      can succeed, which is the case without the authorization_code
+      grant. The endpoint stays mounted so that clients registered
+      earlier can be read, updated and deleted.
+    status: active
+
   - id: DIS-040
     severity: P0
     spec: Fetch CORS / OIDC Discovery §5
