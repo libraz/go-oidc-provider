@@ -863,7 +863,7 @@ func (u *departingUsers) FindBySubject(ctx context.Context, subject string) (*st
 func departingUserFlow(t *testing.T) (*testkit.Provider, *departingUsers, scenariokit.ExchangeCodeRequest) {
 	t.Helper()
 	const clientID, callback = "rp-departing-user", "https://rp.testkit.invalid/callback"
-	const clientSecret = "rp-departing-user-secret" //nolint:gosec // test fixture: not a real credential.
+	const clientSecret = "rp-departing-user-secret"
 	hash, err := op.HashClientSecret(clientSecret)
 	if err != nil {
 		t.Fatalf("HashClientSecret: %v", err)

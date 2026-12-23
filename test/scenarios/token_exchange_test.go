@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1281,7 +1282,7 @@ func TestScenario_TX_029_SubjectTokenClaimsReadStrictly(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal claims: %v", err)
 			}
-			payload := append(raw[:len(raw)-1], []byte(tc.member()+"}")...)
+			payload := slices.Concat(raw[:len(raw)-1], []byte(tc.member()+"}"))
 			status, body := p.postTokenExchange(t, url.Values{
 				"subject_token":      {p.signSubjectPayload(t, jti, payload)},
 				"subject_token_type": {txTokenTypeAT},
