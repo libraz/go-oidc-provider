@@ -29,9 +29,8 @@ var ErrCSPNotPermitted = errors.New("interaction: content security policy direct
 // sent. An empty policy selects the library default, which loads no
 // subresources at all.
 //
-// The three directives below are protections of the authorization
-// ceremony itself, not styling decisions, so they are not the
-// embedder's to relax:
+// The rules below are protections of the authorization ceremony itself,
+// not styling decisions, so they are not the embedder's to relax:
 //
 //   - frame-ancestors MUST be 'none' or absent. The consent page
 //     carries a one-click grant; allowing it to be framed reopens
@@ -42,6 +41,9 @@ var ErrCSPNotPermitted = errors.New("interaction: content security policy direct
 //   - form-action MUST be absent. Browsers apply it to redirect
 //     targets, so any value including 'self' blocks the cross-origin
 //     302 to the relying party that completes a successful consent.
+//   - default-src or script-src MUST be present, with any value. A policy
+//     with neither, such as "style-src 'self'", allows every script, which
+//     is weaker than the default the embedder meant to extend.
 //
 // A missing frame-ancestors or base-uri is appended rather than
 // rejected; every other directive is passed through untouched, in the
@@ -71,6 +73,7 @@ func NormalizeCSP(policy string) (string, error) {
 		directives         []string
 		haveFrameAncestors bool
 		haveBaseURI        bool
+		haveScriptPolicy   bool
 	)
 	for _, raw := range strings.Split(policy, ";") {
 		directive := strings.TrimSpace(raw)
@@ -87,6 +90,9 @@ func NormalizeCSP(policy string) (string, error) {
 		if isBaseURI {
 			haveBaseURI = true
 		}
+		if governsScripts(directive) {
+			haveScriptPolicy = true
+		}
 		directives = append(directives, directive)
 	}
 	if len(directives) == 0 {
@@ -95,6 +101,10 @@ func NormalizeCSP(policy string) (string, error) {
 		// default-src, which permits every subresource — the opposite
 		// of what an embedder who typed a policy at all intended.
 		return defaultCSP, nil
+	}
+	if !haveScriptPolicy {
+		return "", fmt.Errorf("%w: without default-src or script-src every script is allowed; "+
+			"add default-src 'none'", ErrCSPNotPermitted)
 	}
 	if !haveFrameAncestors {
 		directives = append(directives, "frame-ancestors 'none'")
@@ -105,8 +115,14 @@ func NormalizeCSP(policy string) (string, error) {
 	return strings.Join(directives, "; "), nil
 }
 
+// governsScripts reports whether directive decides which scripts load.
+func governsScripts(directive string) bool {
+	name := strings.ToLower(strings.Fields(directive)[0])
+	return name == "default-src" || name == "script-src"
+}
+
 // classifyDirective validates one semicolon-separated directive against
-// the three protections [NormalizeCSP] does not let an embedder relax,
+// the directive values [NormalizeCSP] does not let an embedder relax,
 // and reports whether it is frame-ancestors or base-uri so the caller
 // can track which of those still need appending. Extracted from
 // NormalizeCSP's loop so the loop body stays under the linter's

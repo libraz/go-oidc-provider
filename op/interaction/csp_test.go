@@ -119,13 +119,40 @@ func TestNormalizeCSP_RejectsInputsABrowserParsesDifferently(t *testing.T) {
 	}
 }
 
+// A policy that restricts neither default-src nor script-src lets every
+// script run on a page holding the CSRF token. Stating either one, at any
+// value, is the embedder's decision and stays accepted.
+func TestNormalizeCSP_RequiresAScriptPolicy(t *testing.T) {
+	t.Parallel()
+
+	for _, policy := range []string{
+		"style-src 'self'",
+		"img-src 'self' data:; font-src https://cdn.example",
+		"frame-ancestors 'none'; base-uri 'none'",
+		"script-src-elem 'self'; style-src 'self'",
+	} {
+		if got, err := interaction.NormalizeCSP(policy); !errors.Is(err, interaction.ErrCSPNotPermitted) {
+			t.Errorf("NormalizeCSP(%q) = (%q, %v), want ErrCSPNotPermitted", policy, got, err)
+		}
+	}
+	for _, policy := range []string{
+		"default-src 'none'; style-src 'self'",
+		"script-src 'self'; style-src 'self'",
+		"Script-Src https://widget.example",
+	} {
+		if _, err := interaction.NormalizeCSP(policy); err != nil {
+			t.Errorf("NormalizeCSP(%q): %v", policy, err)
+		}
+	}
+}
+
 func TestNormalizeCSP_DirectiveNamesAreCaseInsensitive(t *testing.T) {
 	t.Parallel()
 
 	if _, err := interaction.NormalizeCSP("Frame-Ancestors 'self'"); !errors.Is(err, interaction.ErrCSPNotPermitted) {
 		t.Errorf("uppercase directive name bypassed the check")
 	}
-	got, err := interaction.NormalizeCSP("Frame-Ancestors 'none'; Base-URI 'none'; style-src 'self'")
+	got, err := interaction.NormalizeCSP("Frame-Ancestors 'none'; Base-URI 'none'; Default-Src 'none'; style-src 'self'")
 	if err != nil {
 		t.Fatalf("NormalizeCSP: %v", err)
 	}
