@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/pkce"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
+	"github.com/libraz/go-oidc-provider/internal/weburi"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -190,7 +191,7 @@ func LoopbackURIMatches(client *store.Client, registered, requested string) bool
 // script. A value that does not parse is refused too: browsers strip control
 // characters before reading the scheme, so "java\nscript:" would otherwise
 // pass. So is an http or https value whose host a browser reads differently:
-// none, as in "https:/\host", or see [browserReadsOtherHost]. Being registered
+// none, as in "https:/\host", or see [weburi.BrowserReadsOtherHost]. Being registered
 // does not prove this: an embedder's ClientStore is not known to have
 // validated its entries.
 func SafeRedirectTarget(raw string) bool {
@@ -202,7 +203,7 @@ func SafeRedirectTarget(raw string) bool {
 	case "", "javascript", "data", "vbscript":
 		return false
 	case "http", "https":
-		return u.Hostname() != "" && !browserReadsOtherHost(u.Hostname())
+		return u.Hostname() != "" && !weburi.BrowserReadsOtherHost(u.Hostname())
 	}
 	return true
 }

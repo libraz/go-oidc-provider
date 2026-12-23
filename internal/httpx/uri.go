@@ -4,8 +4,9 @@ import "strings"
 
 const upperHex = "0123456789ABCDEF"
 
-// IsURI reports whether s holds only what RFC 3986 lets a URI carry: ASCII
-// without space, controls and "<>\^`{|}, and "%" only before two hex digits.
+// IsURI reports whether s holds only what a URI can carry: ASCII without space,
+// controls and "<>\^`{|}, and "%" only before two hex digits. That is RFC 3986,
+// plus brackets in path and query, which browsers send as written.
 func IsURI(s string) bool {
 	for i := range len(s) {
 		if s[i] == '%' {
@@ -20,12 +21,16 @@ func IsURI(s string) bool {
 }
 
 // EscapeURI percent-encodes each byte of raw that a URI cannot carry and keeps
-// every other one, so a value that [IsURI] accepts comes back unchanged. A
-// browser would read some of them as another character, "\\" as "/".
+// every other one, so a valid URI comes back unchanged. A
+// browser would read some of them as another character, "\\" as "/". A bracket
+// is encoded in the query only; elsewhere it may enclose an IPv6 host.
 func EscapeURI(raw string) string {
 	var b strings.Builder
+	inQuery := false
 	for i := range len(raw) {
-		if c := raw[i]; c == '%' || isURIByte(c) {
+		c := raw[i]
+		inQuery = c == '?' || inQuery && c != '#'
+		if (c == '%' || isURIByte(c)) && (!inQuery || c != '[' && c != ']') {
 			b.WriteByte(c)
 		} else {
 			b.WriteString(string([]byte{'%', upperHex[c>>4], upperHex[c&0xf]}))

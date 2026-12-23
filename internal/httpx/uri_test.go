@@ -36,6 +36,9 @@ func TestIsURI(t *testing.T) {
 
 func TestEscapeURI(t *testing.T) {
 	t.Parallel()
+	if got := httpx.EscapeURI("https://[::1]/[x]?a[]=?[1]#[f]"); got != "https://[::1]/[x]?a%5B%5D=?%5B1%5D#[f]" {
+		t.Errorf("brackets: got %s", got)
+	}
 	const in = "https://rp.example/a\\b \"<>^`{|}日\xff%2f?q=%zz"
 	const want = "https://rp.example/a%5Cb%20%22%3C%3E%5E%60%7B%7C%7D%E6%97%A5%FF%2f?q=%zz"
 	if got := httpx.EscapeURI(in); got != want {

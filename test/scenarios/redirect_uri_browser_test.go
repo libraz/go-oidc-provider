@@ -270,6 +270,8 @@ var redirectSpellings = []redirectSpelling{
 	{"https://rp%2F.example/cb", false, "", ""},
 	{"https://rp.example%2Fother.example/cb", false, "", ""},
 	{"https://rp.example/cb%2F", true, "https://rp.example/cb%2F", "rp.example"},
+	{"https://rp.example/[x]", true, "https://rp.example/[x]", "rp.example"},
+	{"https://rp.example/cb?q=[x]", true, "https://rp.example/cb?q=%5Bx%5D", "rp.example"},
 	{"https://rp.example\\@other.example/cb", false, "", ""},
 	{"https://rp.example/\\other", false, "https://rp.example/%5Cother", "rp.example"},
 	{"https:\\\\other.example/cb", false, "", ""},

@@ -1,4 +1,4 @@
-package authorize
+package weburi
 
 import (
 	"net/netip"
@@ -6,10 +6,10 @@ import (
 	"unicode"
 )
 
-// browserReadsOtherHost reports whether a browser takes host, the host of an
+// BrowserReadsOtherHost reports whether a browser takes host, the host of an
 // http or https URL, for another one: it reads a name that ends in a number as
 // an IPv4 address, and folds some characters to ASCII or drops them.
-func browserReadsOtherHost(host string) bool {
+func BrowserReadsOtherHost(host string) bool {
 	if strings.Contains(host, ":") {
 		return false // An IPv6 literal.
 	}
