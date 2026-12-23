@@ -196,6 +196,11 @@ type Deps struct {
 	// client alone.
 	RequireSignedRequestObject bool
 
+	// RequestObjectEncryptionAlgs lists the request_object_encryption_alg
+	// values the OP holds a decryption key for. Nil applies JWEPolicy
+	// alone; an empty non-nil list refuses every value.
+	RequestObjectEncryptionAlgs []string
+
 	// SectorResolver is the SSRF-defended sector_identifier_uri fetcher
 	// the validator drives at registration time (OIDC Core 1.0 §5 /
 	// §8.1). A nil value falls back to a zero-config [sector.Resolver]
@@ -350,7 +355,7 @@ func (d *Deps) audit() audit.Emitter {
 // profilePolicy bundles the profile-level client-authentication
 // narrowing the metadata validator applies.
 func (d *Deps) profilePolicy() profilePolicy {
-	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, mtlsClientAuth: d.MTLSClientAuth}
+	return profilePolicy{authMethods: d.AllowedClientAuthMethods, signingAlgs: d.AllowedClientSigningAlgs, signingAlg: d.SigningAlg, requireSignedRequestObject: d.RequireSignedRequestObject, requestObjectEncryptionAlgs: d.RequestObjectEncryptionAlgs, mtlsClientAuth: d.MTLSClientAuth}
 }
 
 // serve routes the request to the matching method+path handler. The

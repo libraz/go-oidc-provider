@@ -39,6 +39,9 @@ type profilePolicy struct {
 	// requireSignedRequestObject reports that every authorization request
 	// must carry a signed request object.
 	requireSignedRequestObject bool
+	// requestObjectEncryptionAlgs lists what the OP can decrypt; nil leaves
+	// the JWE policy alone in force.
+	requestObjectEncryptionAlgs []string
 }
 
 // opAlg returns the OP's issuing algorithm, ES256 when unset.
@@ -114,7 +117,7 @@ func validatePolicy(
 			return validateSigningAlg("request_object_signing_alg", canonical.RequestObjectSigningAlg, profile.signingAlgs)
 		},
 		func() error {
-			return validateRequestObjectEncryption(canonical.RequestObjectEncryptionAlg, canonical.RequestObjectEncryptionEnc, jwePolicy)
+			return validateRequestObjectEncryption(canonical.RequestObjectEncryptionAlg, canonical.RequestObjectEncryptionEnc, jwePolicy, profile.requestObjectEncryptionAlgs)
 		},
 		func() error {
 			return validateIDTokenResponseEncryption(canonical.IDTokenEncryptedResponseAlg, canonical.IDTokenEncryptedResponseEnc, jwePolicy)
@@ -1000,8 +1003,17 @@ func signingAlgAllowed(alg string, allowed []internaljose.Algorithm) bool {
 // half-pairs at registration time to close the admit/runtime-reject gap.
 // Both empty is fine — the client takes the unencrypted (signed-only)
 // path.
-func validateRequestObjectEncryption(alg, enc string, policy internaljose.JWEPolicy) error {
-	return validateJWEAlgEncPair("request_object_encryption_alg", "request_object_encryption_enc", alg, enc, policy)
+//
+// Unlike the response members, whose key is the client's, this one needs a
+// key of the OP's: a non-nil decryptable list is held against alg as well.
+func validateRequestObjectEncryption(alg, enc string, policy internaljose.JWEPolicy, decryptable []string) error {
+	if err := validateJWEAlgEncPair("request_object_encryption_alg", "request_object_encryption_enc", alg, enc, policy); err != nil {
+		return err
+	}
+	if alg != "" && decryptable != nil && !slices.Contains(decryptable, alg) {
+		return errInvalidClientMetadata("request_object_encryption_alg " + alg + " is not supported: the OP holds no key to decrypt it with")
+	}
+	return nil
 }
 
 // validateIDTokenResponseEncryption pins the JWE alg/enc the client may

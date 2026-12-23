@@ -72,6 +72,9 @@ type StaticClientValidationOptions struct {
 	// OP whose runtime would refuse every encrypted exchange with it.
 	JWEPolicy internaljose.JWEPolicy
 
+	// RequestObjectEncryptionAlgs mirrors [Deps.RequestObjectEncryptionAlgs].
+	RequestObjectEncryptionAlgs []string
+
 	// MTLSClientAuth mirrors [Deps.MTLSClientAuth]: whether the RFC
 	// 8705 §2 methods are admitted at all.
 	MTLSClientAuth bool
@@ -171,7 +174,7 @@ func ValidateStaticClient(c store.Client, opts StaticClientValidationOptions) er
 		opts.AllowLocalhostLoopback,
 		opts.AllowInsecureBackchannelLogoutForDev,
 		opts.JWEPolicy,
-		profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, static: true, profileName: opts.ActiveProfile, mtlsClientAuth: opts.MTLSClientAuth, profileAdmitsMTLS: opts.ProfileAdmitsMTLSClientAuth},
+		profilePolicy{authMethods: opts.AllowedClientAuthMethods, signingAlgs: opts.AllowedClientSigningAlgs, signingAlg: opts.SigningAlg, requestObjectEncryptionAlgs: opts.RequestObjectEncryptionAlgs, static: true, profileName: opts.ActiveProfile, mtlsClientAuth: opts.MTLSClientAuth, profileAdmitsMTLS: opts.ProfileAdmitsMTLSClientAuth},
 	)
 	if err == nil {
 		return nil
