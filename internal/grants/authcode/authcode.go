@@ -379,7 +379,7 @@ func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged,
 		// Consume; treat a missing field as a backend bug.
 		return nil, errors.New("authcode: store returned record without ConsumedAt")
 	}
-	if e.clock().UTC().After(rec.ExpiresAt) {
+	if !e.clock().Before(rec.ExpiresAt) {
 		return nil, ErrCodeExpired
 	}
 	if err := admit(rec, in); err != nil {

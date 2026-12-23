@@ -73,7 +73,7 @@ func preflightRefreshBeforeConsume(
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
 		return nil, false
 	}
-	if !rec.ExpiresAt.IsZero() && deps.now().UTC().After(rec.ExpiresAt) {
+	if !rec.ExpiresAt.IsZero() && !deps.now().Before(rec.ExpiresAt) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
 		return nil, false
 	}

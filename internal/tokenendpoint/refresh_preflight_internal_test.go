@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
@@ -56,5 +57,44 @@ func TestRefreshPreflight_SenderConstraintRefusalLeavesTokenUnconsumed(t *testin
 	if _, ok := preflightRefreshBeforeConsume(ctx, rec, r, deps, client,
 		refreshInputs{Token: tokenID}, &dpopOutcome{JKT: "jkt-1", Presented: true}); !ok {
 		t.Fatalf("preflight refused a proof-carrying refresh: %s", rec.Body.String())
+	}
+}
+
+// TestRefreshPreflight_RefusesATokenAtItsExpiryInstant pins the preflight to
+// the exclusive expiry bound the exchange applies, so an expired token is
+// refused without being spent.
+func TestRefreshPreflight_RefusesATokenAtItsExpiryInstant(t *testing.T) {
+	t.Parallel()
+	expiry := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	st := inmem.New()
+	const tokenID = "rt-expiry-boundary" //nolint:gosec // opaque test fixture id.
+	if err := st.RefreshTokens().Save(t.Context(), &store.RefreshToken{
+		ID: tokenID, ClientID: "client-1", Subject: "user-1", GrantID: "grant-1",
+		Scope: []string{"openid"}, CreatedAt: expiry.Add(-time.Hour), ExpiresAt: expiry,
+	}); err != nil {
+		t.Fatalf("seed refresh token: %v", err)
+	}
+	client := &store.Client{ID: "client-1", Scopes: []string{"openid"}}
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		want bool
+	}{
+		{"just before", expiry.Add(-time.Nanosecond), true},
+		{"at expiry", expiry, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := Deps{
+				RefreshTokens: st.RefreshTokens(),
+				Clock:         timex.ClockFunc(func() time.Time { return tc.now }),
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
+			rec := httptest.NewRecorder()
+			_, ok := preflightRefreshBeforeConsume(t.Context(), rec, r, deps, client,
+				refreshInputs{Token: tokenID}, &dpopOutcome{})
+			if ok != tc.want {
+				t.Fatalf("admitted=%v want %v (body %s)", ok, tc.want, rec.Body.String())
+			}
+		})
 	}
 }

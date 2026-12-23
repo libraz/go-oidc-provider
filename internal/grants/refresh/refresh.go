@@ -534,7 +534,7 @@ func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged,
 	if rec.ConsumedAt == nil {
 		return nil, errors.New("refresh: store returned record without ConsumedAt")
 	}
-	if e.clock().UTC().After(rec.ExpiresAt) {
+	if !e.clock().Before(rec.ExpiresAt) {
 		return nil, ErrTokenExpired
 	}
 	if rec.ClientID != in.ClientID {
@@ -565,7 +565,7 @@ func (e *Exchanger) exchangeWithoutRotation(ctx context.Context, in ExchangeInpu
 	if rec.ConsumedAt != nil || rec.Revoked {
 		return nil, e.mapConsumeError(ctx, in.Token, store.ErrAlreadyConsumed)
 	}
-	if e.clock().UTC().After(rec.ExpiresAt) {
+	if !e.clock().Before(rec.ExpiresAt) {
 		return nil, ErrTokenExpired
 	}
 	if rec.ClientID != in.ClientID {
@@ -799,7 +799,7 @@ func (e *Exchanger) graceExchange(rec *store.RefreshToken, in ExchangeInput) (*E
 	// elapsed inside the grace window would still mint a fresh access
 	// token — which the grace window must not permit: it
 	// extends rotation idempotency, not record lifetime.
-	if e.clock().UTC().After(rec.ExpiresAt) {
+	if !e.clock().Before(rec.ExpiresAt) {
 		return nil, ErrTokenExpired
 	}
 	if rec.ClientID != in.ClientID {
