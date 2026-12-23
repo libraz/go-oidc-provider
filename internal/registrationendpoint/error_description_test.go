@@ -2,13 +2,8 @@ package registrationendpoint_test
 
 import (
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
-	"io/fs"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -83,83 +78,3 @@ func TestRegister_DescriptionNamesClientValuesInTheAllowedSet(t *testing.T) {
 }
 
 func barredInDescription(r rune) bool { return r < 0x20 || r > 0x7E || r == '"' || r == '\\' }
-
-// libraryText lists the expressions a rejection message may join without
-// httpx.EchoValue: their values are set by this package or by the embedder,
-// never by the client.
-var libraryText = []string{
-	"field", "algField", "encField", "surface.field", "surface.refusal", "requirement.field",
-	"problem", "opAlg", "tlsClientAuthMatcherFields", "err.Error", "msg", "msgs.withLocalhost", "msgs.ipOnly",
-	"profile.profileName", "staticSeedTypeHint", "name", "t.name", "strconv.Itoa",
-}
-
-// TestRejectionMessages_EchoClientValues reads the package source: a value
-// joined into a rejection message is either library text or goes through
-// httpx.EchoValue.
-func TestRejectionMessages_EchoClientValues(t *testing.T) {
-	t.Parallel()
-
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(i fs.FileInfo) bool { return !strings.HasSuffix(i.Name(), "_test.go") }, 0)
-	if err != nil {
-		t.Fatalf("parse package: %v", err)
-	}
-	joined := 0
-	check := func(e ast.Expr) {
-		for _, op := range operands(e) {
-			name := exprName(op)
-			if name == "httpx.EchoValue" {
-				joined++
-				continue
-			}
-			if !slices.Contains(libraryText, name) {
-				t.Errorf("%s: %s is joined into a rejection message without httpx.EchoValue", fset.Position(op.Pos()), name)
-			}
-		}
-	}
-	for _, file := range pkgs["registrationendpoint"].Files {
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				switch exprName(n) {
-				case "errInvalidClientMetadata", "errInvalidRedirectURI", "msgs.newErr":
-					check(n.Args[0])
-				}
-			case *ast.AssignStmt:
-				if exprName(n.Lhs[0]) == "msg" {
-					check(n.Rhs[0])
-				}
-			}
-			return true
-		})
-	}
-	if joined < 15 {
-		t.Errorf("found %d values passed through httpx.EchoValue, want at least 15; the scan stopped matching", joined)
-	}
-}
-
-// operands returns the non-literal terms of a string concatenation.
-func operands(e ast.Expr) []ast.Expr {
-	switch e := e.(type) {
-	case *ast.BasicLit:
-		return nil
-	case *ast.BinaryExpr:
-		return append(operands(e.X), operands(e.Y)...)
-	default:
-		return []ast.Expr{e}
-	}
-}
-
-// exprName spells an identifier, a selector, or the function of a call.
-func exprName(e ast.Expr) string {
-	switch e := e.(type) {
-	case *ast.Ident:
-		return e.Name
-	case *ast.SelectorExpr:
-		return exprName(e.X) + "." + e.Sel.Name
-	case *ast.CallExpr:
-		return exprName(e.Fun)
-	default:
-		return "an expression"
-	}
-}

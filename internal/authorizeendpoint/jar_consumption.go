@@ -3,14 +3,15 @@ package authorizeendpoint
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
@@ -246,9 +247,8 @@ func loadJARRequestURI(ctx context.Context, deps resolved, clientID, uri string)
 	// for "absent". The body it was read alongside is already bounded by
 	// the policy's cap, so a wrong media type costs a capped read and
 	// nothing more.
-	if !isJARRequestObjectContentType(resp.Header.Get("Content-Type")) {
-		return "", jarRequestURIError(fmt.Sprintf("request_uri content-type %q is not a JWS media type",
-			resp.Header.Get("Content-Type")))
+	if contentType := resp.Header.Get("Content-Type"); !isJARRequestObjectContentType(contentType) {
+		return "", jarRequestURIError("request_uri content-type " + httpx.EchoValue(contentType) + " is not a JWS media type")
 	}
 	return strings.TrimSpace(string(body)), nil
 }
@@ -327,7 +327,7 @@ func classifyJARRequestURIFetchError(err error, resp *http.Response) string {
 		if resp.StatusCode/100 == 3 {
 			return "request_uri must not redirect"
 		}
-		return fmt.Sprintf("request_uri responded with status %d", resp.StatusCode)
+		return "request_uri responded with status " + strconv.Itoa(resp.StatusCode)
 	case errors.Is(err, securefetch.ErrBodyTooLarge):
 		return "request_uri body exceeds size cap"
 	case errors.Is(err, securefetch.ErrReadBody):
