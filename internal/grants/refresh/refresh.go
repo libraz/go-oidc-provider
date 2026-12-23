@@ -48,6 +48,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -933,11 +934,11 @@ func (e *Exchanger) emitChainRevokeFailed(ctx context.Context, message, reason s
 // RP supplied a non-empty RequestedScope, the resolver verifies every
 // requested entry is present in the token's bound scope (RFC 6749 §6
 // forbids widening) and returns the requested list. When RequestedScope
-// is empty the resolver returns a clone of the bound scope so callers do
-// not share storage with the store.
+// is empty the resolver returns what of the bound scope can be granted, in
+// storage of its own.
 func resolveScope(bound, requested []string) ([]string, error) {
 	if len(requested) == 0 {
-		return slices.Clone(bound), nil
+		return oidcscope.Grantable(bound), nil
 	}
 	allowed := make(map[string]struct{}, len(bound))
 	for _, s := range bound {

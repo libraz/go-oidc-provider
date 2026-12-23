@@ -455,7 +455,7 @@ func projectOpaqueAccessToken(view *tokens.OpaqueAccessTokenView, issuer string)
 		out.AuthTime = rec.AuthTime.Unix()
 	}
 	if len(rec.Scope) > 0 {
-		out.Scope = oidcscope.Join(rec.Scope)
+		out.Scope = oidcscope.Join(oidcscope.Grantable(rec.Scope))
 	}
 	if rec.Audience != "" {
 		out.Aud = []string{rec.Audience}
@@ -489,7 +489,7 @@ func projectRefreshToken(rec *store.RefreshToken, publicSubject, issuer string) 
 		out.Iat = rec.CreatedAt.Unix()
 	}
 	if len(rec.Scope) > 0 {
-		out.Scope = oidcscope.Join(rec.Scope)
+		out.Scope = oidcscope.Join(oidcscope.Grantable(rec.Scope))
 	}
 	if cnf := refreshTokenCnf(rec); cnf != nil {
 		out.Cnf = cnf

@@ -352,7 +352,7 @@ func narrowToAssertion(
 func narrowJWTBearerScope(requested, registered, claimed []string) []string {
 	base := requested
 	if len(base) == 0 {
-		base = oidcscope.WithoutCodeFlowScopes(registered)
+		base = oidcscope.WithoutCodeFlowScopes(oidcscope.Grantable(registered))
 	}
 	return slices.DeleteFunc(slices.Clone(base), func(s string) bool {
 		return claimed != nil && !slices.Contains(claimed, s)

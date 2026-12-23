@@ -246,8 +246,8 @@ func serveQuery(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	body := queryResponse{AuthorizationDetails: authorizationdetails.Canonical(g.AuthorizationDetails)}
-	if len(g.Scope) > 0 {
-		body.Scopes = []scopeEntry{{Scope: oidcscope.Join(g.Scope)}}
+	if scope := oidcscope.Grantable(g.Scope); len(scope) > 0 {
+		body.Scopes = []scopeEntry{{Scope: oidcscope.Join(scope)}}
 	}
 	httpx.StampNoStore(w)
 	_ = httpx.WriteJSON(w, http.StatusOK, body)

@@ -348,7 +348,7 @@ func (d *Deps) initiationGate() endpointsupport.InitiationGate {
 func parseScope(ctx context.Context, w http.ResponseWriter, deps Deps, form url.Values, client *store.Client) ([]string, bool) {
 	raw := strings.TrimSpace(form.Get("scope"))
 	if raw == "" {
-		return filterScopeAllowedClients(ctx, w, deps, slices.Clone(client.Scopes), client.ID)
+		return filterScopeAllowedClients(ctx, w, deps, oidcscope.Grantable(client.Scopes), client.ID)
 	}
 	// strings.Fields (any Unicode whitespace) is a deliberate superset of
 	// the RFC 6749 §3.3 0x20 separator; spec-conformant inputs tokenise

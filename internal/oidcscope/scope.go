@@ -143,9 +143,17 @@ func IsToken(name string) bool {
 	})
 }
 
-// AllTokens reports whether every entry of scopes satisfies [IsToken].
-func AllTokens(scopes []string) bool {
-	return !slices.ContainsFunc(scopes, func(s string) bool { return !IsToken(s) })
+// Grantable returns a copy of held, the scopes of a client record or of a
+// stored grant, without the entries [OneScope] refuses. A record is
+// not held to [IsToken]: that rule applies where a scope is configured.
+func Grantable(held []string) []string {
+	return slices.DeleteFunc(slices.Clone(held), func(s string) bool { return !OneScope(s) })
+}
+
+// OneScope reports whether s reads as one scope in the space-delimited form of
+// [Join]: "a b" would be answered as two scopes nobody granted.
+func OneScope(s string) bool {
+	return s != "" && !strings.Contains(s, " ")
 }
 
 // Join renders scopes as the RFC 6749 §3.3 space-delimited wire form.

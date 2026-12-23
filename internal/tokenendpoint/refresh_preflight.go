@@ -129,7 +129,7 @@ func preflightRefreshSenderConstraint(
 
 func preflightRefreshScope(w http.ResponseWriter, granted, requested []string) ([]string, bool) {
 	if len(requested) == 0 {
-		return append([]string(nil), granted...), true
+		return oidcscope.Grantable(granted), true
 	}
 	allowed := make(map[string]struct{}, len(granted))
 	for _, s := range granted {

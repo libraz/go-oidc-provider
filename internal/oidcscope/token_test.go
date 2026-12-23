@@ -1,6 +1,7 @@
 package oidcscope_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -23,7 +24,16 @@ func TestIsToken_EveryByte(t *testing.T) {
 			t.Errorf("IsToken(%q) = true", name)
 		}
 	}
-	if !oidcscope.AllTokens(nil) || !oidcscope.AllTokens([]string{"openid", "urn:x:read"}) || oidcscope.AllTokens([]string{"openid", "a b"}) {
-		t.Error("AllTokens disagrees with IsToken")
+}
+
+func TestGrantable_LeavesOutWhatReadsAsSeveral(t *testing.T) {
+	t.Parallel()
+
+	held := []string{"read", "a b", "", " ", "日本", "x "}
+	if got := oidcscope.Grantable(held); !slices.Equal(got, []string{"read", "日本"}) {
+		t.Errorf("Grantable(%q) = %q", held, got)
+	}
+	if held[1] != "a b" {
+		t.Errorf("the input was modified: %q", held)
 	}
 }

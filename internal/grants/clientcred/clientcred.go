@@ -104,7 +104,7 @@ func Authorize(in AuthorizeInput) (*Authorized, error) {
 	}
 	granted := oidcscope.WithoutCodeFlowScopes(in.RequestedScope)
 	if len(granted) == 0 {
-		granted = oidcscope.WithoutCodeFlowScopes(in.Client.Scopes)
+		granted = oidcscope.WithoutCodeFlowScopes(oidcscope.Grantable(in.Client.Scopes))
 	}
 	return &Authorized{Scope: granted}, nil
 }

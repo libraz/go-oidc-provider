@@ -88,7 +88,7 @@ func Authorize(
 		return nil, errs.ScopeForbidden
 	}
 	return &Approval{
-		Scope:            slices.Clone(rec.Scope),
+		Scope:            oidcscope.Grantable(rec.Scope),
 		Audience:         slices.Clone(rec.Resource),
 		Subject:          rec.Subject,
 		AuthTime:         rec.AuthTime,
