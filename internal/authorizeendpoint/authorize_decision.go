@@ -157,7 +157,7 @@ func buildHintState(
 		hasSession: active != nil,
 		forceLogin: slices.Contains(req.Prompt, interaction.PromptLogin),
 		promptNone: slices.Contains(req.Prompt, interaction.PromptNone),
-		selectAcct: slices.Contains(req.Prompt, interaction.PromptSelectAccount),
+		selectAcct: wantsChooser(req),
 		create:     slices.Contains(req.Prompt, interaction.PromptCreate),
 		maxAge:     req.MaxAge != nil,
 	}

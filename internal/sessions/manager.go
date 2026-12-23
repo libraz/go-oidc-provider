@@ -186,6 +186,30 @@ func (m *Manager) Resolve(ctx context.Context, cookieValue string) (*Active, err
 	if err != nil {
 		return nil, err
 	}
+	return m.resolvePayload(ctx, payload)
+}
+
+// ResolveSibling loads the live session sessionID from active's chooser
+// group and refreshes its idle timer, leaving the browser's current
+// selection alone. It reports the errors [Manager.Resolve] does.
+func (m *Manager) ResolveSibling(ctx context.Context, active *Active, sessionID string) (*Active, error) {
+	sibling, err := m.resolvePayload(ctx, Payload{
+		ChooserGroupID:   active.Payload.ChooserGroupID,
+		CurrentSessionID: sessionID,
+		IssuedAt:         active.Payload.IssuedAt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Touch(ctx, sessionID); err != nil {
+		return nil, err
+	}
+	return sibling, nil
+}
+
+// resolvePayload loads the session payload names and checks that it is
+// still in payload's chooser group and live.
+func (m *Manager) resolvePayload(ctx context.Context, payload Payload) (*Active, error) {
 	sess, err := m.findSession(ctx, payload.CurrentSessionID)
 	if err != nil {
 		return nil, err

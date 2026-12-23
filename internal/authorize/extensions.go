@@ -6,6 +6,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/jarm"
+	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -79,14 +80,22 @@ type ExtensionPolicy struct {
 	// refused: the shape it asked for is the one the profile forbids.
 	// Only meaningful together with JARMEnabled.
 	JARMResponseModeRequired bool
+
+	// IDTokenHintKeys is the OP keyset an id_token_hint is verified
+	// against. Nil refuses a request that carries one: ignoring it would
+	// answer for whoever is signed in rather than the user it names.
+	IDTokenHintKeys *keys.Set
+
+	// Issuer is the issuer identifier an id_token_hint must carry.
+	Issuer string
 }
 
 // ValidateExtensions runs the request gates that sit between a successful
 // [Request.Validate] and the endpoint's terminal action: the JARM
 // response_mode rules, RFC 9396 authorization_details, the Grant Management
-// draft parameters, and the RFC 9449 §10.1 "dpop_jkt" commitment. It
-// returns nil when the request is admissible and the rejection to render
-// otherwise.
+// draft parameters, the RFC 9449 §10.1 "dpop_jkt" commitment, and the
+// End-User the request names. It returns nil when the request is admissible
+// and the rejection to render otherwise.
 //
 // The method decides; it does not render. That split is what lets the
 // authorization endpoint and the pushed-authorization-request endpoint share
@@ -104,14 +113,16 @@ type ExtensionPolicy struct {
 // registration.
 //
 // The method mutates req: validated authorization_details are stamped onto
-// [Request.AuthorizationDetails] for the grant emission path, and the Grant
+// [Request.AuthorizationDetails] for the grant emission path, the verified
+// id_token_hint onto [Request.IDTokenHintSubject], and the Grant
 // Management parameters are cleared when the feature is off. Both endpoints
 // depend on that, /par so the persisted snapshot carries the decoded
 // elements and /authorize so a snapshot replayed under a since-disabled
 // feature cannot smuggle the parameters back in.
 //
 // ctx is forwarded to the embedder-supplied authorization_details
-// validators; the gates themselves perform no I/O.
+// validators and to the keyset's retired-key audit event; the gates
+// themselves perform no I/O.
 func (req *Request) ValidateExtensions(ctx context.Context, client *store.Client, policy ExtensionPolicy) *Error {
 	// The response-mode gate runs first: it decides whether the OP can
 	// deliver any response at all in the shape the request asked for, so
@@ -126,7 +137,10 @@ func (req *Request) ValidateExtensions(ctx context.Context, client *store.Client
 	if rejection := req.validateGrantManagement(policy); rejection != nil {
 		return rejection
 	}
-	return req.validateDPoPCommitment(policy)
+	if rejection := req.validateDPoPCommitment(policy); rejection != nil {
+		return rejection
+	}
+	return req.validateRequestedSubject(ctx, client, policy)
 }
 
 // validateJARMResponseMode reconciles the response_mode the request

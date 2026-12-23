@@ -61,6 +61,15 @@ type Request struct {
 	// LoginHint is the OIDC login_hint parameter, verbatim.
 	LoginHint string
 
+	// IDTokenHint is the raw OIDC id_token_hint parameter. It is never
+	// persisted: [Request.ValidateExtensions] verifies it and keeps only
+	// [Request.IDTokenHintSubject].
+	IDTokenHint string
+
+	// IDTokenHintSubject is the sub of the verified id_token_hint, as the
+	// requesting client sees it. It is never parsed from the wire form.
+	IDTokenHintSubject string
+
 	// UILocales is the OIDC ui_locales list, split on ASCII whitespace.
 	UILocales []string
 

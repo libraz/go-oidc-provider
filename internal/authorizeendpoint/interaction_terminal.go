@@ -36,12 +36,18 @@ func terminateInteraction(
 		emitAuthorizeError(w, r, deps, req, errAccessDenied, "subject was not authenticated")
 		return
 	}
+	projected, err := projectRequestedSubject(r.Context(), deps, req, nil, result.Subject)
+	if err != nil {
+		failTerminalAuthorization(w, r, deps, rec, req, err)
+		return
+	}
 	exit, backing := interactionExit(r, deps, authnState, result.Subject, result.AuthTime)
 	decision := resolveScopeDecision(authnState, result, req.Scope)
 	authCtx, err := validateTerminalAuthorization(r.Context(), deps, req, terminalAuthorization{
 		Exit:                   exit,
 		Backing:                backing,
 		Subject:                result.Subject,
+		Projected:              projected,
 		Scope:                  decision.grantScope(req.Scope),
 		ConsentAnswered:        decision.answered,
 		ConsentFromCachedGrant: authnState.InteractionsRun[consent.Name] && !authnState.ConsentAutoGranted,

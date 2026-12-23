@@ -287,6 +287,12 @@ func dispatchAuthorize(
 		// and re-fails the decode; expiring it lets the browser start clean.
 		cookie.ClearOn(w, cookie.SessionProfile)
 	}
+	active, err := resolveRequestedSession(r.Context(), deps, req, client, active)
+	if err != nil {
+		logServerError(r, deps, "could not resolve the requested account", err)
+		emitAuthorizeError(w, r, deps, req, errServerError, "could not resolve the requested account")
+		return
+	}
 	hint, err := computeAuthorizeHint(r.Context(), deps, req, client, active, now)
 	if err != nil {
 		emitAuthorizeError(w, r, deps, req, errServerError, "grant backend unavailable")

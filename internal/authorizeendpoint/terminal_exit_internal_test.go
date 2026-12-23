@@ -43,6 +43,10 @@ type exitInvariants struct {
 	// subject to issue the code for.
 	subjectBound error
 
+	// subjectRequested is the verdict when the request names another
+	// End-User than the bound subject.
+	subjectRequested error
+
 	// authnSourced is the verdict when the exit named a route but pointed
 	// at no record to read the backing authentication from.
 	authnSourced error
@@ -80,62 +84,68 @@ var exitInvariantMatrix = [exitCount]exitInvariants{
 	// A call that names no route is refused before any other invariant is
 	// consulted, so every cell carries the same answer.
 	exitUnset: {
-		declared:       true,
-		baseline:       errTerminalExitUnknown,
-		subjectBound:   errTerminalExitUnknown,
-		authnSourced:   errTerminalExitUnknown,
-		grantMatches:   errTerminalExitUnknown,
-		promptLogin:    errTerminalExitUnknown,
-		maxAge:         errTerminalExitUnknown,
-		acrValues:      errTerminalExitUnknown,
-		consentCovered: errTerminalExitUnknown,
+		declared:         true,
+		baseline:         errTerminalExitUnknown,
+		subjectBound:     errTerminalExitUnknown,
+		subjectRequested: errTerminalExitUnknown,
+		authnSourced:     errTerminalExitUnknown,
+		grantMatches:     errTerminalExitUnknown,
+		promptLogin:      errTerminalExitUnknown,
+		maxAge:           errTerminalExitUnknown,
+		acrValues:        errTerminalExitUnknown,
+		consentCovered:   errTerminalExitUnknown,
 	},
 	exitSilentCachedGrant: {
-		declared:       true,
-		subjectBound:   errTerminalSubjectMissing,
-		authnSourced:   errTerminalAuthnUnavailable,
-		grantMatches:   errTerminalGrantMismatch,
-		promptLogin:    errStaleAuthentication,
-		maxAge:         errStaleAuthentication,
-		acrValues:      errACRUnmet,
-		consentCovered: errTerminalConsentUncovered,
+		declared:         true,
+		subjectBound:     errTerminalSubjectMissing,
+		subjectRequested: errSubjectNotRequested,
+		authnSourced:     errTerminalAuthnUnavailable,
+		grantMatches:     errTerminalGrantMismatch,
+		promptLogin:      errStaleAuthentication,
+		maxAge:           errStaleAuthentication,
+		acrValues:        errACRUnmet,
+		consentCovered:   errTerminalConsentUncovered,
 	},
 	exitFirstPartyAutoGrant: {
-		declared:       true,
-		subjectBound:   errTerminalSubjectMissing,
-		authnSourced:   errTerminalAuthnUnavailable,
-		grantMatches:   errTerminalGrantMismatch,
-		promptLogin:    errStaleAuthentication,
-		maxAge:         errStaleAuthentication,
-		acrValues:      errACRUnmet,
-		consentCovered: errTerminalConsentUncovered,
+		declared:         true,
+		subjectBound:     errTerminalSubjectMissing,
+		subjectRequested: errSubjectNotRequested,
+		authnSourced:     errTerminalAuthnUnavailable,
+		grantMatches:     errTerminalGrantMismatch,
+		promptLogin:      errStaleAuthentication,
+		maxAge:           errStaleAuthentication,
+		acrValues:        errACRUnmet,
+		consentCovered:   errTerminalConsentUncovered,
 	},
 	exitInteractiveChain: {
-		declared:       true,
-		subjectBound:   errTerminalSubjectMissing,
-		authnSourced:   errTerminalAuthnUnavailable,
-		grantMatches:   errTerminalGrantMismatch,
-		consentCovered: errTerminalConsentUncovered,
+		declared:         true,
+		subjectBound:     errTerminalSubjectMissing,
+		subjectRequested: errSubjectNotRequested,
+		authnSourced:     errTerminalAuthnUnavailable,
+		grantMatches:     errTerminalGrantMismatch,
+		consentCovered:   errTerminalConsentUncovered,
 	},
 	exitInteractiveChooserSession: {
-		declared:       true,
-		subjectBound:   errTerminalSubjectMissing,
-		authnSourced:   errTerminalAuthnUnavailable,
-		grantMatches:   errTerminalGrantMismatch,
-		promptLogin:    errStaleAuthentication,
-		maxAge:         errStaleAuthentication,
-		acrValues:      errACRUnmet,
-		consentCovered: errTerminalConsentUncovered,
+		declared:         true,
+		subjectBound:     errTerminalSubjectMissing,
+		subjectRequested: errSubjectNotRequested,
+		authnSourced:     errTerminalAuthnUnavailable,
+		grantMatches:     errTerminalGrantMismatch,
+		promptLogin:      errStaleAuthentication,
+		maxAge:           errStaleAuthentication,
+		acrValues:        errACRUnmet,
+		consentCovered:   errTerminalConsentUncovered,
 	},
 	exitInteractiveEntrySession: {
-		declared:       true,
-		subjectBound:   errTerminalSubjectMissing,
-		authnSourced:   errTerminalAuthnUnavailable,
-		grantMatches:   errTerminalGrantMismatch,
-		promptLogin:    errStaleAuthentication,
-		maxAge:         errStaleAuthentication,
-		acrValues:      errACRUnmet,
-		consentCovered: errTerminalConsentUncovered,
+		declared:         true,
+		subjectBound:     errTerminalSubjectMissing,
+		subjectRequested: errSubjectNotRequested,
+		authnSourced:     errTerminalAuthnUnavailable,
+		grantMatches:     errTerminalGrantMismatch,
+		promptLogin:      errStaleAuthentication,
+		maxAge:           errStaleAuthentication,
+		acrValues:        errACRUnmet,
+		consentCovered:   errTerminalConsentUncovered,
 	},
 }
 
@@ -164,6 +174,28 @@ var exitInvariantProbes = []exitInvariantProbe{
 		name:  "no subject to issue the code for",
 		build: func(_ *authorize.Request, in *terminalAuthorization) { in.Subject = "" },
 		want:  func(row exitInvariants) error { return row.subjectBound },
+	},
+	{
+		name: "a request naming another subject",
+		build: func(req *authorize.Request, _ *terminalAuthorization) {
+			req.IDTokenHintSubject = "user-2"
+		},
+		want: func(row exitInvariants) error { return row.subjectRequested },
+	},
+	{
+		name: "a projection of another account than the bound one",
+		build: func(req *authorize.Request, in *terminalAuthorization) {
+			req.IDTokenHintSubject = "user-2"
+			in.Projected = projectedSubject{Raw: "user-2", Sub: "user-2"}
+		},
+		want: func(row exitInvariants) error { return row.subjectRequested },
+	},
+	{
+		name: "a request naming the bound subject",
+		build: func(req *authorize.Request, _ *terminalAuthorization) {
+			req.IDTokenHintSubject = "user-1"
+		},
+		want: func(row exitInvariants) error { return row.baseline },
 	},
 	{
 		name:  "no record to read the authentication from",
@@ -224,6 +256,7 @@ func exitProbeBaseline(kind exitKind) (*authorize.Request, terminalAuthorization
 			ACR:      "urn:example:weak",
 		}},
 		Subject:                "user-1",
+		Projected:              projectedSubject{Raw: "user-1", Sub: "user-1"},
 		Scope:                  []string{"openid"},
 		ConsentFromCachedGrant: true,
 		Grant:                  terminalGrant(),

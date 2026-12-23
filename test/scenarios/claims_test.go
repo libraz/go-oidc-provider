@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"testing"
 	"time"
@@ -791,14 +792,12 @@ func TestScenario_CL_34_MissingSourceValueOmitted(t *testing.T) {
 }
 
 // TestScenario_CL_35_SubClaimNotOverwritten checks that the projector
-// guards the standard "sub" claim: even when the request asks for
-// claims.id_token.sub with a value that disagrees with the session
-// subject, the issued id_token carries the OP-internal subject
-// untouched. The same protection applies to /userinfo (sub is the
-// only claim Build always emits regardless of scope).
+// guards the standard "sub" claim: a request that lists sub, and even
+// one whose userinfo entry carries a value of its own, gets the
+// authenticated subject at both locations. A disagreeing
+// id_token.sub.value never reaches the projector: /authorize refuses it.
 //
-// Spec: OIDC Core 1.0 §5.5 ("Requesting the 'sub' (subject) Claim
-// ... has no effect").
+// Spec: OIDC Core 1.0 §5.5.
 func TestScenario_CL_35_SubClaimNotOverwritten(t *testing.T) {
 	t.Parallel()
 
@@ -810,7 +809,7 @@ func TestScenario_CL_35_SubClaimNotOverwritten(t *testing.T) {
 	// value the user never authenticated as.
 	extra := claimsRequestExtra(t, map[string]any{
 		"id_token": map[string]any{
-			"sub": map[string]any{"value": "attacker"},
+			"sub": map[string]any{"essential": true},
 		},
 		"userinfo": map[string]any{
 			"sub": map[string]any{"value": "attacker"},
@@ -990,10 +989,49 @@ func TestScenario_CL_45_DefaultACRValuesBackfilled(t *testing.T) {
 	}
 }
 
-// TestScenario_CL_50_SubValueMatchesSessionSubject is OOS — see catalog out_of_scope_reason.
+// clRunAsSignedInAlice signs Alice in on one browser, then sends a
+// prompt=none request naming wantSub from it and returns the callback.
+func clRunAsSignedInAlice(t *testing.T, wantSub string) (*testkit.Provider, *store.Client, string, scenariokit.PKCEPair, scenariokit.CodeFlowResult) {
+	t.Helper()
+	tk := testkit.NewProvider(t)
+	rp, secret := clRegisterRP(t, tk, "rp-cl-sub-value")
+	clSeedAlice(t, tk)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar.New: %v", err)
+	}
+	browser := tk.HTTPClient(jar)
+	params := scenariokit.AuthorizeParams{
+		ClientID: rp.ID, RedirectURI: rp.RedirectURIs[0], Scope: "openid email", PKCE: scenariokit.NewPKCEPair(""),
+	}
+	if first := scenariokit.RunCodeFlowWithClient(t, tk, browser, scenariokit.DefaultSubject, params); first.Code == "" {
+		t.Fatalf("sign-in flow: %+v", first)
+	}
+	params.Extra = claimsRequestExtra(t, map[string]any{
+		"id_token": map[string]any{"sub": map[string]any{"value": wantSub}},
+	})
+	params.Extra.Set("prompt", "none")
+	return tk, rp, secret, params.PKCE, scenariokit.RunCodeFlowWithClient(t, tk, browser, scenariokit.DefaultSubject, params)
+}
+
+// TestScenario_CL_50_SubValueMatchesSessionSubject checks that a request
+// naming the signed-in user is served from the session, and the id_token
+// carries that user.
+//
+// Spec: OIDC Core 1.0 §5.5.1.
 func TestScenario_CL_50_SubValueMatchesSessionSubject(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-50 (see catalog out_of_scope_reason)")
+
+	tk, rp, secret, pkce, flow := clRunAsSignedInAlice(t, scenariokit.DefaultSubject)
+	if flow.Error != "" || flow.Code == "" {
+		t.Fatalf("callback %+v, want a code", flow)
+	}
+	tok := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: rp.RedirectURIs[0], Verifier: pkce.Verifier, ClientID: rp.ID, ClientSecret: secret,
+	})
+	if got := scenariokit.DecodeJWSClaims(t, tok.IDToken)["sub"]; got != scenariokit.DefaultSubject {
+		t.Errorf("id_token sub=%v want %q", got, scenariokit.DefaultSubject)
+	}
 }
 
 // TestScenario_CL_51_PairwiseSubValueMatch is OOS — see catalog out_of_scope_reason.
@@ -1002,10 +1040,18 @@ func TestScenario_CL_51_PairwiseSubValueMatch(t *testing.T) {
 	t.Skip("out-of-scope: CL-51 (see catalog out_of_scope_reason)")
 }
 
-// TestScenario_CL_52_SubValueMismatchPromptNone is OOS — see catalog out_of_scope_reason.
+// TestScenario_CL_52_SubValueMismatchPromptNone checks that a prompt=none
+// request naming somebody other than the signed-in user is answered with
+// login_required and no code.
+//
+// Spec: OIDC Core 1.0 §5.5.1, §3.1.2.2.
 func TestScenario_CL_52_SubValueMismatchPromptNone(t *testing.T) {
 	t.Parallel()
-	t.Skip("out-of-scope: CL-52 (see catalog out_of_scope_reason)")
+
+	_, _, _, _, flow := clRunAsSignedInAlice(t, "somebody-else")
+	if flow.Error != "login_required" || flow.Code != "" {
+		t.Errorf("callback %+v, want login_required and no code", flow)
+	}
 }
 
 // TestScenario_CL_53_PairwiseSubValueMismatchPromptNone is OOS — see catalog out_of_scope_reason.

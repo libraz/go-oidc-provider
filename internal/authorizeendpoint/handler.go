@@ -376,6 +376,12 @@ type Deps struct {
 	// exact membership of the session's canonical acr.
 	ACRSatisfier ACRSatisfier
 
+	// SubjectProjector maps the OP-internal subject onto the "sub" the
+	// client sees. It is consulted only for a request that names its
+	// End-User, to compare in the form the client used. Nil compares the
+	// OP-internal subject.
+	SubjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
+
 	// LocaleResolver, when non-nil, walks the locale priority chain
 	// (PreferredLocaleStore → ui_locales → __Host-oidc_locale cookie
 	// → Accept-Language → default) and stamps the result onto every

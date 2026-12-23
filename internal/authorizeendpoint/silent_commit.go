@@ -40,6 +40,11 @@ func mintAndRedirect(
 		emitAuthorizeError(w, r, deps, req, code, description)
 		return
 	}
+	projected, err := projectRequestedSubject(r.Context(), deps, req, client, active.Session.Subject)
+	if err != nil {
+		emitAuthorizeError(w, r, deps, req, errServerError, "could not resolve the requested subject")
+		return
+	}
 	codeID, err := keys.RandomBase64URL(codeByteLength)
 	if err != nil {
 		emitAuthorizeError(w, r, deps, req, errServerError, "could not allocate code")
@@ -53,6 +58,7 @@ func mintAndRedirect(
 		active,
 		hint,
 		reported,
+		projected,
 		codeID,
 	)
 	if err != nil && parFailure {
@@ -113,10 +119,11 @@ func commitSilentAuthorization(
 	active *sessions.Active,
 	hint authorizeHint,
 	reported grantAuthContext,
+	projected projectedSubject,
 	codeID string,
 ) (*store.Grant, bool, error) {
 	return retryOnGrantConflict(ctx, func() (*store.Grant, bool, error) {
-		return attemptSilentAuthorization(ctx, deps, req, client, active, hint, reported, codeID)
+		return attemptSilentAuthorization(ctx, deps, req, client, active, hint, reported, projected, codeID)
 	})
 }
 
@@ -128,6 +135,7 @@ func attemptSilentAuthorization(
 	active *sessions.Active,
 	hint authorizeHint,
 	reported grantAuthContext,
+	projected projectedSubject,
 	codeID string,
 ) (*store.Grant, bool, error) {
 	if deps.Transactions == nil {
@@ -157,6 +165,7 @@ func attemptSilentAuthorization(
 		Exit:                   exit,
 		Backing:                backing,
 		Subject:                active.Session.Subject,
+		Projected:              projected,
 		Scope:                  req.Scope,
 		ConsentFromCachedGrant: hint.autoGrant == nil,
 		Grant:                  durableGrant,

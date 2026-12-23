@@ -68,6 +68,11 @@ type RequestSnapshot struct {
 	// LoginHint mirrors [Request.LoginHint].
 	LoginHint string `json:"login_hint,omitempty"`
 
+	// IDTokenHintSubject mirrors [Request.IDTokenHintSubject]. The raw
+	// hint is not captured: it is a signed token, and the verified subject
+	// is all the later steps compare.
+	IDTokenHintSubject string `json:"id_token_hint_sub,omitempty"`
+
 	// ResponseMode mirrors [Request.ResponseMode]. The field round-trips
 	// across the interaction redirect so the post-interaction success /
 	// error emitter can dispatch JARM as the original request asked.
@@ -141,6 +146,7 @@ func SnapshotFrom(req *Request, now time.Time) RequestSnapshot {
 		UILocales:             slices.Clone(req.UILocales),
 		MaxAge:                maxAge,
 		LoginHint:             req.LoginHint,
+		IDTokenHintSubject:    req.IDTokenHintSubject,
 		ResponseMode:          req.ResponseMode,
 		DPoPJKT:               req.DPoPJKT,
 		PARRequestURI:         req.PARRequestURI,
@@ -176,6 +182,7 @@ func (s RequestSnapshot) ToRequest() *Request {
 		UILocales:             slices.Clone(s.UILocales),
 		MaxAge:                maxAge,
 		LoginHint:             s.LoginHint,
+		IDTokenHintSubject:    s.IDTokenHintSubject,
 		ResponseMode:          s.ResponseMode,
 		DPoPJKT:               s.DPoPJKT,
 		PARRequestURI:         s.PARRequestURI,
@@ -188,8 +195,9 @@ func (s RequestSnapshot) ToRequest() *Request {
 
 // Values is the inverse of [ParseValues] for the captured fields: it
 // re-encodes the snapshot as authorization request parameters, omitting
-// empty ones. The request object, request_uri and PAR reference are not
-// carried, so the result is a self-contained by-value request.
+// empty ones. The request object, request_uri, PAR reference and verified
+// id_token_hint subject are not carried, so the result is a self-contained
+// by-value request.
 func (s RequestSnapshot) Values() (url.Values, error) {
 	values := url.Values{}
 	set := func(name, value string) {

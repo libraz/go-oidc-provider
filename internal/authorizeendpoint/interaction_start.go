@@ -99,7 +99,11 @@ func initialAuthnState(
 	now time.Time,
 ) authn.State {
 	existing := hint.grant
-	willRunChooser := slices.Contains(req.Prompt, interaction.PromptSelectAccount) && active != nil
+	willRunChooser := wantsChooser(req) && active != nil
+	// The door left only a session of the account the request names. The
+	// chain takes it as a chooser pick, which holds every factor to that
+	// account and reads this session rather than the browser's current one.
+	picked := req.NamesSubject() && active != nil
 	addAccount := chooserAddAccountRequested(req, active)
 	// prompt=create binds the account Registration creates, never the
 	// session's: no subject, entry authentication or grant carries over.
@@ -109,13 +113,16 @@ func initialAuthnState(
 		subject = ""
 	}
 	interactionsRun := initialInteractionsRun(req, existing, hint.reauth || willRunChooser || addAccount || registration)
+	if picked {
+		interactionsRun[authn.BuiltinChooserName] = true
+	}
 	// The first-party auto-grant is not derived from any subject's cached
 	// grant, so the bindsOtherSubject refusal above does not apply to it.
 	autoGranted := hint.autoGrant != nil || hint.consentAutoGranted
 	if autoGranted {
 		interactionsRun[consent.Name] = true
 	}
-	return authn.State{
+	st := authn.State{
 		ReauthRequired:           hint.reauth,
 		FreshAuthDemanded:        hint.freshAuthDemanded,
 		EntryAuthn:               entryAuthn(active, hint.reauth || willRunChooser || addAccount),
@@ -133,11 +140,16 @@ func initialAuthnState(
 		ConsentAutoGranted:       autoGranted,
 		RequestedScopes:          append([]string(nil), req.Scope...),
 		ACRValues:                requestedACRValues(req),
-		ChooserGroupID:           activeChooserGroupID(active, willRunChooser),
+		ChooserGroupID:           activeChooserGroupID(active, willRunChooser || picked),
 		ChooserAddAccount:        addAccount,
 		ChooserAddAccountGroupID: chooserAddAccountGroupID(req, active),
 		Registration:             registration,
 	}
+	if picked {
+		st.ChooserBoundSubject = true
+		st.ChooserSelectedSessionID = active.Session.ID
+	}
+	return st
 }
 
 // initialInteractionsRun decides whether the built-in consent interaction
@@ -168,8 +180,8 @@ func initialInteractionsRun(req *authorize.Request, existing *store.Grant, binds
 	return interactionsRun
 }
 
-func activeChooserGroupID(active *sessions.Active, willRunChooser bool) string {
-	if willRunChooser && active.Session != nil {
+func activeChooserGroupID(active *sessions.Active, chooserBinds bool) string {
+	if chooserBinds && active.Session != nil {
 		return active.Session.ChooserGroupID
 	}
 	return ""

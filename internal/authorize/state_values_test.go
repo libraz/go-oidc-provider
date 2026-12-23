@@ -27,6 +27,7 @@ func TestRequestSnapshot_ValuesRoundTripsThroughParseValues(t *testing.T) {
 		UILocales:           []string{"en-US", "ja"},
 		MaxAge:              &maxAge,
 		LoginHint:           "user@example.com",
+		IDTokenHintSubject:  "user-1",
 		ResponseMode:        "query",
 		DPoPJKT:             "jkt",
 		PARRequestURI:       "urn:ietf:params:oauth:request_uri:abc",
@@ -57,14 +58,15 @@ func TestRequestSnapshot_ValuesRoundTripsThroughParseValues(t *testing.T) {
 		t.Fatalf("ParseValues: %v", err)
 	}
 	// authorization_details is validated into structure downstream of the
-	// parser, and the PAR reference and creation time are not request
-	// parameters.
+	// parser, and the PAR reference, the verified id_token_hint subject and
+	// the creation time are not request parameters.
 	var details []map[string]any
 	if err := json.Unmarshal([]byte(req.AuthorizationDetailsRaw), &details); err != nil {
 		t.Fatalf("authorization_details: %v", err)
 	}
 	req.AuthorizationDetails = details
 	req.PARRequestURI = snap.PARRequestURI
+	req.IDTokenHintSubject = snap.IDTokenHintSubject
 
 	got := authorize.SnapshotFrom(req, fixedNow)
 	got.CreatedUnix = snap.CreatedUnix

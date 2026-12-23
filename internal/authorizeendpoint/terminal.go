@@ -38,6 +38,10 @@ type terminalAuthorization struct {
 	// which is not necessarily the subject the request arrived with.
 	Subject string
 
+	// Projected is Subject as the requesting client sees it. The gate
+	// reads it only when the request names its End-User.
+	Projected projectedSubject
+
 	// Scope is the scope set the code will carry.
 	Scope []string
 
@@ -119,7 +123,8 @@ var errStaleAuthentication = errors.New("authorizeendpoint: authentication is ol
 // resolved:
 //
 //   - the exit names a route the gate has rules for;
-//   - a subject is bound;
+//   - a subject is bound, and it is the End-User the request names, if
+//     it names one;
 //   - the grant the code hangs off belongs to that subject and this
 //     client, holds the scope the code will carry, and records this
 //     request's claims projection;
@@ -145,6 +150,9 @@ func validateTerminalAuthorization(
 	}
 	if req == nil || in.Subject == "" {
 		return grantAuthContext{}, errTerminalSubjectMissing
+	}
+	if req.NamesSubject() && (in.Projected.Raw != in.Subject || !req.AdmitsSubject(in.Projected.Sub)) {
+		return grantAuthContext{}, errSubjectNotRequested
 	}
 	if err := validateTerminalGrant(deps, req, in); err != nil {
 		return grantAuthContext{}, err
@@ -394,6 +402,9 @@ func terminalRefusal(err error) (code, description string, permanent bool) {
 	case errors.Is(err, errStaleAuthentication):
 		return errLoginRequired,
 			"the selected account's authentication is older than max_age", true
+	case errors.Is(err, errSubjectNotRequested):
+		return errLoginRequired,
+			"the authenticated account is not the one the request names", true
 	case errors.Is(err, errChooserSubjectMismatch):
 		return errAccessDenied,
 			"the selected account no longer matches the authenticated subject", true

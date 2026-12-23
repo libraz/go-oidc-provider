@@ -57,7 +57,7 @@ func firstPartyAutoConsentOnLogin(
 	if hint.decision != decisionInteract || hint.prompt != interaction.PromptLogin {
 		return false
 	}
-	if req.InternalAddAccount || slices.Contains(req.Prompt, interaction.PromptSelectAccount) {
+	if req.InternalAddAccount || wantsChooser(req) {
 		return false
 	}
 	return firstPartyAutoConsentEligible(r, req, client, deps)

@@ -291,6 +291,31 @@ var (
 	// via RFC 9449 §10.1 "dpop_jkt" while the OP cannot honour the
 	// commitment. Maps to invalid_request.
 	ErrDPoPJKTUnsupported = newErr("invalid_request", "dpop_jkt is not supported by this OP")
+
+	// ErrIDTokenHintUnsupported indicates the request carried an
+	// id_token_hint while the OP has no keyset to verify it against. Maps
+	// to invalid_request.
+	ErrIDTokenHintUnsupported = newErr("invalid_request", "id_token_hint is not supported by this OP")
+
+	// ErrIDTokenHintInvalid indicates the id_token_hint is not an ID Token
+	// this OP issued to the requesting client. Every cause shares this one
+	// response so it does not reveal which check failed. Maps to
+	// invalid_request.
+	ErrIDTokenHintInvalid = newErr("invalid_request", "id_token_hint is not acceptable")
+
+	// ErrRequestedSubjectInvalid indicates the claims.id_token.sub
+	// constraint is not a non-empty string, or its value is outside its
+	// own values. Maps to invalid_request.
+	ErrRequestedSubjectInvalid = newErr("invalid_request", "the requested id_token sub is not acceptable")
+
+	// ErrRequestedSubjectConflict indicates the id_token_hint names a
+	// subject the claims.id_token.sub constraint excludes. Maps to
+	// invalid_request.
+	ErrRequestedSubjectConflict = newErr("invalid_request", "id_token_hint and the requested id_token sub name different subjects")
+
+	// ErrRequestedSubjectWithCreate indicates the request paired
+	// prompt=create with a named subject. Maps to invalid_request.
+	ErrRequestedSubjectWithCreate = newErr("invalid_request", "prompt=create cannot be combined with a requested subject")
 )
 
 // grantIDRequiredFor builds the rejection for a replace / merge action

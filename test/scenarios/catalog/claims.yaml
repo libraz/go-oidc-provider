@@ -327,8 +327,7 @@ rows:
     behaviour: |
       When claims.id_token.sub.value matches the current session
       subject, the OP issues the id_token unchanged.
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.sub.value at /authorize. The §5.5 'sub' entry is parsed and persisted but the wire-level 'requested subject does not match' / login_required gate this row asserts on is unimplemented; v1.0 honours sub matching only on /end_session via id_token_hint (see ES-* rows). The projector at /token treats 'sub' as a protected standard claim and never overwrites it (covered by CL-35). Revisit if the authorize-time sub.value gate is added."
+    status: active
 
   - id: CL-51
     severity: P0
@@ -337,7 +336,7 @@ rows:
       For a pairwise client, when claims.id_token.sub.value matches
       the pairwise sub for the session, the OP issues the id_token.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.sub.value at /authorize. The §5.5 'sub' entry is parsed and persisted but the wire-level 'requested subject does not match' / login_required gate this row asserts on is unimplemented; v1.0 honours sub matching only on /end_session via id_token_hint (see ES-* rows). The projector at /token treats 'sub' as a protected standard claim and never overwrites it (covered by CL-35). Revisit if the authorize-time sub.value gate is added."
+    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
 
   - id: CL-52
     severity: P0
@@ -346,8 +345,7 @@ rows:
       When the requested sub does not match the current session
       subject and prompt=none was requested, the OP returns
       login_required ("requested subject could not be obtained").
-    status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.sub.value at /authorize. The §5.5 'sub' entry is parsed and persisted but the wire-level 'requested subject does not match' / login_required gate this row asserts on is unimplemented; v1.0 honours sub matching only on /end_session via id_token_hint (see ES-* rows). The projector at /token treats 'sub' as a protected standard claim and never overwrites it (covered by CL-35). Revisit if the authorize-time sub.value gate is added."
+    status: active
 
   - id: CL-53
     severity: P0
@@ -357,7 +355,7 @@ rows:
       requested sub value with prompt=none, the OP returns
       login_required.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.sub.value at /authorize. The §5.5 'sub' entry is parsed and persisted but the wire-level 'requested subject does not match' / login_required gate this row asserts on is unimplemented; v1.0 honours sub matching only on /end_session via id_token_hint (see ES-* rows). The projector at /token treats 'sub' as a protected standard claim and never overwrites it (covered by CL-35). Revisit if the authorize-time sub.value gate is added."
+    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
 
   - id: CL-54
     severity: P1
@@ -367,7 +365,7 @@ rows:
       the OP redirects the user agent into the login interaction
       with reason claims_id_token_sub_value (or equivalent signal).
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not enforce claims.id_token.sub.value at /authorize. The §5.5 'sub' entry is parsed and persisted but the wire-level 'requested subject does not match' / login_required gate this row asserts on is unimplemented; v1.0 honours sub matching only on /end_session via id_token_hint (see ES-* rows). The projector at /token treats 'sub' as a protected standard claim and never overwrites it (covered by CL-35). Revisit if the authorize-time sub.value gate is added."
+    out_of_scope_reason: "The OP routes such a request into the login interaction and refuses any other account at the end of it, but the prompt carries no field naming the requested subject, so the reason signal this row asserts on does not exist. Bindable when op/interaction gains the field."
 
   - id: CL-60
     severity: P0
@@ -376,7 +374,7 @@ rows:
       When the id_token_hint sub matches the current session subject,
       the OP allows the request and issues an id_token.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-61
     severity: P0
@@ -385,7 +383,7 @@ rows:
       For a pairwise client, when the id_token_hint sub matches the
       pairwise sub, the OP issues the id_token.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-62
     severity: P0
@@ -395,7 +393,7 @@ rows:
       and prompt=none was requested, the OP returns login_required
       ("id_token_hint and authenticated subject do not match").
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-63
     severity: P0
@@ -404,7 +402,7 @@ rows:
       For a pairwise client whose pairwise sub differs from the hint
       sub with prompt=none, the OP returns login_required.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-64
     severity: P1
@@ -413,7 +411,7 @@ rows:
       When no session exists and an id_token_hint is presented, the
       OP routes into the login interaction with reason id_token_hint.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "The OP routes such a request into the login interaction and refuses any other account at the end of it, but the prompt carries no field naming the requested subject, so the reason signal this row asserts on does not exist. Bindable when op/interaction gains the field."
 
   - id: CL-65
     severity: P0
@@ -423,7 +421,7 @@ rows:
       aud, or azp checks fail, the OP rejects the request with
       invalid_request.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-66
     severity: P1
@@ -433,7 +431,7 @@ rows:
       purposes on this code path; signature verification, however,
       remains mandatory.
     status: out-of-scope
-    out_of_scope_reason: "v1.0 does not parse id_token_hint at /authorize. The wire form's authorize parser ignores the parameter (no id_token_hint field on authorize.Request); the only handler that consumes id_token_hint in v1.0 is /end_session (see ES-* rows). Sub-binding via id_token_hint, signature/aud/azp validation, and the 'no session + hint → login interaction' redirect this row asserts on are therefore unreachable. Revisit if the authorize endpoint grows id_token_hint handling."
+    out_of_scope_reason: "/authorize and /par verify id_token_hint and hold the request to its sub, but op.New does not pass them the OP keyset yet, so every hint is refused as unsupported. The behaviour is covered below op.New (internal/authorize, internal/authorizeendpoint). Bindable when op.New sets ExtensionPolicy.IDTokenHintKeys and Issuer."
 
   - id: CL-70
     severity: P0

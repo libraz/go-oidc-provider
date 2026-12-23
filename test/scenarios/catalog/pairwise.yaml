@@ -300,7 +300,7 @@ rows:
       requested value MUST match the pairwise sub or the OP returns
       login_required (consistent with claims#CL-51 / claims#CL-53).
     status: out-of-scope
-    out_of_scope_reason: "Blocked by the claims parameter, not by pairwise. Pairwise issuance is wired end to end (PW-50..PW-53 bind it), but the OP has no /authorize gate that compares an OIDC Core 1.0 §5.5 claims.id_token.sub.value entry against the resolved subject and fails with login_required — the entry is parsed and persisted, never enforced. claims#CL-51 and claims#CL-53 are out of scope on exactly that ground. This row is the pairwise-flavoured case of that missing gate, so it becomes bindable when the gate lands, and its pairwise half needs nothing further."
+    out_of_scope_reason: "/authorize compares claims.id_token.sub.value with the subject the requesting client sees, but op.New does not pass it the SubjectGenerator's projection yet, so on a pairwise client it compares the OP-internal subject. The projected comparison is covered at the handler level (internal/authorizeendpoint). Bindable when op.New wires Deps.SubjectProjector."
 
   - id: PW-60
     severity: P0
