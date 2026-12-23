@@ -14,10 +14,10 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
-// TestDecrypt_HeaderMemberNamesAreCaseSensitive pins that a case-variant
-// header member cannot stand in for the one the decryption uses: the policy
+// TestDecrypt_HeaderMemberNamesAreExactAndUnique pins that a case-variant
+// or repeated header member cannot stand in for the one the decryption uses: the policy
 // has to judge the same "alg" and "enc" go-jose acts on.
-func TestDecrypt_HeaderMemberNamesAreCaseSensitive(t *testing.T) {
+func TestDecrypt_HeaderMemberNamesAreExactAndUnique(t *testing.T) {
 	t.Parallel()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -38,6 +38,10 @@ func TestDecrypt_HeaderMemberNamesAreCaseSensitive(t *testing.T) {
 			header: `{"alg":"RSA-OAEP-256","enc":"A128GCM","kid":"k1","ALG":"ECDH-ES"}`,
 			policy: jose.JWEPolicy{Algs: []jose.JWEAlg{jose.JWEAlgECDHES}},
 			want:   jose.ErrJWEAlgNotAllowed,
+		},
+		"repeated enc": {
+			header: `{"alg":"RSA-OAEP-256","enc":"A256GCM","enc":"A128GCM","kid":"k1"}`,
+			want:   jose.ErrJWEMalformed,
 		},
 		"control": {header: `{"alg":"RSA-OAEP-256","enc":"A128GCM","kid":"k1"}`},
 	} {

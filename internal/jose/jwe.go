@@ -217,14 +217,13 @@ type jweProtectedHeader struct {
 	Crit []string `json:"crit,omitempty"`
 }
 
-// parseJWEProtectedHeader decodes the members this package acts on by exact
-// name. encoding/json matches struct fields case-insensitively while JOSE
-// member names are case-sensitive (RFC 7515 §5.3), so decoding into the
-// struct directly would let an "Enc" member mask the "enc" go-jose decrypts
-// with.
+// parseJWEProtectedHeader decodes the members this package acts on through
+// [DecodeClaims]: JOSE member names are case-sensitive and unique (RFC 7515
+// §4, §5.3), and a struct decode would let an "Enc" member mask the "enc"
+// go-jose decrypts with.
 func parseJWEProtectedHeader(raw []byte) (jweProtectedHeader, error) {
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
+	members, err := DecodeClaims(raw)
+	if err != nil {
 		return jweProtectedHeader{}, err
 	}
 	var hdr jweProtectedHeader
