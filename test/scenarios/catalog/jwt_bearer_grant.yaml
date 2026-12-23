@@ -307,3 +307,13 @@ rows:
       request carrying the parameter MUST be refused with 400 invalid_request
       naming it, before the assertion's jti is spent.
     status: active
+
+  - id: JBG-022
+    severity: P0
+    spec: FAPI 2.0 Security Profile §5.4.1 / RFC 7521 §4.1.1
+    behaviour: |
+      Under a FAPI profile an assertion signed with RS256 is 400
+      invalid_grant although its issuer is trusted; PS256 and ES256 are
+      accepted. Without a profile RS256 is accepted. Both assertion profiles
+      follow the rule.
+    status: active

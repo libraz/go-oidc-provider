@@ -16,6 +16,8 @@ package scenarios_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -39,6 +41,7 @@ import (
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/grant"
+	"github.com/libraz/go-oidc-provider/op/profile"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/testkit"
 	"github.com/libraz/go-oidc-provider/test/scenarios/internal/scenariokit"
@@ -114,6 +117,9 @@ type jbgConfig struct {
 	plainOnly bool // trust only the plain-profile issuer
 	offline   bool // register the resource-bearing clients for offline_access
 	rar       bool // register an authorization_details type
+
+	profile    profile.Profile // activate this profile; zero means none
+	issuerKeys json.RawMessage // the issuers' JWKS; nil means the fixture's ES256 key
 }
 
 // jbgFixture is a provider that trusts one local signing key as an
@@ -124,6 +130,7 @@ type jbgFixture struct {
 	issuer   *pkjwtKeypair
 	clientKP *pkjwtKeypair
 	clock    dpopFixedClock
+	fapi     bool
 	seq      atomic.Int64
 
 	mu       sync.Mutex
@@ -137,6 +144,10 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 		issuer:   newPKJWTKeypair(t, jbgKID),
 		clientKP: newPKJWTKeypair(t, "jbg-client-key"),
 		clock:    dpopFixedClock{t: jbgNow},
+		fapi:     profile.IsFAPI(cfg.profile),
+	}
+	if cfg.issuerKeys == nil {
+		cfg.issuerKeys = f.issuer.PublicJWKSet(t)
 	}
 	opts := []op.Option{
 		op.WithFeature(feature.DPoP),
@@ -146,7 +157,7 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 	if !cfg.disabled {
 		plain := op.AssertionIssuer{
 			Issuer:         jbgPlainIss,
-			JWKS:           f.issuer.PublicJWKSet(t),
+			JWKS:           cfg.issuerKeys,
 			AllowedClients: []string{jbgBasic, jbgPKJWT, jbgPublic, jbgNoGrant},
 			Profile:        op.AssertionProfileJWT,
 		}
@@ -154,7 +165,7 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 		if !cfg.plainOnly {
 			jag := plain
 			jag.Issuer, jag.Profile = jbgJAGIss, op.AssertionProfileIDJAG
-			jag.JWKS, jag.JWKSURI = f.issuer.PublicJWKSet(t), ""
+			jag.JWKS, jag.JWKSURI = cfg.issuerKeys, ""
 			issuers = append(issuers, jag)
 		}
 		opts = append(opts, op.WithJWTBearerGrant(op.JWTBearerGrant{
@@ -164,6 +175,9 @@ func newJBGFixture(t *testing.T, cfg jbgConfig) *jbgFixture {
 	}
 	if cfg.rar {
 		opts = append(opts, acceptAnyRARDetail())
+	}
+	if cfg.profile != 0 {
+		opts = append(opts, op.WithProfile(cfg.profile))
 	}
 	f.tk = testkit.NewProvider(t, testkit.WithClock(f.clock), testkit.WithOptions(opts...))
 
@@ -342,10 +356,14 @@ func (f *jbgFixture) post(t *testing.T, r jbgReq) jbgResp {
 		if jti == "" {
 			jti = "jbg-pk-" + strconv.FormatInt(f.seq.Add(1), 10)
 		}
+		aud := f.tokenURL()
+		if f.fapi {
+			aud = f.tk.Issuer
+		}
 		form.Set("client_id", r.client)
 		form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
 		form.Set("client_assertion", signedClientAssertion(t, f.clientKP, map[string]any{
-			"iss": r.client, "sub": r.client, "aud": f.tokenURL(), "jti": jti,
+			"iss": r.client, "sub": r.client, "aud": aud, "jti": jti,
 			"iat": jbgNow.Unix(), "exp": jbgNow.Add(2 * time.Minute).Unix(),
 		}))
 	case jbgPublic:
@@ -1285,4 +1303,78 @@ func TestScenario_JBG_021_AuthorizationDetailsRefused(t *testing.T) {
 	assertRARParameterRefused(t, resp.status, resp.body)
 	f.expectError(t, resp, http.StatusBadRequest, "invalid_request", "authorization_details")
 	f.expectOK(t, f.post(t, jbgReq{assertion: assertion}))
+}
+
+// TestScenario_JBG_022_ProfileBoundsAssertionAlg pins that a FAPI profile's
+// signing algorithm set applies to the assertion, and that without a profile
+// an issuer signing RS256 keeps working.
+//
+// Spec: FAPI 2.0 Security Profile §5.4.1 / RFC 7521 §4.1.1.
+func TestScenario_JBG_022_ProfileBoundsAssertionAlg(t *testing.T) {
+	t.Parallel()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	ecKey := newPKJWTKeypair(t, "jbg-ec")
+	keys, err := json.Marshal(josev4.JSONWebKeySet{Keys: []josev4.JSONWebKey{
+		{Key: &rsaKey.PublicKey, KeyID: "jbg-rsa", Use: "sig"},
+		{Key: ecKey.priv.Public(), KeyID: ecKey.kid, Use: "sig"},
+	}})
+	if err != nil {
+		t.Fatalf("marshal issuer JWKS: %v", err)
+	}
+	sign := func(t *testing.T, claims map[string]any, alg josev4.SignatureAlgorithm, typ string) string {
+		t.Helper()
+		key := josev4.JSONWebKey{Key: rsaKey, KeyID: "jbg-rsa"}
+		if alg == josev4.ES256 {
+			key = josev4.JSONWebKey{Key: ecKey.priv, KeyID: ecKey.kid}
+		}
+		signer, err := josev4.NewSigner(josev4.SigningKey{Algorithm: alg, Key: key},
+			(&josev4.SignerOptions{}).WithType(josev4.ContentType(typ)))
+		if err != nil {
+			t.Fatalf("NewSigner: %v", err)
+		}
+		payload, err := json.Marshal(claims)
+		if err != nil {
+			t.Fatalf("marshal claims: %v", err)
+		}
+		obj, err := signer.Sign(payload)
+		if err != nil {
+			t.Fatalf("Sign: %v", err)
+		}
+		out, err := obj.CompactSerialize()
+		if err != nil {
+			t.Fatalf("CompactSerialize: %v", err)
+		}
+		return out
+	}
+	for _, prof := range []profile.Profile{0, profile.FAPI2Baseline} {
+		for _, alg := range []josev4.SignatureAlgorithm{josev4.RS256, josev4.PS256, josev4.ES256} {
+			name := "no profile"
+			if prof != 0 {
+				name = prof.String()
+			}
+			t.Run(name+" "+string(alg), func(t *testing.T) {
+				t.Parallel()
+				f := newJBGFixture(t, jbgConfig{profile: prof, issuerKeys: keys})
+				key := newDPoPKey(t)
+				for typ, claims := range map[string]map[string]any{
+					"JWT":              f.plainClaims("alice"),
+					"oauth-id-jag+jwt": f.idjagClaims("alice", jbgPKJWT),
+				} {
+					resp := f.post(t, jbgReq{client: jbgPKJWT, assertion: sign(t, claims, alg, typ), dpop: &key})
+					if prof == 0 || alg != josev4.RS256 {
+						if resp.status != http.StatusOK {
+							t.Errorf("%s: status=%d body=%v want 200", typ, resp.status, resp.body)
+						}
+						continue
+					}
+					if resp.status != http.StatusBadRequest || resp.errCode() != "invalid_grant" {
+						t.Errorf("%s: status=%d body=%v want 400 invalid_grant", typ, resp.status, resp.body)
+					}
+				}
+			})
+		}
+	}
 }
