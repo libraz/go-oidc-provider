@@ -345,11 +345,24 @@ func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, want
 		return "", fmt.Errorf("id_token: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, meta.UserinfoEndpoint, nil)
+	got, err := userinfoSub(r.Context(), meta.UserinfoEndpoint, tok.AccessToken)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	// OIDC Core §5.3.2: a differing sub means the response is another user's.
+	if got != sub {
+		return "", fmt.Errorf("userinfo sub %q differs from id_token sub %q", got, sub)
+	}
+	return sub, nil
+}
+
+// userinfoSub returns the sub /userinfo reports for accessToken.
+func userinfoSub(ctx context.Context, endpoint, accessToken string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("userinfo: %w", err)
@@ -365,11 +378,7 @@ func finishLogin(r *http.Request, meta *opMetadata, redirectURI, wantState, want
 	if err := json.Unmarshal(raw, &info); err != nil || info.Sub == "" {
 		return "", fmt.Errorf("userinfo response lacks sub: %s", raw)
 	}
-	// OIDC Core §5.3.2: a differing sub means the response is another user's.
-	if info.Sub != sub {
-		return "", fmt.Errorf("userinfo sub %q differs from id_token sub %q", info.Sub, sub)
-	}
-	return sub, nil
+	return info.Sub, nil
 }
 
 func postForm(ctx context.Context, endpoint string, form url.Values) ([]byte, error) {

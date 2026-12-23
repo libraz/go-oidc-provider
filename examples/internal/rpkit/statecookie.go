@@ -40,7 +40,6 @@ func stateCookie(redirectURL, state, value string, maxAge int) *http.Cookie {
 			path = u.Path
 		}
 	}
-	//nolint:gosec // G124: Secure follows the redirect URL's scheme; the loopback demo is plain HTTP.
 	return &http.Cookie{
 		Name:     stateCookiePrefix + state,
 		Value:    value,
