@@ -12,8 +12,8 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
-	opauthn "github.com/libraz/go-oidc-provider/op/authn"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	opauthn "github.com/libraz/go-oidc-provider/op/authn"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
