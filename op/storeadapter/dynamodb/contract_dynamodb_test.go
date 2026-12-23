@@ -24,7 +24,7 @@ import (
 // dynamoImage pins the emulator. amazon/dynamodb-local is a test-time
 // container only: it is not a module dependency and nothing it contains
 // is redistributed.
-const dynamoImage = "amazon/dynamodb-local:2.5.2"
+const dynamoImage = "amazon/dynamodb-local:3.3.2"
 
 type fixedClock struct{ now time.Time }
 
