@@ -3,6 +3,9 @@ package registrationendpoint_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -59,14 +62,20 @@ func (b *syncBuffer) String() string {
 
 // newFixture builds a DCR-enabled provider with the supplied options
 // applied on top of the testkit defaults. The clock is pinned at
-// 2026-04-26 12:00 UTC.
+// 2026-04-26 12:00 UTC. The OP holds an EC decryption key, so clients
+// may register the ECDH-ES request object encryption algorithms.
 func newFixture(tb testing.TB, regOpt op.DynamicRegistration, extra ...op.Option) *dcrFixture {
 	tb.Helper()
 	clock := fixedClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
 	logBuf := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	encKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		tb.Fatalf("generate encryption key: %v", err)
+	}
 	all := append([]op.Option{
 		op.WithDynamicRegistration(regOpt),
+		op.WithEncryptionKeyset(op.EncryptionKeyset{{KeyID: "enc-ec", PrivateKey: encKey}}),
 		op.WithLogger(logger),
 	}, extra...)
 	prov := testkit.NewProvider(tb,

@@ -67,7 +67,8 @@ func TestMetadata_EveryAcceptedMemberIsReported(t *testing.T) {
 				Clients: st, InitialAccessTokens: st.InitialAccessTokens(), RegistrationAccessTokens: st.RegistrationAccessTokens(),
 				SectorResolver: newSectorTestResolver(sectorServer), PairwiseEnabled: true,
 				RequireSignedRequestObject: true, MTLSClientAuth: true,
-				AllowedClientAuthMethods: []clientauth.Method{"client_secret_basic", "private_key_jwt", "none", "tls_client_auth"},
+				RequestObjectEncryptionAlgs: []string{"ECDH-ES"},
+				AllowedClientAuthMethods:    []clientauth.Method{"client_secret_basic", "private_key_jwt", "none", "tls_client_auth"},
 			}))
 			t.Cleanup(server.Close)
 			submitted := maps.Clone(base)
