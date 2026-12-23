@@ -227,7 +227,7 @@ func RunCodeFlowWithClient(
 	interactionURL := p.Server.URL + location.Path
 
 	// Steps 2 and 3: run the interaction hops to their terminal response.
-	finalResp := completeInteraction(tb, client, interactionURL, p.Issuer, subject)
+	finalResp := CompleteInteraction(tb, client, interactionURL, p.Issuer, subject)
 	defer func() { _ = finalResp.Body.Close() }()
 	if finalResp.StatusCode != http.StatusFound {
 		body, _ := io.ReadAll(finalResp.Body)
@@ -244,7 +244,7 @@ func RunCodeFlowWithClient(
 	return CodeFlowResult{}
 }
 
-// completeInteraction drives the interaction hops the OP inserts
+// CompleteInteraction drives the interaction hops the OP inserts
 // between /authorize and the terminal authorization response: GET the
 // prompt (which mints the CSRF cookie and the state_ref), POST the
 // subject submission, then approve consent when the OP asks for it.
@@ -252,7 +252,7 @@ func RunCodeFlowWithClient(
 // The returned response is the terminal one — a 302 back to the RP for
 // the redirect response modes, a 200 HTML body under form_post — and
 // the caller owns closing its Body.
-func completeInteraction(tb testing.TB, client *http.Client, interactionURL, origin, subject string) *http.Response {
+func CompleteInteraction(tb testing.TB, client *http.Client, interactionURL, origin, subject string) *http.Response {
 	tb.Helper()
 	stepResp := mustGet(tb, client, interactionURL)
 	defer func() { _ = stepResp.Body.Close() }()

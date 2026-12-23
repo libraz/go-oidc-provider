@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -104,7 +105,7 @@ func resolvePARIfNeeded(
 			renderAuthorizeError(w, r, deps, authorize.ErrInvalidRequestURI)
 			return nil, true
 		}
-		renderServerError(w, r, deps, "PAR backend unavailable", err)
+		renderServerError(w, r, deps.failing(auditevent.StagePushedRequestLookup, ""), "PAR backend unavailable", err)
 		return nil, true
 	}
 	if timex.Expired(rec.ExpiresAt, deps.now()) {
@@ -123,7 +124,7 @@ func resolvePARIfNeeded(
 	}
 	snap, err := authorize.UnmarshalSnapshot(rec.RawParams)
 	if err != nil {
-		renderServerError(w, r, deps, "PAR record could not be decoded", err)
+		renderServerError(w, r, deps.failing(auditevent.StagePushedRequestDecode, queryClientID), "PAR record could not be decoded", err)
 		return nil, true
 	}
 	out := snap.ToRequest()

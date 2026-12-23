@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jar"
@@ -128,12 +129,12 @@ func verifyAndMergeJAR(
 ) (url.Values, bool) {
 	obj, err := deps.JAR.Verify(r.Context(), raw, clientID, client)
 	if err != nil {
-		writeJAREnvelopeError(w, r, deps, err, state)
+		writeJAREnvelopeError(w, r, deps, clientID, err, state)
 		return nil, false
 	}
 	merged, err := jar.Merge(values, obj, deps.JAR.AuthorizeMergeMode())
 	if err != nil {
-		writeJAREnvelopeError(w, r, deps, err, state)
+		writeJAREnvelopeError(w, r, deps, clientID, err, state)
 		return nil, false
 	}
 	return merged, true
@@ -202,6 +203,7 @@ func fetchJARRequestURI(
 		return body, 0, err
 	})
 	if errors.Is(err, remotecache.ErrOverloaded) {
+		reportServerError(r, deps.failing(auditevent.StageRequestObjectFetch, client.ID), "request_uri fetch capacity is exhausted; retry later", err)
 		renderBrowserError(w, r, deps.Driver, http.StatusServiceUnavailable, errServerError,
 			"request_uri fetch capacity is exhausted; retry later", state)
 		return "", false
@@ -418,9 +420,10 @@ func isPreregisteredRequestURI(c *store.Client, uri string) bool {
 // The description is [jar.Description]'s, shared with /par and the
 // back-channel authentication endpoint. Only the wire code is decided
 // here: the endpoints legitimately differ on that and on nothing else.
-func writeJAREnvelopeError(w http.ResponseWriter, r *http.Request, deps resolved, err error, state string) {
+func writeJAREnvelopeError(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, err error, state string) {
 	status, code := jar.WireError(err)
 	if status != http.StatusBadRequest {
+		reportServerError(r, deps.failing(auditevent.StageClientKeysFetch, clientID), jar.Description(err), err)
 		renderBrowserError(w, r, deps.Driver, status, code, jar.Description(err), state)
 		return
 	}

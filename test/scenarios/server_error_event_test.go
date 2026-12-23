@@ -38,23 +38,31 @@ type faultStore struct {
 type storeFaults struct {
 	mu   sync.Mutex
 	call string
+	skip int
 	err  error
 }
 
 // arm makes call fail with err from now on; every other call works.
-func (f *storeFaults) arm(call string, err error) {
+func (f *storeFaults) arm(call string, err error) { f.armAfter(0, call, err) }
+
+// armAfter is arm for the calls that follow the next skip ones.
+func (f *storeFaults) armAfter(skip int, call string, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.call, f.err = call, err
+	f.call, f.skip, f.err = call, skip, err
 }
 
 func (f *storeFaults) check(call string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.call == call {
-		return f.err
+	if f.call != call {
+		return nil
 	}
-	return nil
+	if f.skip > 0 {
+		f.skip--
+		return nil
+	}
+	return f.err
 }
 
 func (s faultStore) Clients() store.ClientStore {
@@ -89,6 +97,14 @@ func (s faultStore) SSFStreams() store.SSFStreamStore {
 	return faultStreams{s.Store.SSFStreams(), s.faults}
 }
 
+func (s faultStore) Interactions() store.InteractionStore {
+	return faultInteractions{s.Store.Interactions().(store.InteractionStoreCAS), s.faults}
+}
+
+func (s faultStore) Sessions() store.SessionStore {
+	return faultSessions{s.Store.Sessions(), s.faults}
+}
+
 func (s faultStore) BeginTx(ctx context.Context) (store.Tx, error) {
 	if err := s.faults.check("tx.begin"); err != nil {
 		return nil, err
@@ -98,6 +114,51 @@ func (s faultStore) BeginTx(ctx context.Context) (store.Tx, error) {
 		return nil, err
 	}
 	return faultTx{tx, s.faults}, nil
+}
+
+type faultInteractions struct {
+	store.InteractionStoreCAS
+	faults *storeFaults
+}
+
+func (s faultInteractions) Find(ctx context.Context, id string) (*store.Interaction, error) {
+	if err := s.faults.check("interaction.find"); err != nil {
+		return nil, err
+	}
+	return s.InteractionStoreCAS.Find(ctx, id)
+}
+
+func (s faultInteractions) Save(ctx context.Context, i *store.Interaction) error {
+	if err := s.faults.check("interaction.save"); err != nil {
+		return err
+	}
+	return s.InteractionStoreCAS.Save(ctx, i)
+}
+
+func (s faultInteractions) CompareAndSwap(ctx context.Context, previous, next *store.Interaction) error {
+	if err := s.faults.check("interaction.swap"); err != nil {
+		return err
+	}
+	return s.InteractionStoreCAS.CompareAndSwap(ctx, previous, next)
+}
+
+type faultSessions struct {
+	store.SessionStore
+	faults *storeFaults
+}
+
+func (s faultSessions) Find(ctx context.Context, id string) (*store.Session, error) {
+	if err := s.faults.check("session.find"); err != nil {
+		return nil, err
+	}
+	return s.SessionStore.Find(ctx, id)
+}
+
+func (s faultSessions) Save(ctx context.Context, session *store.Session) error {
+	if err := s.faults.check("session.save"); err != nil {
+		return err
+	}
+	return s.SessionStore.Save(ctx, session)
 }
 
 type faultTx struct {

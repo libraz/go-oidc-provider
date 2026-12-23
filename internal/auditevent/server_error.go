@@ -6,10 +6,13 @@ type Endpoint string
 
 // Endpoint names. The set is closed.
 const (
+	EndpointAuthorize                 Endpoint = "authorize"
 	EndpointBackchannelAuthentication Endpoint = "backchannel_authentication"
 	EndpointDeviceAuthorization       Endpoint = "device_authorization"
 	EndpointEndSession                Endpoint = "end_session"
 	EndpointGrantManagement           Endpoint = "grant_management"
+	EndpointInteraction               Endpoint = "interaction"
+	EndpointInteractionCallback       Endpoint = "interaction_callback"
 	EndpointIntrospection             Endpoint = "introspection"
 	EndpointJWKS                      Endpoint = "jwks"
 	EndpointPAR                       Endpoint = "par"
@@ -29,6 +32,16 @@ const (
 	StageAccessTokenCheck FailureStage = "access_token_check"
 	// StageAccessTokenIssue is the signature or write of an access token.
 	StageAccessTokenIssue FailureStage = "access_token_issue"
+	// StageAuthContextRead is a read of how the user authenticated.
+	StageAuthContextRead FailureStage = "auth_context_read"
+	// StageAuthenticationStep is a step of the login chain.
+	StageAuthenticationStep FailureStage = "authentication_step"
+	// StageAuthorizationCommit is the write of the grant and its authorization code.
+	StageAuthorizationCommit FailureStage = "authorization_commit"
+	// StageAuthorizationPrepare is the assembly of a finished authorization.
+	StageAuthorizationPrepare FailureStage = "authorization_prepare"
+	// StageAuthorizationResponse is the signature, encryption or rendering of the answer to the client.
+	StageAuthorizationResponse FailureStage = "authorization_response"
 	// StageAuthTimeRead is the auth_time an ID Token must carry.
 	StageAuthTimeRead FailureStage = "auth_time_read"
 	// StageCIBARequestLookup is a read of a backchannel request.
@@ -49,14 +62,16 @@ const (
 	StageCodeRedeem FailureStage = "code_redeem"
 	// StageConfiguration is a dependency the handler was built without.
 	StageConfiguration FailureStage = "configuration"
-	// StageDPoPProofCheck is the check or the replay mark of a DPoP proof.
-	StageDPoPProofCheck FailureStage = "dpop_proof_check"
+	// StageCookieBuild is the build of a cookie.
+	StageCookieBuild FailureStage = "cookie_build"
 	// StageDeviceCodeLookup is a read of a device code.
 	StageDeviceCodeLookup FailureStage = "device_code_lookup"
 	// StageDeviceCodeRedeem is the consumption of a device code.
 	StageDeviceCodeRedeem FailureStage = "device_code_redeem"
 	// StageDeviceCodeSave is the write of a device code.
 	StageDeviceCodeSave FailureStage = "device_code_save"
+	// StageDPoPProofCheck is the check or the replay mark of a DPoP proof.
+	StageDPoPProofCheck FailureStage = "dpop_proof_check"
 	// StageGrantClosureCheck is the read that tells whether a grant is revoked.
 	StageGrantClosureCheck FailureStage = "grant_closure_check"
 	// StageGrantLookup is a read of the grant record.
@@ -65,12 +80,22 @@ const (
 	StageIDTokenEncrypt FailureStage = "id_token_encrypt"
 	// StageIDTokenIssue is the signature of an ID Token.
 	StageIDTokenIssue FailureStage = "id_token_issue"
+	// StageInteractionDecode is the decoding of a stored interaction.
+	StageInteractionDecode FailureStage = "interaction_decode"
+	// StageInteractionLookup is a read of an interaction.
+	StageInteractionLookup FailureStage = "interaction_lookup"
+	// StageInteractionSave is a write or removal of an interaction.
+	StageInteractionSave FailureStage = "interaction_save"
 	// StagePageRender is the run of the embedder's page template.
 	StagePageRender FailureStage = "page_render"
 	// StagePollEvaluate is the judgement of a poll.
 	StagePollEvaluate FailureStage = "poll_evaluate"
+	// StagePushedRequestDecode is the decoding of a stored pushed request.
+	StagePushedRequestDecode FailureStage = "pushed_request_decode"
 	// StagePushedRequestEncode is the encoding of a pushed request.
 	StagePushedRequestEncode FailureStage = "pushed_request_encode"
+	// StagePushedRequestLookup is a read of a pushed request.
+	StagePushedRequestLookup FailureStage = "pushed_request_lookup"
 	// StagePushedRequestSave is the write of a pushed request.
 	StagePushedRequestSave FailureStage = "pushed_request_save"
 	// StageRandomGenerate is the read of the random source.
@@ -85,12 +110,18 @@ const (
 	StageRefreshTokenRedeem FailureStage = "refresh_token_redeem"
 	// StageRefreshTransaction is the start or commit of a refresh transaction.
 	StageRefreshTransaction FailureStage = "refresh_transaction"
+	// StageRequestObjectFetch is the fetch of the client's request_uri.
+	StageRequestObjectFetch FailureStage = "request_object_fetch"
 	// StageResponseEncode is the encoding of a response body.
 	StageResponseEncode FailureStage = "response_encode"
 	// StageResponseEncrypt is the encryption of a response to the client.
 	StageResponseEncrypt FailureStage = "response_encrypt"
 	// StageResponseSign is the signature of a response.
 	StageResponseSign FailureStage = "response_sign"
+	// StageSessionLookup is a read of a browser session.
+	StageSessionLookup FailureStage = "session_lookup"
+	// StageSessionSave is a write of a browser session.
+	StageSessionSave FailureStage = "session_save"
 	// StageSSFEventLookup is a read of queued security events.
 	StageSSFEventLookup FailureStage = "ssf_event_lookup"
 	// StageSSFEventSave is a write or acknowledgement of security events.

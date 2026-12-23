@@ -34,7 +34,7 @@ func dispatchOutbound(
 ) {
 	savedRec, savedState, err := persistAuthnState(r.Context(), deps, rec, state, next, redirectStepName, now)
 	if err != nil {
-		renderPersistFailure(w, r, deps, savedRec, savedState, err)
+		renderPersistFailure(w, r, deps, savedRec, savedState, rec.ClientID, err)
 		return
 	}
 	httpx.StampNoStore(w)

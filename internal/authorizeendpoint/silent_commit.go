@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -30,24 +31,28 @@ func mintAndRedirect(
 		// Defensive: the dispatcher only reaches mintAndRedirect when
 		// both are non-nil. Surface a server_error redirect so a
 		// future regression is observable.
-		emitAuthorizeError(w, r, deps, req, errServerError, "missing session or grant for silent mint")
+		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationPrepare, req.ClientID), req, "missing session or grant for silent mint", errNoSilentGrant)
 		return
 	}
 	reported, err := reportSessionAuthContext(r.Context(), r, deps, req, active.Session.Subject,
 		authn.State{}, sessionAuthContext(active))
 	if err != nil {
 		code, description, _ := terminalRefusal(err)
+		if code == errServerError {
+			emitServerError(w, r, deps.failing(auditevent.StageAuthContextRead, req.ClientID), req, description, err)
+			return
+		}
 		emitAuthorizeError(w, r, deps, req, code, description)
 		return
 	}
 	projected, err := projectRequestedSubject(r.Context(), deps, req, client, active.Session.Subject)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not resolve the requested subject")
+		emitServerError(w, r, deps.failing(auditevent.StageSubjectProject, req.ClientID), req, "could not resolve the requested subject", err)
 		return
 	}
 	codeID, err := keys.RandomBase64URL(codeByteLength)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not allocate code")
+		emitServerError(w, r, deps.failing(auditevent.StageRandomGenerate, req.ClientID), req, "could not allocate code", err)
 		return
 	}
 	durableGrant, parFailure, err := commitSilentAuthorization(
@@ -75,7 +80,7 @@ func mintAndRedirect(
 			emitAuthorizeError(w, r, deps, req, code, description)
 			return
 		}
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not commit authorization code")
+		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, req.ClientID), req, "could not commit authorization code", err)
 		return
 	}
 	if hint.autoGrant != nil {

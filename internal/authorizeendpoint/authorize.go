@@ -219,7 +219,7 @@ func writeAuthorizeParseError(w http.ResponseWriter, r *http.Request, deps resol
 func writeAuthorizeValidationError(w http.ResponseWriter, r *http.Request, req *authorize.Request, client *store.Client, deps resolved, err error) {
 	var ae *authorize.Error
 	if !errors.As(err, &ae) {
-		logServerError(r, deps, "", err)
+		reportServerError(r, deps.failing(auditevent.StageConfiguration, req.ClientID), "", err)
 		renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, "", req.State)
 		return
 	}
@@ -277,7 +277,7 @@ func dispatchAuthorize(
 		// RP knows the failure was on the OP's side. The redirect_uri is
 		// already trusted at this point (Validate returned nil), hence
 		// safe to redirect.
-		emitAuthorizeError(w, r, deps, req, errServerError, "session backend unavailable")
+		emitServerError(w, r, deps.failing(auditevent.StageSessionLookup, req.ClientID), req, "session backend unavailable", sessErr)
 		return
 	}
 	if errors.Is(sessErr, sessions.ErrCurrentSessionExpired) || errors.Is(sessErr, sessions.ErrCookieInvalid) {
@@ -290,13 +290,12 @@ func dispatchAuthorize(
 	}
 	active, err := resolveRequestedSession(r.Context(), deps, req, client, active)
 	if err != nil {
-		logServerError(r, deps, "could not resolve the requested account", err)
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not resolve the requested account")
+		emitServerError(w, r, deps.failing(auditevent.StageSessionLookup, req.ClientID), req, "could not resolve the requested account", err)
 		return
 	}
 	hint, err := computeAuthorizeHint(r.Context(), deps, req, client, active, now)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "grant backend unavailable")
+		emitServerError(w, r, deps.failing(auditevent.StageGrantLookup, req.ClientID), req, "grant backend unavailable", err)
 		return
 	}
 	hint = applyExitOverrides(r, deps, req, client, active, hint)
@@ -324,5 +323,5 @@ func renderClientLookupError(w http.ResponseWriter, r *http.Request, deps resolv
 		renderBrowserError(w, r, deps.Driver, http.StatusBadRequest, errInvalidRequest, "client_id is not registered", state)
 		return
 	}
-	renderServerError(w, r, deps, "client backend unavailable", err)
+	renderServerError(w, r, deps.failing(auditevent.StageClientLookup, ""), "client backend unavailable", err)
 }

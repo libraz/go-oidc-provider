@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/consent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
@@ -169,7 +170,7 @@ func serveInteractionDelete(w http.ResponseWriter, r *http.Request, deps resolve
 	}
 	cas, err := interactionCAS(deps)
 	if err != nil {
-		renderServerError(w, r, deps, err.Error(), err)
+		renderServerError(w, r, deps.failing(auditevent.StageConfiguration, rec.ClientID), err.Error(), err)
 		return
 	}
 	if err := cas.DeleteIfUnchanged(r.Context(), rec); err != nil {
@@ -189,7 +190,7 @@ func serveInteractionDelete(w http.ResponseWriter, r *http.Request, deps resolve
 			http.NotFound(w, r)
 			return
 		}
-		renderServerError(w, r, deps, "could not cancel interaction", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionSave, rec.ClientID), "could not cancel interaction", err)
 		return
 	}
 	cookie.ClearOn(w, cookie.InteractionProfile)
@@ -211,6 +212,7 @@ func renderPersistFailure(
 	deps resolved,
 	savedRec *store.Interaction,
 	savedState authorize.RequestState,
+	clientID string,
 	err error,
 ) {
 	switch {
@@ -221,7 +223,7 @@ func renderPersistFailure(
 	case errors.Is(err, store.ErrNotFound):
 		http.NotFound(w, r)
 	default:
-		renderServerError(w, r, deps, "could not persist interaction", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionSave, clientID), "could not persist interaction", err)
 	}
 }
 
@@ -240,6 +242,8 @@ func dispatchTick(
 ) {
 	now := deps.now().UTC()
 	next, step, err := tickInteraction(r.Context(), deps, state, authnState, submission, now)
+	// A one-time code in the submission may be used up, until its result is saved.
+	deps.spent = submission != nil
 	if err != nil {
 		failTick(w, r, deps, rec, state, next, now, err)
 		return
@@ -254,7 +258,7 @@ func dispatchTick(
 		return
 	}
 	if step.Prompt == nil {
-		renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, "orchestrator returned empty step", "")
+		renderServerError(w, r, deps.failing(auditevent.StageAuthenticationStep, rec.ClientID), "orchestrator returned empty step", errEmptyStep)
 		return
 	}
 	savedRec, savedState, err := persistAuthnState(
@@ -267,11 +271,13 @@ func dispatchTick(
 		now,
 	)
 	if err != nil {
-		renderPersistFailure(w, r, deps, savedRec, savedState, err)
+		renderPersistFailure(w, r, deps, savedRec, savedState, rec.ClientID, err)
 		return
 	}
 	rec = savedRec
 	state = savedState
+	// The result of the step is saved, so a reload shows the next one.
+	deps.spent = false
 	// Scope the CSRF token by the active prompt type so a token issued
 	// for one step (e.g. "auth.password") cannot be replayed against a
 	// later step (e.g. "auth.totp" or "consent.scope") inside the same
@@ -280,11 +286,11 @@ func dispatchTick(
 	// vector inside a chain whose user-visible step changed.
 	token, err := deps.CSRF.IssueScoped(rec.ID, step.Prompt.Type, now)
 	if err != nil {
-		renderServerError(w, r, deps, "could not issue csrf token", err)
+		renderServerError(w, r, deps.failing(auditevent.StageRandomGenerate, rec.ClientID), "could not issue csrf token", err)
 		return
 	}
 	if err := setCSRFCookie(w, token); err != nil {
-		renderServerError(w, r, deps, "could not set csrf cookie", err)
+		renderServerError(w, r, deps.failing(auditevent.StageCookieBuild, rec.ClientID), "could not set csrf cookie", err)
 		return
 	}
 	httpx.StampNoStore(w)
@@ -296,7 +302,7 @@ func dispatchTick(
 	// the driver's.
 	prompt.CSRFToken = token
 	if err := stampChooserAddAccountURL(deps, &prompt, next, state); err != nil {
-		renderServerError(w, r, deps, "could not build chooser add-account URL", err)
+		renderServerError(w, r, deps.failing(auditevent.StagePageRender, rec.ClientID), "could not build chooser add-account URL", err)
 		return
 	}
 	stampAccountHints(r.Context(), deps, &prompt, state)
@@ -361,7 +367,7 @@ func failTick(
 	if !persistFailedTick(w, r, deps, rec, state, next, now) {
 		return
 	}
-	writeAuthnError(w, r, deps, state, tickErr)
+	writeAuthnError(w, r, deps, state, rec.ClientID, tickErr)
 }
 
 // persistFailedTick saves the chain state an errored
@@ -398,7 +404,7 @@ func persistFailedTick(
 ) bool {
 	encoded, err := encodeAuthnState(next)
 	if err != nil {
-		renderServerError(w, r, deps, "interaction state corrupted", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionDecode, rec.ClientID), "interaction state corrupted", err)
 		return false
 	}
 	if bytes.Equal(encoded, state.Authn) {
@@ -408,7 +414,7 @@ func persistFailedTick(
 	if err == nil {
 		return true
 	}
-	renderPersistFailure(w, r, deps, savedRec, savedState, err)
+	renderPersistFailure(w, r, deps, savedRec, savedState, rec.ClientID, err)
 	return false
 }
 
@@ -425,7 +431,7 @@ const (
 // state corruption, mis-wiring) and takes the 500 fallback. The
 // classification of each sentinel is pinned by
 // TestAuthnSentinels_Classified.
-func writeAuthnError(w http.ResponseWriter, r *http.Request, deps resolved, state authorize.RequestState, err error) {
+func writeAuthnError(w http.ResponseWriter, r *http.Request, deps resolved, state authorize.RequestState, clientID string, err error) {
 	switch {
 	case errors.Is(err, authn.ErrInvalidStateRef):
 		renderBrowserError(w, r, deps.Driver, http.StatusForbidden, errInvalidRequest, "stateref rejected", "")
@@ -442,7 +448,7 @@ func writeAuthnError(w http.ResponseWriter, r *http.Request, deps resolved, stat
 		// the SPA / driver can tell it from a real server fault.
 		renderBrowserError(w, r, deps.Driver, http.StatusBadRequest, errInvalidRequest, factorAbortDescription, "")
 	default:
-		renderServerError(w, r, deps, "orchestrator failed", err)
+		renderServerError(w, r, deps.failing(auditevent.StageAuthenticationStep, clientID), "orchestrator failed", err)
 	}
 }
 
@@ -528,12 +534,12 @@ func loadInteraction(
 			http.NotFound(w, r)
 			return nil, authorize.RequestState{}, false
 		}
-		renderServerError(w, r, deps, "interaction store unavailable", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionLookup, ""), "interaction store unavailable", err)
 		return nil, authorize.RequestState{}, false
 	}
 	state, err := authorize.UnmarshalState(rec.RawState)
 	if err != nil {
-		renderServerError(w, r, deps, "interaction state corrupted", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionDecode, rec.ClientID), "interaction state corrupted", err)
 		return nil, authorize.RequestState{}, false
 	}
 	return rec, state, true

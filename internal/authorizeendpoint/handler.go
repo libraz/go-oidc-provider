@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/clientencjwks"
@@ -467,6 +468,29 @@ type resolved struct {
 	// guidance log, so each is logged once per handler. Built once in
 	// resolveDeps, which Handler calls a single time.
 	pkceHintLogged *sync.Map
+
+	// endpoint is the mounted endpoint serving the request.
+	endpoint auditevent.Endpoint
+
+	// stage and failedClient describe the failure being answered; see
+	// [resolved.failing]. spent reports that a one-time credential of the
+	// request may be used up.
+	stage        auditevent.FailureStage
+	failedClient string
+	spent        bool
+}
+
+// at returns a copy of r that serves endpoint.
+func (r resolved) at(endpoint auditevent.Endpoint) resolved {
+	r.endpoint = endpoint
+	return r
+}
+
+// failing returns a copy of r that reports a failure at stage for clientID,
+// which stays empty while the presented client_id is not verified.
+func (r resolved) failing(stage auditevent.FailureStage, clientID string) resolved {
+	r.stage, r.failedClient = stage, clientID
+	return r
 }
 
 // resolveDeps fills in defaults the caller chose to omit. The returned
@@ -543,18 +567,18 @@ func Handler(deps Deps) http.Handler {
 	r := resolveDeps(deps)
 	mux := http.NewServeMux()
 	mux.Handle(r.AuthorizePath, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		serveAuthorize(w, req, r)
+		serveAuthorize(w, req, r.at(auditevent.EndpointAuthorize))
 	}))
 	if r.spaActive() {
 		registerSPARoutes(mux, r)
 	} else {
 		mux.Handle(r.InteractionPath+"/{uid}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			serveInteraction(w, req, r)
+			serveInteraction(w, req, r.at(auditevent.EndpointInteraction))
 		}))
 	}
 	if r.CallbackPath != "" {
 		mux.Handle(r.CallbackPath+"/{kind}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			serveCallback(w, req, r)
+			serveCallback(w, req, r.at(auditevent.EndpointInteractionCallback))
 		}))
 	}
 	return mux
@@ -582,7 +606,7 @@ func registerSPARoutes(mux *http.ServeMux, r resolved) {
 		// so either is rewritten as a JSON envelope the SPA can consume
 		// with window.location.href = location.
 		tw := newSPATerminalWriter(w)
-		serveInteraction(tw, req, r)
+		serveInteraction(tw, req, r.at(auditevent.EndpointInteraction))
 		tw.flush()
 	})
 	// No method in the pattern: a mux "GET" also advertises HEAD, which

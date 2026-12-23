@@ -22,7 +22,7 @@ func TestWriteJAREnvelopeError_KeySourceFaultIsServerError(t *testing.T) {
 	fault := fmt.Errorf("%w: %w", jar.ErrKeySourceUnavailable, &rpjwks.TransientError{Cause: rpjwks.ErrOverloaded})
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/authorize", http.NoBody)
 	rec := httptest.NewRecorder()
-	writeJAREnvelopeError(rec, r, resolved{}, fault, "st")
+	writeJAREnvelopeError(rec, r, resolved{}, "rp", fault, "st")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"error":"server_error"`) {
 		t.Fatalf("status=%d body=%s, want 503 server_error", rec.Code, rec.Body.String())
 	}

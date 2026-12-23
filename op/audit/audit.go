@@ -395,25 +395,32 @@ const (
 	//
 	// Extras:
 	//
-	//   - "endpoint": backchannel_authentication, device_authorization,
-	//     end_session, grant_management, introspection, jwks, par,
-	//     shared_signals, token, userinfo.
+	//   - "endpoint": authorize, backchannel_authentication,
+	//     device_authorization, end_session, grant_management, interaction,
+	//     interaction_callback, introspection, jwks, par, shared_signals,
+	//     token, userinfo.
 	//   - "failure_stage": access_token_check, access_token_issue,
-	//     auth_time_read, ciba_request_lookup, ciba_request_redeem,
+	//     auth_context_read, auth_time_read, authentication_step,
+	//     authorization_commit, authorization_prepare,
+	//     authorization_response, ciba_request_lookup, ciba_request_redeem,
 	//     ciba_request_save, claims_build, client_certificate_read,
 	//     client_keys_fetch, client_lookup, code_redeem, configuration,
-	//     device_code_lookup, device_code_redeem, device_code_save,
-	//     dpop_proof_check, grant_closure_check, grant_lookup,
-	//     id_token_encrypt, id_token_issue, page_render, poll_evaluate,
-	//     pushed_request_encode, pushed_request_save, random_generate,
-	//     refresh_response_lookup, refresh_token_issue,
+	//     cookie_build, device_code_lookup, device_code_redeem,
+	//     device_code_save, dpop_proof_check, grant_closure_check,
+	//     grant_lookup, id_token_encrypt, id_token_issue,
+	//     interaction_decode, interaction_lookup, interaction_save,
+	//     page_render, poll_evaluate, pushed_request_decode,
+	//     pushed_request_encode, pushed_request_lookup, pushed_request_save,
+	//     random_generate, refresh_response_lookup, refresh_token_issue,
 	//     refresh_token_lookup, refresh_token_redeem, refresh_transaction,
-	//     response_encode, response_encrypt, response_sign,
-	//     ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
-	//     ssf_stream_save, subject_project, token_issue, user_lookup.
+	//     request_object_fetch, response_encode, response_encrypt,
+	//     response_sign, session_lookup, session_save, ssf_event_lookup,
+	//     ssf_event_save, ssf_stream_lookup, ssf_stream_save,
+	//     subject_project, token_issue, user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
-	//     authorization code, a refresh token, a device code or an
-	//     auth_req_id) may already be used up, true otherwise.
+	//     authorization code, a refresh token, a device code, an
+	//     auth_req_id, a request_uri, a submitted login form or the answer
+	//     of an external login) may already be used up, true otherwise.
 	//
 	// Both name sets are closed within a release; a minor release may add
 	// names.

@@ -69,7 +69,7 @@ func RunFormPostFlow(tb testing.TB, p *testkit.Provider, method, subject string,
 	if !strings.HasPrefix(location.Path, "/oidc/interaction/") {
 		tb.Fatalf("scenariokit: /authorize Location=%s, want /oidc/interaction/...", location.String())
 	}
-	final := completeInteraction(tb, client, p.Server.URL+location.Path, p.Issuer, subject)
+	final := CompleteInteraction(tb, client, p.Server.URL+location.Path, p.Issuer, subject)
 	defer func() { _ = final.Body.Close() }()
 	return captureFormPost(tb, final)
 }

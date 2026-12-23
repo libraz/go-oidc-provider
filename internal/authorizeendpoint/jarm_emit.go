@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jarm"
@@ -259,7 +260,7 @@ func emitAuthorizeSuccess(
 ) {
 	if mode := jarmModeForRequest(req); mode != "" {
 		if deps.JARM == nil {
-			writeJARMFailure(w)
+			failJARM(w, r, deps, req, errJARMUnconfigured)
 			return
 		}
 		err := jarmEmitSuccess(w, r, deps, req, mode, code)
@@ -270,7 +271,7 @@ func emitAuthorizeSuccess(
 		// downgrade. Keep signing, key resolution, encryption, and
 		// rendering failures OP-local; do not expose state, code, or even
 		// an unsigned OAuth error to the browser/RP.
-		writeJARMFailure(w)
+		failJARM(w, r, deps, req, err)
 		return
 	}
 	emitPlainResponse(w, r, deps, req, url.Values{"code": {code}})
@@ -311,7 +312,7 @@ func emitPlainResponse(
 		// The redirect target is unparseable; render the failure in
 		// place so the user (and the operator reading the log) gets a
 		// useful diagnostic instead of a silent 302-to-nothing.
-		renderServerError(w, r, deps, "redirect target rejected", err)
+		renderServerError(w, r, deps.failing(auditevent.StageAuthorizationResponse, req.ClientID), "redirect target rejected", err)
 		return
 	}
 	httpx.StampNoStore(w)
@@ -384,8 +385,22 @@ func tryJARMErrorResponse(
 	// The request selected JARM, so a failed signed/JWE/form response
 	// cannot be downgraded to a plain OAuth error redirect. Keep the
 	// failure local and avoid reflecting the request's state or error.
-	writeJARMFailure(w)
+	if code == errServerError {
+		// The failure behind the code is already reported.
+		writeJARMFailure(w)
+		return true
+	}
+	failJARM(w, r, deps, req, err)
 	return true
+}
+
+// failJARM reports a JARM response that could not be produced and answers it
+// with [writeJARMFailure]. The interaction or the pushed request behind the
+// response is finished, so only a plain /authorize request can be repeated.
+func failJARM(w http.ResponseWriter, r *http.Request, deps resolved, req *authorize.Request, err error) {
+	deps.spent = deps.endpoint != auditevent.EndpointAuthorize || req.PARRequestURI != ""
+	reportServerError(r, deps.failing(auditevent.StageAuthorizationResponse, req.ClientID), "authorization response unavailable", err)
+	writeJARMFailure(w)
 }
 
 // writeJARMFailure is the fail-closed endpoint-local response for every

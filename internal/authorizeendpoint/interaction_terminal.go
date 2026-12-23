@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/consent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
@@ -38,7 +39,7 @@ func terminateInteraction(
 	}
 	projected, err := projectRequestedSubject(r.Context(), deps, req, nil, result.Subject)
 	if err != nil {
-		failTerminalAuthorization(w, r, deps, rec, req, err)
+		failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageSubjectProject, err)
 		return
 	}
 	exit, backing := interactionExit(r, deps, authnState, result.Subject, result.AuthTime)
@@ -53,7 +54,7 @@ func terminateInteraction(
 		ConsentFromCachedGrant: authnState.InteractionsRun[consent.Name] && !authnState.ConsentAutoGranted,
 	})
 	if err != nil {
-		failTerminalAuthorization(w, r, deps, rec, req, err)
+		failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageAuthContextRead, err)
 		return
 	}
 	var reported grantAuthContext
@@ -64,7 +65,7 @@ func terminateInteraction(
 		reported, err = reportAuthContext(r.Context(), r, deps, req, result.Subject, authnState, completed, authCtx)
 	}
 	if err != nil {
-		failTerminalAuthorization(w, r, deps, rec, req, err)
+		failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageAuthContextRead, err)
 		return
 	}
 	// The completion carries the authentication the gate validated. A
@@ -85,12 +86,12 @@ func terminateInteraction(
 		req.Scope,
 	)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not prepare authorization completion")
+		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationPrepare, req.ClientID), req, "could not prepare authorization completion", err)
 		return
 	}
 	rec, state, err = persistCompletionIntent(r.Context(), deps, rec, state, intent)
 	if err != nil {
-		renderServerError(w, r, deps, "could not persist authorization completion", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionSave, req.ClientID), "could not persist authorization completion", err)
 		return
 	}
 	resumeInteractionCompletion(w, r, deps, rec, state)
@@ -114,11 +115,13 @@ func failTerminalAuthorization(
 	deps resolved,
 	rec *store.Interaction,
 	req *authorize.Request,
+	stage auditevent.FailureStage,
 	err error,
 ) {
 	code, description, permanent := terminalRefusal(err)
 	if !permanent {
-		emitAuthorizeError(w, r, deps, req, code, description)
+		// Every transient refusal is server_error.
+		emitServerError(w, r, deps.failing(stage, req.ClientID), req, description, err)
 		return
 	}
 	failTerminalInteraction(w, r, deps, rec, req, code, description)
@@ -153,7 +156,7 @@ func claimTerminalInteraction(
 ) bool {
 	cas, err := interactionCAS(deps)
 	if err != nil {
-		renderServerError(w, r, deps, err.Error(), err)
+		renderServerError(w, r, deps.failing(auditevent.StageConfiguration, rec.ClientID), err.Error(), err)
 		return false
 	}
 	if err := cas.DeleteIfUnchanged(r.Context(), rec); err != nil {
@@ -173,7 +176,7 @@ func claimTerminalInteraction(
 			renderBrowserError(w, r, deps.Driver, http.StatusConflict, errInvalidRequest, "interaction changed; reload before continuing", "")
 			return false
 		}
-		renderServerError(w, r, deps, "could not claim interaction", err)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionSave, rec.ClientID), "could not claim interaction", err)
 		return false
 	}
 	return true

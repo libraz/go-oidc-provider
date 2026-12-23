@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/consent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
@@ -43,19 +44,19 @@ func startInteraction(
 	hint authorizeHint,
 ) {
 	if deps.Authn == nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "interaction is not configured")
+		emitServerError(w, r, deps.failing(auditevent.StageConfiguration, req.ClientID), req, "interaction is not configured", errNoAuthn)
 		return
 	}
 	uid, err := keys.RandomBase64URL(uidByteLength)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not allocate interaction id")
+		emitServerError(w, r, deps.failing(auditevent.StageRandomGenerate, req.ClientID), req, "could not allocate interaction id", err)
 		return
 	}
 	now := deps.now().UTC()
 	authnState := initialAuthnState(r, deps, req, client, active, hint, uid, now)
 	authnRaw, err := encodeAuthnState(authnState)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not marshal interaction state")
+		emitServerError(w, r, deps.failing(auditevent.StageInteractionSave, req.ClientID), req, "could not marshal interaction state", err)
 		return
 	}
 	state := authorize.RequestState{
@@ -64,7 +65,7 @@ func startInteraction(
 	}
 	raw, err := authorize.MarshalState(state)
 	if err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not marshal interaction state")
+		emitServerError(w, r, deps.failing(auditevent.StageInteractionSave, req.ClientID), req, "could not marshal interaction state", err)
 		return
 	}
 	rec := &store.Interaction{
@@ -76,11 +77,11 @@ func startInteraction(
 		UpdatedAt: now,
 	}
 	if err := deps.Interactions.Save(r.Context(), rec); err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not persist interaction")
+		emitServerError(w, r, deps.failing(auditevent.StageInteractionSave, req.ClientID), req, "could not persist interaction", err)
 		return
 	}
 	if err := setInteractionCookie(w, deps, uid); err != nil {
-		emitAuthorizeError(w, r, deps, req, errServerError, "could not set interaction cookie")
+		emitServerError(w, r, deps.failing(auditevent.StageCookieBuild, req.ClientID), req, "could not set interaction cookie", err)
 		return
 	}
 	httpx.StampNoStore(w)

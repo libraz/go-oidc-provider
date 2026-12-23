@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
@@ -53,7 +54,8 @@ func renderPrompt(w http.ResponseWriter, r *http.Request, deps resolved, clientI
 			"error":       err.Error(),
 		},
 	})
-	renderServerError(w, r, deps, "could not render interaction prompt", err)
+	const description = "could not render interaction prompt"
+	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, err)
 }
 
 // committingResponseWriter records whether the wrapped writer was

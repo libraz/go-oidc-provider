@@ -163,6 +163,10 @@ func TestEndToEnd_InteractionRenderFailureIsNotAnEmptyOK(t *testing.T) {
 	if len(failures) != 1 {
 		t.Fatalf("%s emitted %d times, want exactly 1", audit.InteractionRenderFailed, len(failures))
 	}
+	faults := auditExtrasFor(t, sink.String(), string(audit.EndpointServerError))
+	if len(faults) != 1 || faults[0]["failure_stage"] != "page_render" || faults[0]["retryable"] != true {
+		t.Errorf("%s = %v, want one retryable page_render failure", audit.EndpointServerError, faults)
+	}
 	if got := failures[0]["prompt_type"]; got != consent.PromptType {
 		t.Errorf("extras.prompt_type=%v, want %q (the prompt that could not be rendered)", got, consent.PromptType)
 	}

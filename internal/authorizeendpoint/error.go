@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/op/interaction"
@@ -16,6 +17,15 @@ import (
 // caller's contract is to fall back to the default (q=1) so a single
 // bad entry does not poison the rest of the negotiation.
 var errBadQValue = errors.New("authorizeendpoint: malformed q-value")
+
+// Causes of the internal failures that have no error value of their own.
+var (
+	errEmptyStep        = errors.New("authorizeendpoint: the orchestrator returned an empty step")
+	errInvalidIntent    = errors.New("authorizeendpoint: the completion intent is missing or of another version")
+	errJARMUnconfigured = errors.New("authorizeendpoint: a JARM response mode without a JARM signer")
+	errNoAuthn          = errors.New("authorizeendpoint: no authentication orchestrator is configured")
+	errNoSilentGrant    = errors.New("authorizeendpoint: no session or grant for a silent authorization")
+)
 
 // OAuth wire codes the /authorize and /interaction handlers emit
 // directly. The list is closed; ad-hoc codes are forbidden so the
@@ -66,10 +76,28 @@ func logServerError(r *http.Request, deps resolved, desc string, err error) {
 	)
 }
 
-// renderServerError logs err and answers 500 server_error with desc.
+// reportServerError logs err and raises endpoint.server_error for the
+// failure deps carries; see [resolved.failing].
+func reportServerError(r *http.Request, deps resolved, desc string, err error) {
+	logServerError(r, deps, desc, err)
+	endpointsupport.ReportServerError(r.Context(), deps.auditEmitter(), endpointsupport.ServerFault{
+		Endpoint: deps.endpoint, Stage: deps.stage, ClientID: deps.failedClient, Spent: deps.spent, Err: err,
+	})
+}
+
+// emitServerError reports err like [reportServerError] and sends
+// server_error to the client. It is for a failure behind a trusted
+// redirect_uri.
+func emitServerError(w http.ResponseWriter, r *http.Request, deps resolved, req *authorize.Request, desc string, err error) {
+	reportServerError(r, deps, desc, err)
+	emitAuthorizeError(w, r, deps, req, errServerError, desc)
+}
+
+// renderServerError reports err like [reportServerError] and answers 500
+// server_error with desc.
 func renderServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
 	desc = httpx.StripControls(desc)
-	logServerError(r, deps, desc, err)
+	reportServerError(r, deps, desc, err)
 	renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, desc, "")
 }
 

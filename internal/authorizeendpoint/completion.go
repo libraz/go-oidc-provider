@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
@@ -183,18 +184,20 @@ func resumeInteractionCompletion(
 	rec *store.Interaction,
 	state authorize.RequestState,
 ) {
+	// The result of the login is saved, so a reload resumes from here.
+	deps.spent = false
 	intent := state.Completion
 	if intent == nil || intent.Version != completionIntentVersion {
-		renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, "authorization completion intent is invalid", "")
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionDecode, rec.ClientID), "authorization completion intent is invalid", errInvalidIntent)
 		return
 	}
 	req := state.Library.ToRequest()
 	if err := refreshCompletionSession(w, r, deps, intent); err != nil {
 		if errors.Is(err, errSessionAuthnUnavailable) {
-			failTerminalAuthorization(w, r, deps, rec, req, err)
+			failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageSessionLookup, err)
 			return
 		}
-		renderServerError(w, r, deps, "could not refresh session", err)
+		renderServerError(w, r, deps.failing(auditevent.StageSessionLookup, rec.ClientID), "could not refresh session", err)
 		return
 	}
 	code, _, err := ensureDurableCompletion(r.Context(), deps, req, intent)
@@ -204,18 +207,18 @@ func resumeInteractionCompletion(
 	}
 	out, err := deps.Sessions.Establish(r.Context(), decodeCompletionSession(intent.Session))
 	if err != nil {
-		renderServerError(w, r, deps, "could not establish session", err)
+		renderServerError(w, r, deps.failing(auditevent.StageSessionSave, rec.ClientID), "could not establish session", err)
 		return
 	}
 	if out.Cookie != "" {
 		if err := setSessionCookie(w, out.Cookie, intent.Session.ExpiresAt, deps.now()); err != nil {
-			renderServerError(w, r, deps, "could not establish session", err)
+			renderServerError(w, r, deps.failing(auditevent.StageSessionSave, rec.ClientID), "could not establish session", err)
 			return
 		}
 	}
 	deleteErr := deleteCompletionAnchor(r.Context(), deps, rec)
 	if deleteErr != nil && !errors.Is(deleteErr, store.ErrNotFound) {
-		renderServerError(w, r, deps, "could not finalize interaction", deleteErr)
+		renderServerError(w, r, deps.failing(auditevent.StageInteractionSave, rec.ClientID), "could not finalize interaction", deleteErr)
 		return
 	}
 	// The conditional-delete winner owns completion audit emission. This
@@ -250,7 +253,7 @@ func failDurableCompletion(
 	case errors.Is(err, store.ErrAlreadyConsumed):
 		code, description = errAccessDenied, "request_uri is no longer valid"
 	default:
-		renderServerError(w, r, deps, "authorization completion unavailable", err)
+		renderServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, rec.ClientID), "authorization completion unavailable", err)
 		return
 	}
 	_ = deleteCompletionAnchor(r.Context(), deps, rec)

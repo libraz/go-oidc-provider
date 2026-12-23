@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -64,13 +65,15 @@ func serveCallback(w http.ResponseWriter, r *http.Request, deps resolved) {
 	if !ok {
 		return
 	}
+	// The external login answered once; its answer is used up.
+	deps.spent = true
 	next, _, tickErr := deps.Authn.Tick(r.Context(), claimed, authn.Input{Callback: &arrival, Now: now})
 	if _, _, err := persistAuthnState(r.Context(), deps, rec, state, next, rec.Step, now); err != nil {
-		writeCallbackPersistFailure(cw, r, deps, err)
+		writeCallbackPersistFailure(cw, r, deps, rec.ClientID, err)
 		return
 	}
 	if tickErr != nil {
-		writeCallbackTickError(cw, r, deps, state, tickErr)
+		writeCallbackTickError(cw, r, deps, state, rec.ClientID, tickErr)
 		return
 	}
 	// Leave the code-bearing callback URL out of history: resume where
@@ -96,12 +99,12 @@ func claimCallback(
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	if err != nil {
-		writeCallbackServerError(w, r, deps, "interaction store unavailable", err)
+		writeCallbackServerError(w, r, deps.failing(auditevent.StageInteractionLookup, ""), "interaction store unavailable", err)
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	state, err := authorize.UnmarshalState(rec.RawState)
 	if err != nil {
-		writeCallbackServerError(w, r, deps, "interaction state corrupted", err)
+		writeCallbackServerError(w, r, deps.failing(auditevent.StageInteractionDecode, rec.ClientID), "interaction state corrupted", err)
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	clientID := rec.ClientID
@@ -117,7 +120,7 @@ func claimCallback(
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	if err != nil {
-		writeCallbackServerError(w, r, deps, "could not claim callback", err)
+		writeCallbackServerError(w, r, deps.failing(auditevent.StageAuthenticationStep, clientID), "could not claim callback", err)
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	savedRec, savedState, err := persistAuthnState(r.Context(), deps, rec, state, claimed, rec.Step, now)
@@ -127,7 +130,7 @@ func claimCallback(
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	if err != nil {
-		writeCallbackServerError(w, r, deps, "could not persist interaction", err)
+		writeCallbackServerError(w, r, deps.failing(auditevent.StageInteractionSave, clientID), "could not persist interaction", err)
 		return nil, authorize.RequestState{}, authn.State{}, false
 	}
 	return savedRec, savedState, claimed, true
@@ -181,31 +184,32 @@ func rejectCallback(w http.ResponseWriter, r *http.Request, deps resolved, kind,
 // binding held. A declined login ends the authorization with
 // access_denied at the client, as a risk denial does; any other failure
 // is a fixed page on the callback response itself.
-func writeCallbackTickError(w http.ResponseWriter, r *http.Request, deps resolved, state authorize.RequestState, err error) {
+func writeCallbackTickError(w http.ResponseWriter, r *http.Request, deps resolved, state authorize.RequestState, clientID string, err error) {
 	switch {
 	case errors.Is(err, authn.ErrFactorDenied):
 		emitAuthorizeError(w, r, deps, state.Library.ToRequest(), errAccessDenied, factorDeniedDescription)
 	case errors.Is(err, authn.ErrFactorAbort), errors.Is(err, authn.ErrFactorRetry):
 		writeCallbackFailure(w, r, deps, http.StatusBadRequest, errInvalidRequest, factorAbortDescription)
 	default:
-		writeCallbackServerError(w, r, deps, "orchestrator failed", err)
+		writeCallbackServerError(w, r, deps.failing(auditevent.StageAuthenticationStep, clientID), "orchestrator failed", err)
 	}
 }
 
 // writeCallbackPersistFailure answers a callback whose result could not
 // be saved. A concurrent change is the same browser's other request, so
 // it is told to reload; anything else is a server fault.
-func writeCallbackPersistFailure(w http.ResponseWriter, r *http.Request, deps resolved, err error) {
+func writeCallbackPersistFailure(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, err error) {
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrNotFound) {
 		writeCallbackFailure(w, r, deps, http.StatusConflict, errInvalidRequest, "interaction changed; reload before continuing")
 		return
 	}
-	writeCallbackServerError(w, r, deps, "could not persist interaction", err)
+	writeCallbackServerError(w, r, deps.failing(auditevent.StageInteractionSave, clientID), "could not persist interaction", err)
 }
 
-// writeCallbackServerError logs err and answers a fixed 500.
+// writeCallbackServerError reports err and answers a fixed 500. deps carries
+// the failure; see [resolved.failing].
 func writeCallbackServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
-	logServerError(r, deps, desc, err)
+	reportServerError(r, deps, desc, err)
 	writeCallbackFailure(w, r, deps, http.StatusInternalServerError, errServerError, desc)
 }
 
