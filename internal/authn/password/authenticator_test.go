@@ -217,6 +217,27 @@ func TestAuthenticator_Continue_PropagatesBackendFault(t *testing.T) {
 	}
 }
 
+// A username no store can hold belongs to nobody; asking the store would end
+// the login with its error.
+func TestAuthenticator_Continue_UnstorableUsernameIsUnknown(t *testing.T) {
+	t.Parallel()
+	a, err := password.NewAuthenticator(faultyStore{err: errors.New("invalid byte sequence")})
+	if err != nil {
+		t.Fatalf("NewAuthenticator: %v", err)
+	}
+	for _, username := range []string{"ali\x00ce", "ali\xffce"} {
+		_, err = a.Continue(t.Context(), authn.ContinueInput{
+			Submission: interaction.FormSubmission{Values: map[string]string{
+				password.UsernameFieldName: username,
+				password.PasswordFieldName: "y",
+			}},
+		})
+		if !errors.Is(err, password.ErrInvalidCredentials) {
+			t.Errorf("username %q: err = %v, want ErrInvalidCredentials", username, err)
+		}
+	}
+}
+
 // faultyStore is a minimal [store.UserPasswordStore] that returns the
 // configured error on every method. The struct lets the backend-fault
 // test exercise the propagation path without touching the inmem

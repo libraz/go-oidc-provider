@@ -13,6 +13,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -364,9 +365,13 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 }
 
 // lookupCredential resolves username to its user and stored hash. A
-// missing user (nil) or missing hash (empty) is not an error; any other
-// backend fault is returned so the chain stops.
+// missing user (nil) or missing hash (empty) is not an error, and a username
+// no store can hold is a missing user; any other backend fault is
+// returned so the chain stops.
 func (a *Authenticator) lookupCredential(ctx context.Context, username string) (*store.User, []byte, error) {
+	if !identifier.Storable(username) {
+		return nil, nil, nil
+	}
 	user, err := a.store.FindByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
