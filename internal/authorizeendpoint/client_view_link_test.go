@@ -96,7 +96,8 @@ func (f *e2eFlow) consentLinksHTML(t *testing.T) map[string]string {
 }
 
 // TestConsent_ClientViewDropsScriptLinks checks that a script-capable or
-// relative display URI in the client record reaches neither a SPA nor a
+// relative display URI in the client record, or one whose host a browser reads
+// as another host, reaches neither a SPA nor a
 // consent template, and that an ordinary one still does.
 func TestConsent_ClientViewDropsScriptLinks(t *testing.T) {
 	t.Parallel()
@@ -116,6 +117,7 @@ func TestConsent_ClientViewDropsScriptLinks(t *testing.T) {
 		for _, raw := range []string{
 			"javascript:alert(1)", "JavaScript:alert(1)", "java\nscript:alert(1)", " javascript:alert(1)",
 			"data:text/html,x", "vbscript:msgbox(1)", "//rp.example.com/x", "/x",
+			`https://rp.example.com\@other.example/x`, `https:\\other.example/x`, "https:///other.example/x", "https:other.example/x",
 		} {
 			t.Run(surface+"/"+raw, func(t *testing.T) {
 				t.Parallel()

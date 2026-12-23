@@ -4,13 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"html"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/testkit"
@@ -60,10 +66,102 @@ func TestRedirectURISpelling_BrowserGoesToTheRegisteredHost(t *testing.T) {
 		if got := errorRedirectBase(t, tk, id, row.uri); got != row.location {
 			t.Errorf("%+q as stored: redirected to %+q, want %+q", row.uri, got, row.location)
 		}
+		wantAction, _, _ := strings.Cut(row.location, "?") // the query is escaped as it is, not rebuilt
+		if got := formPostAction(t, tk, id, row.uri); got != wantAction {
+			t.Errorf("%+q as stored: form_post action %+q, want %+q", row.uri, got, wantAction)
+		}
 		if row.browserHost != "" && row.browserHost != browserRefuses && !namesHost(row.uri, row.browserHost) {
 			t.Errorf("%+q: a browser goes to %q", row.uri, row.browserHost)
 		}
 	}
+}
+
+// TestRedirectURISpelling_LogoutGoesToTheRegisteredHost signs out of a client
+// that already stores each spelling as a post_logout_redirect_uri. The browser
+// gets the target a login redirect would have, or the signed-out page without a
+// Location, and the session ends either way. A value that is malformed text is
+// refused before that, and the session stays.
+func TestRedirectURISpelling_LogoutGoesToTheRegisteredHost(t *testing.T) {
+	t.Parallel()
+
+	const callback = "https://rp.example/cb"
+	events := scenariokit.NewAuditCapture()
+	tk := testkit.NewProvider(t, testkit.WithOptions(op.WithAuditLogger(events.Logger())))
+	stored := make([]string, len(redirectSpellings))
+	for i, row := range redirectSpellings {
+		stored[i] = row.uri
+	}
+	tk.RegisterClient(t, testkit.ClientFixture{
+		ID: "rp-logout", RedirectURIs: []string{callback}, PostLogoutRedirectURIs: stored,
+		Scopes: []string{"openid"}, TokenEndpointAuthMethod: "none", PublicClient: true,
+	})
+	for i, row := range redirectSpellings {
+		subject := "user-" + strconv.Itoa(i)
+		status, location, page := signOut(t, tk, subject, scenariokit.AuthorizeParams{
+			ClientID: "rp-logout", RedirectURI: callback, Scope: "openid", PKCE: scenariokit.NewPKCEPair(""),
+		}, row.uri)
+		wantStatus, wantLocation, wantEnded := http.StatusFound, row.location+"?state=x", 1
+		if strings.Contains(row.location, "?") {
+			wantLocation = row.location + "&state=x"
+		}
+		switch {
+		case !utf8.ValidString(row.uri) || strings.ContainsFunc(row.uri, unicode.IsControl):
+			wantStatus, wantLocation, wantEnded = http.StatusBadRequest, "", 0
+		case row.location == "":
+			wantStatus, wantLocation = http.StatusOK, ""
+		}
+		if status != wantStatus || location != wantLocation {
+			t.Errorf("%+q: status = %d, Location %+q, want %d and %+q", row.uri, status, location, wantStatus, wantLocation)
+		}
+		if wantLocation == "" && (strings.Contains(page, row.uri) || strings.Contains(page, "other.example")) {
+			t.Errorf("%+q: the page names the target: %s", row.uri, page)
+		}
+		ended := 0
+		for _, ev := range events.EventsByName("session.destroyed") {
+			if slices.ContainsFunc(ev.Attrs, func(a slog.Attr) bool { return a.Key == "actor_id" && a.Value.String() == subject }) {
+				ended++
+			}
+		}
+		if ended != wantEnded {
+			t.Errorf("%+q: %d session.destroyed events, want %d", row.uri, ended, wantEnded)
+		}
+	}
+}
+
+// signOut signs subject in, then out with target as post_logout_redirect_uri.
+func signOut(t *testing.T, tk *testkit.Provider, subject string, params scenariokit.AuthorizeParams, target string) (status int, location, page string) {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := tk.HTTPClient(jar)
+	flow := scenariokit.RunCodeFlowWithClient(t, tk, client, subject, params)
+	tokens := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+		RedirectURI: params.RedirectURI, Code: flow.Code, Verifier: params.PKCE.Verifier,
+		Extra: url.Values{"client_id": {params.ClientID}},
+	})
+	if tokens.IDToken == "" {
+		t.Fatalf("no ID Token: status = %d, %v", tokens.StatusCode, tokens.Raw)
+	}
+	query := url.Values{"id_token_hint": {tokens.IDToken}, "post_logout_redirect_uri": {target}, "state": {"x"}}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tk.Server.URL+"/oidc/end_session?"+query.Encode(), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range jar.Cookies(req.URL) {
+		req.AddCookie(c)
+	}
+	resp, err := client.Transport.RoundTrip(req) // a client would parse Location
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, resp.Header.Get("Location"), string(body)
 }
 
 func registersRedirect(t *testing.T, tk *testkit.Provider, iat, uri string, postLogout bool) bool {
@@ -104,9 +202,41 @@ func registersRedirect(t *testing.T, tk *testkit.Provider, iat, uri string, post
 // parameters the OP added.
 func errorRedirectBase(t *testing.T, tk *testkit.Provider, clientID, uri string) string {
 	t.Helper()
+	location, _ := promptNoneError(t, tk, clientID, uri, "query")
+	at := strings.Index(location, "error=")
+	if at < 1 {
+		if location != "" {
+			t.Errorf("%+q: Location %+q carries no error", uri, location)
+		}
+		return ""
+	}
+	return location[:at-1]
+}
+
+// formPostAction returns the action of the form a prompt=none error is posted
+// with, up to its query.
+func formPostAction(t *testing.T, tk *testkit.Provider, clientID, uri string) string {
+	t.Helper()
+	location, page := promptNoneError(t, tk, clientID, uri, "form_post")
+	if location != "" {
+		t.Errorf("%+q: form_post answered with Location %+q", uri, location)
+	}
+	_, rest, found := strings.Cut(page, `<form method="post" action="`)
+	if !found {
+		return ""
+	}
+	action, _, _ := strings.Cut(rest, `"`)
+	action, _, _ = strings.Cut(html.UnescapeString(action), "?")
+	return action
+}
+
+// promptNoneError sends a prompt=none request without a session.
+func promptNoneError(t *testing.T, tk *testkit.Provider, clientID, uri, mode string) (location, page string) {
+	t.Helper()
 	p := scenariokit.AuthorizeParams{ClientID: clientID, RedirectURI: uri, Scope: "openid", PKCE: scenariokit.NewPKCEPair("")}
 	query := p.Values()
 	query.Set("prompt", "none")
+	query.Set("response_mode", mode)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tk.Server.URL+"/oidc/auth?"+query.Encode(), http.NoBody)
 	if err != nil {
 		t.Fatal(err)
@@ -116,15 +246,11 @@ func errorRedirectBase(t *testing.T, tk *testkit.Provider, clientID, uri string)
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	location := resp.Header.Get("Location")
-	at := strings.Index(location, "error=")
-	if at < 1 {
-		if location != "" {
-			t.Errorf("%+q: Location %+q carries no error", uri, location)
-		}
-		return ""
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return location[:at-1]
+	return resp.Header.Get("Location"), string(body)
 }
 
 // namesHost reports whether browserHost is the host of uri: the same name, the
