@@ -677,7 +677,7 @@ type successResponse struct {
 	ExpiresIn            int64            `json:"expires_in"`
 	RefreshToken         string           `json:"refresh_token,omitempty"`
 	IDToken              string           `json:"id_token,omitempty"`
-	Scope                string           `json:"scope"`
+	Scope                string           `json:"scope,omitempty"`
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
 	GrantID              string           `json:"grant_id,omitempty"`
 	IssuedTokenType      string           `json:"issued_token_type,omitempty"`
