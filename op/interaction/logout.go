@@ -46,7 +46,8 @@ type LogoutConfirmTemplateData struct {
 	SubmitAction string
 
 	// ClientName is the display name of the requesting client, or empty
-	// when no client is identified.
+	// when no client is identified. Direction controls in it are replaced
+	// with U+FFFD.
 	ClientName string
 
 	// Fields are the hidden inputs the form submits, CSRF token included.

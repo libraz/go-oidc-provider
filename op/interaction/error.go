@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
 
@@ -151,7 +152,7 @@ func buildErrorDocument(prompt ErrorPrompt) string {
 	}
 	if prompt.Description != "" {
 		b.WriteString(`<p>`)
-		b.WriteString(html.EscapeString(prompt.Description))
+		b.WriteString(html.EscapeString(displaytext.Plain(prompt.Description)))
 		b.WriteString(`</p>`)
 	}
 	b.WriteString(`</div></body></html>`)

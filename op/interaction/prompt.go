@@ -36,6 +36,8 @@ type PasswordPromptData struct {
 	// It is always "" when claims.id_token.sub alone names the account:
 	// anybody can write that claim, and echoing login_hint would confirm
 	// which username belongs to the sub.
+	//
+	// It may hold Unicode direction controls; see [ClientView].
 	UsernameHint string `json:"username_hint"`
 
 	// IDTokenHintSub is the sub the request asks for, through a verified
@@ -197,6 +199,11 @@ func (CaptchaPromptData) isPromptData() {}
 // MetadataDocumentHost and RedirectHost carry attacker-influenced
 // strings for a client resolved from a client ID metadata document
 // (any host can publish one); templates MUST escape them like ClientID.
+//
+// In prompt data these strings are as the client supplied them and may hold
+// Unicode direction controls (U+202A-U+202E, U+2066-U+2069), which reorder
+// the displayed text. A custom Driver or SPA MUST NOT show them raw.
+// [ConsentTemplateData] carries U+FFFD in their place.
 type ClientView struct {
 	// ClientID is the registered client_id (RFC 7591 §2).
 	ClientID string `json:"client_id"`
@@ -291,7 +298,10 @@ type ConsentScopePromptData struct {
 	// approved_scopes does not reach them. The JSON member is absent when
 	// the request carries none. Every value comes from the relying party:
 	// render it as text. JSON.parse in a browser rounds an integer above
-	// 2^53, so a type should carry such a value as a string.
+	// 2^53, so a type should carry such a value as a string. Names and
+	// values may hold Unicode direction controls, as described at
+	// [ClientView]; show those as visible escapes, which JSON.stringify and
+	// html/template do not do.
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
@@ -304,7 +314,8 @@ func (ConsentScopePromptData) isPromptData() {}
 // via the standard [text/template] dot-notation, e.g.
 // {{.Client.Name}} or {{range .Scopes}}{{.Name}}{{end}}.
 type ConsentTemplateData struct {
-	// Client is the projection of the requesting client_id.
+	// Client is the projection of the requesting client_id, with Unicode
+	// direction controls in its ID, name and hosts replaced with U+FFFD.
 	Client ClientView
 
 	// Scopes is the list of scopes the user is being asked to grant.
@@ -315,6 +326,8 @@ type ConsentTemplateData struct {
 	// [ConsentScopePromptData.AuthorizationDetails]. A template MUST show
 	// every member, for example with
 	// {{range .AuthorizationDetails}}{{range $name, $value := .}}…{{end}}{{end}}.
+	// It is a copy for display: Unicode direction controls in names and
+	// strings are replaced with U+FFFD.
 	//
 	// Stable since v1.6.
 	AuthorizationDetails []map[string]any

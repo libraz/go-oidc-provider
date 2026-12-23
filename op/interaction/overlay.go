@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 )
 
 // ConsentApprovedScopesField is the form field name the consent
@@ -212,12 +214,22 @@ func (d TemplateOverlayDriver) RenderError(w http.ResponseWriter, r *http.Reques
 }
 
 // renderConsent executes ConsentTemplate against a [ConsentTemplateData]
-// populated from the prompt.
+// populated from the prompt, with the direction controls in the relying
+// party's text replaced.
 func (d TemplateOverlayDriver) renderConsent(w http.ResponseWriter, r *http.Request, p Prompt, data ConsentScopePromptData) error {
+	client := data.Client
+	client.ClientID = displaytext.Plain(client.ClientID)
+	client.Name = displaytext.Plain(client.Name)
+	client.MetadataDocumentHost = displaytext.Plain(client.MetadataDocumentHost)
+	client.RedirectHost = displaytext.Plain(client.RedirectHost)
+	details := make([]map[string]any, 0, len(data.AuthorizationDetails))
+	for _, el := range data.AuthorizationDetails {
+		details = append(details, displaytext.Members(el))
+	}
 	td := ConsentTemplateData{
-		Client:               data.Client,
+		Client:               client,
 		Scopes:               data.Scopes,
-		AuthorizationDetails: data.AuthorizationDetails,
+		AuthorizationDetails: details,
 		Locale:               p.Locale,
 		StateRef:             p.StateRef,
 		CSRFToken:            p.CSRFToken,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/csrf"
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 )
 
@@ -97,7 +98,7 @@ func confirmTemplateData(token string, form confirmationForm, f flow) interactio
 	)
 	clientName := ""
 	if f.client != nil {
-		clientName = f.client.ClientName
+		clientName = displaytext.Plain(f.client.ClientName)
 	}
 	return interaction.LogoutConfirmTemplateData{
 		Locale:       form.page.locale,

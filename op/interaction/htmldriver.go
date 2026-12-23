@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/displaytext"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 )
 
@@ -380,12 +381,13 @@ const (
 )
 
 // writeIntroLine emits "<fallback><value>" as one paragraph, resolving
-// the line through key with value bound to placeholder. An empty value
-// emits nothing.
+// the line through key with value, made safe to show, bound to placeholder.
+// An empty value emits nothing.
 func (d HTMLDriver) writeIntroLine(b *strings.Builder, locale, key, placeholder, value, fallback string) {
 	if value == "" {
 		return
 	}
+	value = displaytext.Plain(value)
 	writeParagraph(b, d.messageOr(locale, key, map[string]string{placeholder: value}, fallback+value))
 }
 
@@ -483,11 +485,11 @@ func (d HTMLDriver) writeConsentDetails(b *strings.Builder, locale string, detai
 		members := maps.Clone(el)
 		delete(members, "type")
 		b.WriteString(`<h2>`)
-		b.WriteString(html.EscapeString(fmt.Sprint(el["type"])))
+		b.WriteString(html.EscapeString(displaytext.Plain(fmt.Sprint(el["type"]))))
 		b.WriteString(`</h2>`)
 		if len(members) > 0 {
 			b.WriteString(`<pre>`)
-			b.WriteString(html.EscapeString(indentedJSON(members)))
+			b.WriteString(html.EscapeString(displaytext.JSON(indentedJSON(members))))
 			b.WriteString(`</pre>`)
 		}
 	}
@@ -514,10 +516,7 @@ func indentedJSON(members map[string]any) string {
 // built-in English fallback keeps the "Client: <name>" shape the screen
 // has always emitted when no catalogue is wired.
 func (d HTMLDriver) writeConsentClient(b *strings.Builder, locale string, client ClientView) {
-	name := client.Name
-	if name == "" {
-		name = client.ClientID
-	}
+	name := shownClientName(client)
 	if name == "" {
 		return
 	}
@@ -525,6 +524,15 @@ func (d HTMLDriver) writeConsentClient(b *strings.Builder, locale string, client
 		map[string]string{"client_name": name}, consentClientFallback+name)
 	writeParagraph(b, line)
 	d.writeConsentClientOrigin(b, locale, client)
+}
+
+// shownClientName returns the name the page calls client by, or its ID when
+// it has none, made safe to show.
+func shownClientName(client ClientView) string {
+	if client.Name == "" {
+		return displaytext.Plain(client.ClientID)
+	}
+	return displaytext.Plain(client.Name)
 }
 
 // writeConsentClientOrigin emits, for a client resolved from a client ID
@@ -747,11 +755,7 @@ func (d HTMLDriver) titleFor(prompt Prompt) string {
 	case PromptTypeConsentScope:
 		key = "consent.title"
 		if consent, ok := prompt.Data.(ConsentScopePromptData); ok {
-			clientName := consent.Client.Name
-			if clientName == "" {
-				clientName = consent.Client.ClientID
-			}
-			data = map[string]string{"client_name": clientName}
+			data = map[string]string{"client_name": shownClientName(consent.Client)}
 		}
 	}
 	if message, ok := d.message(prompt.Locale, key, data); ok {

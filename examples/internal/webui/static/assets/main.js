@@ -228,6 +228,22 @@ function bytesToB64url(buffer) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+// The relying party supplies its name, hosts and authorization_details.
+// Unicode direction controls in them would reorder what the user reads, so
+// they are shown as U+FFFD, or as their \uXXXX escape inside JSON.
+const directionControls = /[\u202A-\u202E\u2066-\u2069]/g;
+
+function visible(text) {
+  return String(text).replace(directionControls, "\uFFFD");
+}
+
+function visibleJSON(text) {
+  return text.replace(
+    directionControls,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
+}
+
 // renderConsent draws the scope list the user is being asked to
 // approve. The payload members are snake_case ("scopes", "name").
 //
@@ -238,7 +254,7 @@ function renderConsent(prompt) {
   const data = prompt.data ?? {};
   const scopes = Array.isArray(data.scopes) ? data.scopes : [];
   const client = data.client ?? {};
-  const clientName = client.name || "";
+  const clientName = visible(client.name || "");
   if (clientName) {
     const who = document.createElement("p");
     who.className = "muted";
@@ -249,13 +265,13 @@ function renderConsent(prompt) {
   if (client.metadata_document_host) {
     const host = document.createElement("p");
     host.className = "muted";
-    host.textContent = "Client information published by: " + client.metadata_document_host;
+    host.textContent = "Client information published by: " + visible(client.metadata_document_host);
     formEl.appendChild(host);
   }
   if (client.redirect_host) {
     const redirect = document.createElement("p");
     redirect.className = "muted";
-    redirect.textContent = "You will be returned to: " + client.redirect_host;
+    redirect.textContent = "You will be returned to: " + visible(client.redirect_host);
     formEl.appendChild(redirect);
   }
   if (client.redirect_loopback) {
@@ -297,9 +313,9 @@ function renderConsent(prompt) {
   }
   for (const { type, ...members } of details) {
     const heading = document.createElement("h2");
-    heading.textContent = type;
+    heading.textContent = visible(type);
     const body = document.createElement("pre");
-    body.textContent = JSON.stringify(members, null, 2);
+    body.textContent = visibleJSON(JSON.stringify(members, null, 2));
     formEl.append(heading, body);
   }
   formEl.appendChild(buildSubmit("Approve"));
