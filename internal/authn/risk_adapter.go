@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/authn/risk"
 )
@@ -9,10 +10,11 @@ import (
 // riskAssessorAdapter wraps a public-API [RiskAssessor] so it can be
 // driven by the risk sub-package. The adapter translates between the
 // authn-package RiskInput / RiskOutcome and the risk sub-package's
-// Input / Outcome shapes; the two are intentionally identical so the
-// translation is a pure rename.
+// Input / Outcome shapes and logs the outcome's reason, which stays on
+// this side.
 type riskAssessorAdapter struct {
 	wrapped RiskAssessor
+	logger  *slog.Logger
 }
 
 // Assess implements risk.Assessor by routing to the wrapped
@@ -32,8 +34,16 @@ func (a riskAssessorAdapter) Assess(ctx context.Context, in risk.Input) (risk.Ou
 	if err != nil {
 		return risk.Outcome{}, err
 	}
+	decision := riskDecisionToPkg(a.logger, out.Decision)
+	switch decision {
+	case risk.Deny:
+		a.logger.Info("authn: risk assessor denied", slog.String("reason", out.Reason))
+	case risk.Require:
+		a.logger.Info("authn: risk assessor required a step-up", slog.String("reason", out.Reason))
+	case risk.Allow:
+	}
 	return risk.Outcome{
-		Decision:        riskDecisionToPkg(out.Decision),
+		Decision:        decision,
 		RequiredFactors: factorTypesToStrings(out.RequiredFactors),
 		Score:           riskScoreToPkg(out.Score),
 		NewDevice:       out.NewDevice,
@@ -41,15 +51,14 @@ func (a riskAssessorAdapter) Assess(ctx context.Context, in risk.Input) (risk.Ou
 }
 
 // wrapRiskAssessor returns a risk.Assessor that delegates to a, or nil
-// if a is nil. Storing the wrapper once on the orchestrator avoids
-// rebuilding it on every Tick.
+// if a is nil. logger carries the attempt's subject and client.
 //
 //nolint:ireturn,nolintlint // adapter intentionally returns the package-internal interface.
-func wrapRiskAssessor(a RiskAssessor) risk.Assessor {
+func wrapRiskAssessor(a RiskAssessor, logger *slog.Logger) risk.Assessor {
 	if a == nil {
 		return nil
 	}
-	return riskAssessorAdapter{wrapped: a}
+	return riskAssessorAdapter{wrapped: a, logger: logger}
 }
 
 // riskStageFromPkg maps the risk sub-package's Stage onto the
@@ -69,8 +78,8 @@ func riskStageFromPkg(s risk.Stage) RiskStage {
 }
 
 // riskDecisionToPkg maps the authn-package RiskDecision onto the risk
-// sub-package's Decision.
-func riskDecisionToPkg(d RiskDecision) risk.Decision {
+// sub-package's Decision. An unknown value is no verdict, so it denies.
+func riskDecisionToPkg(logger *slog.Logger, d RiskDecision) risk.Decision {
 	switch d {
 	case RiskAllow:
 		return risk.Allow
@@ -79,7 +88,8 @@ func riskDecisionToPkg(d RiskDecision) risk.Decision {
 	case RiskDeny:
 		return risk.Deny
 	}
-	return risk.Allow
+	logger.Error("authn: risk assessor returned an unknown decision", slog.Int("decision", int(d)))
+	return risk.Deny
 }
 
 // riskScoreToPkg maps RiskScore (authn) onto risk.Score.

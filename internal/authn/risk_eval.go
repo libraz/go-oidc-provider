@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/authn/risk"
 )
@@ -47,7 +48,11 @@ func (o *Orchestrator) runRiskOnceForLoginFlow(ctx context.Context, st State, fl
 	}
 	in := o.buildRiskInput(st, "")
 	in.AuthTime = st.AuthTime
-	res, err := risk.RunOnceForLoginFlow(ctx, wrapRiskAssessor(flow.risk), in)
+	logger := o.logger.With(
+		slog.String("subject", actorSubject(st)),
+		slog.String("client_id", st.ClientID),
+	)
+	res, err := risk.RunOnceForLoginFlow(ctx, wrapRiskAssessor(flow.risk, logger), in)
 	if err != nil {
 		return st, false, err
 	}

@@ -62,9 +62,9 @@ type Input struct {
 }
 
 // Outcome mirrors authn.RiskOutcome. The helpers in this package
-// interpret Decision, RequiredFactors, Score and NewDevice;
-// Reason is omitted because it is an audit-only field the parent reads
-// directly off authn.RiskOutcome and never routes through this seam.
+// interpret Decision, RequiredFactors, Score and NewDevice; Reason is
+// omitted because the parent's adapter logs it off authn.RiskOutcome and
+// nothing here reads it.
 type Outcome struct {
 	Decision        Decision
 	RequiredFactors []string
