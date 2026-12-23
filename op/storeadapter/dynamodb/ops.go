@@ -526,7 +526,7 @@ func (s *Store) deleteKey(ctx context.Context, table, pk string) (bool, error) {
 // when there was nothing to remove.
 func (s *Store) deleteReturningOld(ctx context.Context, table, pk string) (map[string]types.AttributeValue, error) {
 	if len(pk) > maxPartitionKeyBytes {
-		return nil, nil
+		return nil, nil //nolint:nilnil // documented: nil when nothing was removed
 	}
 	out, err := s.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
 		TableName:    aws.String(table),
