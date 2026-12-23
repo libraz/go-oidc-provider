@@ -129,7 +129,8 @@ type GrantStore interface {
 	Save(ctx context.Context, g *Grant) error
 
 	// Find returns the grant identified by id. It MUST return
-	// [ErrNotFound] when no such grant exists.
+	// [ErrNotFound] when no such grant exists. IDs match byte for byte: the
+	// OP treats a record whose ID differs from id as not found.
 	Find(ctx context.Context, id string) (*Grant, error)
 
 	// FindBySubjectClient returns the active grant for the given

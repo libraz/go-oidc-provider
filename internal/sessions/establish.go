@@ -159,8 +159,7 @@ func (m *Manager) findChooserSelection(
 	if err != nil {
 		return nil, err
 	}
-	if target.ID != in.ChooserSelectedSessionID ||
-		target.Subject != in.Login.Subject ||
+	if target.Subject != in.Login.Subject ||
 		target.ChooserGroupID != in.ChooserGroupID {
 		return nil, ErrCookieInvalid
 	}

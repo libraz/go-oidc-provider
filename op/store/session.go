@@ -142,7 +142,8 @@ type SessionStore interface {
 	// none exists. Find MUST NOT return expired sessions: a record whose
 	// ExpiresAt has passed MUST be treated as absent. Backends MAY rely
 	// on a background sweep to delete the row, but Find MUST honour
-	// ExpiresAt regardless of sweep state.
+	// ExpiresAt regardless of sweep state. IDs match byte for byte: the OP
+	// treats a record whose ID differs from id as not found.
 	Find(ctx context.Context, id string) (*Session, error)
 
 	// Touch extends the session's idle timer by setting ExpiresAt and

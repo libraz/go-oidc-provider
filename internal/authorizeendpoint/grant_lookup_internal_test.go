@@ -96,17 +96,20 @@ func TestReuseOrCreateGrant_RejectsCorruptLookupResults(t *testing.T) {
 	}
 }
 
-func TestMutateManagedGrant_BackendFaultAndNilRecordAreServerFaults(t *testing.T) {
+// A store that brings back nothing, or the record of another ID, has not found
+// the grant the client named. Only an error is the OP's fault.
+func TestMutateManagedGrant_OnlyABackendErrorIsAServerFault(t *testing.T) {
 	t.Parallel()
 
 	injected := errors.New("injected managed grant lookup failure")
 	for _, tc := range []struct {
-		name   string
-		result *store.Grant
-		err    error
+		name     string
+		result   *store.Grant
+		err      error
+		notFound bool
 	}{
 		{name: "backend fault", err: injected},
-		{name: "nil record"},
+		{name: "nil record", notFound: true},
 		{
 			name: "same owner different id",
 			result: &store.Grant{
@@ -114,6 +117,7 @@ func TestMutateManagedGrant_BackendFaultAndNilRecordAreServerFaults(t *testing.T
 				Subject:  "user-1",
 				ClientID: "client-1",
 			},
+			notFound: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,11 +132,8 @@ func TestMutateManagedGrant_BackendFaultAndNilRecordAreServerFaults(t *testing.T
 				GMGrantID: "grant-1",
 				Now:       time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC),
 			})
-			if err == nil {
-				t.Fatal("managed grant corruption returned nil")
-			}
-			if errors.Is(err, errGrantNotOwned) {
-				t.Fatalf("backend corruption mapped to invalid_grant: %v", err)
+			if err == nil || errors.Is(err, errGrantNotOwned) != tc.notFound {
+				t.Fatalf("err = %v, want errGrantNotOwned = %v", err, tc.notFound)
 			}
 		})
 	}

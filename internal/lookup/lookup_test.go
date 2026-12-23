@@ -1,0 +1,50 @@
+package lookup_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/libraz/go-oidc-provider/internal/lookup"
+	"github.com/libraz/go-oidc-provider/op/store"
+)
+
+func TestExact(t *testing.T) {
+	t.Parallel()
+
+	backend := errors.New("backend down")
+	stored := &store.Grant{ID: "grant-a"}
+	for name, tc := range map[string]struct {
+		id      string
+		rec     *store.Grant
+		err     error
+		want    error
+		unasked bool
+	}{
+		"same id":            {id: "grant-a", rec: stored},
+		"another case":       {id: "GRANT-A", rec: stored, want: store.ErrNotFound},
+		"trailing space":     {id: "grant-a ", rec: stored, want: store.ErrNotFound},
+		"nil record":         {id: "grant-a", want: store.ErrNotFound},
+		"not found":          {id: "grant-b", err: store.ErrNotFound, want: store.ErrNotFound},
+		"backend fault":      {id: "grant-a", err: backend, want: backend},
+		"id with a NUL":      {id: "grant\x00", rec: stored, want: store.ErrNotFound, unasked: true},
+		"id past the column": {id: strings.Repeat("g", 256), rec: stored, want: store.ErrNotFound, unasked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			asked := false
+			got, err := lookup.Exact(t.Context(), tc.id, func(context.Context, string) (*store.Grant, error) {
+				asked = true
+				return tc.rec, tc.err
+			}, func(g *store.Grant) string { return g.ID })
+			if !errors.Is(err, tc.want) || (tc.want == nil) != (got == stored) {
+				t.Errorf("Exact = %v, %v; want error %v", got, err, tc.want)
+			}
+			if asked == tc.unasked {
+				t.Errorf("store asked = %v, want %v", asked, !tc.unasked)
+			}
+		})
+	}
+}

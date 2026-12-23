@@ -96,9 +96,12 @@ func TestManager_PlanEstablishmentRejectsCorruptSelectedSession(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		result *store.Session
+		want   error
 	}{
 		{
+			// The record of another ID is no record of the one asked for.
 			name: "wrong id",
+			want: sessions.ErrCurrentSessionExpired,
 			result: &store.Session{
 				ID:             "other-session",
 				Subject:        "user-1",
@@ -108,6 +111,7 @@ func TestManager_PlanEstablishmentRejectsCorruptSelectedSession(t *testing.T) {
 		},
 		{
 			name: "wrong subject",
+			want: sessions.ErrCookieInvalid,
 			result: &store.Session{
 				ID:             "selected-session",
 				Subject:        "other-user",
@@ -135,8 +139,8 @@ func TestManager_PlanEstablishmentRejectsCorruptSelectedSession(t *testing.T) {
 				ChooserSelectedSessionID: "selected-session",
 				Now:                      now,
 			})
-			if !errors.Is(err, sessions.ErrCookieInvalid) {
-				t.Fatalf("PlanEstablishment error=%v want ErrCookieInvalid", err)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("PlanEstablishment error=%v want %v", err, tc.want)
 			}
 		})
 	}

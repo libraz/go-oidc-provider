@@ -9,6 +9,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -269,21 +270,14 @@ func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, e
 // that cannot produce the record has not proven the cookie still names a live
 // session, and the caller's existing branch already handles that.
 //
-// The store is not asked for an id that is not [identifier.Storable]: no
-// record exists under it, and PostgreSQL answers such a lookup with an error.
+// So is the record of another id, see [lookup.Exact].
 func (m *Manager) findSessionRow(ctx context.Context, id string) (*store.Session, error) {
-	if !identifier.Storable(id) {
-		return nil, ErrCurrentSessionExpired
-	}
-	sess, err := m.store.Find(ctx, id)
+	sess, err := lookup.Exact(ctx, id, m.store.Find, func(s *store.Session) string { return s.ID })
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ErrCurrentSessionExpired
 		}
 		return nil, fmt.Errorf("sessions: find: %w", err)
-	}
-	if sess == nil {
-		return nil, ErrCurrentSessionExpired
 	}
 	return sess, nil
 }
@@ -518,7 +512,7 @@ func (m *Manager) AuthContext(ctx context.Context, chooserGroupID, sessionID str
 	if err != nil {
 		return SessionAuthContext{}, err
 	}
-	if sess.ID != sessionID || sess.ChooserGroupID != chooserGroupID {
+	if sess.ChooserGroupID != chooserGroupID {
 		return SessionAuthContext{}, ErrCookieInvalid
 	}
 	return SessionAuthContext{

@@ -11,8 +11,8 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/claimsconsent"
-	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -327,21 +327,12 @@ func createGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Gra
 // mutation, returning [errGrantNotOwned] otherwise so a hostile request
 // cannot read or rewrite another principal's grant.
 func mutateManagedGrant(ctx context.Context, deps resolved, in grantUpsert) (*store.Grant, grantDrops, error) {
-	if !identifier.Storable(in.GMGrantID) {
+	g, err := lookup.Exact(ctx, in.GMGrantID, deps.Grants.Find, func(g *store.Grant) string { return g.ID })
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, grantDrops{}, errGrantNotOwned
 	}
-	g, err := deps.Grants.Find(ctx, in.GMGrantID)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, grantDrops{}, errGrantNotOwned
-		}
 		return nil, grantDrops{}, fmt.Errorf("authorizeendpoint: find managed grant: %w", err)
-	}
-	if g == nil {
-		return nil, grantDrops{}, errors.New("authorizeendpoint: managed grant lookup returned nil record")
-	}
-	if g.ID == "" || g.ID != in.GMGrantID {
-		return nil, grantDrops{}, errors.New("authorizeendpoint: managed grant lookup returned mismatched record")
 	}
 	if g.ClientID != in.ClientID || g.Subject != in.Subject {
 		return nil, grantDrops{}, errGrantNotOwned

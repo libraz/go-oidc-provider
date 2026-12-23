@@ -18,7 +18,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
-	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -500,11 +500,7 @@ func (h *Handlers) verify(w http.ResponseWriter, r *http.Request) {
 // ownedStream loads stream id and checks that clientID owns it. Another
 // receiver's stream is reported as missing so its existence never leaks.
 func (h *Handlers) ownedStream(ctx context.Context, w http.ResponseWriter, clientID, id string) (*store.SSFStream, bool) {
-	if !identifier.Storable(id) {
-		mgmtNotFound(w)
-		return nil, false
-	}
-	s, err := h.streams.Get(ctx, id)
+	s, err := lookup.Exact(ctx, id, h.streams.Get, func(s *store.SSFStream) string { return s.ID })
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		mgmtNotFound(w)
