@@ -7,13 +7,12 @@ import "context"
 // remember coarse construction-time decisions across process restarts
 // without inventing new tables for one-off facts.
 //
-// The OP currently uses the substore for a single key,
-// [SubjectModeKey], which the pairwise immutability gate consults at
-// op.New: the gate writes the active subject-issuance mode on first
-// construction and refuses to start when a subsequent construction
-// asks for a different mode against a non-empty grant store. Further
-// keys (generator name, salt fingerprint, schema version markers)
-// compose on the same surface without an interface change.
+// The subject-mode immutability gate uses it at op.New: it records the
+// active subject-issuance mode under [SubjectModeKey], the pairwise salt's
+// fingerprint under [SubjectSaltKey] and a sentinel under [OpInitKey] on
+// first construction, and refuses a later construction that asks for a
+// different mode or salt. Further keys compose on the same surface without
+// an interface change.
 //
 // Backends MAY return nil from [Store.Metadata] when the persistence
 // layer has not yet provisioned the substore; the library detects
@@ -22,9 +21,9 @@ import "context"
 // redis, and dynamodb — implements MetadataStore in full, so the nil
 // path exists for bespoke backends rather than for the bundled ones.
 // Note what skipping the gate costs: with no place to record the
-// subject-issuance mode, nothing detects a switch between public and
-// pairwise subjects against an existing grant store, and every
-// affected user's sub changes silently.
+// subject-issuance mode or the salt, nothing detects a switch between
+// public and pairwise subjects, or another salt, against an existing grant
+// store, and every affected user's sub changes silently.
 type MetadataStore interface {
 	// Get returns the value stored under key. Implementations MUST
 	// return [ErrNotFound] when the key is absent; callers
@@ -44,6 +43,13 @@ type MetadataStore interface {
 // the immutability gate compares the persisted value with the
 // constructed value and refuses op.New on mismatch.
 const SubjectModeKey = "subject_mode"
+
+// SubjectSaltKey is the [MetadataStore] key under which the OP records a
+// one-way fingerprint of the op.WithPairwiseSubject salt. op.New refuses a
+// salt that does not match it.
+//
+// Stable since v1.6.
+const SubjectSaltKey = "subject_salt_fingerprint"
 
 // SubjectModePublic is the [SubjectModeKey] value the OP writes when
 // neither op.WithPairwiseSubject nor op.WithSubjectGenerator was

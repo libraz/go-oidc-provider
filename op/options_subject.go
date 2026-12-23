@@ -22,6 +22,10 @@ import "github.com/libraz/go-oidc-provider/internal/nilcheck"
 // mount continues to reject "subject_type": "pairwise" on inbound
 // metadata and no client can opt in to the strategy this option wired.
 //
+// [New] records that a custom generator is in use and refuses a switch to
+// another strategy, but it cannot tell two custom generators, or two salts
+// inside one, apart.
+//
 // At most one of [WithSubjectGenerator] and [WithPairwiseSubject]
 // may be supplied per construction; the second invocation fails with
 // a configuration error.
@@ -57,9 +61,13 @@ func WithSubjectGenerator(g SubjectGenerator) Option {
 // same salt across deployments is intentional — pairwise sub values
 // are deterministic across processes that share the salt — but
 // rotating the salt invalidates every previously-issued sub. The
-// library does not support migration between salts and refuses to
-// boot when grants exist that were issued under a different salt
-// (enforced by the construction-time subject-mode immutability gate).
+// library does not support migration between salts: [New] records a
+// one-way fingerprint of the salt in [store.MetadataStore] and fails with
+// [ErrSubjectModeMismatch] when a later construction supplies another one.
+// To change the salt, provision a new issuer with its own store and migrate
+// the relying parties. A store that has no fingerprint yet takes the salt
+// it is started with; a store without a MetadataStore cannot be checked and
+// only logs a warning.
 //
 // # Migration semantics
 //

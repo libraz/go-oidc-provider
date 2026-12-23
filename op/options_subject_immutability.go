@@ -2,6 +2,8 @@ package op
 
 import (
 	"context"
+	"crypto/hmac"
+	"encoding/hex"
 	"errors"
 
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
@@ -9,8 +11,8 @@ import (
 )
 
 // ErrSubjectModeMismatch is returned by [New] when the configured
-// subject-issuance mode disagrees with the marker the OP previously
-// recorded against a non-empty grant store. Switching strategies after
+// subject-issuance mode, or the [WithPairwiseSubject] salt, disagrees with
+// what the OP previously recorded in the store. Switching either after
 // any "sub" has been issued reassigns subjects, breaking OIDC Core
 // 1.0 §5.7 stability and orphaning resource-server caches keyed on
 // "sub". Embedders who need to switch provision a new issuer (and
@@ -69,7 +71,7 @@ func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.
 	if nilcheck.IsNil(meta) {
 		if c.startupLog() != nil && current != store.SubjectModePublic {
 			c.startupLog().Warn(
-				"subject-mode immutability gate skipped: store does not implement MetadataStore; switching subject strategies on a populated store will silently reassign sub values.",
+				"subject-mode immutability gate skipped: store does not implement MetadataStore; switching the subject strategy or the pairwise salt on a populated store will silently reassign sub values.",
 				"mode", current,
 			)
 		}
@@ -77,10 +79,12 @@ func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.
 	}
 	persisted, err := meta.Get(ctx, store.SubjectModeKey)
 	if err == nil {
-		if persisted == current {
-			return func(ctx context.Context) error { return c.writeOpInitMarker(ctx, meta) }, nil
+		if persisted != current {
+			return nil, subjectModeMismatch("persisted=" + persisted + ", configured=" + current)
 		}
-		return nil, subjectModeMismatch("persisted=" + persisted + ", configured=" + current)
+		return c.checkSubjectSalt(ctx, meta, func(ctx context.Context) error {
+			return c.writeOpInitMarker(ctx, meta)
+		})
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, newConfigurationError("subject-mode marker read failed", err)
@@ -96,11 +100,46 @@ func (c *config) checkSubjectModeGate(ctx context.Context) (commit func(context.
 	if err := c.checkAbsentMarkerGate(ctx, meta, current); err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context) error {
+	return c.checkSubjectSalt(ctx, meta, func(ctx context.Context) error {
 		if err := meta.Set(ctx, store.SubjectModeKey, current); err != nil {
 			return newConfigurationError("subject-mode marker write failed", err)
 		}
 		return c.writeOpInitMarker(ctx, meta)
+	})
+}
+
+// saltFingerprintLabel separates the recorded fingerprint from the subjects
+// the same salt derives.
+const saltFingerprintLabel = "oidc-pairwise-salt-fingerprint-v1"
+
+// checkSubjectSalt refuses a [WithPairwiseSubject] salt other than the one
+// recorded. When none is recorded, in a fresh store or one last written by a
+// release that did not record it, the returned commit records this one after
+// commitMode. Under any other strategy it returns commitMode.
+func (c *config) checkSubjectSalt(
+	ctx context.Context, meta store.MetadataStore, commitMode func(context.Context) error,
+) (commit func(context.Context) error, err error) {
+	if !c.pairwiseEnabled() {
+		return commitMode, nil
+	}
+	fingerprint := hex.EncodeToString(deriveKey(saltFingerprintLabel, c.pairwiseSalt))
+	recorded, err := meta.Get(ctx, store.SubjectSaltKey)
+	switch {
+	case err == nil && hmac.Equal([]byte(recorded), []byte(fingerprint)):
+		return commitMode, nil
+	case err == nil:
+		return nil, subjectModeMismatch("the WithPairwiseSubject salt differs from the one this store was used with")
+	case !errors.Is(err, store.ErrNotFound):
+		return nil, newConfigurationError("subject salt fingerprint read failed", err)
+	}
+	return func(ctx context.Context) error {
+		if err := commitMode(ctx); err != nil {
+			return err
+		}
+		if err := meta.Set(ctx, store.SubjectSaltKey, fingerprint); err != nil {
+			return newConfigurationError("subject salt fingerprint write failed", err)
+		}
+		return nil
 	}, nil
 }
 
