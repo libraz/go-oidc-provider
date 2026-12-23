@@ -42,12 +42,6 @@ const (
 	ErrAccessDenied = "access_denied"
 )
 
-// WriteServerError emits the 500 "server_error" envelope with an empty
-// description so the response does not leak internals.
-func WriteServerError(w http.ResponseWriter) {
-	WriteOAuthError(w, http.StatusInternalServerError, ErrServerError, "")
-}
-
 // WriteOAuthError emits the RFC 6749 §5.2 envelope with the supplied
 // status, code, and description. The implementation delegates to
 // [httpx.WriteError] so the JSON shape, Content-Type, Cache-Control:

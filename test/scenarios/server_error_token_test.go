@@ -27,6 +27,15 @@ func (g *faultGrant) Handle(context.Context, op.CustomGrantRequest) (op.CustomGr
 	return g.resp, g.err
 }
 
+// exchangeForm is the /token request that exchanges a token of the client.
+func (f *serverErrorFixture) exchangeForm(t *testing.T) url.Values {
+	t.Helper()
+	return url.Values{
+		"grant_type": {txGrantType}, "subject_token": {f.token(t, f.codeForm(f.codeFlow(t, "openid"))).AccessToken},
+		"subject_token_type": {txTokenTypeAT}, "resource": {txTargetAud},
+	}
+}
+
 // TestServerErrorEvent_Redemption fails the redemption of every one-time
 // credential and the two steps every redemption ends in.
 func TestServerErrorEvent_Redemption(t *testing.T) {
@@ -101,11 +110,7 @@ func TestServerErrorEvent_ExtensionGrants(t *testing.T) {
 
 	exchange := func(t *testing.T, f *serverErrorFixture) url.Values {
 		t.Helper()
-		subjectToken := f.token(t, f.codeForm(f.codeFlow(t, "openid"))).AccessToken
-		return url.Values{
-			"grant_type": {txGrantType}, "subject_token": {subjectToken},
-			"subject_token_type": {txTokenTypeAT}, "resource": {txTargetAud},
-		}
+		return f.exchangeForm(t)
 	}
 	custom := func(*testing.T, *serverErrorFixture) url.Values {
 		return url.Values{"grant_type": {faultGrantType}}

@@ -98,13 +98,15 @@ func (h *Handler) lookupJWT(ctx context.Context, raw, urn string) (lookupResult,
 	// verifies. This follows the same strategy dispatcher as userinfo
 	// and introspection, so grant tombstones close the token-exchange
 	// bypass as well as per-JTI registry rows.
+	var fault error
 	if revoked, ok := revocation.JWTAccessTokenRevoked(ctx, revocation.JWTRevocationOpts{
 		AccessTokens:       h.accessTokens,
 		GrantRevocations:   h.grantRevocations,
 		Clients:            h.clients,
 		RevocationStrategy: h.revocationStrategy,
+		OnStoreFault:       func(err error) { fault = err },
 	}, claims); !ok {
-		return lookupResult{reason: reasonRegistryError}, fmt.Errorf("%w: registry lookup failed", errTokenInvalid)
+		return lookupResult{reason: reasonRegistryError}, fmt.Errorf("%w: registry lookup failed: %w", errTokenInvalid, fault)
 	} else if revoked {
 		return lookupResult{reason: "revoked"}, errTokenInvalid
 	}

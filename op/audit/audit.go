@@ -381,14 +381,15 @@ const (
 	// refused, a random source that failed. The client gets server_error
 	// (or the endpoint's plain 500 or error page).
 	//
-	// Every internal fault that ends a request raises it once, at error
-	// level, also when an event of its own names the fault in more detail
-	// (client_authn.failure, custom_grant.failed, session.destroy_failed).
-	// A 500 or 503 answer, or a server_error redirect, is the usual sign
-	// but not the only one: a refresh transaction that does not commit is
-	// reported although the replayed token is refused as invalid_grant
-	// anyway. Work the OP does beside a request it still serves, such as a
-	// notification or a revocation cascade, only raises its own event.
+	// A fault that changed the outcome the caller asked for raises it once
+	// per request, at error level, also when an event of its own names the
+	// fault in more detail (client_authn.failure, custom_grant.failed,
+	// session.destroy_failed). A 500 or 503 answer, or a server_error
+	// redirect, is the usual sign but not the only one: a refresh
+	// transaction that does not commit, or a subject_token that could not
+	// be looked up, is refused as invalid_grant and reported all the same.
+	// Best-effort work beside the outcome, such as a notification or a
+	// revocation cascade, only raises its own event.
 	// There is no Prometheus projection. ClientID is set when the client is
 	// known.
 	//
@@ -406,33 +407,37 @@ const (
 	//
 	//   - "endpoint": authorize, backchannel_authentication,
 	//     device_authorization, end_session, grant_management, interaction,
-	//     interaction_callback, introspection, jwks, par, revocation,
-	//     shared_signals, token, userinfo.
+	//     interaction_callback, introspection, jwks, par, registration,
+	//     revocation, shared_signals, token, userinfo.
 	//   - "failure_stage": access_token_check, access_token_issue,
 	//     assertion_check, auth_context_read, auth_time_read,
 	//     authentication_step, authorization_commit, authorization_prepare,
 	//     authorization_response, ciba_request_lookup, ciba_request_redeem,
 	//     ciba_request_save, claims_build, client_authentication,
-	//     client_certificate_read, client_keys_fetch, client_lookup,
-	//     code_redeem, configuration, cookie_build, custom_grant,
-	//     device_code_lookup, device_code_redeem, device_code_save,
-	//     dpop_proof_check, grant_closure_check, grant_lookup, grant_revoke,
-	//     id_token_encrypt, id_token_issue, interaction_decode,
-	//     interaction_lookup, interaction_save, issuer_keys_fetch,
-	//     page_render, poll_evaluate, prior_access_token_revoke,
-	//     pushed_request_decode, pushed_request_encode,
-	//     pushed_request_lookup, pushed_request_save, random_generate,
-	//     refresh_response_lookup, refresh_token_issue,
+	//     client_certificate_read, client_delete, client_keys_fetch,
+	//     client_lookup, client_save, code_redeem, configuration,
+	//     cookie_build, custom_grant, device_code_lookup,
+	//     device_code_redeem, device_code_save, dpop_proof_check,
+	//     grant_closure_check, grant_lookup, grant_revoke, id_token_encrypt,
+	//     id_token_issue, initial_token_lookup, initial_token_redeem,
+	//     interaction_decode, interaction_lookup, interaction_save,
+	//     issuer_keys_fetch, page_render, poll_evaluate,
+	//     prior_access_token_revoke, pushed_request_decode,
+	//     pushed_request_encode, pushed_request_lookup, pushed_request_save,
+	//     random_generate, refresh_response_lookup, refresh_token_issue,
 	//     refresh_token_lookup, refresh_token_redeem, refresh_transaction,
+	//     registration_token_lookup, registration_token_save,
 	//     request_object_check, request_object_fetch, response_encode,
-	//     response_encrypt, response_sign, session_destroy, session_lookup,
-	//     session_save, ssf_event_lookup, ssf_event_save, ssf_stream_lookup,
+	//     response_encrypt, response_sign, sector_identifier_fetch,
+	//     session_destroy, session_lookup, session_save, ssf_event_lookup,
+	//     ssf_event_save, ssf_stream_delete, ssf_stream_lookup,
 	//     ssf_stream_save, subject_project, subject_resolve, token_issue,
 	//     user_lookup.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code, an
-	//     auth_req_id, a request_uri, a submitted login form or the answer
-	//     of an external login) may already be used up, true otherwise.
+	//     auth_req_id, a request_uri, an initial or registration access
+	//     token, a submitted login form or the answer of an external login)
+	//     may already be used up, true otherwise.
 	//
 	// Both name sets are closed within a release; a minor release may add
 	// names.

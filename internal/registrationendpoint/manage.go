@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/clone"
@@ -178,14 +179,14 @@ func rotateAndUpdate(
 	rawRAT, err := keys.RandomBase64URL(ratBytes)
 	if err != nil {
 		deps.logger().Error("dcr.rat.generate_failed", "err", err, "client_id", existing.ID)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, existing.ID, err))
 		return rotatedRegistration{}, false
 	}
 	confidential := isConfidentialAuthMethod(m.TokenEndpointAuthMethod)
 	rawSecret, secretHash, err := secretMaterialForUpdate(existing, confidential, deps.HighEntropyClientSecrets)
 	if err != nil {
 		deps.logger().Error("dcr.client_secret.generate_failed", "err", err, "client_id", existing.ID)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageRandomGenerate, existing.ID, err))
 		return rotatedRegistration{}, false
 	}
 	updated := applyMetadataToClient(existing, m, secretHash)
@@ -203,7 +204,10 @@ func rotateAndUpdate(
 		// this request authenticated: the presented token is no longer valid.
 		writeInvalidToken(w, deps.Issuer, "registration access token is invalid")
 	default:
-		endpointsupport.WriteServerError(w)
+		// The token may have been rotated before the store failed.
+		fault := serverFault(auditevent.StageClientSave, existing.ID, err)
+		fault.Spent = true
+		failRegistration(ctx, w, deps, fault)
 	}
 	return rotatedRegistration{}, false
 }
@@ -227,7 +231,7 @@ func persistUpdate(
 			return store.ErrNotFound
 		}
 		deps.logger().Error("dcr.client.update_failed", "err", err, "client_id", existing.ID)
-		return errUpdateNotStored
+		return updateNotStored(err)
 	}
 	if err := deps.RegistrationAccessTokens.Put(ctx, next); err != nil {
 		deps.logger().Error("dcr.rat.put_failed", "err", err, "client_id", existing.ID)
@@ -237,7 +241,7 @@ func persistUpdate(
 			deps.logger().Error("dcr.client.update_rollback_failed",
 				"err", rollbackErr, "client_id", existing.ID)
 		}
-		return errUpdateNotStored
+		return updateNotStored(err)
 	}
 	return nil
 }
@@ -245,6 +249,15 @@ func persistUpdate(
 // errUpdateNotStored stands for a failure of the separate writes that says
 // nothing about the presented token, such as a backend's own conflict.
 var errUpdateNotStored = errors.New("registration: client update not stored")
+
+// updateNotStored returns [errUpdateNotStored], or the cancellation of a
+// request its caller gave up on.
+func updateNotStored(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	return errUpdateNotStored
+}
 
 // applyMetadataToClient returns the record PUT /register/{client_id}
 // persists: a copy of the stored client with every field the RFC 7591
@@ -419,7 +432,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	// The stream goes before the client; see [deleteSSFStream]. A failure
 	// leaves the registration in place for the RP to retry.
 	if err := deleteSSFStream(ctx, deps, clientID); err != nil {
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageSSFStreamDelete, clientID, err))
 		return
 	}
 	// Delete the client record first, then the RAT. The reverse
@@ -435,7 +448,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	//                             operator garbage-collects on schedule.
 	if err := deps.Clients.DeleteClient(ctx, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		deps.logger().Error("dcr.client.delete_failed", "err", err, "client_id", clientID)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageClientDelete, clientID, err))
 		return
 	}
 	// From here the deletion is done and cannot be retried.

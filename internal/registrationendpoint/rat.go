@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -47,7 +47,7 @@ func verifyRAT(
 			return nil, nil, false
 		}
 		deps.logger().Error("dcr.client.lookup_failed", "err", err, "client_id", clientID)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageClientLookup, "", err))
 		return nil, nil, false
 	}
 	if !sourceIsDynamic(client.Source) {
@@ -61,7 +61,7 @@ func verifyRAT(
 			return nil, nil, false
 		}
 		deps.logger().Error("dcr.rat.lookup_failed", "err", err, "client_id", clientID)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageRegistrationTokenLookup, "", err))
 		return nil, nil, false
 	}
 	if !patterns.ConstantTimeKeyMatch(stored.HashedValue, patterns.Digest(bearer)) {

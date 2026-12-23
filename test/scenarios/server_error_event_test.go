@@ -152,6 +152,13 @@ func (s faultOpaqueTokens) Save(ctx context.Context, tok *store.OpaqueAccessToke
 	return s.OpaqueAccessTokenStore.Save(ctx, tok)
 }
 
+func (s faultOpaqueTokens) Find(ctx context.Context, id string) (*store.OpaqueAccessToken, error) {
+	if err := s.faults.check("opaque.find"); err != nil {
+		return nil, err
+	}
+	return s.OpaqueAccessTokenStore.Find(ctx, id)
+}
+
 type revocationBackend interface {
 	store.GrantRevocationStore
 	store.IssuanceRevocationChecker
@@ -162,18 +169,18 @@ type faultRevocations struct {
 	faults *storeFaults
 }
 
+func (s faultRevocations) IsRevoked(ctx context.Context, grantID, jti string, iat time.Time) (bool, error) {
+	if err := s.faults.check("closure.read"); err != nil {
+		return false, err
+	}
+	return s.revocationBackend.IsRevoked(ctx, grantID, jti, iat)
+}
+
 func (s faultRevocations) IsIssuanceRevoked(ctx context.Context, grantID string, issuedAt time.Time) (bool, error) {
 	if err := s.faults.check("closure.check"); err != nil {
 		return false, err
 	}
 	return s.revocationBackend.IsIssuanceRevoked(ctx, grantID, issuedAt)
-}
-
-func (s faultRevocations) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
-	if err := s.faults.check("closure.write"); err != nil {
-		return err
-	}
-	return s.revocationBackend.RevokeGrant(ctx, t)
 }
 
 type faultInteractions struct {

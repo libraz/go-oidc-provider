@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -70,7 +71,7 @@ func verifyIAT(
 			return iatVerification{}, false
 		}
 		deps.logger().Error("dcr.iat.lookup_failed", "err", err)
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageInitialTokenLookup, "", err))
 		return iatVerification{}, false
 	}
 	if timex.Expired(rec.ExpiresAt, deps.now()) {
@@ -118,7 +119,7 @@ func consumeIAT(ctx context.Context, w http.ResponseWriter, deps Deps, ver iatVe
 		return true
 	}
 	if ver.Token == nil {
-		endpointsupport.WriteServerError(w)
+		failRegistration(ctx, w, deps, serverFault(auditevent.StageConfiguration, "", errNoInitialToken))
 		return false
 	}
 	if _, err := deps.InitialAccessTokens.IncrementUses(ctx, ver.Token.ID); err != nil {
@@ -136,7 +137,10 @@ func consumeIAT(ctx context.Context, w http.ResponseWriter, deps Deps, ver iatVe
 			writeInvalidToken(w, deps.Issuer, "Initial Access Token revoked")
 		default:
 			deps.logger().Error("dcr.iat.increment_failed", "err", err)
-			endpointsupport.WriteServerError(w)
+			// The count may have been written before the store failed.
+			fault := serverFault(auditevent.StageInitialTokenRedeem, "", err)
+			fault.Spent = true
+			failRegistration(ctx, w, deps, fault)
 		}
 		return false
 	}

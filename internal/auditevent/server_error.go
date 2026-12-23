@@ -16,6 +16,7 @@ const (
 	EndpointIntrospection             Endpoint = "introspection"
 	EndpointJWKS                      Endpoint = "jwks"
 	EndpointPAR                       Endpoint = "par"
+	EndpointRegistration              Endpoint = "registration"
 	EndpointRevocation                Endpoint = "revocation"
 	EndpointSharedSignals             Endpoint = "shared_signals"
 	EndpointToken                     Endpoint = "token"
@@ -61,10 +62,14 @@ const (
 	StageClientAuthentication FailureStage = "client_authentication"
 	// StageClientCertificateRead is the read of the client certificate.
 	StageClientCertificateRead FailureStage = "client_certificate_read"
+	// StageClientDelete is the deletion of a client record.
+	StageClientDelete FailureStage = "client_delete"
 	// StageClientKeysFetch is the fetch of the client's jwks_uri.
 	StageClientKeysFetch FailureStage = "client_keys_fetch"
 	// StageClientLookup is a read of the client record.
 	StageClientLookup FailureStage = "client_lookup"
+	// StageClientSave is the write of a client record.
+	StageClientSave FailureStage = "client_save"
 	// StageCodeRedeem is the consumption of an authorization code.
 	StageCodeRedeem FailureStage = "code_redeem"
 	// StageConfiguration is a dependency the handler was built without.
@@ -91,6 +96,10 @@ const (
 	StageIDTokenEncrypt FailureStage = "id_token_encrypt"
 	// StageIDTokenIssue is the signature of an ID Token.
 	StageIDTokenIssue FailureStage = "id_token_issue"
+	// StageInitialTokenLookup is a read of an initial access token.
+	StageInitialTokenLookup FailureStage = "initial_token_lookup"
+	// StageInitialTokenRedeem is the use of an initial access token.
+	StageInitialTokenRedeem FailureStage = "initial_token_redeem"
 	// StageIssuerKeysFetch is the fetch of a trusted issuer's keys.
 	StageIssuerKeysFetch FailureStage = "issuer_keys_fetch"
 	// StageInteractionDecode is the decoding of a stored interaction.
@@ -125,6 +134,10 @@ const (
 	StageRefreshTokenRedeem FailureStage = "refresh_token_redeem"
 	// StageRefreshTransaction is the start or commit of a refresh transaction.
 	StageRefreshTransaction FailureStage = "refresh_transaction"
+	// StageRegistrationTokenLookup is a read of a registration access token.
+	StageRegistrationTokenLookup FailureStage = "registration_token_lookup"
+	// StageRegistrationTokenSave is the write of a registration access token.
+	StageRegistrationTokenSave FailureStage = "registration_token_save"
 	// StageRequestObjectCheck is the check or the replay mark of a request object.
 	StageRequestObjectCheck FailureStage = "request_object_check"
 	// StageRequestObjectFetch is the fetch of the client's request_uri.
@@ -135,6 +148,8 @@ const (
 	StageResponseEncrypt FailureStage = "response_encrypt"
 	// StageResponseSign is the signature of a response.
 	StageResponseSign FailureStage = "response_sign"
+	// StageSectorIdentifierFetch is the fetch of a sector_identifier_uri document.
+	StageSectorIdentifierFetch FailureStage = "sector_identifier_fetch"
 	// StageSessionDestroy is the deletion of a session at logout.
 	StageSessionDestroy FailureStage = "session_destroy"
 	// StageSessionLookup is a read of a browser session.
@@ -145,6 +160,8 @@ const (
 	StageSSFEventLookup FailureStage = "ssf_event_lookup"
 	// StageSSFEventSave is a write or acknowledgement of security events.
 	StageSSFEventSave FailureStage = "ssf_event_save"
+	// StageSSFStreamDelete is the deletion of a shared signals stream.
+	StageSSFStreamDelete FailureStage = "ssf_stream_delete"
 	// StageSSFStreamLookup is a read of a shared signals stream.
 	StageSSFStreamLookup FailureStage = "ssf_stream_lookup"
 	// StageSSFStreamSave is a write or deletion of a shared signals stream.

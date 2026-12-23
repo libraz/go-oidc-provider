@@ -508,7 +508,8 @@ func resolveCustomGrantIDToken(ctx context.Context, deps Deps, client *store.Cli
 // owns map onto deterministic codes; an upstream *Error anywhere in the
 // chain the handler returned is propagated verbatim through the
 // [opErrorWriter] interface check so a handler that synthesises its own
-// wire shape keeps it, wrapped or not. A 5xx of either kind is reported.
+// wire shape keeps it, wrapped or not. A 5xx of either kind is reported, and
+// so is a refusal that only hides an outage.
 func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, err error) {
 	var hookErr opErrorWriter
 	if errors.As(err, &hookErr) {
@@ -520,7 +521,8 @@ func writeCustomGrantError(w http.ResponseWriter, r *http.Request, deps Deps, er
 		}
 		staged := httpx.NewBufferedWriter(http.StatusOK)
 		hookErr.WriteOAuthError(staged)
-		if staged.Status() >= http.StatusInternalServerError {
+		var faulty interface{ InternalFault() error }
+		if staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil {
 			reportTokenFault(r.Context(), deps, auditevent.StageCustomGrant, err)
 		}
 		_ = staged.Commit(w)

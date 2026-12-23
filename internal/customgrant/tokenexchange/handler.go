@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -635,7 +636,7 @@ func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, 
 			h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
 				"token-exchange rejected: "+role+" registry observation failed",
 				customgrant.ClientIDOf(client), "", extras)
-			return invalidGrant("token failed verification")
+			return &wireError{code: endpointsupport.ErrInvalidGrant, description: "token failed verification", cause: err}
 		}
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: "+role+" failed verification",
