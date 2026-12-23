@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	josev4 "github.com/go-jose/go-jose/v4"
@@ -252,5 +253,41 @@ func TestParseJWKSet_RejectsSymmetricKey(t *testing.T) {
 				t.Fatalf("err=%v want ErrUnsupportedKeyShape or ErrNoUsableJWK", err)
 			}
 		})
+	}
+}
+
+// TestParseJWKSet_RejectsSecretBesideUsableKey pins that a set handed over
+// directly is refused for a secret the JOSE layer would drop unseen, while a
+// fetched set keeps its other keys.
+func TestParseJWKSet_RejectsSecretBesideUsableKey(t *testing.T) {
+	t.Parallel()
+
+	for name, member := range map[string]string{
+		"symmetric":              octJWK,
+		"symmetric, empty":       `{"kty":"oct","k":""}`,
+		"symmetric, without k":   `{"kty":"oct"}`,
+		"RSA without primes":     `{"kty":"RSA","n":"AQAB","e":"AQAB","d":"AQAB"}`,
+		"X25519 private":         `{"kty":"OKP","crv":"X25519","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo","d":"AAAA"}`,
+		"EC private, bad length": `{"kty":"EC","crv":"P-256","x":"AA","y":"AA","d":"AA"}`,
+		"after a non-object":     `"text",` + octJWK,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			set := []byte(`{"keys":[` + ecSigJWK + `,` + member + `]}`)
+			if keys, err := jose.ParseJWKSet(set); !errors.Is(err, jose.ErrUnsupportedKeyShape) {
+				t.Errorf("ParseJWKSet = %+v, %v, want ErrUnsupportedKeyShape", keys, err)
+			}
+			if keys, err := jose.ParseFetchedJWKSet(set); err != nil || len(keys) != 1 {
+				t.Errorf("ParseFetchedJWKSet = %+v, %v, want the usable key", keys, err)
+			}
+		})
+	}
+	for name, member := range map[string]string{
+		"unknown key type": `{"kty":"XYZZY","d":"AA","k":"AA"}`,
+		"null member":      strings.Replace(ecSigJWK, `{`, `{"d":null,`, 1),
+	} {
+		if _, err := jose.ParseJWKSet([]byte(`{"keys":[` + ecSigJWK + `,` + member + `]}`)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -166,14 +167,17 @@ func keyOpsUse(pub crypto.PublicKey, ops []string) (use string, ok bool) {
 }
 
 // ParseJWKSet parses a JWKS document and returns the valid keys it contains.
-// Members the JOSE layer cannot decode are ignored (see [DecodeJWKSet]); a
-// member that decodes but is not a public asymmetric key is a hard error,
-// because admitting it would store a private or symmetric key as if it were
-// a verification key. A key [DecodeJWKSet] drops for its "use" and "key_ops"
-// is a [*KeyRestrictionError]: whoever hands over the document can still
-// correct it, which the reader of a fetched one cannot ask for. That reader
-// calls [ParseFetchedJWKSet].
+// Members the JOSE layer cannot decode are ignored (see [DecodeJWKSet]),
+// except one that carries a private or symmetric key, which is
+// [ErrUnsupportedKeyShape] even beside a usable key: the document is meant to
+// be public, so the secret is in the wrong place. A key [DecodeJWKSet] drops
+// for its "use" and "key_ops" is a [*KeyRestrictionError]: whoever hands over
+// the document can still correct it, which the reader of a fetched one cannot
+// ask for. That reader calls [ParseFetchedJWKSet].
 func ParseJWKSet(raw []byte) ([]JWK, error) {
+	if declaresSecretKey(raw) {
+		return nil, fmt.Errorf("%w: a public key set holds a private or symmetric key", ErrUnsupportedKeyShape)
+	}
 	set, _, restricted, err := decodeJWKSet(raw)
 	if restricted != nil {
 		return nil, restricted
@@ -192,6 +196,27 @@ func ParseFetchedJWKSet(raw []byte) ([]JWK, error) {
 		return nil, err
 	}
 	return publicJWKs(set)
+}
+
+// declaresSecretKey reports whether a member of the set carries secret key
+// material (RFC 7518 §6). It reads the members themselves, because the JOSE
+// layer drops a symmetric or malformed private key like an unknown one.
+func declaresSecretKey(raw []byte) bool {
+	var envelope struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return false // The decoder reports a malformed document.
+	}
+	secretMember := map[string]string{"EC": "d", "RSA": "d", "OKP": "d", "AKP": "priv"}
+	return slices.ContainsFunc(envelope.Keys, func(raw json.RawMessage) bool {
+		var member map[string]any
+		if err := json.Unmarshal(raw, &member); err != nil {
+			return false // Not an object, so not a key.
+		}
+		kty, _ := member["kty"].(string)
+		return kty == "oct" || member[secretMember[kty]] != nil
+	})
 }
 
 func publicJWKs(set *josev4.JSONWebKeySet) ([]JWK, error) {

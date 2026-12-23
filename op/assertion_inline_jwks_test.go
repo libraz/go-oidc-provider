@@ -33,6 +33,7 @@ func TestWithJWTBearerGrant_InlineJWKS(t *testing.T) {
 		"private operation beside a good": {[]string{good, signOnly}, []string{"Issuers[0].JWKS", `"sign-only"`, "key_ops"}},
 		"use contradicts key_ops":         {[]string{good, assertionJWK("odd", `,"use":"enc","key_ops":["verify"]`)}, []string{`"odd"`, "key_ops"}},
 		"private key beside a good":       {[]string{good, assertionJWK("priv", `,"d":"870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE"`)}, []string{"Issuers[0].JWKS", "public"}},
+		"symmetric key beside a good":     {[]string{good, `{"kty":"oct","k":"c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0"}`}, []string{"Issuers[0].JWKS", "public"}},
 		"more keys than the OP reads":     {slices.Repeat([]string{good}, 1000), []string{"Issuers[0].JWKS", "limit"}},
 		"encryption key only":             {[]string{encryption}, []string{"Issuers[0].JWKS", "signature"}},
 		"good":                            {[]string{good}, nil},

@@ -18,8 +18,8 @@ import (
 )
 
 // TestWithJWTBearerGrant_InlineKeysMustVerify pins that an inline issuer key
-// set needs a key that verifies under an algorithm the OP accepts, and that a
-// key it ignores beside a usable one does no harm.
+// set needs a key that verifies under an algorithm the OP accepts, and holds
+// no secret.
 func TestWithJWTBearerGrant_InlineKeysMustVerify(t *testing.T) {
 	t.Parallel()
 
@@ -61,7 +61,6 @@ func TestWithJWTBearerGrant_InlineKeysMustVerify(t *testing.T) {
 		"RSA 2048":                   {keys: jwk(rsa2048, "RS256")},
 		"RSA 2048 under the profile": {keys: jwk(rsa2048, ""), opts: fapi},
 		"usable beside unusable":     {keys: jwk(ecKey(elliptic.P384()), "") + "," + jwk(p256, "")},
-		"usable beside a symmetric":  {keys: jwk(p256, "") + `,{"kty":"oct","k":"c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
