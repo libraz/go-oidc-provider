@@ -99,6 +99,9 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	if keepsJWKS(existing, metadata) {
 		policy.jwksKept = true
 		policy.keyNeedsKept = jwksRequirements(stored)
+		// What compares equal need not read the same: of a repeated member
+		// the comparison sees only the last.
+		metadata.JWKs = slices.Clone(existing.JWKs)
 	}
 	canonical, err := validatePolicy(
 		metadata,
