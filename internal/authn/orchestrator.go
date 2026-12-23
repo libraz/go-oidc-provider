@@ -11,6 +11,7 @@ import (
 
 	opaudit "github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authn/audit"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -23,6 +24,10 @@ var errScopeNotRequested = fmt.Errorf("authn: interaction approved a scope that 
 // errSubjectInactive refuses a completed chain whose subject the user store
 // does not report.
 var errSubjectInactive = fmt.Errorf("authn: subject is not an active user: %w", ErrFactorAbort)
+
+// errSubjectOuterSpace refuses a factor result whose subject begins or ends
+// with white space.
+var errSubjectOuterSpace = fmt.Errorf("authn: factor result subject begins or ends with white space: %w", ErrFactorAbort)
 
 // captchaMaxFailures bounds how many rejected tokens a single attempt
 // may submit to a captcha step before the orchestrator abandons the
@@ -457,6 +462,9 @@ func guardFactorResult(st State, auth Authenticator, result interaction.Result, 
 		if err := checkAuthTime(result.AuthTime, attemptStart(st), now, st.FreshAuthDemanded); err != nil {
 			return err
 		}
+	}
+	if identifier.HasOuterSpace(result.Subject) {
+		return errSubjectOuterSpace
 	}
 	return guardSubjectBinding(st, result)
 }

@@ -124,3 +124,33 @@ func TestFactorResult_AuthTimeBounds(t *testing.T) {
 		})
 	}
 }
+
+// TestFactorResult_SubjectOuterSpace pins that no factor may name a subject
+// with white space at either end: a store that pads on comparison would find
+// another user's rows under it.
+func TestFactorResult_SubjectOuterSpace(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		results  []interaction.Result
+		refused  bool
+		recorded int
+	}{
+		"trailing space":      {results: []interaction.Result{{Subject: "user-1 "}}, refused: true},
+		"leading space":       {results: []interaction.Result{{Subject: " user-1"}}, refused: true},
+		"no-break space":      {results: []interaction.Result{{Subject: "user-1\u00A0"}}, refused: true},
+		"inner space":         {results: []interaction.Result{{Subject: "user 1"}}, recorded: 1},
+		"on a second factor":  {results: []interaction.Result{{Subject: "user-1"}, {Subject: "user-1 "}}, refused: true, recorded: 1},
+		"second factor names": {results: []interaction.Result{{Subject: "user-1"}, {Subject: "user-1"}}, recorded: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := completeFactors(t, initialState(), tc.results...)
+			if errors.Is(err, authn.ErrFactorAbort) != tc.refused || (err != nil) != tc.refused {
+				t.Fatalf("err = %v, want refused = %v with ErrFactorAbort", err, tc.refused)
+			}
+			if len(got.Factors) != tc.recorded {
+				t.Errorf("Factors = %+v, want %d recorded", got.Factors, tc.recorded)
+			}
+		})
+	}
+}
