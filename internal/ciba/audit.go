@@ -46,8 +46,8 @@ const (
 	// AuditTokenIssued is emitted when the token endpoint
 	// successfully redeems an auth_req_id. Extras carry: client_id,
 	// subject, scope, audience, sender_constraint ("dpop", "mtls",
-	// "dpop+mtls", or "bearer"; the composite value reports that the
-	// record committed to both methods and the poll re-verified both).
+	// "dpop+mtls", or "bearer"; the methods the poll proved, which are
+	// the ones stamped on the access token).
 	AuditTokenIssued = string(auditevent.AuditCIBATokenIssued)
 
 	// AuditTokenRejected is emitted when the token-endpoint CIBA

@@ -90,16 +90,16 @@ func Authorize(
 }
 
 // matchCnfBinding compares the binding stored on the record against the one
-// the polling client presented and returns the binding label on success.
+// the polling client presented and returns the label of the binding the
+// issued token carries on success.
 // Every confirmation method the record committed to is evaluated
 // independently and all must hold (RFC 7800 §3): stopping at the first
 // populated one would let a holder of the handle plus one matching key redeem
 // a dually bound record without proving the other method, and the issued
-// token would still carry a cnf member the OP never re-verified. An unbound
-// record is the bearer flow; the request handler rejected that combination
-// where the profile forbids it.
+// token would still carry a cnf member the OP never re-verified. The label
+// follows the presented methods, not the record's: the token is stamped with
+// every method the poll proved, committed to beforehand or not.
 func matchCnfBinding(rec Record, presented Presented, errs Errors) (string, error) {
-	methods := make([]string, 0, 2)
 	if rec.DPoPJKT != "" {
 		if presented.DPoPJKT == "" {
 			return "", errs.CnfMissing
@@ -107,7 +107,6 @@ func matchCnfBinding(rec Record, presented Presented, errs Errors) (string, erro
 		if presented.DPoPJKT != rec.DPoPJKT {
 			return "", errs.CnfMismatch
 		}
-		methods = append(methods, "dpop")
 	}
 	if rec.MTLSCertS256 != "" {
 		if presented.MTLSCertS256 == "" {
@@ -116,6 +115,12 @@ func matchCnfBinding(rec Record, presented Presented, errs Errors) (string, erro
 		if presented.MTLSCertS256 != rec.MTLSCertS256 {
 			return "", errs.CnfMismatch
 		}
+	}
+	methods := make([]string, 0, 2)
+	if presented.DPoPJKT != "" {
+		methods = append(methods, "dpop")
+	}
+	if presented.MTLSCertS256 != "" {
 		methods = append(methods, "mtls")
 	}
 	if len(methods) == 0 {

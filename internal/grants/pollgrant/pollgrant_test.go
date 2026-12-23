@@ -47,6 +47,9 @@ func TestAuthorize(t *testing.T) {
 		{"dpop", client, withBinding(base, "jkt", ""), pollgrant.Presented{DPoPJKT: "jkt"}, nil, nil, "dpop"},
 		{"both bound, only dpop presented", client, withBinding(base, "jkt", "x5t"), pollgrant.Presented{DPoPJKT: "jkt"}, nil, errCnfMissing, ""},
 		{"both", client, withBinding(base, "jkt", "x5t"), pollgrant.Presented{DPoPJKT: "jkt", MTLSCertS256: "x5t"}, nil, nil, "dpop+mtls"},
+		{"unbound record, dpop presented", client, base, pollgrant.Presented{DPoPJKT: "jkt"}, nil, nil, "dpop"},
+		{"unbound record, mtls presented", client, base, pollgrant.Presented{MTLSCertS256: "x5t"}, nil, nil, "mtls"},
+		{"dpop record, both presented", client, withBinding(base, "jkt", ""), pollgrant.Presented{DPoPJKT: "jkt", MTLSCertS256: "x5t"}, nil, nil, "dpop+mtls"},
 		{"scope ceiling", client, pollgrant.Record{Subject: "u", Scope: []string{"admin"}}, pollgrant.Presented{}, nil, errScope, ""},
 	}
 	for _, tc := range tests {
