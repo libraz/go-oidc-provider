@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -1583,5 +1584,50 @@ func TestScenario_DCR_VAL_12_URIMembersShareOneShape(t *testing.T) {
 				t.Errorf("%s=%s: %d %v, want 400 naming the %s", member, raw, status, resp, rule)
 			}
 		}
+	}
+}
+
+// TestScenario_DCR_VAL_13_LoopbackPortZero registers the any-port form of a
+// loopback URI and signs in on an ephemeral port.
+//
+// Spec: RFC 8252 §7.3.
+func TestScenario_DCR_VAL_13_LoopbackPortZero(t *testing.T) {
+	t.Parallel()
+
+	const callback = "http://127.0.0.1:53111/cb"
+	tk := newPairwiseDCRProvider(t)
+	metadata := map[string]any{
+		"redirect_uris": []string{"http://127.0.0.1:0/cb"}, "post_logout_redirect_uris": []string{"http://127.0.0.1:0/out"},
+		"application_type": "native", "token_endpoint_auth_method": "none", "scope": "openid",
+	}
+	status, created := postPairwiseRegistration(t, tk, metadata)
+	if status != http.StatusCreated {
+		t.Fatalf("register: %d %v", status, created)
+	}
+	id, _ := created["client_id"].(string)
+	rat, _ := created["registration_access_token"].(string)
+	put := rmManage(t, tk, http.MethodPut, tk.Server.URL+"/oidc/register/"+id, rat, metadata)
+	_ = put.Body.Close()
+	if put.StatusCode != http.StatusOK {
+		t.Fatalf("PUT status=%d want 200", put.StatusCode)
+	}
+
+	pkce := scenariokit.NewPKCEPair("")
+	flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+		ClientID: id, RedirectURI: callback, Scope: "openid", PKCE: pkce,
+	})
+	if flow.Code == "" {
+		t.Fatalf("authorize: %s", flow.Location)
+	}
+	tok := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: callback, Verifier: pkce.Verifier, Extra: url.Values{"client_id": {id}},
+	})
+	if tok.IDToken == "" {
+		t.Errorf("no ID token on the ephemeral port: %d %v", tok.StatusCode, tok.Raw)
+	}
+
+	metadata["token_endpoint_auth_method"], metadata["application_type"] = "client_secret_basic", "web"
+	if status, resp := postPairwiseRegistration(t, tk, metadata); status != http.StatusBadRequest {
+		t.Errorf("confidential web client: %d %v, want 400", status, resp)
 	}
 }

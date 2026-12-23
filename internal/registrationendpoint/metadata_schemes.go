@@ -15,12 +15,12 @@ import (
 // schemes per RFC 8252 §7.1. The default IP-only loopback posture
 // reflects the §8.3 DNS-rebinding concern. The caller's
 // [ValidateMetadata] hook may tighten further.
-func validateRedirectURIs(uris []string, applicationType string, hasImplicit, allowLocalhostLoopback bool) error {
+func validateRedirectURIs(uris []string, applicationType string, hasImplicit, allowLocalhostLoopback, publicClient bool) error {
 	if len(uris) == 0 {
 		return errInvalidRedirectURI("redirect_uris is required")
 	}
 	for _, raw := range uris {
-		if err := validateRedirectURI(raw, applicationType, hasImplicit, allowLocalhostLoopback); err != nil {
+		if err := validateRedirectURI(raw, applicationType, hasImplicit, allowLocalhostLoopback, publicClient); err != nil {
 			return err
 		}
 	}
@@ -32,11 +32,11 @@ func validateRedirectURIs(uris []string, applicationType string, hasImplicit, al
 // project's gocognit / cyclop caps and so the error messages stay
 // per-URI rather than masking the offending entry behind a generic
 // loop diagnostic.
-func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhostLoopback bool) error {
+func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhostLoopback, publicClient bool) error {
 	if raw == "" {
 		return errInvalidRedirectURI("redirect_uri must not be empty")
 	}
-	u, problem := parseMetadataURI(raw, false)
+	u, problem := parseMetadataURI(raw, redirectURIRules(applicationType, publicClient))
 	if problem != "" {
 		return errInvalidRedirectURI("redirect_uri " + problem)
 	}
@@ -44,6 +44,13 @@ func validateRedirectURI(raw, applicationType string, hasImplicit, allowLocalhos
 		return validateNativeRedirectURIScheme(u, allowLocalhostLoopback)
 	}
 	return validateWebRedirectURIScheme(u, hasImplicit, allowLocalhostLoopback)
+}
+
+// redirectURIRules mirrors authorize.LoopbackURIMatches: a loopback URI of a
+// native or public client is matched on any port, so it may be registered with
+// port 0.
+func redirectURIRules(applicationType string, publicClient bool) urlRules {
+	return urlRules{anyLoopbackPort: publicClient || applicationType == applicationTypeNative}
 }
 
 // validateNativeRedirectURIScheme implements OIDC Registration §2 +
@@ -117,12 +124,12 @@ func validateWebRedirectURIScheme(u *url.URL, hasImplicit, allowLocalhostLoopbac
 // code would mis-categorise it) and the description names both
 // "post_logout_redirect_uris" and "loopback" so embedders can
 // self-correct without inspecting source.
-func validatePostLogoutRedirectURIs(uris []string, applicationType string, allowLocalhostLoopback bool) error {
+func validatePostLogoutRedirectURIs(uris []string, applicationType string, allowLocalhostLoopback, publicClient bool) error {
 	if len(uris) == 0 {
 		return nil
 	}
 	for _, raw := range uris {
-		if err := validatePostLogoutRedirectURI(raw, applicationType, allowLocalhostLoopback); err != nil {
+		if err := validatePostLogoutRedirectURI(raw, applicationType, allowLocalhostLoopback, publicClient); err != nil {
 			return err
 		}
 	}
@@ -134,11 +141,11 @@ func validatePostLogoutRedirectURIs(uris []string, applicationType string, allow
 // names the offending entry rather than collapsing the loop into a
 // single message and so the gocognit / cyclop budget on the parent
 // helper stays well below the project caps.
-func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLoopback bool) error {
+func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLoopback, publicClient bool) error {
 	if raw == "" {
 		return errInvalidClientMetadata("post_logout_redirect_uris entry must not be empty (loopback http requires 127.0.0.1, [::1], or localhost when AllowLocalhostLoopback is set)")
 	}
-	u, problem := parseMetadataURI(raw, false)
+	u, problem := parseMetadataURI(raw, redirectURIRules(applicationType, publicClient))
 	if problem != "" {
 		return errInvalidClientMetadata("post_logout_redirect_uris entry " + raw + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
 	}

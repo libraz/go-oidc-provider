@@ -92,11 +92,11 @@ func TestPairwise_StaticSeedWithoutRedirectURIs(t *testing.T) {
 func TestLoopbackRedirect_RefusesUserinfo(t *testing.T) {
 	t.Parallel()
 	for _, appType := range []string{"web", "native"} {
-		err := validateRedirectURIs([]string{"http://user@127.0.0.1:8080/cb"}, appType, false, false)
+		err := validateRedirectURIs([]string{"http://user@127.0.0.1:8080/cb"}, appType, false, false, false)
 		if err == nil {
 			t.Errorf("%s: loopback redirect_uri with userinfo accepted", appType)
 		}
-		err = validatePostLogoutRedirectURIs([]string{"http://user@127.0.0.1:8080/out"}, appType, false)
+		err = validatePostLogoutRedirectURIs([]string{"http://user@127.0.0.1:8080/out"}, appType, false, false)
 		if err == nil {
 			t.Errorf("%s: loopback post_logout_redirect_uri with userinfo accepted", appType)
 		}

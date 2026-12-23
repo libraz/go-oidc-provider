@@ -45,7 +45,7 @@ func TestValidateRedirectURIs_DefaultIPOnly(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateRedirectURIs([]string{tc.uri}, "web", false, false)
+			err := validateRedirectURIs([]string{tc.uri}, "web", false, false, false)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateRedirectURIs(%q, false) = nil, want error", tc.uri)
@@ -92,7 +92,7 @@ func TestValidateRedirectURIs_OptInLocalhost(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateRedirectURIs([]string{tc.uri}, "web", false, true)
+			err := validateRedirectURIs([]string{tc.uri}, "web", false, true, false)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateRedirectURIs(%q, true) = nil, want error", tc.uri)
@@ -113,7 +113,7 @@ func TestValidateRedirectURIs_OptInLocalhost(t *testing.T) {
 func TestValidateRedirectURIs_DefaultRejectsLocalhostMessageHints(t *testing.T) {
 	t.Parallel()
 
-	err := validateRedirectURIs([]string{"http://localhost:8080/cb"}, "web", false, false)
+	err := validateRedirectURIs([]string{"http://localhost:8080/cb"}, "web", false, false, false)
 	if err == nil {
 		t.Fatal("expected error in default mode")
 	}
@@ -128,7 +128,7 @@ func TestValidateRedirectURIs_DefaultRejectsLocalhostMessageHints(t *testing.T) 
 func TestValidateRedirectURIs_ErrorMessageMentionsLoopback(t *testing.T) {
 	t.Parallel()
 
-	err := validateRedirectURIs([]string{"http://rp.example.com/cb"}, "web", false, false)
+	err := validateRedirectURIs([]string{"http://rp.example.com/cb"}, "web", false, false, false)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -168,7 +168,7 @@ func TestValidateRedirectURIs_NativeApplicationType(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateRedirectURIs([]string{tc.uri}, "native", false, false)
+			err := validateRedirectURIs([]string{tc.uri}, "native", false, false, false)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateRedirectURIs(%q, native) = nil, want error", tc.uri)
@@ -190,13 +190,13 @@ func TestValidateRedirectURIs_NativeLocalhostNeedsOptIn(t *testing.T) {
 	t.Parallel()
 
 	for _, uri := range []string{"http://localhost:53682/cb", "http://LocalHost/cb"} {
-		if err := validateRedirectURIs([]string{uri}, "native", false, true); err != nil {
+		if err := validateRedirectURIs([]string{uri}, "native", false, true, false); err != nil {
 			t.Errorf("redirect_uri %q with opt-in: %v", uri, err)
 		}
-		if err := validatePostLogoutRedirectURIs([]string{uri}, "native", true); err != nil {
+		if err := validatePostLogoutRedirectURIs([]string{uri}, "native", true, false); err != nil {
 			t.Errorf("post_logout_redirect_uri %q with opt-in: %v", uri, err)
 		}
-		if err := validatePostLogoutRedirectURIs([]string{uri}, "native", false); err == nil {
+		if err := validatePostLogoutRedirectURIs([]string{uri}, "native", false, false); err == nil {
 			t.Errorf("post_logout_redirect_uri %q without opt-in accepted", uri)
 		}
 	}
@@ -223,7 +223,7 @@ func TestValidateRedirectURIs_WebImplicitForbidsLoopbackHost(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateRedirectURIs([]string{tc.uri}, "web", true, false)
+			err := validateRedirectURIs([]string{tc.uri}, "web", true, false, false)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateRedirectURIs(%q, web, implicit) = nil, want error", tc.uri)
@@ -249,10 +249,10 @@ func TestValidateRedirectURIs_CaseVariantDangerousSchemes(t *testing.T) {
 		for _, uri := range uris {
 			t.Run(appType+"/"+uri, func(t *testing.T) {
 				t.Parallel()
-				if err := validateRedirectURIs([]string{uri}, appType, false, false); err == nil {
+				if err := validateRedirectURIs([]string{uri}, appType, false, false, false); err == nil {
 					t.Errorf("validateRedirectURIs(%q, %s) = nil, want error", uri, appType)
 				}
-				if err := validatePostLogoutRedirectURIs([]string{uri}, appType, false); err == nil {
+				if err := validatePostLogoutRedirectURIs([]string{uri}, appType, false, false); err == nil {
 					t.Errorf("validatePostLogoutRedirectURIs(%q, %s) = nil, want error", uri, appType)
 				}
 			})
@@ -273,10 +273,10 @@ func TestValidateRedirectURIs_LoopbackUserinfoSmuggling(t *testing.T) {
 			for _, uri := range uris {
 				t.Run(appType+"/"+uri, func(t *testing.T) {
 					t.Parallel()
-					if err := validateRedirectURIs([]string{uri}, appType, false, optIn); err == nil {
+					if err := validateRedirectURIs([]string{uri}, appType, false, optIn, false); err == nil {
 						t.Errorf("validateRedirectURIs(%q, %s, optIn=%v) = nil, want error", uri, appType, optIn)
 					}
-					if err := validatePostLogoutRedirectURIs([]string{uri}, appType, optIn); err == nil {
+					if err := validatePostLogoutRedirectURIs([]string{uri}, appType, optIn, false); err == nil {
 						t.Errorf("validatePostLogoutRedirectURIs(%q, %s, optIn=%v) = nil, want error", uri, appType, optIn)
 					}
 				})

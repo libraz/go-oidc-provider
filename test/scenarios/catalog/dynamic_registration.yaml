@@ -499,7 +499,17 @@ rows:
       Every single-URL and URL-list metadata member except
       request_uris is refused when it carries a "#", even with an
       empty fragment, and every member is refused when its port is
-      outside 1-65535.
+      outside 1-65535 (DCR-VAL-13 has the one exception).
+    status: active
+
+  - id: DCR-VAL-13
+    severity: P1
+    spec: RFC 8252 §7.3
+    behaviour: |
+      A native or public client may register an http loopback
+      redirect_uri or post_logout_redirect_uri with port 0, by POST or
+      PUT, and is called back on the port the authorization request
+      names. Any other client is refused port 0.
     status: active
 
   - id: DCR-ERR-01

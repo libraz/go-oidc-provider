@@ -58,10 +58,10 @@ func TestMetadataURIs_ShareOneShape(t *testing.T) {
 }
 
 func uriShapeError(m ClientMetadata) error {
-	if err := validateRedirectURIs(m.RedirectURIs, m.ApplicationType, false, false); err != nil {
+	if err := validateRedirectURIs(m.RedirectURIs, m.ApplicationType, false, false, false); err != nil {
 		return err
 	}
-	if err := validatePostLogoutRedirectURIs(m.PostLogoutRedirectURIs, m.ApplicationType, false); err != nil {
+	if err := validatePostLogoutRedirectURIs(m.PostLogoutRedirectURIs, m.ApplicationType, false, false); err != nil {
 		return err
 	}
 	return validateMetadataURIs(m, false)

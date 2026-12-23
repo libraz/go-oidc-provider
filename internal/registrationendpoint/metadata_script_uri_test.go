@@ -24,10 +24,10 @@ func TestMetadata_RefusesScriptAndRelativeTargets(t *testing.T) {
 	}
 	for _, appType := range []string{"web", applicationTypeNative} {
 		fields["redirect_uris/"+appType] = func(raw string) error {
-			return validateRedirectURIs([]string{raw}, appType, false, true)
+			return validateRedirectURIs([]string{raw}, appType, false, true, false)
 		}
 		fields["post_logout_redirect_uris/"+appType] = func(raw string) error {
-			return validatePostLogoutRedirectURIs([]string{raw}, appType, true)
+			return validatePostLogoutRedirectURIs([]string{raw}, appType, true, false)
 		}
 	}
 	for name, validate := range fields {

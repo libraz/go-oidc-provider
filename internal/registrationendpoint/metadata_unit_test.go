@@ -726,7 +726,7 @@ func TestValidatePostLogoutRedirectURIs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := validatePostLogoutRedirectURIs([]string{tc.uri}, tc.applicationType, tc.allowLocalhost)
+			err := validatePostLogoutRedirectURIs([]string{tc.uri}, tc.applicationType, tc.allowLocalhost, false)
 			if !tc.wantErr {
 				if err != nil {
 					t.Fatalf("validatePostLogoutRedirectURIs(%q, %q) unexpected error: %v", tc.uri, tc.applicationType, err)
@@ -952,7 +952,7 @@ func TestValidateBackchannelLogoutURI_RejectsEmptyHostnameInDevMode(t *testing.T
 // post_logout_redirect_uri request parameter when the list is empty.
 func TestValidatePostLogoutRedirectURIs_EmptySliceAccepted(t *testing.T) {
 	t.Parallel()
-	if err := validatePostLogoutRedirectURIs(nil, "web", false); err != nil {
+	if err := validatePostLogoutRedirectURIs(nil, "web", false, false); err != nil {
 		t.Fatalf("validatePostLogoutRedirectURIs(nil, web) unexpected error: %v", err)
 	}
 }

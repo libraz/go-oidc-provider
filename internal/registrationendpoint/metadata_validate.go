@@ -103,9 +103,10 @@ func validatePolicy(
 		return ClientMetadata{}, err
 	}
 	canonical.UserInfoSignedResponseAlg = normalizeSignedResponseAlg(canonical.UserInfoSignedResponseAlg)
+	publicClient := isPublicAuthMethod(canonical.TokenEndpointAuthMethod)
 	checks := []func() error{
 		func() error {
-			return validateRedirectURIs(canonical.RedirectURIs, canonical.ApplicationType, hasImplicitResponseType(canonical.ResponseTypes), allowLocalhostLoopback)
+			return validateRedirectURIs(canonical.RedirectURIs, canonical.ApplicationType, hasImplicitResponseType(canonical.ResponseTypes), allowLocalhostLoopback, publicClient)
 		},
 		func() error { return validateGrantTypes(canonical.GrantTypes, allowedGrantTypes) },
 		func() error { return validateResponseTypes(canonical.ResponseTypes, allowedResponseTypes) },
@@ -150,7 +151,7 @@ func validatePolicy(
 		},
 		func() error { return validateDefaultMaxAge(canonical.DefaultMaxAge) },
 		func() error {
-			return validatePostLogoutRedirectURIs(canonical.PostLogoutRedirectURIs, canonical.ApplicationType, allowLocalhostLoopback)
+			return validatePostLogoutRedirectURIs(canonical.PostLogoutRedirectURIs, canonical.ApplicationType, allowLocalhostLoopback, publicClient)
 		},
 	}
 	for _, check := range checks {
@@ -741,17 +742,20 @@ type urlRules struct {
 	// allowLoopbackHTTP admits plain http for loopback hosts and moves the
 	// scheme check after the structural checks.
 	allowLoopbackHTTP bool
+	// anyLoopbackPort admits port 0 on an http loopback URI, for a client
+	// whose loopback URIs are matched whatever their port (RFC 8252 §7.3).
+	anyLoopbackPort bool
 }
 
 // parseMetadataURI applies the rules every URI member shares, whatever its
-// scheme: it parses, is absolute, has no fragment unless allowFragment, and
-// names a port a client can connect to. problem is empty on success and
-// otherwise completes a sentence that starts with the member name.
+// scheme: it parses, is absolute, has no fragment unless allowed, and names a
+// port a client can connect to. problem is empty on success and otherwise
+// completes a sentence that starts with the member name.
 //
 // The fragment rule looks for the delimiter: a bare trailing "#" is an empty
 // fragment that a user agent drops, so the stored value could never be
 // matched. A literal "#" elsewhere must arrive percent-encoded.
-func parseMetadataURI(raw string, allowFragment bool) (u *url.URL, problem string) {
+func parseMetadataURI(raw string, rules urlRules) (u *url.URL, problem string) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, "is not a valid URL"
@@ -759,11 +763,13 @@ func parseMetadataURI(raw string, allowFragment bool) (u *url.URL, problem strin
 	if !u.IsAbs() {
 		return nil, "must be absolute"
 	}
-	if !allowFragment && strings.Contains(raw, "#") {
+	if !rules.allowFragment && strings.Contains(raw, "#") {
 		return nil, "must not contain a fragment"
 	}
 	if port := u.Port(); port != "" {
-		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		n, err := strconv.ParseUint(port, 10, 16)
+		anyPort := rules.anyLoopbackPort && u.Scheme == "http" && isLoopbackHost(u.Hostname())
+		if err != nil || n == 0 && !anyPort {
 			return nil, "must use a port between 1 and 65535"
 		}
 	}
@@ -776,7 +782,7 @@ func validateAbsoluteURL(field, raw string, rules urlRules) error {
 	if raw == "" {
 		return nil
 	}
-	u, problem := parseMetadataURI(raw, rules.allowFragment)
+	u, problem := parseMetadataURI(raw, rules)
 	if problem != "" {
 		return errInvalidClientMetadata(field + " " + problem)
 	}
