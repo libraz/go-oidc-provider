@@ -60,9 +60,9 @@ type Approval struct {
 // Authorize applies the gates in order: the client must list grantType;
 // statusErr (the grant's record-state sentinel, nil when approved) is
 // reported next; the record must name a subject [identifier.Acceptable]
-// takes; every confirmation method the record committed to must be
-// satisfied by the request; and the record's scope must stay within the
-// client's registered scopes.
+// takes and an acr and amr a store can hold; every confirmation method the
+// record committed to must be satisfied by the request; and the record's scope
+// must stay within the client's registered scopes.
 func Authorize(
 	client *store.Client,
 	grantType string,
@@ -77,7 +77,7 @@ func Authorize(
 	if statusErr != nil {
 		return nil, statusErr
 	}
-	if rec.Subject == "" || !identifier.Acceptable(rec.Subject) {
+	if rec.Subject == "" || !identifier.Acceptable(rec.Subject) || !identifier.StorableAuthContext(rec.ACR, rec.AMR) {
 		return nil, errs.SubjectMissing
 	}
 	binding, err := matchCnfBinding(rec, presented, errs)

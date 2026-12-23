@@ -64,3 +64,24 @@ func TestStorableAndAcceptable(t *testing.T) {
 		})
 	}
 }
+
+func TestStorableAuthContext(t *testing.T) {
+	t.Parallel()
+	longest, tooLong := strings.Repeat("a", identifier.MaxLen), strings.Repeat("a", identifier.MaxLen+1)
+	for name, tc := range map[string]struct {
+		acr  string
+		amr  []string
+		want bool
+	}{
+		"empty":                 {"", nil, true},
+		"longest":               {longest, []string{longest}, true},
+		"acr too long":          {tooLong, nil, false},
+		"second amr too long":   {"urn:x", []string{"pwd", tooLong}, false},
+		"amr with a NUL":        {"urn:x", []string{"o\x00tp"}, false},
+		"amr that is not UTF-8": {"urn:x", []string{"\xff"}, false},
+	} {
+		if got := identifier.StorableAuthContext(tc.acr, tc.amr); got != tc.want {
+			t.Errorf("%s: StorableAuthContext = %v, want %v", name, got, tc.want)
+		}
+	}
+}

@@ -52,6 +52,8 @@ func TestAuthorize(t *testing.T) {
 		{"unbound record, mtls presented", client, base, pollgrant.Presented{MTLSCertS256: "x5t"}, nil, nil, "mtls"},
 		{"dpop record, both presented", client, withBinding(base, "jkt", ""), pollgrant.Presented{DPoPJKT: "jkt", MTLSCertS256: "x5t"}, nil, nil, "dpop+mtls"},
 		{"overlong subject", client, pollgrant.Record{Subject: strings.Repeat("s", 256), Scope: []string{"openid"}}, pollgrant.Presented{}, nil, errNoSubject, ""},
+		{"overlong acr", client, pollgrant.Record{Subject: "u", ACR: strings.Repeat("a", 256), Scope: []string{"openid"}}, pollgrant.Presented{}, nil, errNoSubject, ""},
+		{"amr with a NUL", client, pollgrant.Record{Subject: "u", AMR: []string{"pwd", "a\x00b"}, Scope: []string{"openid"}}, pollgrant.Presented{}, nil, errNoSubject, ""},
 		{"scope ceiling", client, pollgrant.Record{Subject: "u", Scope: []string{"admin"}}, pollgrant.Presented{}, nil, errScope, ""},
 	}
 	for _, tc := range tests {

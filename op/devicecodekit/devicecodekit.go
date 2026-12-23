@@ -807,7 +807,8 @@ type AuthContext struct {
 //
 // Asserting an ACR or AMR needs a [Deps.DeviceCodes] that implements
 // [store.DeviceCodeStoreAuthContext]; without it the call returns
-// [ErrAuthContextUnsupported] rather than dropping them.
+// [ErrAuthContextUnsupported] rather than dropping them. A value over 255
+// characters, or with a NUL byte or invalid UTF-8, is [ErrInvalidArgument].
 //
 // Stable since v1.6.
 func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, subject string, auth AuthContext) error {
@@ -817,7 +818,7 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	if subject == "" || !identifier.Acceptable(subject) {
 		return ErrInvalidArgument
 	}
-	if auth.AuthTime.After(deps.now().Add(tokens.DefaultLeeway)) {
+	if !identifier.StorableAuthContext(auth.ACR, auth.AMR) || auth.AuthTime.After(deps.now().Add(tokens.DefaultLeeway)) {
 		return ErrInvalidArgument
 	}
 	canonical, err := devicecode.NormaliseUserCode(userCode)

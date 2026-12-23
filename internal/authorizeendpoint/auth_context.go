@@ -8,6 +8,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -91,7 +92,8 @@ func (ac grantAuthContext) entry(subject string) authn.EntryAuthn {
 // established session goes through [reportSessionAuthContext] instead.
 // st supplies the remote hints. A voluntary request the policy cannot
 // satisfy is reported with the recorded canonical acr (none at AAL0); an
-// essential one fails with [errACRUnmet].
+// essential one fails with [errACRUnmet]. An acr or amr no store can hold
+// counts as not satisfied.
 func reportAuthContext(
 	ctx context.Context,
 	r *http.Request,
@@ -159,7 +161,7 @@ func resolveReportedAuthContext(
 		AuthTime:           recorded.AuthTime,
 	})
 	switch {
-	case out.OK:
+	case out.OK && identifier.StorableAuthContext(out.ACR, out.AMR):
 		reported.ACR = out.ACR
 		if out.AMR != nil {
 			reported.AMR = append([]string(nil), out.AMR...)

@@ -3,6 +3,7 @@
 package identifier
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -22,6 +23,12 @@ func Fits(s string, limit int) bool {
 // [MaxLen]. No record can exist under an identifier that does not.
 func Storable(s string) bool {
 	return Fits(s, MaxLen)
+}
+
+// StorableAuthContext reports whether an acr and every amr value beside it are
+// [Storable].
+func StorableAuthContext(acr string, amr []string) bool {
+	return Storable(acr) && !slices.ContainsFunc(amr, func(v string) bool { return !Storable(v) })
 }
 
 // Acceptable reports whether the OP may take s as a new identifier: it is

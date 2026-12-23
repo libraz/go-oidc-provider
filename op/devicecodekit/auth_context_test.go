@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,5 +86,36 @@ func TestApproveUserCode_RefusesAFutureAuthTime(t *testing.T) {
 	deps := &devicecodekit.Deps{DeviceCodes: ds, Clock: fixedClock{now: now}}
 	if err := devicecodekit.ApproveUserCode(t.Context(), deps, "ABCDEFGH", "user-1", now.Add(time.Hour)); !errors.Is(err, devicecodekit.ErrInvalidArgument) {
 		t.Fatalf("err=%v want ErrInvalidArgument", err)
+	}
+}
+
+// An acr or amr no store can hold is refused before the approval is written.
+func TestApproveUserCodeWithAuthContext_UnstorableContext(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		auth    devicecodekit.AuthContext
+		refused bool
+	}{
+		"longest acr":       {devicecodekit.AuthContext{ACR: strings.Repeat("a", 255)}, false},
+		"acr too long":      {devicecodekit.AuthContext{ACR: strings.Repeat("a", 256)}, true},
+		"acr with a NUL":    {devicecodekit.AuthContext{ACR: "urn:\x00acr"}, true},
+		"amr invalid UTF-8": {devicecodekit.AuthContext{AMR: []string{"pwd", "\xff"}}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ds := inmem.New().DeviceCodes()
+			makePendingRecord(t, ds, "dc", "ABCDEFGH")
+			err := devicecodekit.ApproveUserCodeWithAuthContext(t.Context(), &devicecodekit.Deps{DeviceCodes: ds}, "ABCDEFGH", "user-1", tc.auth)
+			if errors.Is(err, devicecodekit.ErrInvalidArgument) != tc.refused || (err != nil) != tc.refused {
+				t.Fatalf("err = %v, want refused = %v", err, tc.refused)
+			}
+			rec, err := ds.FindByDeviceCode(t.Context(), "dc")
+			if err != nil {
+				t.Fatalf("FindByDeviceCode: %v", err)
+			}
+			if pending := rec.Status == store.DeviceCodeStatusPending; pending != tc.refused {
+				t.Errorf("status = %v after refused = %v", rec.Status, tc.refused)
+			}
+		})
 	}
 }
