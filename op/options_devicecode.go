@@ -1,6 +1,7 @@
 package op
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ type DeviceCodeGrant struct {
 	// of minutes) would otherwise make the device flow impractical — a
 	// user needs time to reach a secondary device, read the user_code,
 	// and complete the verification ceremony. Zero falls back to
-	// [devicecode.DefaultExpiresIn] (10 minutes); a negative value is
+	// [devicecode.DefaultExpiresIn] (10 minutes); a negative or sub-second value is
 	// rejected.
 	TTL time.Duration
 
@@ -49,7 +50,7 @@ type DeviceCodeGrant struct {
 	// on the RFC 8628 §3.2 device-authorization response — the minimum
 	// number of seconds the device MUST wait between polls of the
 	// token endpoint. Zero falls back to [devicecode.DefaultInterval]
-	// (5 seconds); a negative value is rejected.
+	// (5 seconds); a negative or sub-second value is rejected.
 	PollInterval time.Duration
 }
 
@@ -97,11 +98,11 @@ func WithDeviceCodeGrant(g DeviceCodeGrant) Option {
 		if err != nil {
 			return err
 		}
-		if g.TTL < 0 {
-			return newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.TTL must be zero or positive", nil)
-		}
-		if g.PollInterval < 0 {
-			return newConfigurationError("WithDeviceCodeGrant: DeviceCodeGrant.PollInterval must be zero or positive", nil)
+		if err := errors.Join(
+			checkWireSeconds("WithDeviceCodeGrant: DeviceCodeGrant.TTL", g.TTL),
+			checkWireSeconds("WithDeviceCodeGrant: DeviceCodeGrant.PollInterval", g.PollInterval),
+		); err != nil {
+			return err
 		}
 		// Only the opt-in bit and the settings are recorded here; the
 		// grant set is assembled in [config.applyDefaults] once every

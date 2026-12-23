@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/ciba"
@@ -123,7 +124,7 @@ type CIBAGrant struct {
 	// DefaultRequestTTL is the auth_req_id lifetime the OP advertises
 	// in the /bc-authorize response when the client did not supply
 	// requested_expiry. Zero falls back to the library default (600
-	// seconds, matching CIBA Core 1.0 §7.3); a negative value is
+	// seconds, matching CIBA Core 1.0 §7.3); a negative or sub-second value is
 	// rejected.
 	//
 	// The value must not exceed MaxRequestTTL when both are
@@ -135,7 +136,7 @@ type CIBAGrant struct {
 	// MaxRequestTTL caps the requested_expiry value the client
 	// supplies on /bc-authorize. Zero (the default) disables clamping;
 	// a positive value is the maximum auth_req_id lifetime the OP will
-	// honour regardless of the client's request. A negative value is
+	// honour regardless of the client's request. A negative or sub-second value is
 	// rejected.
 	//
 	// The cap also bounds the lifetime applied when the client omits
@@ -147,7 +148,7 @@ type CIBAGrant struct {
 
 	// PollInterval is the `interval` value advertised on the
 	// /bc-authorize response (CIBA Core 1.0 §7.3). Zero falls back to
-	// the library default (5 seconds); a negative value is rejected.
+	// the library default (5 seconds); a negative or sub-second value is rejected.
 	PollInterval time.Duration
 
 	// MaxPollViolations is the strike threshold above which the
@@ -222,13 +223,12 @@ func WithCIBAGrant(g CIBAGrant) Option {
 		if g.HintResolver != nil && nilcheck.IsNil(g.HintResolver) {
 			return newConfigurationError("WithCIBAGrant: CIBAGrant.HintResolver must not be a typed nil", nil)
 		}
-		switch {
-		case g.DefaultRequestTTL < 0:
-			return newConfigurationError("WithCIBAGrant: CIBAGrant.DefaultRequestTTL must be zero or positive", nil)
-		case g.MaxRequestTTL < 0:
-			return newConfigurationError("WithCIBAGrant: CIBAGrant.MaxRequestTTL must be zero or positive", nil)
-		case g.PollInterval < 0:
-			return newConfigurationError("WithCIBAGrant: CIBAGrant.PollInterval must be zero or positive", nil)
+		if err := errors.Join(
+			checkWireSeconds("WithCIBAGrant: CIBAGrant.DefaultRequestTTL", g.DefaultRequestTTL),
+			checkWireSeconds("WithCIBAGrant: CIBAGrant.MaxRequestTTL", g.MaxRequestTTL),
+			checkWireSeconds("WithCIBAGrant: CIBAGrant.PollInterval", g.PollInterval),
+		); err != nil {
+			return err
 		}
 		// Only the opt-in bit and the settings are recorded here; the
 		// grant set is assembled in [config.applyDefaults] once every

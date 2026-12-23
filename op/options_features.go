@@ -48,7 +48,7 @@ func WithFeature(f feature.Flag) Option {
 const MaxAccessTokenTTL = timex.AccessTokenTTLMax
 
 // WithAccessTokenTTL overrides the lifetime applied to issued access
-// tokens. Zero means "use [DefaultAccessTokenTTL]"; a negative value
+// tokens. Zero means "use [DefaultAccessTokenTTL]"; a negative or sub-second value
 // is rejected at the option site so the misconfiguration surfaces at
 // startup rather than silently expiring tokens at the wrong cadence.
 // Values above [MaxAccessTokenTTL] are also rejected so a typo cannot
@@ -64,8 +64,8 @@ func WithAccessTokenTTL(ttl time.Duration) Option {
 		if err := c.claimOnce("WithAccessTokenTTL"); err != nil {
 			return err
 		}
-		if ttl < 0 {
-			return newConfigurationError("WithAccessTokenTTL requires a non-negative duration", nil)
+		if err := checkWireSeconds("WithAccessTokenTTL", ttl); err != nil {
+			return err
 		}
 		if ttl > MaxAccessTokenTTL {
 			return newConfigurationError("WithAccessTokenTTL exceeds implementation-defined maximum (24h)", nil)
@@ -77,7 +77,7 @@ func WithAccessTokenTTL(ttl time.Duration) Option {
 
 // WithRefreshTokenTTL overrides the lifetime applied to issued refresh
 // tokens. Zero means "use [DefaultRefreshTokenTTL]" (30 days); a
-// negative value is rejected at the option site so the
+// negative or sub-second value is rejected at the option site so the
 // misconfiguration surfaces at startup rather than silently issuing
 // tokens with the wrong cadence.
 //
@@ -96,8 +96,8 @@ func WithRefreshTokenTTL(ttl time.Duration) Option {
 		if err := c.claimOnce("WithRefreshTokenTTL"); err != nil {
 			return err
 		}
-		if ttl < 0 {
-			return newConfigurationError("WithRefreshTokenTTL requires a non-negative duration", nil)
+		if err := checkWireSeconds("WithRefreshTokenTTL", ttl); err != nil {
+			return err
 		}
 		c.refreshTokenTTL = ttl
 		return nil
@@ -123,8 +123,8 @@ func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 		if err := c.claimOnce("WithRefreshTokenOfflineTTL"); err != nil {
 			return err
 		}
-		if ttl < 0 {
-			return newConfigurationError("WithRefreshTokenOfflineTTL requires a non-negative duration", nil)
+		if err := checkWireSeconds("WithRefreshTokenOfflineTTL", ttl); err != nil {
+			return err
 		}
 		c.refreshTokenOfflineTTL = ttl
 		return nil
@@ -133,7 +133,7 @@ func WithRefreshTokenOfflineTTL(ttl time.Duration) Option {
 
 // WithPARTTL overrides the lifetime of a request_uri issued by the
 // PAR endpoint (RFC 9126 §2.2). Zero means "use the library default"
-// (60 seconds). A negative value is rejected at the option site so the
+// (60 seconds). A negative or sub-second value is rejected at the option site so the
 // misconfiguration surfaces at startup.
 //
 // The lifetime bounds only how long the client has to present the
@@ -153,8 +153,8 @@ func WithPARTTL(ttl time.Duration) Option {
 		if err := c.claimOnce("WithPARTTL"); err != nil {
 			return err
 		}
-		if ttl < 0 {
-			return newConfigurationError("WithPARTTL requires a non-negative duration", nil)
+		if err := checkWireSeconds("WithPARTTL", ttl); err != nil {
+			return err
 		}
 		c.parLifetime = ttl
 		return nil
