@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/op"
 )
 
@@ -87,6 +88,9 @@ func endSessionConfirmAdmitted(tb testing.TB, provider *op.Provider, origin stri
 	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	postReq.Header.Set("Origin", origin)
 	postReq.AddCookie(&http.Cookie{Name: logoutConfirmCookie, Value: token})
+	// A browser whose POST carries the Strict confirmation cookie carries the
+	// Lax session cookie too; without one the endpoint answers a redirect.
+	postReq.AddCookie(&http.Cookie{Name: cookie.SessionProfile.Name, Value: "unreadable"})
 	postResp := serveCeremony(tb, provider, postReq)
 	defer func() { _ = postResp.Body.Close() }()
 	body, _ := io.ReadAll(postResp.Body)
