@@ -283,7 +283,7 @@ const lockConflictAttempts = 4
 
 // inInternalTx runs fn in a transaction of the adapter's own and commits
 // it, re-running the whole transaction when the engine aborted it for a
-// lock conflict ([isLockConflict]).
+// lock conflict ([isRerunnable]).
 //
 // A rotation locks the parent row and inserts beneath it while
 // RevokeChain marks rows and reads their children, so InnoDB picks one
@@ -297,7 +297,7 @@ const lockConflictAttempts = 4
 func (s *Store) inInternalTx(ctx context.Context, label string, fn func(*internalTx) error) error {
 	var err error
 	for range lockConflictAttempts {
-		if err = s.internalTxOnce(ctx, label, fn); !isLockConflict(err) {
+		if err = s.internalTxOnce(ctx, label, fn); !isRerunnable(err) {
 			return err
 		}
 	}

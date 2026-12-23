@@ -122,6 +122,16 @@ func isLockConflict(err error) bool {
 		strings.Contains(msg, "lock wait timeout exceeded") // mysql (English server)
 }
 
+// isRerunnable reports whether a transaction that failed with err is worth
+// running again at once. A MySQL lock-wait timeout is a lock conflict but
+// has already waited innodb_lock_wait_timeout, 50 s by default, and a
+// re-run would wait that long again.
+func isRerunnable(err error) bool {
+	return isLockConflict(err) &&
+		!hasMySQLErrorNumber(strings.ToLower(rootError(err).Error()), mysqlLockWaitTimeout) &&
+		!strings.Contains(strings.ToLower(err.Error()), "lock wait timeout exceeded")
+}
+
 // hasMySQLErrorNumber reports whether msg opens with go-sql-driver's
 // rendering of the supplied MySQL server error number. The driver
 // formats "Error <number> (<sqlstate>): <message>", or "Error
