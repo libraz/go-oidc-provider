@@ -307,6 +307,13 @@ linters:
         linters:
           - gochecknoinits
 
+# The defaults print at most three findings with the same text, fifty per
+# linter and one per line, and say nothing about the rest.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
 formatters:
   enable:
     - gofumpt

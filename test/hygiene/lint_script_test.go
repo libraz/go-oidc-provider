@@ -188,3 +188,24 @@ func TestLintReportsEveryFailingModule(t *testing.T) {
 		}
 	}
 }
+
+// TestLintPrintsEveryFinding pins that the configuration lifts the linter's
+// output limits. A limited run drops the findings past the limit and names
+// neither them nor their number.
+func TestLintPrintsEveryFinding(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".golangci.yml"))
+	if err != nil {
+		t.Fatalf("read the linter configuration: %v", err)
+	}
+	_, issues, found := strings.Cut(string(raw), "\nissues:\n")
+	if !found {
+		t.Fatal(".golangci.yml has no issues section")
+	}
+	for _, key := range []string{"max-issues-per-linter: 0", "max-same-issues: 0", "uniq-by-line: false"} {
+		if !strings.Contains(issues, "\n  "+key+"\n") && !strings.HasPrefix(issues, "  "+key+"\n") {
+			t.Errorf(".golangci.yml does not set issues.%s", key)
+		}
+	}
+}
