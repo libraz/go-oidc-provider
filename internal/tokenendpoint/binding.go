@@ -32,15 +32,10 @@ func (b tokenBinding) confirmation() map[string]string {
 	return tokens.Confirmation(b.DPoPJKT, b.MTLSThumbprint)
 }
 
-// tokenTypeFor returns the "token_type" wire value: "DPoP" when a DPoP
-// proof bound the token, "Bearer" otherwise. RFC 8705 explicitly
-// keeps the bearer token_type for cert-bound tokens (§3.1) because
-// the binding is on the cnf claim, not the wire token type.
+// tokenTypeFor returns the "token_type" wire value; see
+// [endpointsupport.TokenType].
 func (b tokenBinding) tokenTypeFor() string {
-	if b.DPoPJKT != "" {
-		return endpointsupport.BearerSchemeDPoP
-	}
-	return endpointsupport.BearerSchemeBearer
+	return endpointsupport.TokenType(b.confirmation())
 }
 
 // constrained reports whether the binding carries either a DPoP

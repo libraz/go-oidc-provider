@@ -23,16 +23,6 @@ const (
 	auditIntrospectionError = string(auditevent.AuditIntrospectionError)
 )
 
-// Defaults the handler applies when [Deps] omits the corresponding field.
-const (
-	// tokenTypeBearer is the value the "token_type" introspection claim
-	// carries for both opaque and JWT bearer tokens (RFC 7662 §2.2).
-	// RFC 9449 §6 does not rename the type for DPoP-bound tokens — the
-	// binding surfaces through "cnf.jkt" — so v1.0 always emits
-	// "Bearer".
-	tokenTypeBearer = "Bearer"
-)
-
 // Clock is the package-local name for the shared wall-clock interface; a nil
 // Clock falls back to the system clock.
 type Clock = timex.Clock

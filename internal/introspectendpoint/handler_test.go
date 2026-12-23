@@ -743,8 +743,8 @@ func TestHandler_OpaqueAccessToken_Active(t *testing.T) {
 	if body["scope"] != "openid profile" {
 		t.Errorf("scope=%v want \"openid profile\"", body["scope"])
 	}
-	if body["token_type"] != "Bearer" {
-		t.Errorf("token_type=%v want Bearer", body["token_type"])
+	if body["token_type"] != "DPoP" {
+		t.Errorf("token_type=%v want DPoP", body["token_type"])
 	}
 	aud, ok := body["aud"].([]any)
 	if !ok || len(aud) != 1 || aud[0] != "https://api.example.com" {

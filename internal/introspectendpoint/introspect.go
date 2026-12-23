@@ -27,10 +27,9 @@ import (
 //
 // "username" is intentionally absent: v1.0 does not surface user-facing
 // names by default (privacy posture; embedders who want it wrap the
-// handler). "token_type" is set on active access-token responses to
-// the constant [tokenTypeBearer] — DPoP / mTLS bindings surface through
-// "cnf" rather than the type tag (RFC 9449 §6 / RFC 8705 §3 do not
-// rename the type). Refresh-token responses omit it: RFC 7662 §2.2
+// handler). "token_type" is set on active access-token responses by
+// [endpointsupport.TokenType]: "DPoP" for a DPoP-bound token (RFC 9449
+// §6.2), "Bearer" otherwise. Refresh-token responses omit it: RFC 7662 §2.2
 // defines the member as the RFC 6749 §5.1 access-token type.
 type response struct {
 	Active    bool              `json:"active"`
@@ -206,7 +205,7 @@ func projectAccessTokenClaims(c *tokens.AccessTokenClaims, issuer string) respon
 	out := response{
 		Active:    true,
 		ClientID:  c.ClientID,
-		TokenType: tokenTypeBearer,
+		TokenType: endpointsupport.TokenType(c.Confirmation),
 		Exp:       c.ExpiresAt,
 		Iat:       c.IssuedAt,
 		Sub:       c.Subject,
@@ -438,11 +437,11 @@ var errSubjectNotProjected = errors.New("introspection: subject not projected")
 // token back into a response body that routinely lands in resource
 // server logs.
 func projectOpaqueAccessToken(view *tokens.OpaqueAccessTokenView, issuer string) response {
-	rec := view.Record
+	rec, cnf := view.Record, view.Confirmation()
 	out := response{
 		Active:    true,
 		ClientID:  rec.ClientID,
-		TokenType: tokenTypeBearer,
+		TokenType: endpointsupport.TokenType(cnf),
 		Sub:       view.Subject,
 		Iss:       issuer,
 		ACR:       rec.ACR,
@@ -463,7 +462,7 @@ func projectOpaqueAccessToken(view *tokens.OpaqueAccessTokenView, issuer string)
 	if len(rec.AMR) > 0 {
 		out.AMR = append([]string(nil), rec.AMR...)
 	}
-	if cnf := view.Confirmation(); cnf != nil {
+	if cnf != nil {
 		out.Cnf = cnf
 	}
 	return out

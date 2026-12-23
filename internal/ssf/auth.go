@@ -96,10 +96,7 @@ func authScopeCovers(scope []string, level authLevel) bool {
 
 // authScheme is the challenge scheme matching how the token is bound.
 func authScheme(c *tokens.AccessTokenClaims) string {
-	if c.Confirmation[tokens.CnfJKT] != "" {
-		return endpointsupport.BearerSchemeDPoP
-	}
-	return endpointsupport.BearerSchemeBearer
+	return endpointsupport.TokenType(c.Confirmation)
 }
 
 // authChallenge writes a WWW-Authenticate challenge with an OAuth error body.

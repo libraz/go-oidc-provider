@@ -28,6 +28,16 @@ const (
 	BearerSchemeDPoP   = "DPoP"
 )
 
+// TokenType returns the "token_type" of an access token that carries cnf, which
+// is also the scheme it is presented under: "DPoP" when a DPoP key binds it (RFC
+// 9449 §5, §6.2), "Bearer" otherwise. A certificate binding keeps "Bearer".
+func TokenType(cnf map[string]string) string {
+	if cnf[tokens.CnfJKT] != "" {
+		return BearerSchemeDPoP
+	}
+	return BearerSchemeBearer
+}
+
 // BearerFromHeader extracts the credential carried by an Authorization
 // header value, matching the RFC 6750 §2.1 ("Bearer") and RFC 9449 §7.1
 // ("DPoP") schemes. The match is case-insensitive on the scheme name;
