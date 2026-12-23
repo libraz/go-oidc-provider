@@ -3,6 +3,7 @@ package oidcdynamo
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -110,6 +111,11 @@ func (s *parStore) Consume(ctx context.Context, uri string) (*store.PushedAuthRe
 	return rec, nil
 }
 
+// parRetention is how long a record is kept past its own ExpiresAt. Find
+// gates expiry at presentation, and a login it admitted may still redeem the
+// record an hour or more later; a day clears every such login.
+const parRetention = 24 * time.Hour
+
 func parItem(par *store.PushedAuthRequest) (item, error) {
 	digest := digestKey(par.URI)
 	stored := *par
@@ -121,6 +127,9 @@ func parItem(par *store.PushedAuthRequest) (item, error) {
 		return nil, err
 	}
 	entry.expires(par.ExpiresAt)
+	if !par.ExpiresAt.IsZero() {
+		entry[attrTTL] = avN(par.ExpiresAt.Add(parRetention).Unix())
+	}
 	entry.set(attrClientID, par.ClientID)
 	entry.setTime(attrConsumedAt, timeOrZero(par.ConsumedAt))
 	return entry, nil

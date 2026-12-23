@@ -56,14 +56,9 @@
 // refreshing has no bound, so the only retention that would always
 // suffice is no retention limit at all.
 //
-// Pushed authorization requests likewise carry a TTL at the
-// request_uri's own expiry, although Consume still redeems one whose
-// lifetime elapsed during a login Find already admitted. Reclamation
-// normally lags expiry by far longer than a login takes, but nothing
-// guarantees it: once DynamoDB has removed the item, Consume reports
-// ErrNotFound and that login cannot complete. A deployment whose logins
-// routinely outlive the request_uri lifetime should lengthen that
-// lifetime rather than rely on the lag.
+// Pushed authorization requests carry a TTL a day past the
+// request_uri's own expiry, because Consume still redeems one whose
+// lifetime elapsed during a login Find already admitted.
 //
 // # Consistency
 //
@@ -84,10 +79,12 @@
 // interact with a caller-owned transaction.
 //
 // The other cascades — access-token and opaque-token RevokeByGrant,
-// RevokeByChain and RevokeByClient, grant RevokeByClient and
-// ListBySubject — follow the same rule through the cascade_links table.
-// Every token and grant is written with one link per parent attribute
-// (grant, client, subject), in the same transaction when the caller owns
+// RevokeByChain and RevokeByClient, and every grant enumeration, from the
+// (subject, client) lookup behind the consent decision to the paged
+// audiences of back-channel logout — follow the same rule through the
+// cascade_links table. Every token and grant is written with one link per
+// parent attribute (grant, client, subject), and a grant also with one
+// link per subject and per client ordered by the other, in the same transaction when the caller owns
 // one and otherwise ahead of the item; the cascade lists the links with
 // a strongly consistent Query and takes the union with the index query,
 // which reaches rows written before the links existed. Links carry the
@@ -134,7 +131,8 @@
 // DynamoDB has no interactive transaction, so a substore handle obtained
 // from [Store.BeginTx] buffers its writes and Commit replays them as one
 // TransactWriteItems; reads through the handle consult the buffer first,
-// which is what makes a handler observe its own staged work. Nothing a
+// which is what makes a handler observe its own staged work, and the
+// grant enumerations add the grants the buffer holds. Nothing a
 // transaction stages reaches the table before Commit, so a Rollback —
 // or a request that simply fails — leaves no trace.
 //
