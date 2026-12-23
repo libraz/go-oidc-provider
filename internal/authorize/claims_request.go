@@ -6,7 +6,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/jose"
 )
 
 const maxClaimsRequestBytes = 16 * 1024
@@ -138,7 +138,8 @@ func (s ClaimSpec) Allows(v any) bool {
 // ignored per §5.5 ("MAY be supplemented by additional members");
 // per-claim entries that are neither null nor a JSON object are
 // rejected so the parser can refuse a clearly malformed wire form
-// without leaking the reason to the redirect channel.
+// without leaking the reason to the redirect channel. Member names follow
+// [jose.DecodeClaims] at every level: exact case, none repeated.
 func ParseClaimsRequest(raw string) (*ClaimsRequest, error) {
 	trimmed := bytes.TrimSpace([]byte(raw))
 	if len(trimmed) == 0 {
@@ -147,14 +148,8 @@ func ParseClaimsRequest(raw string) (*ClaimsRequest, error) {
 	if len(trimmed) > maxClaimsRequestBytes {
 		return nil, ErrClaimsRequestInvalid
 	}
-	var top map[string]json.RawMessage
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.UseNumber()
-	if err := dec.Decode(&top); err != nil {
-		return nil, ErrClaimsRequestInvalid
-	}
-	if !httpx.AtEOF(dec) {
-		// trailing garbage after the object — reject.
+	top, err := jose.DecodeClaims(trimmed)
+	if err != nil {
 		return nil, ErrClaimsRequestInvalid
 	}
 	out := &ClaimsRequest{}
@@ -191,8 +186,8 @@ func parseClaimsLocation(raw json.RawMessage) (map[string]ClaimSpec, error) {
 	if bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil //nolint:nilnil // documented contract: literal JSON null
 	}
-	var entries map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &entries); err != nil {
+	entries, err := jose.DecodeClaims(trimmed)
+	if err != nil {
 		return nil, ErrClaimsRequestInvalid
 	}
 	if len(entries) == 0 {
@@ -218,30 +213,26 @@ func parseClaimSpec(raw json.RawMessage) (ClaimSpec, error) {
 	if bytes.Equal(trimmed, []byte("null")) {
 		return ClaimSpec{}, nil
 	}
-	var body struct {
-		Essential *bool           `json:"essential"`
-		Value     json.RawMessage `json:"value"`
-		Values    json.RawMessage `json:"values"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.UseNumber()
-	if err := dec.Decode(&body); err != nil {
+	body, err := jose.DecodeClaims(trimmed)
+	if err != nil {
 		return ClaimSpec{}, ErrClaimsRequestInvalid
 	}
 	spec := ClaimSpec{}
-	if body.Essential != nil {
-		spec.Essential = *body.Essential
+	if raw, ok := body["essential"]; ok {
+		if err := json.Unmarshal(raw, &spec.Essential); err != nil {
+			return ClaimSpec{}, ErrClaimsRequestInvalid
+		}
 	}
-	if len(body.Value) > 0 {
-		v, err := decodeJSONAny(body.Value)
+	if raw, ok := body["value"]; ok {
+		v, err := decodeJSONAny(raw)
 		if err != nil {
 			return ClaimSpec{}, ErrClaimsRequestInvalid
 		}
 		spec.Value = v
 	}
-	if len(body.Values) > 0 {
+	if raw, ok := body["values"]; ok {
 		var arr []json.RawMessage
-		if err := json.Unmarshal(body.Values, &arr); err != nil {
+		if err := json.Unmarshal(raw, &arr); err != nil {
 			return ClaimSpec{}, ErrClaimsRequestInvalid
 		}
 		out := make([]any, 0, len(arr))
