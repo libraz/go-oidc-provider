@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/redis/go-redis/v9"
-
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -21,15 +19,15 @@ import (
 // stores sharing the Redis instance.
 type interactionStore struct {
 	parent       *Store
-	casScript    *redis.Script
-	deleteScript *redis.Script
+	casScript    *onceScript
+	deleteScript *onceScript
 }
 
 func newInteractionStore(parent *Store) *interactionStore {
 	return &interactionStore{
 		parent:       parent,
-		casScript:    redis.NewScript(compareAndSwapInteractionLua),
-		deleteScript: redis.NewScript(deleteInteractionIfUnchangedLua),
+		casScript:    newOnceScript(parent, compareAndSwapInteractionLua),
+		deleteScript: newOnceScript(parent, deleteInteractionIfUnchangedLua),
 	}
 }
 
@@ -154,15 +152,14 @@ func (s *interactionStore) CompareAndSwap(
 	if ttl := s.ttl(next); ttl >= 0 {
 		ttlMilliseconds = ceilMillis(ttl)
 	}
-	result, err := s.casScript.Run(
+	result, err := s.casScript.run(
 		ctx,
-		s.parent.client,
 		[]string{s.interactionKey(previous.ID)},
 		previous.ID,
 		base64.StdEncoding.EncodeToString(previous.RawState),
 		replacement,
 		ttlMilliseconds,
-	).Int()
+	)
 	if err != nil {
 		return fmt.Errorf("oidcredis: CAS interaction: %w", err)
 	}
@@ -192,13 +189,12 @@ func (s *interactionStore) DeleteIfUnchanged(
 	if patterns.IsExpiredInclusive(previous.ExpiresAt, s.parent.clock.Now()) {
 		return store.ErrNotFound
 	}
-	result, err := s.deleteScript.Run(
+	result, err := s.deleteScript.run(
 		ctx,
-		s.parent.client,
 		[]string{s.interactionKey(previous.ID)},
 		previous.ID,
 		base64.StdEncoding.EncodeToString(previous.RawState),
-	).Int()
+	)
 	if err != nil {
 		return fmt.Errorf("oidcredis: conditional DEL interaction: %w", err)
 	}

@@ -19,14 +19,17 @@ func TestDecodeJTIExpiry(t *testing.T) {
 
 	expiresAt := time.Date(2026, 5, 4, 12, 0, 0, 123456000, time.UTC)
 	encoded := expiringJTIPrefix + strconv.FormatInt(expiresAt.UnixMicro(), 10)
-	if got := decodeJTIExpiry(encoded); !got.Equal(expiresAt) {
-		t.Fatalf("round trip = %v, want %v", got, expiresAt)
+	for _, raw := range []string{encoded, encoded + ":1y2p0ij32e8e7"} {
+		if got := decodeJTIExpiry(raw); !got.Equal(expiresAt) {
+			t.Fatalf("decodeJTIExpiry(%q) = %v, want %v", raw, got, expiresAt)
+		}
 	}
 
 	// Every value that is not an encoded expiry means "never expires",
 	// which keeps the marker live on every read.
 	for _, raw := range []string{
 		persistentJTIValue,
+		persistentJTIValue + ":1y2p0ij32e8e7",
 		"1",         // a value this adapter did not write
 		"e",         // prefix with no digits
 		"enotanint", // prefix with a non-numeric payload
@@ -66,7 +69,7 @@ func TestCeilMillisNeverShortensTheTTL(t *testing.T) {
 func TestMarkJTILuaMatchesTheExpiringPrefix(t *testing.T) {
 	t.Parallel()
 
-	if want := `"^` + expiringJTIPrefix + `(%-?%d+)$"`; !strings.Contains(markJTILua, want) {
+	if want := `"^` + expiringJTIPrefix + `(%-?%d+):"`; !strings.Contains(markJTILua, want) {
 		t.Fatalf("markJTILua does not match on %s:\n%s", want, markJTILua)
 	}
 }

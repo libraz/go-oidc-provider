@@ -82,6 +82,15 @@
 //   - +@connection — the PING the constructor uses to fail fast on an
 //     unreachable or unauthenticated endpoint.
 //
+// # Commands the client sends twice
+//
+// The client sends a command again when the connection fails before the
+// reply arrives, so a write that took effect can run a second time. A
+// replay marker carries an id unique to its Mark call, and the scripts that
+// claim, replace or delete a record leave a receipt under "receipt:" for a
+// minute. A repeated attempt finds one or the other and reports the first
+// attempt's success, rather than a replay or a conflict.
+//
 // # Security defaults
 //
 // The adapter refuses to start in obviously insecure configurations:

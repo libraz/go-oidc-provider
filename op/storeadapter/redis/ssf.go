@@ -277,21 +277,21 @@ return 1
 `
 
 type ssfScripts struct {
-	enqueue, claimDue, reschedule, ack, pending, deleteExpired *redis.Script
-	streamCreate, streamUpdate, streamDelete                   *redis.Script
+	claimDue, reschedule, ack, pending, deleteExpired *redis.Script
+	enqueue, streamCreate, streamUpdate, streamDelete *onceScript
 }
 
-func newSSFScripts() *ssfScripts {
+func newSSFScripts(parent *Store) *ssfScripts {
 	return &ssfScripts{
-		enqueue:       redis.NewScript(ssfEnqueueLua),
+		enqueue:       newOnceScript(parent, ssfEnqueueLua),
 		claimDue:      redis.NewScript(ssfClaimDueLua),
 		reschedule:    redis.NewScript(ssfRescheduleLua),
 		ack:           redis.NewScript(ssfAckLua),
 		pending:       redis.NewScript(ssfPendingLua),
 		deleteExpired: redis.NewScript(ssfDeleteExpiredLua),
-		streamCreate:  redis.NewScript(ssfStreamCreateLua),
-		streamUpdate:  redis.NewScript(ssfStreamUpdateLua),
-		streamDelete:  redis.NewScript(ssfStreamDeleteLua),
+		streamCreate:  newOnceScript(parent, ssfStreamCreateLua),
+		streamUpdate:  newOnceScript(parent, ssfStreamUpdateLua),
+		streamDelete:  newOnceScript(parent, ssfStreamDeleteLua),
 	}
 }
 
@@ -381,10 +381,10 @@ func (s *ssfStreamStore) Create(ctx context.Context, in *store.SSFStream) error 
 	if err != nil {
 		return err
 	}
-	created, err := s.scripts.streamCreate.Run(ctx, s.parent.client,
+	created, err := s.scripts.streamCreate.run(ctx,
 		[]string{s.parent.ssfStreamsKey(), s.parent.ssfStreamClientsKey()},
 		in.ID, in.ClientID, payload,
-	).Int()
+	)
 	if err != nil {
 		return fmt.Errorf("oidcredis: create ssf stream: %w", err)
 	}
@@ -495,7 +495,7 @@ func (s *ssfStreamStore) replace(ctx context.Context, previous, in *store.SSFStr
 		}
 		args = append(args, ssfEventArgs(notice)...)
 	}
-	updated, err := s.scripts.streamUpdate.Run(ctx, s.parent.client, nil, args...).Int()
+	updated, err := s.scripts.streamUpdate.run(ctx, nil, args...)
 	if err != nil {
 		return fmt.Errorf("oidcredis: update ssf stream: %w", err)
 	}
@@ -511,10 +511,10 @@ func (s *ssfStreamStore) replace(ctx context.Context, previous, in *store.SSFStr
 }
 
 func (s *ssfStreamStore) Delete(ctx context.Context, id string) error {
-	deleted, err := s.scripts.streamDelete.Run(ctx, s.parent.client,
+	deleted, err := s.scripts.streamDelete.run(ctx,
 		[]string{s.parent.ssfStreamsKey(), s.parent.ssfStreamClientsKey()},
 		s.parent.prefix, id,
-	).Int()
+	)
 	if err != nil {
 		return fmt.Errorf("oidcredis: delete ssf stream: %w", err)
 	}
@@ -541,7 +541,7 @@ func (e *ssfEventStore) Enqueue(ctx context.Context, ev *store.SSFEvent) error {
 		return err
 	}
 	args := append([]any{e.parent.prefix}, ssfEventArgs(ev)...)
-	recorded, err := e.scripts.enqueue.Run(ctx, e.parent.client, nil, args...).Int()
+	recorded, err := e.scripts.enqueue.run(ctx, nil, args...)
 	if err != nil {
 		return fmt.Errorf("oidcredis: enqueue ssf event: %w", err)
 	}

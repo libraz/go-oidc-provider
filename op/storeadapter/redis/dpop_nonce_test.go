@@ -5,6 +5,7 @@ package oidcredis_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,9 @@ func newNonceRig(t *testing.T) *nonceRig {
 		testcontainers.WithWaitStrategy(wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second)),
 	)
 	if err != nil {
+		if os.Getenv("RELEASE_CONTRACT_REQUIRED") == "1" {
+			t.Fatalf("redis container required for release contract: %v", err)
+		}
 		t.Skipf("redis container unavailable (Docker not running?): %v", err)
 	}
 	t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })

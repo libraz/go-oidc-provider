@@ -49,7 +49,8 @@ type jtiStore struct {
 
 // markJTILua records a replay marker unless a live one already holds
 // the key. It returns 1 when the marker was recorded and 0 when the
-// caller is replaying.
+// caller is replaying. A stored value equal to ARGV[1] is this call's own
+// marker, written by an attempt whose reply was lost, and answers 1.
 //
 // The whole script is one atomic Redis operation, so it enforces
 // first-writer-wins exactly as the SETNX it replaces did: two racing
@@ -66,7 +67,8 @@ type jtiStore struct {
 const markJTILua = `
 local current = redis.call("GET", KEYS[1])
 if current then
-	local expiry = string.match(current, "^` + expiringJTIPrefix + `(%-?%d+)$")
+	if current == ARGV[1] then return 1 end
+	local expiry = string.match(current .. ":", "^` + expiringJTIPrefix + `(%-?%d+):")
 	if not expiry or tonumber(expiry) > tonumber(ARGV[2]) then
 		return 0
 	end
@@ -84,7 +86,8 @@ func newJTIStore(parent *Store) *jtiStore {
 }
 
 // The marker value is either persistentJTIValue or expiringJTIPrefix
-// followed by the expiresAt in decimal Unix microseconds.
+// followed by the expiresAt in decimal Unix microseconds, then a colon and
+// an id unique to the Mark call. A marker without the id reads the same.
 //
 // Microseconds rather than nanoseconds because the comparison happens
 // in Lua, whose numbers are IEEE doubles: nanosecond epochs are past
@@ -148,11 +151,15 @@ func (j *jtiStore) Mark(ctx context.Context, jti string, expiresAt time.Time) er
 		// adapter clock still reads it live, reopening the replay window.
 		ttlMillis = ceilMillis(ttl)
 	}
+	callID, err := newCallID()
+	if err != nil {
+		return fmt.Errorf("oidcredis: mark jti: %w", err)
+	}
 	recorded, err := j.markScript.Run(
 		ctx,
 		j.parent.client,
 		[]string{j.jtiKey(jti)},
-		value,
+		value+":"+callID,
 		now.UnixMicro(),
 		ttlMillis,
 	).Int()
@@ -192,10 +199,11 @@ func (j *jtiStore) Has(ctx context.Context, jti string) (bool, error) {
 // treats as permanently live — both for a marker written as persistent
 // and for any value this adapter did not write.
 func decodeJTIExpiry(raw string) time.Time {
-	micros, ok := strings.CutPrefix(raw, expiringJTIPrefix)
+	encoded, ok := strings.CutPrefix(raw, expiringJTIPrefix)
 	if !ok {
 		return time.Time{}
 	}
+	micros, _, _ := strings.Cut(encoded, ":")
 	parsed, err := strconv.ParseInt(micros, 10, 64)
 	if err != nil {
 		return time.Time{}

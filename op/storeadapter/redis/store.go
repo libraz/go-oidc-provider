@@ -25,8 +25,8 @@ import (
 //
 // Replay markers are outside the cap because they are bounded by their
 // own shape rather than by a check: the key is a fixed-length digest of
-// the jti and the value is either a single byte or a marker plus a
-// microsecond epoch.
+// the jti and the value is a one-byte marker, a microsecond epoch when it
+// expires, and a short call id.
 const MaxValueBytes = 64 * 1024
 
 // The bounds WithMaxValueBytes accepts, and how long New waits for the
@@ -262,7 +262,7 @@ func New(ctx context.Context, opts ...Option) (*Store, error) {
 	s.jtisImpl = newJTIStore(s)
 	s.sessionsImpl = newSessionStore(s)
 	s.metadataImpl = newMetadataStore(s)
-	ssfScripts := newSSFScripts()
+	ssfScripts := newSSFScripts(s)
 	s.ssfStreamsImpl = &ssfStreamStore{parent: s, scripts: ssfScripts}
 	s.ssfEventsImpl = &ssfEventStore{parent: s, scripts: ssfScripts}
 	return s, nil
