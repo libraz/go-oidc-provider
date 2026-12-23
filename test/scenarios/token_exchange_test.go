@@ -120,14 +120,26 @@ func newTXProvider(t *testing.T, policy op.TokenExchangePolicy) *txProvider {
 
 func newTXProviderOpts(t *testing.T, policy op.TokenExchangePolicy, extra ...op.Option) *txProvider {
 	t.Helper()
+	return newTXProviderKit(t, policy, testkit.WithOptions(extra...))
+}
+
+// newTXProviderAt runs the provider and its store on clock. Claims presented
+// to it must be stamped from clock too: [txProvider.defaultSubjectClaims]
+// reads the system clock, which drifts from a pinned one while a parallel
+// test waits to run.
+func newTXProviderAt(t *testing.T, policy op.TokenExchangePolicy, clock op.Clock) *txProvider {
+	t.Helper()
+	return newTXProviderKit(t, policy, testkit.WithClock(clock))
+}
+
+func newTXProviderKit(t *testing.T, policy op.TokenExchangePolicy, kit ...testkit.Option) *txProvider {
+	t.Helper()
 	hash, err := op.HashClientSecret(txClientSecret)
 	if err != nil {
 		t.Fatalf("HashClientSecret: %v", err)
 	}
-	opts := make([]op.Option, 0, 1+len(extra))
-	opts = append(opts, op.WithTokenExchangeGrant(op.TokenExchangeGrant{Policy: policy}))
-	opts = append(opts, extra...)
-	tk := testkit.NewProvider(t, testkit.WithOptions(opts...))
+	exchange := testkit.WithOptions(op.WithTokenExchangeGrant(op.TokenExchangeGrant{Policy: policy}))
+	tk := testkit.NewProvider(t, append([]testkit.Option{exchange}, kit...)...)
 	caller := tk.RegisterClient(t, testkit.ClientFixture{
 		ID:                      txCallerID,
 		SecretHash:              hash,
@@ -826,7 +838,7 @@ func TestScenario_TX_016_DelegationKeepsSubjectTokenActors(t *testing.T) {
 // access token for the length of its leeway.
 func TestScenario_TX_004_TokenRefusedFromItsExpiry(t *testing.T) {
 	t.Parallel()
-	now := txClockNow().Truncate(time.Second)
+	now := txPastInstant()
 	for _, role := range []string{"subject_token", "actor_token"} {
 		for _, tc := range []struct {
 			name string
@@ -839,14 +851,16 @@ func TestScenario_TX_004_TokenRefusedFromItsExpiry(t *testing.T) {
 		} {
 			t.Run(role+" "+tc.name, func(t *testing.T) {
 				t.Parallel()
-				p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(newAdvanceableClock(now)))
+				p := newTXProviderAt(t, txAllowAllPolicy{}, newAdvanceableClock(now))
 				subject := p.defaultSubjectClaims("tx-004-subject")
 				actor := p.defaultSubjectClaims("tx-004-actor")
 				actor.Subject = "actor-tx-004"
+				subject.IssuedAt, subject.ExpiresAt = now.Add(-time.Hour).Unix(), now.Add(time.Hour).Unix()
+				actor.IssuedAt, actor.ExpiresAt = subject.IssuedAt, subject.ExpiresAt
 				if role == "subject_token" {
-					subject.IssuedAt, subject.ExpiresAt = now.Add(-time.Hour).Unix(), tc.exp.Unix()
+					subject.ExpiresAt = tc.exp.Unix()
 				} else {
-					actor.IssuedAt, actor.ExpiresAt = now.Add(-time.Hour).Unix(), tc.exp.Unix()
+					actor.ExpiresAt = tc.exp.Unix()
 				}
 				status, body := p.postTokenExchange(t, url.Values{
 					"subject_token":      {p.mintSubjectToken(t, subject)},
@@ -1344,6 +1358,11 @@ func TestScenario_TX_030_AuthorizationDetailsRefused(t *testing.T) {
 	}
 }
 
+// txPastInstant is a whole second well before the system clock, so a claim
+// left stamped from the system clock is refused at once instead of only when
+// the test ran late.
+func txPastInstant() time.Time { return txClockNow().Truncate(time.Second).Add(-time.Hour) }
+
 // tickingClock advances by step on every reading, as if each check a request
 // passes through took that long.
 type tickingClock struct {
@@ -1371,8 +1390,8 @@ func TestScenario_TX_031_DerivedTokenNeverOutlivesSource(t *testing.T) {
 	}
 	t.Run("repeated self-exchange", func(t *testing.T) {
 		t.Parallel()
-		clock := newAdvanceableClock(txClockNow().Truncate(time.Second))
-		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(clock))
+		clock := newAdvanceableClock(txPastInstant())
+		p := newTXProviderAt(t, txAllowAllPolicy{}, clock)
 		claims := p.defaultSubjectClaims("tx-031-chain")
 		claims.ClientID = p.caller.ID
 		claims.IssuedAt, claims.ExpiresAt = clock.Now().Unix(), clock.Now().Add(time.Minute).Unix()
@@ -1395,8 +1414,8 @@ func TestScenario_TX_031_DerivedTokenNeverOutlivesSource(t *testing.T) {
 	})
 	t.Run("slow request", func(t *testing.T) {
 		t.Parallel()
-		base := newAdvanceableClock(txClockNow().Truncate(time.Second))
-		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(tickingClock{base, 1100 * time.Millisecond}))
+		base := newAdvanceableClock(txPastInstant())
+		p := newTXProviderAt(t, txAllowAllPolicy{}, tickingClock{base, 1100 * time.Millisecond})
 		claims := p.defaultSubjectClaims("tx-031-slow")
 		claims.IssuedAt, claims.ExpiresAt = base.Now().Unix(), base.Now().Add(2*time.Minute).Unix()
 		status, body := p.postTokenExchange(t, url.Values{
@@ -1412,8 +1431,8 @@ func TestScenario_TX_031_DerivedTokenNeverOutlivesSource(t *testing.T) {
 	t.Run("source expires during the request", func(t *testing.T) {
 		t.Parallel()
 		for remaining := time.Second; remaining <= 20*time.Second; remaining += time.Second {
-			base := newAdvanceableClock(txClockNow().Truncate(time.Second))
-			p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(tickingClock{base, 1100 * time.Millisecond}))
+			base := newAdvanceableClock(txPastInstant())
+			p := newTXProviderAt(t, txAllowAllPolicy{}, tickingClock{base, 1100 * time.Millisecond})
 			claims := p.defaultSubjectClaims("tx-031-midway")
 			claims.IssuedAt, claims.ExpiresAt = base.Now().Unix(), base.Now().Add(remaining).Unix()
 			status, body := p.postTokenExchange(t, url.Values{
@@ -1426,8 +1445,8 @@ func TestScenario_TX_031_DerivedTokenNeverOutlivesSource(t *testing.T) {
 	})
 	t.Run("less than a second left", func(t *testing.T) {
 		t.Parallel()
-		clock := newAdvanceableClock(txClockNow().Truncate(time.Second).Add(500 * time.Millisecond))
-		p := newTXProviderOpts(t, txAllowAllPolicy{}, op.WithClock(clock))
+		clock := newAdvanceableClock(txPastInstant().Add(500 * time.Millisecond))
+		p := newTXProviderAt(t, txAllowAllPolicy{}, clock)
 		claims := p.defaultSubjectClaims("tx-031-fraction")
 		claims.IssuedAt, claims.ExpiresAt = clock.Now().Add(-time.Minute).Unix(), clock.Now().Unix()+1
 		status, body := p.postTokenExchange(t, url.Values{
