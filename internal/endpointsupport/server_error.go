@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -74,11 +75,26 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 // server error: one that is refused, or that goes on without what failed. It
 // raises no event. message says what failed.
 func LogFault(ctx context.Context, emitter audit.Emitter, message string, fault ServerFault) {
+	logCause(ctx, emitter, audit.LevelError, message, fault)
+}
+
+// LogFetchFailure is [LogFault] for a request refused because a document of a
+// client or an issuer could not be fetched. The outage of a host the OP does
+// not run is a warning; a failure on the OP's side of the fetch is an error.
+func LogFetchFailure(ctx context.Context, emitter audit.Emitter, message string, fault ServerFault) {
+	level := audit.LevelWarn
+	if remotecache.IsLocalFault(fault.Err) {
+		level = audit.LevelError
+	}
+	logCause(ctx, emitter, level, message, fault)
+}
+
+func logCause(ctx context.Context, emitter audit.Emitter, level audit.Level, message string, fault ServerFault) {
 	if CallerLeft(ctx, fault.Err) {
 		return
 	}
 	audit.LogOnly(ctx, emitter, audit.Event{
-		Level:    audit.LevelError,
+		Level:    level,
 		Message:  message,
 		ClientID: fault.ClientID,
 		Extras:   map[string]any{"endpoint": string(fault.Endpoint), "failure_stage": string(fault.Stage)},
@@ -86,12 +102,11 @@ func LogFault(ctx context.Context, emitter audit.Emitter, message string, fault 
 	})
 }
 
-// LogKeyFetchFailure is [LogFault] for a request refused because a fetch of
-// signing keys failed on the side of their owner. It ignores every other
-// error, so a caller passes each refusal through it.
+// LogKeyFetchFailure is [LogFetchFailure] for signing keys. It ignores every
+// error that is not a failed fetch, so a caller passes each refusal through it.
 func LogKeyFetchFailure(ctx context.Context, emitter audit.Emitter, fault ServerFault) {
 	if rpjwks.IsFetchFailure(fault.Err) {
-		LogFault(ctx, emitter, "a request was refused because signing keys could not be fetched", fault)
+		LogFetchFailure(ctx, emitter, "a request was refused because signing keys could not be fetched", fault)
 	}
 }
 

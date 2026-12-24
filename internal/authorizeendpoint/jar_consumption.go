@@ -214,10 +214,13 @@ func fetchJARRequestURI(
 		body, err := loadJARRequestURI(ctx, deps, client.ID, uri)
 		return body, 0, err
 	})
-	if errors.Is(err, remotecache.ErrOverloaded) {
+	if remotecache.IsLocalFault(err) {
+		description := "request_uri could not be fetched; retry later"
+		if errors.Is(err, remotecache.ErrOverloaded) {
+			description = "request_uri fetch capacity is exhausted; retry later"
+		}
 		reportServerError(r, deps.failing(auditevent.StageRequestObjectFetch, client.ID), err)
-		renderBrowserError(w, r, deps.Driver, http.StatusServiceUnavailable, errServerError,
-			"request_uri fetch capacity is exhausted; retry later", state)
+		renderBrowserError(w, r, deps.Driver, http.StatusServiceUnavailable, errServerError, description, state)
 		return "", false
 	}
 	if err != nil {
@@ -226,7 +229,7 @@ func fetchJARRequestURI(
 		if errors.As(err, &fetchErr) {
 			description = fetchErr.description
 		}
-		endpointsupport.LogFault(ctx, deps.auditEmitter(), "a request was refused because its request_uri could not be fetched",
+		endpointsupport.LogFetchFailure(ctx, deps.auditEmitter(), "a request was refused because its request_uri could not be fetched",
 			endpointsupport.ServerFault{
 				Endpoint: deps.endpoint, Stage: auditevent.StageRequestObjectFetch, ClientID: client.ID, Err: err,
 			})

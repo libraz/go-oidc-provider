@@ -145,15 +145,19 @@ func doKeyFetchRequest(t *testing.T, f *serverErrorFixture, req *http.Request) *
 // jwks_uri on every path that needs the keys. The client is refused when its
 // own host fails and told to retry when the embedder's transport panics. Each
 // request, the one served from the cache included, leaves one line that names
-// the endpoint, the step and the cause, and no event quotes the error.
+// the endpoint, the step and the cause, and no event quotes the error. The
+// outage of the host is a warning unless the answer is a server error.
 func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 	t.Parallel()
 
 	for name, path := range keyFetchPaths() {
 		for _, panics := range []bool{false, true} {
-			mode, status, cause := "error", path.refused, keyFetchFaultText
+			mode, status, cause, level := "error", path.refused, keyFetchFaultText, "WARN"
+			if status == http.StatusInternalServerError {
+				level = "ERROR"
+			}
 			if panics {
-				mode, status, cause = "panic", path.faulted, "panicked with a value of type string"
+				mode, status, cause, level = "panic", path.faulted, "panicked with a value of type string", "ERROR"
 			}
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				t.Parallel()
@@ -185,7 +189,7 @@ func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 						t.Errorf("the answer quotes the transport: %s", body)
 					}
 				}
-				requireCauseLines(t, f, path, cause, requests)
+				requireCauseLines(t, f, path, level, cause, requests)
 			})
 		}
 	}
@@ -296,7 +300,7 @@ func TestKeyFetchFailure_IsLoggedAtEveryEndpoint(t *testing.T) {
 			if rec.Code != request.refused {
 				t.Errorf("status = %d, want %d: %.200s", rec.Code, request.refused, rec.Body)
 			}
-			requireCauseLines(t, f, keyFetchPath{endpoint: request.endpoint, stage: request.stage}, keyFetchFaultText, 1)
+			requireCauseLines(t, f, keyFetchPath{endpoint: request.endpoint, stage: request.stage}, "WARN", keyFetchFaultText, 1)
 		})
 	}
 }
@@ -331,7 +335,7 @@ func TestKeyFetchFailure_OfACallerThatLeftIsSilent(t *testing.T) {
 			if ctx.Err() == nil {
 				t.Fatal("no key was fetched")
 			}
-			if log := f.operational.String(); strings.Contains(log, "level=ERROR") {
+			if log := f.operational.String(); strings.Contains(log, "level=ERROR") || strings.Contains(log, "could not be fetched") {
 				t.Errorf("a line is logged for a caller that left: %s", log)
 			}
 			if n := len(f.events.EventsByName("endpoint.server_error")); n != 0 {
@@ -417,7 +421,7 @@ func TestKeyFetchFailure_OfARefetchIsLogged(t *testing.T) {
 			if resp.StatusCode != path.refused || !strings.Contains(string(body), want) {
 				t.Errorf("answer = %d %.200s, want %d %q", resp.StatusCode, body, path.refused, want)
 			}
-			requireCauseLines(t, f, path, keyFetchFaultText, 1)
+			requireCauseLines(t, f, path, "WARN", keyFetchFaultText, 1)
 		})
 	}
 }
@@ -450,10 +454,10 @@ func TestRequestURIFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 			t.Errorf("status = %d, want 400", resp.StatusCode)
 		}
 	}
-	requireCauseLines(t, f, keyFetchPath{endpoint: "authorize", stage: "request_object_fetch"}, "502", requests)
+	requireCauseLines(t, f, keyFetchPath{endpoint: "authorize", stage: "request_object_fetch"}, "WARN", "502", requests)
 }
 
-func requireCauseLines(t *testing.T, f *serverErrorFixture, path keyFetchPath, cause string, want int) {
+func requireCauseLines(t *testing.T, f *serverErrorFixture, path keyFetchPath, level, cause string, want int) {
 	t.Helper()
 	log, lines := f.operational.String(), 0
 	for line := range strings.Lines(log) {
@@ -461,7 +465,7 @@ func requireCauseLines(t *testing.T, f *serverErrorFixture, path keyFetchPath, c
 			continue
 		}
 		lines++
-		attrs := []string{"level=ERROR", "endpoint=" + path.endpoint, "failure_stage=" + path.stage}
+		attrs := []string{"level=" + level, "endpoint=" + path.endpoint, "failure_stage=" + path.stage}
 		if !path.unnamed || !strings.Contains(line, "event=endpoint.server_error") {
 			attrs = append(attrs, "client_id="+f.client.ID)
 		}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -25,6 +26,13 @@ const UnregisteredMaxInflight = DefaultMaxInflight / 2
 // It is local capacity pressure, not an upstream failure, so callers must not
 // negative-cache it.
 var ErrOverloaded = errors.New("remotecache: URL-load capacity exhausted")
+
+// IsLocalFault reports whether a load failed on the OP's side: no slot was
+// free, or the embedder's transport or clock panicked. Every other failure is
+// that of the remote host or of its document.
+func IsLocalFault(err error) bool {
+	return errors.Is(err, ErrOverloaded) || errors.Is(err, panicsafe.ErrPanic)
+}
 
 // processLoadSlots is the process-wide hard ceiling every [LoadGate] draws
 // from. The local groups provide tighter local budgets while this channel

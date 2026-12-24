@@ -16,6 +16,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
@@ -477,5 +478,29 @@ func TestGetClient_SingleflightMergesConcurrentMisses(t *testing.T) {
 	}
 	if n := len(h.rec.named(auditevent.AuditCIMDFetched)); n != 1 {
 		t.Fatalf("cimd.fetched events=%d, want 1", n)
+	}
+}
+
+// TestStore_ValidatorFaultOfTheOPIsNotAnUnknownClient: a panic inside the fetch
+// a document asks for says nothing about the client.
+func TestStore_ValidatorFaultOfTheOPIsNotAnUnknownClient(t *testing.T) {
+	t.Parallel()
+
+	for name, fault := range map[string]error{"panic": panicsafe.ErrPanic, "no slot": remotecache.ErrOverloaded} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(Config{
+				Inner: inmem.New(), Audit: &recorder{}, Clock: newFakeClock(), AllowPrivate: true,
+				Validate: func([]byte, string) (*store.Client, error) { return nil, fault },
+			})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte("{}"))
+			}))
+			t.Cleanup(srv.Close)
+			if _, err := s.GetClient(t.Context(), srv.URL+documentPath); !errors.Is(err, fault) || errors.Is(err, store.ErrNotFound) {
+				t.Errorf("err = %v, want the fault and not ErrNotFound", err)
+			}
+		})
 	}
 }
