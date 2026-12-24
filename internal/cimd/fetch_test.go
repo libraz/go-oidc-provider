@@ -98,6 +98,9 @@ func TestGetClient_FetchFailureReasons(t *testing.T) {
 			if ev.ClientID != srv.id() || ev.Extras["reason"] != tc.reason {
 				t.Fatalf("event client_id=%q reason=%v, want %q / %q", ev.ClientID, ev.Extras["reason"], srv.id(), tc.reason)
 			}
+			if fetched := tc.reason == reasonJSON || tc.reason == reasonValidation; (ev.Cause == nil) != fetched {
+				t.Fatalf("Cause = %v on a %s failure, want the error of a failed fetch and of nothing else", ev.Cause, tc.reason)
+			}
 			code, hasCode := ev.Extras["error_code"]
 			if tc.wantCode == "" && hasCode {
 				t.Fatalf("error_code=%v on a %s failure, want absent", code, tc.reason)

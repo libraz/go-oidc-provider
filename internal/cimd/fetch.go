@@ -3,12 +3,14 @@ package cimd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 )
@@ -88,24 +90,31 @@ func fetchPolicy(allowPrivate bool, optIn string, timeout time.Duration, lookup 
 }
 
 // fetchDocument GETs the document at id and returns its body and headers, or a
-// classified failure reason.
-func fetchDocument(ctx context.Context, client *securefetch.Client, logger *slog.Logger, id string) ([]byte, http.Header, string) {
+// classified failure reason with its cause.
+func fetchDocument(ctx context.Context, client *securefetch.Client, logger *slog.Logger, id string) ([]byte, http.Header, string, error) {
 	req, err := client.NewRequest(ctx, http.MethodGet, id, nil)
 	if err != nil {
-		netsec.LogDenyListed(ctx, logger, "client_id_metadata", id, err)
-		return nil, nil, reasonNetwork
+		return nil, nil, reasonNetwork, namedRefusal(ctx, logger, id, err)
 	}
 	req.Header.Set("Accept", strings.Join(acceptContentTypes, ", "))
 	body, resp, err := client.Do(req) //nolint:bodyclose // securefetch.Do drains and closes the body internally.
 	if err != nil {
-		netsec.LogDenyListed(ctx, logger, "client_id_metadata", id, err)
-		return nil, nil, classifyFetchError(err)
+		return nil, nil, classifyFetchError(err), namedRefusal(ctx, logger, id, err)
 	}
 	// securefetch admits any 2xx; the draft requires exactly 200.
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, reasonStatus
+		return nil, nil, reasonStatus, fmt.Errorf("%w: %d", securefetch.ErrUnexpectedStatus, resp.StatusCode)
 	}
-	return body, resp.Header, ""
+	return body, resp.Header, "", nil
+}
+
+// namedRefusal logs err when the deny-list refused the fetch and marks it as
+// named, so the event of the failure does not log it again.
+func namedRefusal(ctx context.Context, logger *slog.Logger, id string, err error) error {
+	if netsec.LogDenyListed(ctx, logger, "client_id_metadata", id, err) {
+		return audit.Logged(err, audit.LevelWarn)
+	}
+	return err
 }
 
 // classifyFetchError maps a securefetch error onto the closed reason set.

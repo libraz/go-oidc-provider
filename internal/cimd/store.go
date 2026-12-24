@@ -160,12 +160,12 @@ func (s *Store) load(ctx context.Context, id string) (*store.Client, time.Durati
 	}
 	defer release()
 
-	body, header, reason := fetchDocument(ctx, s.client, s.cfg.Logger, id)
+	body, header, reason, err := fetchDocument(ctx, s.client, s.cfg.Logger, id)
 	if reason != "" {
-		return nil, 0, s.fail(ctx, id, reason, "")
+		return nil, 0, s.fail(ctx, id, reason, "", err)
 	}
 	if !json.Valid(body) {
-		return nil, 0, s.fail(ctx, id, reasonJSON, "")
+		return nil, 0, s.fail(ctx, id, reasonJSON, "", nil)
 	}
 	client, err := s.cfg.Validate(body, id)
 	if errors.Is(err, remotecache.ErrOverloaded) {
@@ -173,7 +173,7 @@ func (s *Store) load(ctx context.Context, id string) (*store.Client, time.Durati
 		return nil, 0, err
 	}
 	if err != nil || client == nil {
-		return nil, 0, s.fail(ctx, id, reasonValidation, validationCode(err))
+		return nil, 0, s.fail(ctx, id, reasonValidation, validationCode(err), nil)
 	}
 	client.Source = store.ClientSourceMetadataDocument
 	client.Resources = slices.Clone(s.cfg.Resources)
@@ -202,8 +202,9 @@ func (s *Store) boundScopes(declared []string) []string {
 	return out
 }
 
-// fail records a cimd.fetch_failed event and returns the loader error.
-func (s *Store) fail(ctx context.Context, id, reason, code string) error {
+// fail records a cimd.fetch_failed event and returns the loader error. cause
+// is the error of a failed fetch, nil when the document itself is at fault.
+func (s *Store) fail(ctx context.Context, id, reason, code string, cause error) error {
 	extras := map[string]any{"reason": reason}
 	if code != "" {
 		extras["error_code"] = code
@@ -214,6 +215,7 @@ func (s *Store) fail(ctx context.Context, id, reason, code string) error {
 		Message:  "client ID metadata document could not be used",
 		ClientID: id,
 		Extras:   extras,
+		Cause:    cause,
 	})
 	return &fetchFailure{reason: reason}
 }
