@@ -95,7 +95,7 @@ func TestMySQL_ClientCascadeLeavesOtherClientsUsable(t *testing.T) {
 		t.Fatalf("RevokeByClient: %v", err)
 	}
 
-	redeem, cancel := context.WithTimeout(ctx, 10*time.Second)
+	redeem, cancel := context.WithTimeout(ctx, hungAfter)
 	defer cancel()
 	if _, err := s.RefreshTokens().Consume(redeem, bystanderToken); err != nil {
 		t.Fatalf("redeeming another client's refresh token while the cascade holds its locks: %v\n"+

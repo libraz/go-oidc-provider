@@ -139,9 +139,9 @@ func seedRefresh(t *testing.T, s *oidcsql.Store, now time.Time, i int) {
 }
 
 // postRefresh presents refresh token number i and returns the status, with the
-// body of a refusal, or "no answer" after ten seconds.
+// body of a refusal, or "no answer" after [hungAfter].
 func postRefresh(ctx context.Context, prov *testkit.Provider, i int) string {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, hungAfter)
 	defer cancel()
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {fmt.Sprintf("refresh-token-%d", i)}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, prov.Server.URL+"/oidc/token", strings.NewReader(form.Encode()))

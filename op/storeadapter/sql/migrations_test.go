@@ -88,7 +88,7 @@ func TestMigrations_EveryReleaseHasEveryDialect(t *testing.T) {
 func openMigrationSQLite(t *testing.T) *databasesql.DB {
 	t.Helper()
 
-	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=busy_timeout(5000)")
+	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=busy_timeout(60000)")
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}

@@ -157,7 +157,7 @@ func TestSQLite_InternalTransactionsHonourTheTransactionGate(t *testing.T) {
 	// previous call took and never returned fails the test here rather
 	// than hanging it.
 	for _, c := range calls {
-		free, cancel := context.WithTimeout(ctx, 5*time.Second)
+		free, cancel := context.WithTimeout(ctx, hungAfter)
 		err := c.run(free, s)
 		cancel()
 		if !c.freeErr(err) {

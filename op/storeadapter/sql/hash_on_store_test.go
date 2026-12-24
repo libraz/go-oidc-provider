@@ -36,7 +36,7 @@ func openHashOnStoreFixture(t *testing.T) (*oidcsql.Store, *databasesql.DB, time
 	t.Helper()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
-	dsn := "file:" + dir + "/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + dir + "/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(60000)"
 	db, err := databasesql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)

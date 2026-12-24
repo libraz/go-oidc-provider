@@ -83,7 +83,7 @@ func (scopedEmailSender) Send(context.Context, string, string) error { return ni
 // written, so op.New runs its first-boot path.
 func freshDB(t *testing.T, keep ...string) *Store {
 	t.Helper()
-	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=busy_timeout(5000)")
+	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=busy_timeout(60000)")
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}

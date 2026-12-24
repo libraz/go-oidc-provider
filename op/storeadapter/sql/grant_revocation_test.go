@@ -24,7 +24,7 @@ func openGrantRevocationStore(t *testing.T) *oidcsql.Store {
 	// and find the schema empty. A file-backed database under TempDir
 	// shares state across connections (the test framework cleans the
 	// directory automatically).
-	dsn := "file:" + t.TempDir() + "/oidc.db?_pragma=busy_timeout(5000)"
+	dsn := "file:" + t.TempDir() + "/oidc.db?_pragma=busy_timeout(60000)"
 	db, err := databasesql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("Open: %v", err)

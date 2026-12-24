@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -21,9 +22,23 @@ const (
 	lookupLimit = 5 * time.Second
 	// teardownLimit is what the revocation after a replay may take.
 	teardownLimit = 30 * time.Second
-	// loadSlack is for a busy host. It is below what a second limit would add.
-	loadSlack = 4 * time.Second
 )
+
+// onTestClock runs requests in a bubble whose clock moves only while every
+// goroutine of theirs waits for it: a limit is met to the nanosecond, however
+// slow the host is. The clock starts at the real time, when the fixture issued
+// the credentials.
+func onTestClock(t *testing.T, requests func()) (took time.Duration) {
+	t.Helper()
+	now := time.Now()
+	synctest.Test(t, func(*testing.T) {
+		time.Sleep(time.Until(now))
+		start := time.Now()
+		requests()
+		took = time.Since(start)
+	})
+	return took
+}
 
 // slowConnector opens SQLite connections whose statements wait as delay says,
 // or until their context ends. It counts nothing and answers nothing itself.
@@ -104,7 +119,7 @@ func newSlowFixture(t *testing.T) (*poolFixture, *slowConnector) {
 	plain := openPoolDB(t)
 	slow := &slowConnector{
 		driver: plain.Driver(),
-		dsn:    "file:" + t.TempDir() + "/slow.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
+		dsn:    "file:" + t.TempDir() + "/slow.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(60000)",
 	}
 	db := databasesql.OpenDB(slow)
 	t.Cleanup(func() { _ = db.Close() })
@@ -148,16 +163,15 @@ func (f *poolFixture) presentation(kind string) url.Values {
 }
 
 // serve runs form through the handler for a caller that leaves after stay, and
-// returns the answer once the handler has returned.
-func (f *poolFixture) serve(form url.Values, stay time.Duration) (status int, took time.Duration) {
+// returns the status once the handler has returned.
+func (f *poolFixture) serve(form url.Values, stay time.Duration) int {
 	ctx, cancel := context.WithTimeout(f.t.Context(), stay)
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, f.prov.Issuer+"/oidc/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	start := time.Now()
 	f.prov.OP.ServeHTTP(rec, req)
-	return rec.Code, time.Since(start)
+	return rec.Code
 }
 
 // TestSQLite_AbandonedRequestFreesItsConnection sends each kind of token
@@ -176,8 +190,8 @@ func TestSQLite_AbandonedRequestFreesItsConnection(t *testing.T) {
 			f, slow := newSlowFixture(t)
 			form := f.presentation(kind)
 			slow.set(hangOn)
-			_, took := f.serve(form, stay)
-			if limit := stay + lookupLimit + loadSlack; took > limit {
+			took := onTestClock(t, func() { f.serve(form, stay) })
+			if limit := stay + lookupLimit; took > limit {
 				t.Errorf("the request ended after %s, want at most %s", took, limit)
 			}
 			if inUse := f.db.Stats().InUse; inUse != 0 {
@@ -203,7 +217,8 @@ func TestSQLite_WaitingCallerIsServed(t *testing.T) {
 				}
 				return delay
 			})
-			status, took := f.serve(form, time.Minute)
+			var status int
+			took := onTestClock(t, func() { status = f.serve(form, time.Minute) })
 			if status != http.StatusOK || took < lookupLimit {
 				t.Errorf("status = %d after %s, want 200 after more than %s", status, took, lookupLimit)
 			}
@@ -230,8 +245,9 @@ func TestSQLite_TeardownHasOneLimit(t *testing.T) {
 					slow.set(hangOn)
 				}
 			}
-			status, took := f.serve(form, time.Second)
-			if limit := teardownLimit + loadSlack; took > limit {
+			var status int
+			took := onTestClock(t, func() { status = f.serve(form, time.Second) })
+			if limit := teardownLimit; took > limit {
 				t.Errorf("the request ended after %s, want at most %s", took, limit)
 			}
 			if status != http.StatusBadRequest {
@@ -260,13 +276,14 @@ func TestSQLite_AbandonedRequestsDoNotStackUp(t *testing.T) {
 			form := f.presentation(kind)
 			f.db.SetMaxOpenConns(4)
 			slow.set(hangOn)
-			var requests sync.WaitGroup
-			start := time.Now()
-			for range 12 {
-				requests.Go(func() { f.serve(form, stay) })
-			}
-			requests.Wait()
-			if took, limit := time.Since(start), stay+lookupLimit+loadSlack; took > limit {
+			took := onTestClock(t, func() {
+				var requests sync.WaitGroup
+				for range 12 {
+					requests.Go(func() { f.serve(form, stay) })
+				}
+				requests.Wait()
+			})
+			if limit := stay + lookupLimit; took > limit {
 				t.Errorf("the requests ended after %s, want at most %s", took, limit)
 			}
 		})

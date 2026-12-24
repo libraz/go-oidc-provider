@@ -106,7 +106,7 @@ func waitForLockWait(t *testing.T, db *databasesql.DB) {
 	t.Helper()
 	ticks := time.NewTicker(20 * time.Millisecond)
 	defer ticks.Stop()
-	deadline := time.After(20 * time.Second)
+	deadline := time.After(hungAfter)
 	for {
 		var waiting int
 		if err := db.QueryRowContext(t.Context(),

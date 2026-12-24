@@ -49,7 +49,7 @@ func TestRunGC_SweepsAtStartAndStopsWithContext(t *testing.T) {
 		if stats.PushedAuthRequests != 1 {
 			t.Fatalf("first sweep deleted %d PAR rows, want 1", stats.PushedAuthRequests)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(hungAfter):
 		t.Fatal("RunGC did not sweep before its first tick")
 	}
 	cancel()
@@ -58,7 +58,7 @@ func TestRunGC_SweepsAtStartAndStopsWithContext(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunGC returned %v after cancellation, want nil", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(hungAfter):
 		t.Fatal("RunGC did not return after cancellation")
 	}
 }

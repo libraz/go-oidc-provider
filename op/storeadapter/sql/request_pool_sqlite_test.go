@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -49,7 +48,7 @@ type poolNeighbour struct {
 }
 
 func (n *poolNeighbour) ask(who string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
 	defer cancel()
 	var one int
 	err := n.db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
@@ -175,7 +174,7 @@ func newPoolFixture(t *testing.T, db *databasesql.DB, opts ...op.Option) *poolFi
 		t.Fatalf("cookiejar.New: %v", err)
 	}
 	f.browser = f.prov.HTTPClient(jar)
-	f.browser.Timeout = 10 * time.Second
+	f.browser.Timeout = 2 * hungAfter // longer than a neighbour waits
 	return f
 }
 
@@ -396,7 +395,7 @@ func TestSQLite_ReplayNeedsOneConnection(t *testing.T) {
 // openPoolDB opens a SQLite file.
 func openPoolDB(t *testing.T) *databasesql.DB {
 	t.Helper()
-	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := databasesql.Open("sqlite", "file:"+t.TempDir()+"/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(60000)")
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}

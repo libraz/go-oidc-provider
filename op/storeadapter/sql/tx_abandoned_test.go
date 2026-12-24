@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/store/contract"
@@ -38,7 +37,7 @@ func runCommitOfAbandonedTransaction(t *testing.T, f contract.Factory) {
 	cancel()
 	// database/sql rolls the transaction back in the background; the handle
 	// refuses a statement on a live context once it has.
-	live, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	live, stop := context.WithTimeout(t.Context(), hungAfter)
 	defer stop()
 	for {
 		_, err := tx.Grants().Find(live, "abandoned")

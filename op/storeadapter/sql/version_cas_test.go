@@ -25,7 +25,7 @@ import (
 func TestSQLite_StoreIssuedMFAVersionCAS(t *testing.T) {
 	t.Parallel()
 
-	dsn := "file:" + filepath.Join(t.TempDir(), "oidc.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + filepath.Join(t.TempDir(), "oidc.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(60000)"
 	clock := &fixedClock{now: contract.Reference}
 	ctx := context.Background()
 

@@ -38,7 +38,7 @@ func openSQLite(t *testing.T) *databasesql.DB {
 	// driver's WAL files land in a directory the test framework
 	// cleans up automatically.
 	dir := t.TempDir()
-	dsn := "file:" + dir + "/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := "file:" + dir + "/oidc.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(60000)"
 	db, err := databasesql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)

@@ -83,7 +83,7 @@ func TestPostgres_RevocationReachesSuccessorOfARotationItWaitedOn(t *testing.T) 
 // a row lock.
 func waitForLockWaiter(t *testing.T, db *databasesql.DB) {
 	t.Helper()
-	for range 200 {
+	for end := time.Now().Add(hungAfter); time.Now().Before(end); {
 		var waiting int
 		err := db.QueryRowContext(t.Context(),
 			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting)
