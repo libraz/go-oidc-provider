@@ -23,6 +23,15 @@ func LogCause(logger *slog.Logger, next Emitter) Emitter {
 	return causeLogger{logger: logger, next: OrDiscard(next)}
 }
 
+// LogOnly writes the Cause of ev to the logger behind e as [LogCause] does and
+// raises no event. It is for a failure that no event of its own reports. An
+// emitter that [LogCause] did not return drops it.
+func LogOnly(ctx context.Context, e Emitter, ev Event) {
+	if c, ok := e.(causeLogger); ok && ev.Cause != nil && c.logger != nil {
+		c.log(ctx, ev)
+	}
+}
+
 // Logged marks err as the Cause of an event raised at level. A failure that
 // raises a second event passes it on marked, so the log names one error once:
 // with the first event, the specific one. It returns nil for a nil err.
@@ -66,7 +75,7 @@ func (c causeLogger) log(ctx context.Context, ev Event) {
 	if !c.logger.Enabled(ctx, level) || c.written(ctx, ev.Cause) {
 		return
 	}
-	attrs := []slog.Attr{slog.String("event", ev.Name)}
+	attrs := appendIfSet(nil, "event", ev.Name)
 	attrs = appendIfSet(attrs, "client_id", ev.ClientID)
 	for _, key := range []string{"endpoint", "failure_stage", "reason"} {
 		if value, ok := ev.Extras[key].(string); ok {

@@ -150,6 +150,13 @@ func TestMTLSVerifier_SelfSigned(t *testing.T) {
 		t.Fatalf("absent key: err = %v, want ErrCredentialsInvalid wrapping ErrNoMatchingJWK", err)
 	}
 
+	fault := errors.New("key host is down")
+	v.Resolver = rotatingResolver{stale: withoutCert, failFresh: fault, refetch: new(int)}
+	err = v.VerifyCertificate(context.Background(), certRequest(), clientauth.MethodSelfSignedTLSClientAuth, client)
+	if !errors.Is(err, clientauth.ErrCredentialsInvalid) || !errors.Is(err, mtls.ErrNoMatchingJWK) || !errors.Is(err, fault) {
+		t.Fatalf("failed refetch: err = %v, want the refusal of an absent key with the cause", err)
+	}
+
 	refetches := 0
 	v.Resolver = rotatingResolver{stale: withoutCert, fresh: withCert, refetch: &refetches}
 	if err := v.VerifyCertificate(context.Background(), certRequest(), clientauth.MethodSelfSignedTLSClientAuth, client); err != nil {

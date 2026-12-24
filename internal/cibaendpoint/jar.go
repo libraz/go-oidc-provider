@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/jar"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -79,6 +80,8 @@ func writeJARError(ctx context.Context, w http.ResponseWriter, deps Deps, client
 		endpointsupport.ReportServerError(ctx, deps.auditEmitter(),
 			serverFault(endpointsupport.RequestObjectFailureStage(err), clientID, err, ""))
 	} else {
+		endpointsupport.LogKeyFetchFailure(ctx, deps.auditEmitter(),
+			serverFault(auditevent.StageClientKeysFetch, clientID, err, ""))
 		emitRejected(ctx, deps, clientID, detail, "request_object_invalid")
 	}
 	if code == jar.CodeInvalidRequestObject {

@@ -233,6 +233,9 @@ func resolveAndVerify(ctx context.Context, resolver JWKSResolver, clientID strin
 		// trials 1..MaxKidlessTrialKeys keys), but the gross zero-vs-some
 		// gap is what an attacker measures.
 		burnJWTVerify()
+		if err != nil {
+			return nil, classifyKeyResolution(err)
+		}
 		return nil, ErrCredentialsInvalid
 	}
 	if payload, vErr := rpjwks.VerifySignature(jws, keys); vErr == nil {
@@ -268,10 +271,9 @@ type jwksRefresher interface {
 // a verification miss is plausibly a rotated-out key: the resolver
 // supports a refetch AND [rpjwks.RefreshOnKIDMiss] accepts the miss. It
 // returns ok=false when rotation cannot explain the miss (resolver has no
-// refetch, kid is present so the signature is simply wrong, the refetch
-// failed, or it returned the keyset just tried), so the caller rejects
-// without a wasted retry. A server-side refetch failure is returned as an
-// error.
+// refetch, kid is present so the signature is simply wrong, or the refetch
+// returned the keyset just tried), so the caller rejects without a wasted
+// retry. A refetch failure is returned as [classifyKeyResolution] maps it.
 func refreshedKeysOnKIDMiss(
 	ctx context.Context,
 	resolver JWKSResolver,
@@ -287,11 +289,7 @@ func refreshedKeysOnKIDMiss(
 		return refresher.RefreshJWKS(ctx, clientID)
 	})
 	if err != nil {
-		if keySourceUnavailable(err) {
-			return nil, false, classifyKeyResolution(err)
-		}
-		// A client-side refetch failure cannot explain the miss.
-		return nil, false, nil
+		return nil, false, classifyKeyResolution(err)
 	}
 	return fresh, ok, nil
 }
@@ -305,13 +303,13 @@ func keySourceUnavailable(err error) bool {
 
 // classifyKeyResolution maps a key-resolution failure onto the verifier's
 // error contract: a server-side fault keeps its cause so the endpoint
-// answers server_error and the client retries; anything else collapses to
-// [ErrCredentialsInvalid].
+// answers server_error and the client retries; anything else is
+// [ErrCredentialsInvalid], with the cause for the operator's log only.
 func classifyKeyResolution(err error) error {
 	if keySourceUnavailable(err) {
 		return fmt.Errorf("authn: client key resolution: %w", err)
 	}
-	return ErrCredentialsInvalid
+	return fmt.Errorf("%w: %w", ErrCredentialsInvalid, err)
 }
 
 // policyAllowsAlg reports whether the assertion's alg is inside

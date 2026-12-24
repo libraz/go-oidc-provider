@@ -1,6 +1,7 @@
 package tokenendpoint_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -660,6 +662,32 @@ func TestJWTBearer_IssuerKeySourceOutage_ServiceUnavailable(t *testing.T) {
 
 	jbExpectError(t, f.post(t, jbClient, jbForm(f.plain(t, "alice"))), http.StatusServiceUnavailable, "server_error")
 	f.expectRejectedReason(t, "key_source_unavailable")
+}
+
+// refusingTransport fails like an issuer whose key host is down.
+type refusingTransport struct{}
+
+func (refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("key host is down")
+}
+
+func TestJWTBearer_IssuerKeyFetchFailure_NamedInTheLog(t *testing.T) {
+	t.Parallel()
+	f := newJBFixture(t)
+	fetcher := rpjwks.New(rpjwks.Config{Clock: f.clock, BaseTransport: refusingTransport{}})
+	f.deps.JWTBearer = jbVerifier(t, f.store, f.clock, fetcher, []assertiongrant.Issuer{
+		{Issuer: jbPlainIss, JWKSURI: "https://93.184.215.14/jwks", Profile: assertiongrant.ProfileJWT},
+	})
+	var log bytes.Buffer
+	f.deps.Audit = audit.LogCause(slog.New(slog.NewTextHandler(&log, nil)), f.deps.Audit)
+
+	jbExpectError(t, f.post(t, jbClient, jbForm(f.plain(t, "alice"))), http.StatusBadRequest, "invalid_grant")
+	f.expectRejectedReason(t, "signature")
+	for _, want := range []string{"level=ERROR", "client_id=" + jbClient, "endpoint=token", "failure_stage=issuer_keys_fetch", "key host is down"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the log lacks %q: %s", want, log.String())
+		}
+	}
 }
 
 func TestJWTBearer_MissingAssertion_InvalidRequest(t *testing.T) {

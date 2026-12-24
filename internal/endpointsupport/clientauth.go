@@ -101,7 +101,7 @@ func AuthenticateClient(
 		if onFailure != nil {
 			onFailure(nil, err)
 		}
-		failAuthn(ctx, w, opts, err, usedBasic)
+		failAuthn(ctx, w, opts, "", err, usedBasic)
 		return nil, nil, false
 	}
 	if creds.Method == clientauth.MethodPrivateKeyJWT && opts.AssertionVerifier == nil {
@@ -116,7 +116,7 @@ func AuthenticateClient(
 		if onFailure != nil {
 			onFailure(creds, err)
 		}
-		failAuthn(ctx, w, opts, err, usedBasic)
+		failAuthn(ctx, w, opts, creds.ClientID, err, usedBasic)
 		return nil, nil, false
 	}
 	if verified.PreviousSecret {
@@ -127,11 +127,16 @@ func AuthenticateClient(
 
 // failAuthn answers a failed client authentication and raises the event of a
 // failure inside the OP. The event names no client: nothing proved which one
-// is behind the request.
-func failAuthn(ctx context.Context, w http.ResponseWriter, opts AuthenticateOpts, err error, usedBasic bool) {
+// is behind the request. The log line of a failed key fetch names the client
+// whose keys were asked for.
+func failAuthn(ctx context.Context, w http.ResponseWriter, opts AuthenticateOpts, clientID string, err error, usedBasic bool) {
 	if stage := WriteAuthnError(w, err, usedBasic); stage != "" {
 		ReportServerError(ctx, opts.Audit, ServerFault{Endpoint: opts.Endpoint, Stage: stage, Err: err})
+		return
 	}
+	LogKeyFetchFailure(ctx, opts.Audit, ServerFault{
+		Endpoint: opts.Endpoint, Stage: auditevent.StageClientKeysFetch, ClientID: clientID, Err: err,
+	})
 }
 
 // emitPreviousSecretUsed records that a client authenticated with its

@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -66,6 +67,32 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 		Extras:   extras,
 		Cause:    fault.Err,
 	})
+}
+
+// LogFault writes the cause of fault to the operational log in the shape of
+// the line behind [ReportServerError], for a request whose answer shows no
+// server error: one that is refused, or that goes on without what failed. It
+// raises no event. message says what failed.
+func LogFault(ctx context.Context, emitter audit.Emitter, message string, fault ServerFault) {
+	if CallerLeft(ctx, fault.Err) {
+		return
+	}
+	audit.LogOnly(context.WithoutCancel(ctx), emitter, audit.Event{
+		Level:    audit.LevelError,
+		Message:  message,
+		ClientID: fault.ClientID,
+		Extras:   map[string]any{"endpoint": string(fault.Endpoint), "failure_stage": string(fault.Stage)},
+		Cause:    fault.Err,
+	})
+}
+
+// LogKeyFetchFailure is [LogFault] for a request refused because a fetch of
+// signing keys failed on the side of their owner. It ignores every other
+// error, so a caller passes each refusal through it.
+func LogKeyFetchFailure(ctx context.Context, emitter audit.Emitter, fault ServerFault) {
+	if rpjwks.IsFetchFailure(fault.Err) {
+		LogFault(ctx, emitter, "a request was refused because signing keys could not be fetched", fault)
+	}
 }
 
 // HeldFault keeps the first failure a request met until its outcome is

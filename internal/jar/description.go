@@ -9,7 +9,8 @@ import "errors"
 // onto [ErrParse] (the verifier wraps a parse failure with [fmt.Errorf]
 // when reporting a more specific cause), so the parse class sits at the
 // tail: walking top-down resolves the specific cause first and only
-// falls through to "malformed" when nothing more precise matched.
+// falls through to "malformed" when nothing more precise matched. A missing
+// key keeps the failed refetch as its cause, so it precedes the fetch class.
 //
 // The catalogue lives here, beside the sentinels, rather than in each
 // endpoint that renders one. Adding a sentinel without a description is
@@ -33,8 +34,8 @@ var descriptions = []struct {
 	{ErrTypeInvalid, "request object typ header is not accepted"},
 	{ErrKeySourceUnavailable, "client keys are temporarily unavailable"},
 	{ErrReplayStoreUnavailable, "request object could not be checked"},
-	{ErrJWKSFetch, "client jwks fetch failed"},
 	{ErrNoMatchingJWK, "no matching client jwk"},
+	{ErrJWKSFetch, "client jwks fetch failed"},
 	{ErrJWKSConfigured, "client has no JWKs or JWKsURI"},
 	{ErrJTIMissing, "request object missing jti"},
 	{ErrJTIReplayed, "request object jti already consumed"},

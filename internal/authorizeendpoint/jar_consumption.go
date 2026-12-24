@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
@@ -223,8 +224,12 @@ func fetchJARRequestURI(
 		var fetchErr jarRequestURIError
 		description := "request_uri could not be fetched"
 		if errors.As(err, &fetchErr) {
-			description = string(fetchErr)
+			description = fetchErr.description
 		}
+		endpointsupport.LogFault(ctx, deps.auditEmitter(), "a request was refused because its request_uri could not be fetched",
+			endpointsupport.ServerFault{
+				Endpoint: deps.endpoint, Stage: auditevent.StageRequestObjectFetch, ClientID: client.ID, Err: err,
+			})
 		renderJARError(w, r, deps, errInvalidRequestURI, description, state)
 		return "", false
 	}
@@ -233,10 +238,16 @@ func fetchJARRequestURI(
 
 // jarRequestURIError is a request_uri fetch failure carrying the wire
 // description it is rendered with, so a failure served from the negative
-// cache reads the same as the fetch that produced it.
-type jarRequestURIError string
+// cache reads the same as the fetch that produced it. cause is for the
+// operational log; nil when the description says it all.
+type jarRequestURIError struct {
+	description string
+	cause       error
+}
 
-func (e jarRequestURIError) Error() string { return string(e) }
+func (e jarRequestURIError) Error() string { return e.description }
+
+func (e jarRequestURIError) Unwrap() error { return e.cause }
 
 // loadJARRequestURI performs one request_uri fetch. It is the loader of
 // [remotecache.Cache.LoadGated], which holds the URL-load slot around it.
@@ -245,14 +256,12 @@ func loadJARRequestURI(ctx context.Context, deps resolved, clientID, uri string)
 	// the shared client's transport.
 	fetchReq, err := deps.jarFetch.NewRequest(ctx, http.MethodGet, uri, nil)
 	if err != nil {
-		netsec.LogDenyListed(ctx, deps.Logger, "request_uri", clientID, err)
-		return "", jarRequestURIError(classifyJARRequestURINewRequestError(err))
+		return "", refusedJARRequestURI(ctx, deps, clientID, classifyJARRequestURINewRequestError(err), err)
 	}
 	fetchReq.Header.Set("Accept", "application/oauth-authz-req+jwt, application/jwt, text/plain;q=0.5")
 	body, resp, err := deps.jarFetch.Do(fetchReq) //nolint:bodyclose // securefetch.Do drains and closes the body internally.
 	if err != nil {
-		netsec.LogDenyListed(ctx, deps.Logger, "request_uri", clientID, err)
-		return "", jarRequestURIError(classifyJARRequestURIFetchError(err, resp))
+		return "", refusedJARRequestURI(ctx, deps, clientID, classifyJARRequestURIFetchError(err, resp), err)
 	}
 	// The media-type gate stays here rather than in the policy's
 	// AcceptContentTypes: an absent Content-Type is admitted (RFC 9101
@@ -261,9 +270,18 @@ func loadJARRequestURI(ctx context.Context, deps resolved, clientID, uri string)
 	// the policy's cap, so a wrong media type costs a capped read and
 	// nothing more.
 	if contentType := resp.Header.Get("Content-Type"); !isJARRequestObjectContentType(contentType) {
-		return "", jarRequestURIError("request_uri content-type " + httpx.EchoValue(contentType) + " is not a JWS media type")
+		return "", jarRequestURIError{description: "request_uri content-type " + httpx.EchoValue(contentType) + " is not a JWS media type"}
 	}
 	return strings.TrimSpace(string(body)), nil
+}
+
+// refusedJARRequestURI is the fetch failure description names, caused by err.
+// A deny-list refusal is logged here, once per fetch, and marked as named.
+func refusedJARRequestURI(ctx context.Context, deps resolved, clientID, description string, err error) error {
+	if netsec.LogDenyListed(ctx, deps.Logger, "request_uri", clientID, err) {
+		err = audit.Logged(err, audit.LevelWarn)
+	}
+	return jarRequestURIError{description: description, cause: err}
 }
 
 // newJARRequestURICache returns the cache request_uri fetches run through.
@@ -438,5 +456,8 @@ func writeJAREnvelopeError(w http.ResponseWriter, r *http.Request, deps resolved
 		renderBrowserError(w, r, deps.Driver, status, code, jar.Description(err), state)
 		return
 	}
+	endpointsupport.LogKeyFetchFailure(r.Context(), deps.auditEmitter(), endpointsupport.ServerFault{
+		Endpoint: deps.endpoint, Stage: auditevent.StageClientKeysFetch, ClientID: clientID, Err: err,
+	})
 	renderJARError(w, r, deps, code, jar.Description(err), state)
 }

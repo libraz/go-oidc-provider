@@ -109,7 +109,8 @@ func (v *MTLSVerifier) verifySelfSignedCertificate(ctx context.Context, cert *x5
 
 // refreshedKeysOnCertMiss refetches the keyset once when the resolver
 // supports it and the refetch differs from tried. A server-side refetch
-// failure is returned as an error; any other failure reports ok=false.
+// failure is returned as such; any other leaves the certificate unmatched
+// and keeps its cause.
 func refreshedKeysOnCertMiss(
 	ctx context.Context,
 	resolver JWKSResolver,
@@ -125,7 +126,7 @@ func refreshedKeysOnCertMiss(
 		if keySourceUnavailable(err) {
 			return nil, false, classifyKeyResolution(err)
 		}
-		return nil, false, nil
+		return nil, false, fmt.Errorf("%w: %w: %w", ErrCredentialsInvalid, mtls.ErrNoMatchingJWK, err)
 	}
 	if fresh == nil || len(fresh.Keys) == 0 || rpjwks.SameKeySet(fresh, tried) {
 		return nil, false, nil

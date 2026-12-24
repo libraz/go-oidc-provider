@@ -240,6 +240,9 @@ func writeAssertionRejection(ctx context.Context, w http.ResponseWriter, deps De
 	var rejected *assertiongrant.Error
 	switch {
 	case errors.As(err, &rejected):
+		endpointsupport.LogKeyFetchFailure(ctx, deps.audit(), endpointsupport.ServerFault{
+			Endpoint: auditevent.EndpointToken, Stage: auditevent.StageIssuerKeysFetch, ClientID: clientID, Err: err,
+		})
 		emitJWTBearerRejected(ctx, deps, clientID, issuer, string(rejected.Reason))
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "assertion is invalid")
 	case errors.Is(err, assertiongrant.ErrKeySourceUnavailable):

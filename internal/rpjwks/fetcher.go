@@ -454,8 +454,11 @@ func (l *Loader) ResolveForKID(
 	fresh, ok, err := RefreshOnKIDMiss(ctx, jws, keys, func(ctx context.Context) (*josev4.JSONWebKeySet, error) {
 		return l.ResolveFresh(ctx, jwks, jwksURI)
 	})
-	if err != nil && IsKeySourceUnavailable(err) {
-		return nil, err
+	if err != nil {
+		if IsKeySourceUnavailable(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: %w", verifyErr, err)
 	}
 	if !ok {
 		return nil, verifyErr
@@ -696,13 +699,26 @@ func (f *Fetcher) fetchOnce(ctx context.Context, jwksURI string, cached *entry) 
 	return &entry{keys: keys, etag: resp.Header.Get("ETag")}, ttlFromResponse(resp, f.ttl), nil
 }
 
+// fetchFailure marks an error of a remote fetch, whichever sentinel the view
+// of the fetcher gave it.
+type fetchFailure struct{ error }
+
+func (e *fetchFailure) Unwrap() error { return e.error }
+
+// IsFetchFailure reports whether err comes from fetching a jwks_uri, and not
+// from keys that are missing, malformed or do not verify.
+func IsFetchFailure(err error) bool {
+	var failure *fetchFailure
+	return errors.As(err, &failure)
+}
+
 // result maps a cache outcome onto the caller's keyset / sentinel contract.
 func (f *Fetcher) result(e *entry, err error) (*josev4.JSONWebKeySet, error) {
 	if err != nil {
-		return nil, f.wrap(err)
+		return nil, &fetchFailure{f.wrap(err)}
 	}
 	if e == nil {
-		return nil, f.wrap(errNoKeySet)
+		return nil, &fetchFailure{f.wrap(errNoKeySet)}
 	}
 	return e.keys, nil
 }

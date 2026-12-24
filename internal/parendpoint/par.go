@@ -182,6 +182,9 @@ func writeJARError(ctx context.Context, w http.ResponseWriter, deps Deps, client
 	if code == errServerError {
 		endpointsupport.ReportServerError(ctx, deps.auditEmitter(),
 			serverFault(endpointsupport.RequestObjectFailureStage(err), clientID, err, ""))
+	} else {
+		endpointsupport.LogKeyFetchFailure(ctx, deps.auditEmitter(),
+			serverFault(auditevent.StageClientKeysFetch, clientID, err, ""))
 	}
 	endpointsupport.WriteOAuthError(w, status, code, jar.Description(err))
 }

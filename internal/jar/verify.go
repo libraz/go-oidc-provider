@@ -418,7 +418,7 @@ func (v *Verifier) verifySignature(ctx context.Context, parsed *Object, client *
 		return payload, nil
 	}
 	fresh, ok, refreshErr := v.refreshedKeys(ctx, parsed, client, keys)
-	if refreshErr != nil {
+	if errors.Is(refreshErr, ErrKeySourceUnavailable) {
 		return nil, refreshErr
 	}
 	if ok {
@@ -428,16 +428,20 @@ func (v *Verifier) verifySignature(ctx context.Context, parsed *Object, client *
 			return payload, nil
 		}
 	}
+	err = fmt.Errorf("%w: %w", ErrSigInvalid, err)
 	if parsed.KeyID != "" && rpjwks.KIDAbsent(parsed.jws, keys) {
-		return nil, ErrNoMatchingJWK
+		err = ErrNoMatchingJWK
 	}
-	return nil, fmt.Errorf("%w: %w", ErrSigInvalid, err)
+	if refreshErr != nil {
+		return nil, fmt.Errorf("%w: %w", err, refreshErr)
+	}
+	return nil, err
 }
 
 // refreshedKeys refetches the client's keyset when key rotation could explain
 // a failed verification, the rule [rpjwks.RefreshOnKIDMiss] owns. ok=false
 // means the failure stands: the rule refused, the resolver cannot bypass its
-// cache, or the refetch failed on the client's side. The fetcher throttles
+// cache, or the refetch failed, which the error reports. The fetcher throttles
 // forced refetches per URL ([rpjwks.ForcedRefreshInterval]), so a bogus kid
 // cannot be used to hammer the RP's jwks_uri endpoint.
 func (v *Verifier) refreshedKeys(
@@ -457,10 +461,10 @@ func (v *Verifier) refreshedKeys(
 	fresh, ok, err := rpjwks.RefreshOnKIDMiss(ctx, parsed.jws, tried, func(ctx context.Context) (*josev4.JSONWebKeySet, error) {
 		return resolver.ResolveFresh(ctx, client)
 	})
-	if err != nil && rpjwks.IsKeySourceUnavailable(err) {
+	if err != nil {
 		return nil, false, classifyKeyResolution(err)
 	}
-	return fresh, ok && err == nil, nil
+	return fresh, ok, nil
 }
 
 // maybeDecrypt detects a JWE-shaped raw (5-segment compact form per

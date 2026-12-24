@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -45,6 +46,45 @@ func TestLogCause_SplitsTheCauseFromTheRecord(t *testing.T) {
 	}
 	if strings.Contains(trail.String(), "db-7") || !strings.Contains(trail.String(), `"failure_stage":"token_revoke"`) {
 		t.Errorf("audit record = %s, want the stage and no error text", trail.String())
+	}
+}
+
+// TestLogOnly_RaisesNoEvent checks that the line has the members of an event's
+// line, that no sink hears of it, and that a logged cause is not repeated.
+func TestLogOnly_RaisesNoEvent(t *testing.T) {
+	t.Parallel()
+
+	var operational, trail bytes.Buffer
+	sink := audit.Slog(slog.New(slog.NewJSONHandler(&trail, nil)))
+	em := audit.LogCause(slog.New(slog.NewJSONHandler(&operational, nil)), sink)
+	ev := audit.Event{
+		Level: audit.LevelError, Message: "refused", ClientID: "rp-1",
+		Extras: map[string]any{"endpoint": "token", "failure_stage": "client_keys_fetch"}, Cause: errors.New("key host is down"),
+	}
+	audit.LogOnly(context.Background(), em, ev)
+
+	var line map[string]any
+	if err := json.Unmarshal(operational.Bytes(), &line); err != nil {
+		t.Fatalf("operational log: %v: %s", err, operational.String())
+	}
+	delete(line, "time")
+	want := map[string]any{
+		"level": "ERROR", "msg": "refused", "client_id": "rp-1",
+		"endpoint": "token", "failure_stage": "client_keys_fetch", "error": "key host is down",
+	}
+	if !maps.Equal(line, want) {
+		t.Errorf("operational line = %v, want %v", line, want)
+	}
+
+	operational.Reset()
+	ev.Cause = audit.Logged(ev.Cause, audit.LevelWarn)
+	audit.LogOnly(context.Background(), em, ev)
+	ev.Cause = nil
+	audit.LogOnly(context.Background(), em, ev)
+	audit.LogOnly(context.Background(), sink, ev)
+	audit.LogOnly(context.Background(), nil, ev)
+	if operational.Len() != 0 || trail.Len() != 0 {
+		t.Errorf("log = %q, audit = %q, want nothing", operational.String(), trail.String())
 	}
 }
 
