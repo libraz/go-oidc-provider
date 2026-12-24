@@ -206,8 +206,12 @@ func (s *refreshStore) putRootAndList(ctx context.Context, t *store.RefreshToken
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return wrapErr("refreshes.Save.roots", err)
 	}
+	version, err := nextVersion(found, attrRecordVersion)
+	if err != nil {
+		return wrapErr("refreshes.Save.roots", err)
+	}
 	list := s.grantRootsItem(pk, found, t)
-	list[attrRecordVersion] = avN(readN(found, attrRecordVersion) + 1)
+	list[attrRecordVersion] = avN(version)
 	listOp := &txOp{kind: txPutIfAbsent, table: table, pk: pk, item: list}
 	if found != nil {
 		listOp.kind = txPutIfMatch

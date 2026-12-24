@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -327,12 +328,35 @@ func updateFromItem(table string, entry item, preserve ...string) *dynamodb.Upda
 // read beforehand and written back could hand a stale value to a
 // transaction that is about to commit against it.
 func (s *Store) putBumpingVersion(ctx context.Context, table string, entry item, attr string) error {
+	seed, err := versionSeed()
+	if err != nil {
+		return err
+	}
 	in := updateFromItem(table, entry, attr)
-	in.UpdateExpression = aws.String(*in.UpdateExpression + " ADD #version :one")
+	in.UpdateExpression = aws.String(*in.UpdateExpression + ", #version = if_not_exists(#version, :seed) + :one")
 	in.ExpressionAttributeNames["#version"] = attr
+	in.ExpressionAttributeValues[":seed"] = avN(seed)
 	in.ExpressionAttributeValues[":one"] = avN(1)
-	_, err := s.api.UpdateItem(ctx, in)
+	_, err = s.api.UpdateItem(ctx, in)
 	return err
+}
+
+// nextVersion returns the version that follows the one found carries.
+func nextVersion(found item, attr string) (int64, error) {
+	if found[attr] != nil {
+		return readN(found, attr) + 1, nil
+	}
+	seed, err := versionSeed()
+	return seed + 1, err
+}
+
+// versionSeed is where the versions of a new item start. It is random
+// because a count from one repeats when an item is deleted and created
+// again, and a transaction that read the first would then replace the
+// second. It stays below 2^62, so increments cannot reach the int64 limit.
+func versionSeed() (int64, error) {
+	token, err := keys.RandomInt63Except(0)
+	return token >> 1, err
 }
 
 // maxCounter8 is the ceiling of the saturating counters the store

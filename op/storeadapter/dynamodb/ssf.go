@@ -154,7 +154,11 @@ func (s *ssfStreamStore) Create(ctx context.Context, in *store.SSFStream) error 
 	if in == nil {
 		return errors.New("oidcdynamo: nil ssf stream")
 	}
-	entry, err := ssfStreamItem(in, 0)
+	seed, err := versionSeed()
+	if err != nil {
+		return err
+	}
+	entry, err := ssfStreamItem(in, seed)
 	if err != nil {
 		return err
 	}

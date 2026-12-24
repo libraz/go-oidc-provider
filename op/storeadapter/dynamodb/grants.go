@@ -149,8 +149,12 @@ func (s *grantStore) claimPair(ctx context.Context, g *store.Grant) error {
 	if err != nil {
 		return err
 	}
+	version, err := nextVersion(base, attrRecordVersion)
+	if err != nil {
+		return err
+	}
 	next := newCompositeItem(marker, attrLinkSort, avS(pairMarkerSort)).
-		setN(attrRecordVersion, readN(base, attrRecordVersion)+1).
+		setN(attrRecordVersion, version).
 		setN(attrTTL, s.parent.clock.Now().Add(pairMarkerTTL).Unix())
 	op := &txOp{kind: txPutIfAbsent, table: s.parent.names.cascadeLinks, pk: linkBufferPK(marker, pairMarkerSort), item: next}
 	if base != nil {

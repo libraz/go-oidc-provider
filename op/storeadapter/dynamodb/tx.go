@@ -261,7 +261,11 @@ func (b *txBuffer) putVersioned(ctx context.Context, table, pk string, i item, a
 	if err != nil {
 		return err
 	}
-	i[attr] = avN(readN(base, attr) + 1)
+	version, err := nextVersion(base, attr)
+	if err != nil {
+		return err
+	}
+	i[attr] = avN(version)
 	return b.putGuarded(ctx, table, pk, i, attr)
 }
 
