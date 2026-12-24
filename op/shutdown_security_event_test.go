@@ -166,3 +166,52 @@ func TestShutdown_EndsWithAStalledAck(t *testing.T) {
 		t.Errorf("Shutdown = %v, want nil once the limit of the ack has passed", err)
 	}
 }
+
+// claimHeldStore answers the first claim of the push worker once release is
+// closed, whatever happens to the context of the call.
+type claimHeldStore struct {
+	*inmem.Store
+	entered, release chan struct{}
+	held             *atomic.Bool
+}
+
+func (s claimHeldStore) SSFEvents() store.SSFEventStore {
+	return claimHeldEvents{s.Store.SSFEvents(), s}
+}
+
+type claimHeldEvents struct {
+	store.SSFEventStore
+	st claimHeldStore
+}
+
+func (e claimHeldEvents) ClaimDue(ctx context.Context, now time.Time, n, perStream int, lease time.Duration) ([]*store.SSFEvent, error) {
+	if !e.st.held.Swap(true) {
+		close(e.st.entered)
+		<-e.st.release
+	}
+	return e.SSFEventStore.ClaimDue(ctx, now, n, perStream, lease)
+}
+
+// TestShutdown_WaitsForTheWorkerLoop shuts down while the push worker is inside
+// a store call that ignores its context: Shutdown does not report the store as
+// free before the call returns.
+func TestShutdown_WaitsForTheWorkerLoop(t *testing.T) {
+	t.Parallel()
+	st := claimHeldStore{inmem.New(), make(chan struct{}), make(chan struct{}), &atomic.Bool{}}
+	provider, err := newSSFProvider(t, ssfOptions(t, st, true))
+	if err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+	select {
+	case <-st.entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the worker never claimed")
+	}
+	if err := shutdownIn(provider, 100*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Shutdown with the claim held = %v, want context.DeadlineExceeded", err)
+	}
+	close(st.release)
+	if err := shutdownIn(provider, 20*time.Second); err != nil {
+		t.Errorf("Shutdown = %v, want nil once the claim returned", err)
+	}
+}

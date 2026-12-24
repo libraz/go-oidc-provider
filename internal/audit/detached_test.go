@@ -2,6 +2,9 @@ package audit_test
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -63,5 +66,30 @@ func TestEmitDetached_OutlivesAnExpiredSection(t *testing.T) {
 	}), audit.Event{Name: "logout.back_channel.failed"})
 	if !raised {
 		t.Error("no event was raised")
+	}
+}
+
+type contextLog struct {
+	slog.Handler
+	err *error
+}
+
+func (l contextLog) Handle(ctx context.Context, _ slog.Record) error {
+	*l.err = ctx.Err()
+	return nil
+}
+
+// TestLogOnly_OutlivesTheRequest logs a cause for a request that has ended: the
+// log handler gets a live context.
+func TestLogOnly_OutlivesTheRequest(t *testing.T) {
+	t.Parallel()
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	given := errors.New("no line was written")
+	em := audit.LogCause(slog.New(contextLog{slog.NewTextHandler(io.Discard, nil), &given}), nil)
+	audit.LogOnly(ended, em, audit.Event{Level: audit.LevelError, Message: "refused", Cause: errors.New("store down")})
+	if given != nil {
+		t.Errorf("the log handler: %v, want a live context", given)
 	}
 }

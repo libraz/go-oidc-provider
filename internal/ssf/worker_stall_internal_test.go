@@ -3,6 +3,7 @@ package ssf
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -247,5 +248,41 @@ func TestWorker_BeginsNoSETLateInTheLease(t *testing.T) {
 	}
 	if got := len(e.claimAt(t, testNow.Add(workerLease))); got != 1 {
 		t.Errorf("SETs due once the lease ends = %d, want 1", got)
+	}
+}
+
+// TestWorker_CountsASlowClaimTowardsTheLease claims for longer than a round may
+// begin SETs: the lease has run meanwhile, so none is pushed.
+func TestWorker_CountsASlowClaimTowardsTheLease(t *testing.T) {
+	t.Parallel()
+	e := newWorkerEnv(t)
+	if want := workerLease - workerSETTime; e.w.beginWithin != want {
+		t.Errorf("a new worker begins SETs for %v, want %v", e.w.beginWithin, want)
+	}
+	w, queue, _, _ := e.stallingWorker(t)
+	w.beginWithin = 20 * time.Millisecond
+	w.events = &faultyQueue{SSFEventStore: queue, claim: func() { time.Sleep(5 * w.beginWithin) }}
+	url, taken := acceptingReceiver(t)
+	s := e.pushStream(t, "rp-1", url, "")
+	e.enqueue(t, s.ID, s.ClientID, "jti-1", 0, testNow)
+	if _, _, err := w.RunOnce(t.Context(), testNow); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if got := taken.Load(); got != 0 {
+		t.Errorf("SETs pushed = %d, want none", got)
+	}
+}
+
+// TestWorker_FailedAckOfADeletedStreamEndsTheShare drops the SETs of a stream
+// that is gone. The store refuses the first, and the second is left as well.
+func TestWorker_FailedAckOfADeletedStreamEndsTheShare(t *testing.T) {
+	t.Parallel()
+	e := newWorkerEnv(t)
+	e.enqueue(t, "stream-gone", "rp-gone", "jti-1", 0, testNow)
+	e.enqueue(t, "stream-gone", "rp-gone", "jti-2", 0, testNow)
+	e.w.events = &faultyQueue{SSFEventStore: e.st.SSFEvents(), ackErr: errors.New("ack refused")}
+	e.runOnce(t, testNow)
+	if got := len(e.claimAt(t, testNow.Add(workerLease))); got != 2 {
+		t.Errorf("SETs due once the lease ends = %d, want 2", got)
 	}
 }
