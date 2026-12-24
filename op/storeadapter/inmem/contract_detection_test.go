@@ -122,17 +122,17 @@ func TestContractDetectsNonAtomicBackends(t *testing.T) {
 				tc.run(t)
 				return
 			}
-			assertChildFails(t, tc.name, tc.failing)
+			assertChildFails(t, tc.failing, "")
 		})
 	}
 }
 
-// assertChildFails re-runs this test binary filtered to the named
+// assertChildFails re-runs this test binary filtered to the calling
 // detection case and the harness case beneath it, and fails unless that
-// harness case is reported failed.
-func assertChildFails(t *testing.T, name, failing string) {
+// harness case is reported failed, with message in the output.
+func assertChildFails(t *testing.T, failing, message string) {
 	t.Helper()
-	path := "TestContractDetectsNonAtomicBackends/" + name + "/" + failing
+	path := t.Name() + "/" + failing
 	pattern := "^" + strings.Join(strings.Split(path, "/"), "$/^") + "$"
 
 	//nolint:gosec // re-executes this test binary; the arguments are fixed case names.
@@ -142,10 +142,10 @@ func assertChildFails(t *testing.T, name, failing string) {
 
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
-		t.Fatalf("the harness passed a backend that is not atomic where %s races it (err=%v):\n%s",
+		t.Fatalf("the harness passed a backend that %s must refuse (err=%v):\n%s",
 			failing, err, out)
 	}
-	if !strings.Contains(string(out), "--- FAIL: "+path+" (") {
+	if !strings.Contains(string(out), "--- FAIL: "+path+" (") || !strings.Contains(string(out), message) {
 		t.Fatalf("the child run failed, but not on %s:\n%s", path, out)
 	}
 }
@@ -184,6 +184,7 @@ type overriddenStore struct {
 	refreshes   store.RefreshTokenStore
 	deviceCodes store.DeviceCodeStore
 	ciba        store.CIBARequestStore
+	initial     store.InitialAccessTokenStore
 }
 
 func (s *overriddenStore) AuthorizationCodes() store.AuthorizationCodeStore {
@@ -212,6 +213,13 @@ func (s *overriddenStore) CIBARequests() store.CIBARequestStore {
 		return s.ciba
 	}
 	return s.Store.CIBARequests()
+}
+
+func (s *overriddenStore) InitialAccessTokens() store.InitialAccessTokenStore {
+	if s.initial != nil {
+		return s.initial
+	}
+	return s.Store.InitialAccessTokens()
 }
 
 // lazyPool models a connection pool that dials on demand: an operation

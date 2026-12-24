@@ -39,12 +39,16 @@ func iatPutGet(t *testing.T, f Factory) {
 	if err := s.Put(ctx, tok); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	got, err := s.GetByHash(ctx, "hash-1")
+	got, err := recordOf(s.GetByHash(ctx, "hash-1"))
 	if err != nil {
 		t.Fatalf("GetByHash: %v", err)
 	}
 	if got.ID != "iat-1" {
 		t.Fatalf("unexpected IAT: %+v", got)
+	}
+	// The library compares it with the hash of the presented token.
+	if got.HashedValue != tok.HashedValue {
+		t.Fatalf("HashedValue not round-tripped: %q want %q", got.HashedValue, tok.HashedValue)
 	}
 	if got.Tag != tok.Tag {
 		t.Fatalf("Tag not round-tripped: %q want %q", got.Tag, tok.Tag)

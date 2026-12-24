@@ -24,6 +24,18 @@ func otherSpellings(id string) []string {
 	return []string{strings.ToUpper(id), id + " "}
 }
 
+// errNoRecord stands for an answer the interfaces rule out. The cases report it
+// as a failed call, where they would dereference nil otherwise.
+var errNoRecord = errors.New("the store returned neither a record nor an error; a missing record is store.ErrNotFound")
+
+// recordOf returns what a lookup answered, and [errNoRecord] for nil, nil.
+func recordOf[T any](rec *T, err error) (*T, error) {
+	if err == nil && rec == nil {
+		return nil, errNoRecord
+	}
+	return rec, err
+}
+
 // assertOtherSpellingsMissing fails unless find reports [store.ErrNotFound]
 // for the [otherSpellings] of id.
 func assertOtherSpellingsMissing(t *testing.T, lookup, id string, find func(id string) error) {
@@ -55,7 +67,7 @@ func grantListBySubjectVerbatim(t *testing.T, f Factory) {
 		if err != nil {
 			t.Fatalf("ListBySubject(%q): %v", subject, err)
 		}
-		if len(got) != 1 || got[0].ID != id {
+		if len(got) != 1 || got[0] == nil || got[0].ID != id {
 			t.Errorf("ListBySubject(%q) = %d grants, want only %s", subject, len(got), id)
 		}
 	}
@@ -134,7 +146,7 @@ func sessionDeleteBySubjectVerbatim(t *testing.T, f Factory) {
 		if err := deleter.DeleteBySubject(ctx, other); err != nil {
 			t.Fatalf("DeleteBySubject(%q): %v", other, err)
 		}
-		if _, err := deleter.Find(ctx, "s-spelling"); err != nil {
+		if _, err := recordOf(deleter.Find(ctx, "s-spelling")); err != nil {
 			t.Errorf("the session of %q after DeleteBySubject(%q): %v", "sub-1", other, err)
 		}
 	}
@@ -162,7 +174,7 @@ func interactionIDVerbatim(t *testing.T, f Factory) {
 		t.Fatalf("Save: %v", err)
 	}
 	assertOtherSpellingsMissing(t, "Find", "i-spelling", func(id string) error {
-		_, err := interactions.Find(ctx, id)
+		_, err := recordOf(interactions.Find(ctx, id))
 		return err
 	})
 	assertOtherSpellingsMissing(t, "Delete", "i-spelling", func(id string) error {
@@ -176,7 +188,7 @@ func interactionIDVerbatim(t *testing.T, f Factory) {
 			return cas.DeleteIfUnchanged(ctx, newInteraction(b.Now(), id))
 		})
 	}
-	if _, err := interactions.Find(ctx, "i-spelling"); err != nil {
+	if _, err := recordOf(interactions.Find(ctx, "i-spelling")); err != nil {
 		t.Errorf("Find after the calls under other spellings: %v", err)
 	}
 }
@@ -271,7 +283,7 @@ func clientWritesVerbatim(t *testing.T, f Factory) {
 	assertOtherSpellingsMissing(t, "DeleteClient", "client-1", func(id string) error {
 		return registry.DeleteClient(ctx, id)
 	})
-	if got, err := registry.GetClient(ctx, "client-1"); err != nil || got.ClientName != "before" {
+	if got, err := recordOf(registry.GetClient(ctx, "client-1")); err != nil || got.ClientName != "before" {
 		t.Errorf("GetClient after the writes = %+v, %v; want the client unchanged", got, err)
 	}
 }
@@ -295,7 +307,7 @@ func ratClientIDVerbatim(t *testing.T, f Factory) {
 	assertKeyVerbatim(t, "client-1", keyedStore{
 		put: func(id, value string) error { return s.Put(ctx, newRAT(b.Now(), id, value)) },
 		get: func(id string) (string, error) {
-			got, err := s.GetByClientID(ctx, id)
+			got, err := recordOf(s.GetByClientID(ctx, id))
 			if err != nil {
 				return "", err
 			}
@@ -352,7 +364,7 @@ func cibaApproveSubjectVerbatim(t *testing.T, f Factory) {
 			t.Errorf("Approve(%q) of a request for %q = %v, want ErrConflict", other, rec.Subject, err)
 		}
 	}
-	got, err := cr.FindByAuthReqID(ctx, rec.ID)
+	got, err := recordOf(cr.FindByAuthReqID(ctx, rec.ID))
 	if err != nil {
 		t.Fatalf("FindByAuthReqID: %v", err)
 	}
@@ -365,7 +377,7 @@ func userSubjectVerbatim(t *testing.T, f Factory) {
 	b, user, _, hash := seededUserBackend(t, f)
 	ctx := context.Background()
 	assertOtherSpellingsMissing(t, "FindBySubject", user.Subject, func(subject string) error {
-		_, err := b.Users.FindBySubject(ctx, subject)
+		_, err := recordOf(b.Users.FindBySubject(ctx, subject))
 		return err
 	})
 	passwords, ok := b.Users.(store.UserPasswordStore)
@@ -398,7 +410,7 @@ func totpSubjectVerbatim(t *testing.T, b TOTPBackend) {
 	if err := s.Put(ctx, record("alice", "own")); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	stored, err := s.Get(ctx, "alice")
+	stored, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -414,7 +426,7 @@ func totpSubjectVerbatim(t *testing.T, b TOTPBackend) {
 			t.Errorf("Accept for %q with only %q stored succeeded", other, "alice")
 		}
 	}
-	got, err := s.Get(ctx, "alice")
+	got, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get after the refused writes: %v", err)
 	}
@@ -422,7 +434,7 @@ func totpSubjectVerbatim(t *testing.T, b TOTPBackend) {
 	assertKeyVerbatim(t, "alice", keyedStore{
 		put: func(subject, value string) error { return s.Put(ctx, record(subject, value)) },
 		get: func(subject string) (string, error) {
-			got, err := s.Get(ctx, subject)
+			got, err := recordOf(s.Get(ctx, subject))
 			if err != nil {
 				return "", err
 			}
@@ -443,7 +455,7 @@ func recoverySubjectVerbatim(t *testing.T, s store.RecoveryStore) {
 		batch.Subject, batch.Codes[0].ConsumedAt = subject, Reference
 		return s.Consume(ctx, batch, 0)
 	})
-	got, err := s.Get(ctx, "alice")
+	got, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get after the refused Consume: %v", err)
 	}
@@ -455,7 +467,7 @@ func recoverySubjectVerbatim(t *testing.T, s store.RecoveryStore) {
 			return s.Put(ctx, batch)
 		},
 		get: func(subject string) (string, error) {
-			got, err := s.Get(ctx, subject)
+			got, err := recordOf(s.Get(ctx, subject))
 			if err != nil {
 				return "", err
 			}
@@ -477,7 +489,7 @@ func emailOTPSubjectVerbatim(t *testing.T, b EmailOTPBackend) {
 	if err := s.Put(ctx, record("alice", "own")); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	stored, err := s.Get(ctx, "alice")
+	stored, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -493,7 +505,7 @@ func emailOTPSubjectVerbatim(t *testing.T, b EmailOTPBackend) {
 			t.Errorf("Consume for %q with only %q stored succeeded", other, "alice")
 		}
 	}
-	got, err := s.Get(ctx, "alice")
+	got, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get after the refused writes: %v", err)
 	}
@@ -501,7 +513,7 @@ func emailOTPSubjectVerbatim(t *testing.T, b EmailOTPBackend) {
 	assertKeyVerbatim(t, "alice", keyedStore{
 		put: func(subject, value string) error { return s.Put(ctx, record(subject, value)) },
 		get: func(subject string) (string, error) {
-			got, err := s.Get(ctx, subject)
+			got, err := recordOf(s.Get(ctx, subject))
 			if err != nil {
 				return "", err
 			}
@@ -516,10 +528,10 @@ func authnLockoutSubjectVerbatim(t *testing.T, f AuthnLockoutFactory) {
 	s := f(t)
 	seedLockout(t, s, "alice")
 	assertOtherSpellingsMissing(t, "Get", "alice", func(subject string) error {
-		_, err := s.Get(ctx, subject)
+		_, err := recordOf(s.Get(ctx, subject))
 		return err
 	})
-	stored, err := s.Get(ctx, "alice")
+	stored, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -535,7 +547,7 @@ func authnLockoutSubjectVerbatim(t *testing.T, f AuthnLockoutFactory) {
 			return deleter.Delete(ctx, subject)
 		})
 	}
-	got, err := s.Get(ctx, "alice")
+	got, err := recordOf(s.Get(ctx, "alice"))
 	if err != nil {
 		t.Fatalf("Get after the refused writes: %v", err)
 	}
@@ -565,7 +577,7 @@ func passkeySubjectVerbatim(t *testing.T, s store.PasskeyStore) {
 			t.Errorf("Put for %q of the credential of %q = %v, want ErrAlreadyExists", other, owner.Subject, err)
 		}
 	}
-	got, err := s.Get(ctx, owner.CredentialID)
+	got, err := recordOf(s.Get(ctx, owner.CredentialID))
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}

@@ -208,7 +208,7 @@ func deviceCodeUserCodeWritesVerbatim(t *testing.T, f Factory) {
 			t.Fatalf("Save %s: %v", id, err)
 		}
 		assertOtherSpellingsMissing(t, name, userCode, write)
-		got, err := dc.FindByDeviceCode(ctx, id)
+		got, err := recordOf(dc.FindByDeviceCode(ctx, id))
 		if err != nil {
 			t.Fatalf("FindByDeviceCode %s: %v", id, err)
 		}

@@ -103,7 +103,7 @@ func userPasswordFindByUsername(t *testing.T, f Factory) {
 	ctx := context.Background()
 
 	for _, typed := range append([]string{username}, otherSpellings(username)...) {
-		got, err := passwords.FindByUsername(ctx, typed)
+		got, err := recordOf(passwords.FindByUsername(ctx, typed))
 		if typed != username && errors.Is(err, store.ErrNotFound) {
 			continue
 		}
@@ -115,7 +115,7 @@ func userPasswordFindByUsername(t *testing.T, f Factory) {
 			t.Errorf("FindByUsername(%q) subject = %q, want %q", typed, got.Subject, want.Subject)
 			continue
 		}
-		if u, err := passwords.FindBySubject(ctx, got.Subject); err != nil || u.Subject != want.Subject {
+		if u, err := recordOf(passwords.FindBySubject(ctx, got.Subject)); err != nil || u.Subject != want.Subject {
 			t.Errorf("FindBySubject of the user %q finds = %v, %v", typed, u, err)
 		}
 		if h, err := passwords.ReadPasswordHash(ctx, got.Subject); err != nil || !bytes.Equal(h, hash) {
