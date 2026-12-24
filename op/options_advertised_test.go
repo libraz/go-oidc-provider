@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
 // TestNew_RefusesAdvertisedValueNoRequestCarries pins that an option feeding a
@@ -85,5 +87,25 @@ func TestNew_RefusesAdvertisedValueNoRequestCarries(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestWithACRPolicy_DeclaresAdvertisedValuesWithoutAuthorizationCode pins why
+// the option stays accepted on an OP that serves no /authorize: a CIBA client
+// sends acr_values too, and only the policy lets a value of the deployment's
+// own be advertised.
+func TestWithACRPolicy_DeclaresAdvertisedValuesWithoutAuthorizationCode(t *testing.T) {
+	t.Parallel()
+
+	const value = "urn:example:mfa"
+	build := func(extra ...op.Option) error {
+		opts := append(noLoginOpts(t, inmem.New()), op.WithGrants(grant.CIBA),
+			op.WithCIBAGrant(op.CIBAGrant{HintResolver: stubCIBAHintResolver{}}), op.WithACRValuesSupported(value))
+		_, err := op.New(append(opts, extra...)...)
+		return err
+	}
+	assertConfigurationError(t, build(), "WithACRValuesSupported", value)
+	if err := build(op.WithACRPolicy(op.ACRLevels{value: op.AAL2})); err != nil {
+		t.Errorf("declared by the policy, yet refused: %v", err)
 	}
 }

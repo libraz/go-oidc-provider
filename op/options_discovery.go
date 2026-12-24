@@ -421,6 +421,11 @@ func WithOpenIDScopeOptional() Option {
 // implementation for any other mapping. Passing nil restores the
 // library default.
 //
+// Only sign-ins at the authorization endpoint ask the policy. A token of the
+// device-code or CIBA grant carries the acr recorded at the approval. The option
+// is accepted without the authorization_code grant because [New] checks the
+// values of [WithACRValuesSupported], which CIBA uses too, against the policy.
+//
 // Stable since v1.0.
 func WithACRPolicy(p ACRPolicy) Option {
 	return optionFunc(func(c *config) error {
