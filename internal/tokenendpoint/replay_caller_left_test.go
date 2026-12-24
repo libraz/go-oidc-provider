@@ -25,6 +25,12 @@ type hangUp struct {
 func (h *hangUp) enter(ctx context.Context, name string) error {
 	if name == h.at {
 		h.leave()
+		// A context that follows the caller's may end a moment after it, so a
+		// store that answers at once would not notice.
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	return ctx.Err()
 }
@@ -185,21 +191,24 @@ func TestFirstUse_CallerLeaves(t *testing.T) {
 	}
 }
 
-// sectionProbe records whether a shutdown would wait when an event is raised.
+// sectionProbe records the steps at which a shutdown would always wait.
 type sectionProbe struct {
 	work    *timex.Detached
 	counted map[string]bool
 }
 
-func (p *sectionProbe) Emit(ctx context.Context, ev audit.Event) {
-	now, cancel := context.WithCancel(ctx)
+func (p *sectionProbe) ask(step string) {
+	now, cancel := context.WithCancel(context.Background())
 	cancel()
-	p.counted[ev.Name] = p.work.Wait(now) != nil
+	before, asked := p.counted[step]
+	p.counted[step] = p.work.Wait(now) != nil && (before || !asked)
 }
 
-// TestReplay_IsOneSection raises the event of a replay between the read that
-// finds it and the revocation. A shutdown that asked at that moment waits.
-func TestReplay_IsOneSection(t *testing.T) {
+func (p *sectionProbe) Emit(_ context.Context, ev audit.Event) { p.ask(ev.Name) }
+
+// TestReplay_IsCounted replays a credential. A shutdown that asks while the
+// credential is read, or while the event of the replay is raised, waits.
+func TestReplay_IsCounted(t *testing.T) {
 	t.Parallel()
 	for grantType, event := range map[string]string{
 		"authorization_code": "code.replay_detected",
@@ -214,12 +223,17 @@ func TestReplay_IsOneSection(t *testing.T) {
 			var work timex.Detached
 			probe := &sectionProbe{&work, map[string]bool{}}
 			h.deps.Audit = probe
+			reading := &hangUp{at: "find", leave: func() { probe.ask("find") }}
+			h.deps.RefreshTokens = hangUpRefreshes{h.store.RefreshTokens(), reading}
+			h.deps.Codes = hangUpCodes{h.store.AuthorizationCodes(), reading}
 			req := httptest.NewRequestWithContext(work.Track(t.Context()), http.MethodPost, "/token", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.SetBasicAuth(scopeClaimsClientID, scopeClaimsSecret)
 			tokenendpoint.Handler(h.deps).ServeHTTP(httptest.NewRecorder(), req)
-			if counted, raised := probe.counted[event]; !raised || !counted {
-				t.Errorf("events = %v, want %s raised inside a section", probe.counted, event)
+			for _, step := range []string{"find", event} {
+				if !probe.counted[step] {
+					t.Errorf("counted = %v, want %s reached inside a section", probe.counted, step)
+				}
 			}
 			if err := work.Wait(t.Context()); err != nil {
 				t.Errorf("Wait after the request = %v", err)
