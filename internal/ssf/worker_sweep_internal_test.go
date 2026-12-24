@@ -70,7 +70,9 @@ type backlogQueue struct {
 	mu      sync.Mutex
 	expired int
 	step    int
-	fail    error // of the second sweep, which deletes nothing
+	fail    error         // of the second sweep, which deletes nothing
+	slow    bool          // an hour passes in each claim while a backlog is left
+	hours   time.Duration // that passed so
 	calls   []string
 	limits  []time.Duration // of the sweeps
 }
@@ -98,8 +100,18 @@ func (q *backlogQueue) DeleteExpired(ctx context.Context, _ time.Time) (int, err
 func (q *backlogQueue) ClaimDue(ctx context.Context, now time.Time, n, perStream int, lease time.Duration) ([]*store.SSFEvent, error) {
 	q.mu.Lock()
 	q.calls = append(q.calls, "claim")
+	if q.slow && q.expired > 0 {
+		q.hours += time.Hour
+	}
 	q.mu.Unlock()
 	return q.SSFEventStore.ClaimDue(ctx, now, n, perStream, lease)
+}
+
+// Now is the clock of the loop.
+func (q *backlogQueue) Now() time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return testNow.Add(q.hours)
 }
 
 // waitForClaims returns once n claims followed the last sweep.
@@ -125,24 +137,32 @@ func (q *backlogQueue) waitForClaims(t *testing.T, n int) {
 }
 
 // TestWorker_ResumesASweepCutShort gives the worker a backlog of four sweeps
-// while its clock stands still, so no hour passes. The rounds that follow drain
-// it, each after its claims and within the shorter limit.
+// while its clock stands still, so no hour passes, or while each claim takes an
+// hour, so the hourly sweep is due as well. The rounds that follow drain it,
+// each after its claims and within the shorter limit.
 func TestWorker_ResumesASweepCutShort(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		fail  error
+		slow  bool
 		calls []string // up to the claims after the last sweep
 		left  int
 		lines map[string]int
 	}{
 		"drains the backlog": {
-			nil,
+			nil, false,
+			[]string{"sweep", "claim", "claim", "sweep", "claim", "sweep", "claim", "sweep", "claim"},
+			0,
+			map[string]int{"level=WARN": 1, "level=ERROR": 0},
+		},
+		"a resumed sweep stands in for the hourly one": {
+			nil, true,
 			[]string{"sweep", "claim", "claim", "sweep", "claim", "sweep", "claim", "sweep", "claim"},
 			0,
 			map[string]int{"level=WARN": 1, "level=ERROR": 0},
 		},
 		"a sweep that deletes nothing waits for the hour": {
-			errors.New("disk full"),
+			errors.New("disk full"), false,
 			[]string{"sweep", "claim", "claim", "sweep", "claim"},
 			1500,
 			map[string]int{"level=WARN": 1, "level=ERROR": 1},
@@ -152,8 +172,8 @@ func TestWorker_ResumesASweepCutShort(t *testing.T) {
 			t.Parallel()
 			e := newWorkerEnv(t)
 			w, _, _, log := e.stallingWorker(t)
-			queue := &backlogQueue{SSFEventStore: e.st.SSFEvents(), expired: 2000, step: 500, fail: tc.fail}
-			w.events = queue
+			queue := &backlogQueue{SSFEventStore: e.st.SSFEvents(), expired: 2000, step: 500, fail: tc.fail, slow: tc.slow}
+			w.events, w.clock = queue, queue
 			w.sweepTimeout, w.resumeTimeout = 300*time.Millisecond, 20*time.Millisecond
 			w.Start(t.Context())
 			t.Cleanup(w.Stop)
