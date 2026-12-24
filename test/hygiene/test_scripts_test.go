@@ -47,9 +47,10 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 	t.Parallel()
 
 	for script, failing := range map[string][]string{
-		"fuzz.sh":       {"op/storeadapter/sql", "cmd/op-demo"},
-		"test.sh":       {"op/storeadapter/sql", "cmd/op-demo"},
-		"test_tools.sh": {"tools/reachtool", "tools/gatetool"},
+		"fuzz.sh":           {"op/storeadapter/sql", "cmd/op-demo"},
+		"test.sh":           {"op/storeadapter/sql", "cmd/op-demo"},
+		"test_tools.sh":     {"tools/reachtool", "tools/gatetool"},
+		"test_contracts.sh": {"op/storeadapter/sql", "op/storeadapter/redis"},
 	} {
 		t.Run(script, func(t *testing.T) {
 			t.Parallel()
@@ -74,6 +75,37 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 				if !strings.Contains(summary, mod) {
 					t.Errorf("the closing summary does not name %s:\n%s", mod, out)
 				}
+			}
+		})
+	}
+}
+
+// TestContractScriptTakesATimeLimit pins the time limit of each contract suite
+// and the variable that replaces it.
+func TestContractScriptTakesATimeLimit(t *testing.T) {
+	for limit, want := range map[string][]string{
+		"":    {"30m", "5m", "30m", "30m"},
+		"90m": {"90m", "90m", "90m", "90m"},
+	} {
+		t.Run("limit "+limit, func(t *testing.T) {
+			t.Setenv("CONTRACT_TEST_TIMEOUT", limit)
+			dir := t.TempDir()
+			scriptTree(t, dir, false, nil)
+			runs, out, ok := runGoScript(t, dir, "test_contracts.sh")
+			if !ok {
+				t.Fatalf("the script failed although every suite passed:\n%s", out)
+			}
+			var got []string
+			for _, mod := range []string{"op/storeadapter/sql", "op/storeadapter/redis", "op/storeadapter/dynamodb"} {
+				for _, args := range runs[mod] {
+					_, rest, found := strings.Cut(args, "-timeout=")
+					if value, _, _ := strings.Cut(rest, " "); found {
+						got = append(got, value)
+					}
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("time limits = %v, want %v", got, want)
 			}
 		})
 	}
