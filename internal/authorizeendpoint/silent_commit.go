@@ -207,6 +207,10 @@ func attemptSilentAuthorization(
 		// transaction handle before probing the outer store.
 		_ = tx.Rollback()
 		committedCode, findErr := deps.Codes.Find(ctx, codeID)
+		if findErr != nil && !errors.Is(findErr, store.ErrNotFound) {
+			// The probe's error is text only: the commit alone decides on a retry and the answer.
+			return nil, fmt.Errorf("%w: %w (reading the code back: %s)", errCommitUnsettled, err, findErr.Error())
+		}
 		if findErr != nil || !authorizationCodeMatches(committedCode, req, binding, true) {
 			return nil, fmt.Errorf("%w: %w", errCommitUnsettled, err)
 		}
