@@ -4,7 +4,9 @@
 in subsequent releases are tracked here in
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
-The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Versions are numbered as in
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html), except that a minor
+release may contain breaking changes to the stable API.
 Read the `Changed` / `Removed` sections of each release for the migration
 notes before upgrading: pre-v1.0 minor releases (including the `v0.9.x`
 series) carry breaking changes, and `v1.1.0` carries several on the stable
@@ -2650,6 +2652,16 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
   `AMR` while an authorization that uses it is being completed, the client now
   gets `login_required`; v1.5.0 could issue a code with the old values. The OP
   itself writes these to a new session ID only.
+
+- Signing in again is no longer undone by another tab. An `/authorize` request
+  that still carried the cookie of an ended session cleared the session cookie
+  in its answer. When that answer arrived after the new sign-in, the browser
+  lost the new session and the user had to sign in once more. `/authorize` now
+  clears the cookie only when it cannot be read or does not belong to the
+  session it names. A cookie that names an ended session stays in the browser
+  until a sign-in replaces it, a logout clears it or it expires; it signs
+  nobody in. A logout from that browser can still end the other accounts
+  signed in there.
 
 - `consent.granted` is recorded only when the user approved a consent page in
   that login. A login that an earlier grant covered recorded it too, for
