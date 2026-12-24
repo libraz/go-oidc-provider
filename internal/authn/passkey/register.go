@@ -16,6 +16,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -273,6 +274,9 @@ func parseRegistration(response []byte) (*protocol.ParsedCredentialCreationData,
 // backend outage into the bypass.
 func ensureCredentialUnclaimed(ctx context.Context, owners store.PasskeyStore, subject string, credentialID []byte) error {
 	rec, err := owners.Get(ctx, credentialID)
+	if err == nil {
+		err = lookup.Verify(rec, string(credentialID), credentialIDOf)
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -278,20 +279,23 @@ func (a *Authenticator) beginDiscoverable() (interaction.Step, error) {
 // same [authn.ErrFactorRetry] whatever failed; a disallowed AAGUID on a
 // verified one aborts; a store fault stays unclassified.
 func (a *Authenticator) continueDiscoverable(ctx context.Context, authTime time.Time, session *Session, response []byte) (interaction.Step, error) {
-	lookup := func(id []byte) (string, Credential, error) {
+	find := func(id []byte) (string, Credential, error) {
 		if len(id) > maxLookupIDBytes {
 			return "", Credential{}, ErrCredentialNotRegistered
 		}
 		rec, err := a.store.Get(ctx, id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) || (err == nil && rec == nil) {
 			return "", Credential{}, ErrCredentialNotRegistered
 		}
 		if err != nil {
 			return "", Credential{}, fmt.Errorf("passkey: get credential: %w", err)
 		}
+		if err := lookup.Verify(rec, string(id), credentialIDOf); err != nil {
+			return "", Credential{}, fmt.Errorf("passkey: load credential: %w", err)
+		}
 		return rec.Subject, CredentialFromRecord(*rec), nil
 	}
-	subject, cred, ferr := a.verifier.finishDiscoverableLogin(session, lookup, response)
+	subject, cred, ferr := a.verifier.finishDiscoverableLogin(session, find, response)
 	// This path re-checks the AAGUID only after the signature has verified.
 	if errors.Is(ferr, ErrAAGUIDDisallowed) {
 		ferr = fmt.Errorf("%w: %w", ferr, authn.ErrCredentialRejected)
@@ -394,7 +398,7 @@ func (a *Authenticator) parseContinueInput(in authn.ContinueInput) ([]byte, *Ses
 func (a *Authenticator) continueResult(ctx context.Context, subject string, authTime time.Time, cred *Credential, ferr error) (interaction.Step, error) {
 	switch {
 	case ferr == nil:
-		persisted, perr := a.persistCredential(ctx, cred)
+		persisted, perr := a.persistCredential(ctx, subject, cred)
 		if perr != nil {
 			return interaction.Step{}, perr
 		}
@@ -439,7 +443,7 @@ func staleAssertion(cred, persisted *Credential) bool {
 // bit survives, notifies the embedder, and surfaces cause.
 func (a *Authenticator) reportClone(ctx context.Context, subject string, cred *Credential, cause error) (interaction.Step, error) {
 	if cred != nil {
-		persisted, perr := a.persistCredential(ctx, cred)
+		persisted, perr := a.persistCredential(ctx, subject, cred)
 		if perr != nil {
 			return interaction.Step{}, perr
 		}
@@ -470,9 +474,10 @@ func (a *Authenticator) loadCredentials(ctx context.Context, subject string) ([]
 // the store. The verifier stamps expectedSignCount from the exact
 // record used for signature verification, allowing the backend to
 // preserve monotonic security state when concurrent assertions finish
-// in reverse order. A missing row is rejected because every Continue
-// must observe a credential the assertion matched against.
-func (a *Authenticator) persistCredential(ctx context.Context, c *Credential) (*Credential, error) {
+// in reverse order. A missing row, or one of another credential or
+// subject, is rejected because every Continue must observe a credential the
+// assertion matched against.
+func (a *Authenticator) persistCredential(ctx context.Context, subject string, c *Credential) (*Credential, error) {
 	if c == nil {
 		return nil, errors.New("passkey: cannot persist nil credential")
 	}
@@ -490,6 +495,12 @@ func (a *Authenticator) persistCredential(ctx context.Context, c *Credential) (*
 	}
 	if rec == nil {
 		return nil, errors.New("passkey: persist assertion returned nil record")
+	}
+	if err := errors.Join(
+		lookup.Verify(rec, string(c.ID), credentialIDOf),
+		lookup.Verify(rec, subject, subjectOf),
+	); err != nil {
+		return nil, fmt.Errorf("passkey: persist assertion: %w", err)
 	}
 	persisted := CredentialFromRecord(*rec)
 	return &persisted, nil
@@ -570,6 +581,10 @@ func CredentialFromRecord(r store.PasskeyRecord) Credential {
 // ListCredentials reads the subject's registered passkeys from st and
 // projects each row through [CredentialFromRecord]. A store fault is
 // returned unwrapped so each caller adds its own prefix.
+//
+// A list with the passkey of another subject is such a fault. An assertion
+// with that passkey would sign in as subject, and a list without it could be
+// empty, which reads as "not enrolled" and can skip the factor.
 func ListCredentials(ctx context.Context, st store.PasskeyStore, subject string) ([]Credential, error) {
 	records, err := st.ListBySubject(ctx, subject)
 	if err != nil {
@@ -580,10 +595,17 @@ func ListCredentials(ctx context.Context, st store.PasskeyStore, subject string)
 		if r == nil {
 			continue
 		}
+		if err := lookup.Verify(r, subject, subjectOf); err != nil {
+			return nil, err
+		}
 		out = append(out, CredentialFromRecord(*r))
 	}
 	return out, nil
 }
+
+func subjectOf(r *store.PasskeyRecord) string { return r.Subject }
+
+func credentialIDOf(r *store.PasskeyRecord) string { return string(r.CredentialID) }
 
 // RecordFromCredential is the inverse of [CredentialFromRecord]: it
 // projects a freshly registered [Credential] onto the persistent
