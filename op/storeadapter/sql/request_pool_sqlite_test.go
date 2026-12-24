@@ -52,7 +52,10 @@ func (n *poolNeighbour) ask(who string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var one int
-	if err := n.db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+	err := n.db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+	// Only the wait for a connection runs into the limit. A locked database is
+	// an answer that a connection of the call's own got.
+	if errors.Is(err, context.DeadlineExceeded) {
 		n.t.Errorf("%s was called while the request held the only connection: %v", who, err)
 	}
 	n.mu.Lock()
