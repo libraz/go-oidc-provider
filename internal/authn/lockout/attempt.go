@@ -3,6 +3,7 @@ package lockout
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -153,7 +154,7 @@ func (a *Attempt) accept(ctx context.Context, apply func(rec *store.AuthnLockout
 
 // Cancel returns the reservation of a check that reached no verdict. It
 // also runs for a request that has gone away. A store fault here leaves
-// the attempt counted.
+// the attempt counted and is logged.
 func (a *Attempt) Cancel(ctx context.Context) {
 	if a == nil || a.settled {
 		return
@@ -161,10 +162,14 @@ func (a *Attempt) Cancel(ctx context.Context) {
 	a.settled = true
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
-	_ = a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, _ int) error {
+	err := a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, _ int) error {
 		a.refund(rec)
 		return nil
 	})
+	if err != nil {
+		a.counter.logger.WarnContext(ctx, "lockout: an attempt without a verdict could not be returned; it stays counted as a failure",
+			slog.String("subject", a.subject), slog.Any("error", err))
+	}
 }
 
 // refund takes this attempt's reservation back out of rec. A reset or a new

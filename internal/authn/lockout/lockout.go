@@ -20,11 +20,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -120,6 +122,7 @@ type Counter struct {
 	store   store.AuthnLockoutStore
 	clock   timex.Clock
 	emitter audit.Emitter
+	logger  *slog.Logger
 }
 
 // New constructs a [Counter] backed by lockoutStore. clock supplies the
@@ -131,7 +134,9 @@ func New(lockoutStore store.AuthnLockoutStore, clock timex.Clock) (*Counter, err
 	if lockoutStore == nil {
 		return nil, errors.New("lockout: store is required")
 	}
-	return &Counter{store: lockoutStore, clock: timex.OrSystem(clock), emitter: audit.Discard()}, nil
+	return &Counter{
+		store: lockoutStore, clock: timex.OrSystem(clock), emitter: audit.Discard(), logger: panicsafe.Logger(nil),
+	}, nil
 }
 
 // WithEmitter returns a copy of c that reports abandoned attempts to e.
@@ -163,6 +168,15 @@ func (c *Counter) WithEmitter(e audit.Emitter) *Counter {
 	}
 	next := *c
 	next.emitter = e
+	return &next
+}
+
+// WithLogger returns a copy of c that writes to l the faults no caller sees,
+// such as a reservation [Attempt.Cancel] could not return. A nil l discards
+// them.
+func (c *Counter) WithLogger(l *slog.Logger) *Counter {
+	next := *c
+	next.logger = panicsafe.Logger(l)
 	return &next
 }
 

@@ -560,7 +560,7 @@ func newLockoutCounter(c *config) *lockout.Counter {
 	if err != nil || counter == nil {
 		return nil
 	}
-	return counter.WithEmitter(c.effectiveAuditEmitter())
+	return counter.WithEmitter(c.effectiveAuditEmitter()).WithLogger(c.logger)
 }
 
 // resolveAuthnLockoutStore is the single source of the cross-factor
