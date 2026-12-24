@@ -28,7 +28,7 @@ func testDatabaseDefaultCollation(t *testing.T, image string) { //nolint:thelper
 	// hold: "conversion impossible for parameter", on 8.0.20 "incorrect string
 	// value".
 	utf8mb3, conversionRefused := "utf8mb3", uint16(3988)
-	if image != mysqlImage {
+	if image == "mysql:"+oidcsql.MinMySQLVersion {
 		utf8mb3, conversionRefused = "utf8", 1366
 	}
 
