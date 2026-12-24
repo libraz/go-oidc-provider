@@ -63,6 +63,9 @@ type pageData struct {
 	Scopes    []scopeView
 	Client    string
 
+	// Claims names what the request asks for beyond its scopes.
+	Claims []string
+
 	// Accounts, SessionIDField and AddAccountURL back the chooser page.
 	Accounts       []accountView
 	SessionIDField string
@@ -152,6 +155,11 @@ func (d *appDriver) page(prompt interaction.Prompt) (pageData, string, error) {
 				Description: s.Description,
 				Required:    s.Required,
 			})
+		}
+		// Approving grants all of these, so the page has to name them. The
+		// sample registers no authorization_details type, so none can arrive.
+		for _, c := range data.Claims {
+			page.Claims = append(page.Claims, interaction.DisplayText(c))
 		}
 		return page, "consent", nil
 	case interaction.PromptTypeChooser:

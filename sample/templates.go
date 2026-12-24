@@ -88,6 +88,8 @@ const promptTemplates = `
 </li>
 {{end}}
 </ul>
+{{if .Claims}}<p class="lead">Allowing also shares this information about you:</p>
+<ul>{{range .Claims}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <div class="row"><button type="submit">Allow</button></div>
 </form>
 {{template "foot" .}}{{end}}

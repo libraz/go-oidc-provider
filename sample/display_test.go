@@ -39,6 +39,31 @@ func TestPagesShowForeignTextWithoutDirectionControls(t *testing.T) {
 	requireShown(t, "error", rec.Body.String(), sent, shown)
 }
 
+// TestConsentPageNamesTheRequestedClaims covers the claims that approving
+// grants along with the scopes.
+func TestConsentPageNamesTheRequestedClaims(t *testing.T) {
+	t.Parallel()
+
+	driver, err := newAppDriver()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if err := driver.Render(rec, nil, interaction.Prompt{
+		Type: interaction.PromptTypeConsentScope,
+		Data: interaction.ConsentScopePromptData{
+			Client: interaction.ClientView{ClientID: "rp"},
+			Claims: []string{"phone_number", "a\u202eb"},
+		},
+	}); err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	requireShown(t, "claim", rec.Body.String(), "a\u202eb", "a\ufffdb")
+	if !strings.Contains(rec.Body.String(), "<li>phone_number</li>") {
+		t.Errorf("the page does not name the claim:\n%s", rec.Body.String())
+	}
+}
+
 func requireShown(t *testing.T, name, page, sent, shown string) {
 	t.Helper()
 	if strings.Contains(page, sent) || !strings.Contains(page, shown) {

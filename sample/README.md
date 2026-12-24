@@ -71,6 +71,9 @@ page asks scope by scope; `ParseSubmission` folds the repeated checkbox
 field into the single `approved_scopes` value the orchestrator reads.
 A scope marked `Required`, always so for `openid`, keeps its box ticked and
 locked, because the provider refuses an answer without it.
+Under the scopes, the page names each claim that the request asks for through
+the `claims` parameter and no scope covers. Allowing the request shares them
+all, so a driver has to show them.
 Translating the application's form into the library's submission contract is
 what that method is for. Note also that `FieldSpec.Label` is an i18n key
 rather than display text — the library says which field is being asked for
