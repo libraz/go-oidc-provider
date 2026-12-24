@@ -33,6 +33,14 @@ names are folded into one (`op.WithAllowPrivateNetwork`,
 every grant takes one struct through `op.With<Name>Grant`, and the audit event
 constants move to the `op/audit` package.
 Its `Changed` and `Removed` sections list each one with its replacement.
+`v1.6.0` breaks the stable surface once more as a minor release, this time in
+behaviour and not in Go symbols. An embedder on `op.New` compiles unchanged,
+but `op.New` refuses configurations it used to accept, registrations and
+requests are checked more strictly, the SQL adapter needs its migration
+applied before the new binary starts, and a bring-your-own store has to pass
+new cases of `op/store/contract`. Its 77 entries marked **BREAKING**, in the
+`Security` and `Changed` sections, name each one, and the upgrade list at the
+top of the release leads to them in the order to act.
 
 The main module and the storage-adapter sub-modules
 (`op/storeadapter/sql`, `op/storeadapter/redis`, and from `v1.0.0`
@@ -48,7 +56,1820 @@ go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.5.0
 
 ## [Unreleased]
 
+A hardening release. The OP now checks expiry, key purpose, claim names and
+account identity itself where it used to rely on the store, the type of the
+key or the caller. The new sign-in capability is `op.StepRedirect`, a login
+step that hands the browser to an upstream OpenID Provider or an existing
+login system.
+
+This minor release breaks the stable surface again, in behaviour and not in Go
+symbols: no exported symbol is removed or changes type, so an embedder
+compiles unchanged, but configurations, requests, stored records and custom
+stores that v1.5.0 accepted can now be refused. The 77 entries marked
+**BREAKING** name each case and what to do.
+
+### Upgrading from v1.5.0
+
+In the order to act. In parentheses: an upgrade note, or how an entry begins.
+
+**1. Before deploying**
+- SQL: apply migration `000007_v1.6.0` first, with `Store.Migrate` or your
+  migration tool; `op.New` does not start without it on a store that holds the
+  clients. (note 2)
+- MySQL: it copies most tables, the grants, sessions and tokens included.
+  Writes to a table wait for its copy, so logins stall. Time it on a copy of
+  your database, and run `Store.GC` first. (note 2; section v1.6.0 of
+  [`MIGRATIONS.md`](op/storeadapter/sql/schema/MIGRATIONS.md) has the list of
+  tables)
+- MySQL 8.0.20 or later, strict `sql_mode`; no MariaDB. (notes 3, 4)
+- DynamoDB: stop every v1.5.0 instance, plan more write capacity. (note 5)
+- Go: build with 1.26.12, 1.27.5 or later. (note 1)
+- Look for subjects and client IDs now refused. (notes 10, 11)
+
+**2. Custom stores, login steps and grants**
+- Test the store with `contract.Run` and the other `Run` functions of
+  `op/store/contract`. They have new rules. (note 6; `op/store/contract` has)
+- `UserStore.FindBySubject`: return the `Subject` you were asked for.
+  (`UserStore.FindBySubject` must)
+- Grants: two first logins at once leave one grant. (a custom `GrantStore`
+  must)
+- Shared Signals: `Pending` fills `StreamID` in each event.
+  (`SSFEventStore.Pending` must)
+- Shared Signals: `DeleteExpired` deletes in steps that each take effect.
+  (`SSFEventStore.DeleteExpired` must)
+- `GC` of the access token and revocation stores: the same. (`GC` of)
+- Shared Signals: `Ack` compares bytes; the suite checks it.
+  (`op/store/contract` has)
+- Seed static clients under the exact ID that is stored. (note 18)
+- Custom login steps: create the account before the chain ends, and return a
+  true `AuthTime`. (a sign-in for a subject; the login chain checks)
+- Enrolment pages: match the errors with `errors.Is`. (the enrolment kits
+  refuse)
+- Device verification page: match `ErrUnknownDeviceCode`. (note 7)
+- Custom grants: lifetimes of at least one second, one scope per entry, tokens
+  in printable ASCII, claims in Unicode; audiences are issued in canonical
+  form. (a custom-grant handler; a custom grant handler; an `AccessToken` or
+  `IDToken`; `ExtraClaims` of; an audience returned)
+- ID-JAG policies: one scope per entry, valid UTF-8. (an ID-JAG policy
+  decision)
+
+**3. Configuration, most of it refused by `op.New`**
+- Try the production configuration in a test environment. (note 30)
+- Secrets: `op.HashClientSecret`. Lifetimes: at least one second. All
+  settings, with fixes, are in one list. (`op.New` refuses settings)
+- Proxies: list addresses, not `0.0.0.0/0` or `::/0`. (note 12)
+- Paths: only characters a URL carries unescaped. (note 13)
+- Pages: set `script-src` or `default-src`; show requested claims. (note 8)
+- Static clients: `xn--` hosts, public keys only, `https` for FAPI, also in a
+  local demo. (notes 20, 24, 16)
+- Pairwise: set `SectorIdentifierURI`, keep the v1.5.0 salt. (notes 9, 21)
+- Keys: a KMS must answer at startup; check trusted issuers' keys. (notes 17,
+  27)
+- Clients whose keys or endpoints are in CGNAT or another special address
+  range, or whose `jwks_uri` is `http`: `op.WithAllowPrivateNetwork`. `op.New`
+  does not report these. (outbound fetches refuse; `jwks_uri` is fetched)
+- Encryption keys: leave `Algorithm` empty to accept every fitting one. (an
+  entry of; the JWKS entry of)
+- Scope names: ASCII. `KindLabel`: up to 64 characters. (notes 25, 29)
+- Options whose grant or feature is off: remove or enable. (note 19)
+- Published URLs that are not valid: correct them. (`op.New` holds the URLs)
+
+**4. What client developers see**
+- A consent page for claims requested by name. (a claim that a client)
+- `invalid_client_metadata` more often. (dynamic registration refuses more)
+- Refused: `request_uri` without `client_id`, some repeated parameters, and
+  under FAPI long-lived request objects. (note 14; `/authorize` refuses)
+- Under FAPI: PKCE beside CIBA, and no RS256 for a jwt-bearer assertion.
+  (`profile.FAPICIBA` requires; a jwt-bearer assertion)
+- CIBA: no direction controls in `binding_message`, and only spaces between
+  scopes. (a CIBA `binding_message`; only a space separates)
+- `invalid_client` for an assertion with another `typ`. (note 23)
+- `invalid_request` for a control character or invalid UTF-8 in most
+  parameters, and text that is not Unicode in JSON. (a request parameter with;
+  a JSON body)
+- `authorization_details` refused more often, and at most 256 KiB for one
+  grant. (`authorization_details` is; note 15; a grant holds)
+- Registration refuses long names, and metadata for what is turned off. (notes
+  26, 28)
+- Resource servers: `authorization_details` only for their own resource, and
+  `resource` in canonical form. (an access token issued; protected-resource
+  metadata)
+- 500 or 503, not a 4xx, if a store fails: retry. (a token exchange; the
+  endpoints that take; a request object whose; a logout request)
+- `invalid_grant` on refresh once the subject type changed. (note 22)
+
+**5. Operations**
+- SQL with the device-code or CIBA grant: schedule `Store.GC`. (the SQL
+  adapter no longer)
+- Deleting grant records yourself now ends the codes and refresh tokens under
+  them; clear the `Scope` instead. (an authorization code whose)
+- Alert on `endpoint.server_error`. (Audit event `audit.EndpointServerError`)
+- Watch the new warn events, such as `refresh.subject_changed`. (Audit events
+  `audit.RefreshSubjectChanged`)
+- Set `op.WithLogger`: error texts move there from audit events. (audit events
+  no longer carry)
+- Counts of `consent.granted` drop: a login without a consent page records
+  none. (`consent.granted` is recorded)
+- Match some failure log lines by `event`, not by message. (the log lines)
+- Filters on level: some info and warn lines are errors now. (the level of a
+  log line)
+- Failed revocations of a deleted user: count `token.revoke_failed` too. (when
+  a user has been deleted)
+
+### Upgrade notes
+
+- **1. Toolchain.** Build with Go 1.26.12, Go 1.27.5 or later, which carry the
+  standard library's current security fixes. The minimum language version
+  stays `go 1.26.0`; the module's `toolchain` line does not bind your build.
+- **2. SQL adapter.** Apply migration `000007_v1.6.0` before starting the new
+  binary, on every engine: run `Store.Migrate` once from a deploy job, or hand
+  the files of `Store.Migrations()` to your migration tool. `op.New` never
+  applies it. When the SQL adapter holds the clients, `op.New` refuses to
+  start without it. On MySQL, 20 of its 25 statements copy their table; only
+  the pushed requests and the revoked `jti`s are changed in place. Reads
+  continue, but writes to each table wait until its copy ends: logins and
+  consents while the grants or sessions are copied, token refreshes while the
+  refresh tokens are, and with opaque or registered access tokens every token
+  response while those are. One million access tokens took 94 seconds in one
+  measurement on MySQL 8.0.20; time the file on a copy of your own database.
+  Section v1.6.0 of
+  [`MIGRATIONS.md`](op/storeadapter/sql/schema/MIGRATIONS.md) says what the
+  size of each table follows and which rows can be deleted first. Create a
+  MySQL database with `CHARACTER SET utf8mb4`: with a `utf8mb3` default the
+  schema checks pass, and a later write of a character such as an emoji fails.
+  Run the migration in a quiet period, delete expired rows first with the
+  adapter's `Store.GC`, and make sure no long transaction is open. On
+  PostgreSQL and SQLite the migration only adds columns and does not rewrite a
+  table. The new columns on the clients, refresh tokens and opaque access
+  tokens are added instantly. v1.5.0 and v1.6.0 may run side by side once it
+  is applied; a token issued or rotated by a v1.5.0 instance carries no
+  `issued_subject`.
+- **3. MariaDB and old MySQL.** The MySQL dialect needs MySQL 8.0.20 or later.
+  MariaDB was listed as supported but cannot parse the adapter's upserts; it
+  is now refused.
+- **4. MySQL `sql_mode`.** Run `SELECT @@SESSION.sql_mode` through the OP's
+  own connection settings before upgrading; a managed server may not use
+  MySQL's default, which is strict. If it lists neither `STRICT_TRANS_TABLES`
+  nor `STRICT_ALL_TABLES`, add `STRICT_TRANS_TABLES` to the server's
+  `sql_mode` or set it in the DSN before starting v1.6.0. Rows written without
+  a strict mode may already hold cut values; a value exactly as long as its
+  column is a candidate.
+- **5. DynamoDB adapter.** Replace every running v1.5.0 instance. While one
+  still serves the token endpoint, a poll can reopen a redeemed device code or
+  CIBA request. Plan for more write capacity: a conditional write that decides
+  whether a code, token or `jti` was already used costs twice the write units
+  it did.
+- **6. Custom stores.** Run the tests of `op/store/contract` against the
+  store: `contract.Run`, and `RunSSF`, `RunPasskeys`, `RunAuthnLockouts`,
+  `RunEmailOTPs`, `RunTOTPs` and `RunRecoveryCodes` for the stores you have.
+  The new cases state each rule. Many of them run two calls at once, so run
+  the suite against the real database, not a stub. A check and the write it
+  guards belong in one statement or under one lock: look for a read followed
+  by a write in `UpdateClient`, `Reschedule`, `RecoveryStore.Put`, the
+  takeover of an expired record, and the revocations of refresh tokens.
+  Identifiers are compared byte for byte, so check the collation of the
+  columns, and `UserStore.FindBySubject` returns the `Subject` it was asked
+  for. A record is expired from the instant `ExpiresAt` names, `RevokeGrant`
+  refuses a zero `RevokedAt`, `SessionStore.Save` and `Touch` refuse a zero
+  `ExpiresAt`, `UpdateAssertion` raises `CloneWarning` when a used counter
+  does not advance, and every record is returned with the `ExpiresAt` it was
+  given. A lockout record with `FailedCount` 0 keeps its `FirstFailureAt` as
+  written, even when that lies shortly in the future. A store that does not
+  persist `FirstFailureAt` still locks an account, and a correct password or a
+  cancelled attempt still does not count as a failure. It loses the 24-hour
+  window: failures never age out, and only a sign-in that clears the count
+  removes them. An attempt that was started before such a sign-in and
+  cancelled after it can also take one later failure off the count. Such a
+  store fails the contract suite, as does one that drops `LockedUntil`. A
+  refresh or opaque access token comes back with the `IssuedSubject` it was
+  saved with, empty included. A store that drops it fails the contract suite,
+  but still runs. A user store that implements `store.UserPasswordHashUpdater`
+  now receives a new hash at sign-in for an argon2id hash with weaker
+  parameters too, also when `PrimaryPassword.LegacySchemes` is empty, so other
+  code that reads the column must accept argon2id at m=65536, t=3, p=1. A
+  client store keeps `store.Client.UserInfoSignedResponseAlg`; without it, the
+  client gets the response its `Accept` header asks for. Saving a grant
+  replaces its `Claims`, also with none. A decorator that embeds a store
+  interface forwards each optional extension explicitly.
+  `examples/26-byo-store-from-scratch` is the reference.
+- **7. `op/devicecodekit`.** A verification page that tells a mistyped code
+  from a fault by `ErrInvalidArgument` matches `ErrUnknownDeviceCode` instead.
+  If the store's clock is pinned, pass the same clock in `Deps.Clock`.
+- **8. Custom templates and page policies.** A logout confirmation template
+  renders the name and the value of every entry in `Fields`. A
+  Content-Security-Policy contains `default-src` or `script-src`. A custom
+  login UI passes `rp_id` and `user_verification` to the browser's passkey
+  call, and keeps a username the prompt marks with `id_token_hint_locked`
+  unchanged. A consent page does not let the user leave out `openid`, which
+  the prompt marks `required`; an answer without it gets a 400. An
+  `op.WithInteractions` extension that returns a `Result.Scope` keeps `openid`
+  and every requested scope registered as `Required` in it. With
+  `op.WithAuthorizationDetailTypes`, a custom consent template, driver or SPA
+  shows every element of `AuthorizationDetails` (`authorization_details`) and
+  says that approving grants them all. `JSON.parse` in a SPA rounds an integer
+  above 2^53, so let a detail type carry such a value as a string. A custom
+  consent page also lists every name in `Claims` (`claims`) and says that
+  approving shares them: the OP records the approval when the page is
+  approved, whether or not the page showed the names. A consent template now
+  receives client text, `Claims` and `AuthorizationDetails`, a login template
+  the username hint, the masked email address and the captcha provider, a
+  chooser template the subject and display name, and a logout template
+  `ClientName`, with Unicode direction controls already replaced. A custom
+  driver or SPA receives the original values: pass each one it shows through
+  `interaction.DisplayText`, or replace U+202A-U+202E and U+2066-U+2069 with
+  U+FFFD in the browser.
+- **9. Pairwise clients.** A client with `subject_type=pairwise` and no
+  `sector_identifier_uri` needs only `https` redirect URIs on one host. A new
+  native app with a private-use scheme or a loopback redirect registers a
+  `sector_identifier_uri`, and so does a static pairwise client without
+  redirect URIs, for example one that uses only the device-code or CIBA grant.
+  Dynamically registered clients that exist already keep their subjects and
+  can still be updated; one that needs another loopback or private-use
+  redirect URI registers anew. A static client is checked at every start: set
+  the new `SectorIdentifierURI` field of its seed and run
+  `op.SyncStaticClients` before `op.New`. To keep the subjects of its users,
+  name the host of the redirect URI they were derived from, for example
+  `https://127.0.0.1/` for `http://127.0.0.1:8080/cb`, or
+  `https://localhost/`. The OP does not fetch the document of a static client.
+  Another host gives the users new subjects. A client whose redirect URIs have
+  no host, such as `com.example.app:/cb`, never got a token and has no
+  subjects to keep. If you offered dynamic registration with
+  `op.WithPairwiseSubject`, or your own code writes client records, review the
+  stored clients with `subject_type=pairwise`, no `sector_identifier_uri` and
+  a redirect URI that is not `https`. Such a client shares its subjects with
+  the `https` site on the same host, so the two can correlate a user. Many are
+  legitimate native apps; removing or registering one again is your decision,
+  and registering again gives its users new subjects. The audit event
+  `token.pairwise_sector_unproven` names each one when a `sub` is next derived
+  for it.
+- **10. White space in identifiers.** A user whose stored subject begins or
+  ends with white space can no longer sign in, and a static client whose ID
+  does stops `op.New`. Look for both before upgrading and give them an
+  identifier without it. `Provider.ForgetSubject` refuses such a subject too,
+  so erase its data in the store.
+- **11. Long identifiers.** A subject or a client ID over 255 characters, with
+  a NUL byte or with invalid UTF-8 is refused like one with outer white space,
+  because no shipped store can hold it on every engine. Only a store of your
+  own can contain one: look for them before upgrading, and give the user or
+  client another identifier. An `op.WithSubjectGenerator` of your own returns
+  values within the same limits; its users cannot get tokens otherwise.
+  `Provider.RevokeSubject` and `ForgetSubject` still accept a subject over 255
+  characters.
+- **12. Trusted proxies.** `op.New` with `op.WithMTLSProxy`, and `rs.New` with
+  `rs.Config.MTLSProxy`, no longer start when the proxy list contains
+  `0.0.0.0/0` or `::/0`. For `op.WithMTLSProxy` that includes the
+  `op.WithTrustedProxies` list it falls back to. List the addresses or the
+  private range of the proxy instead, without an IPv6 zone, and give the
+  certificate header its exact name, without spaces or a colon.
+- **13. Endpoint paths.** If `op.WithMountPrefix`, `op.WithEndpoints` or
+  `op.SPAUI.LoginMount` holds a character that a URL path has to
+  percent-encode, such as `<`, `|` or a non-ASCII letter, choose a path of
+  letters, digits and `-._~!$&'()*+,;=:@`. Tell clients that store the
+  endpoint URLs. An issuer with such a path keeps working, with a startup
+  warning.
+- **14. Request objects under FAPI.** Under a FAPI profile, a client that
+  signs request objects with an `exp` more than 60 minutes after `nbf`
+  shortens the lifetime.
+- **15. Numbers in `authorization_details`.** A client that sends a number
+  which is neither a signed 64-bit integer nor exactly the shortest decimal of
+  a float64, such as `18446744073709551615` or `1e400`, sends it as a string.
+  Copies of one element that v1.5.0 stored under two spellings are dropped the
+  next time a request with `authorization_details` updates the grant.
+- **16. Redirect URIs under FAPI.** Under `profile.FAPI2Baseline`,
+  `profile.FAPI2MessageSigning` or `profile.FAPICIBA`, look for clients with
+  an `http` redirect URI. Move web clients to `https`, and register a desktop
+  client as `application_type` `native` on a loopback address. For local
+  development, `op.WithAllowLocalhostRedirectURIs` admits loopback `http` for
+  web clients too.
+- **17. Signing keys.** `op.New` signs once with the active key of
+  `op.WithKeyset` and refuses it when the signature fails, so a KMS or HSM
+  must be reachable, and its credentials valid, at startup. Rotate with a new
+  `Keyset` entry; do not replace the private key behind a signer that is in
+  use.
+- **18. Client IDs in the store.** If your store matches client IDs without
+  regard to case or trailing spaces, make every static seed use the exact ID
+  that is stored; otherwise `op.New` and `op.SyncStaticClients` stop and name
+  both IDs. Use the stored ID in the seed when both are the same client, or
+  rename one of them when they are not.
+- **19. Grants without `authorization_code`.** If `op.WithGrants` leaves that
+  grant out, remove the options that only the browser flow uses; the error
+  from `op.New` names them. `op.WithDynamicRegistration` stays valid, so
+  clients registered earlier can still be read, updated and deleted.
+- **20. Client URIs.** In static clients, write an international host in its
+  `xn--` form and percent-encode non-ASCII characters, spaces, quotes and
+  backslashes in paths and queries; `op.New` refuses the seed otherwise.
+  Stored dynamic clients keep working with the URIs they hold, except a
+  redirect URI whose host a browser reads as another one.
+- **21. Pairwise salt.** Start v1.6.0 with the salt v1.5.0 used, the same in
+  every instance: the first start records its fingerprint, and `op.New`
+  refuses any other salt from then on. Two issuers with different salts can no
+  longer share one store; give each its own. To change the salt, set up a new
+  issuer with its own store and migrate the relying parties.
+- **22. Client subject changes.** Changing a client's `subject_type` or
+  pairwise sector gives its users new identifiers. A refresh token issued
+  since the upgrade is then refused, one issued before it returns the new
+  identifier, and logout tokens and security events name the new identifier. A
+  `prompt=none` request that sends an ID Token from before the change as
+  `id_token_hint` gets `login_required`; without the hint it succeeds and
+  returns the new identifier. On a store without a `MetadataStore`, where
+  `op.New` cannot check it, a new salt for `op.WithPairwiseSubject` does the
+  same to every pairwise client.
+- **23. Client assertions.** A relying party that signs every JWT with `typ:
+  oauth-authz-req+jwt` changes its client assertions to
+  `client-authentication+jwt`, `JWT` or no `typ`. Request objects keep
+  `oauth-authz-req+jwt` and leave the client_id out of `sub`.
+- **24. Client keys.** A client key whose `key_ops` names only private-key
+  operations, for example `["sign"]` left on an exported public key, is
+  refused at registration, in an update that changes `jwks` and for static
+  clients: publish `["verify"]` or leave `key_ops` out (RFC 7517 section 4.3).
+  Stored clients and Client ID Metadata Documents keep working with their
+  other keys, because the key is skipped; without another usable key the
+  client can no longer authenticate with a signature. A set built with
+  `op.LoadPublicJWKS` from a private key needs no change.
+- **25. Scope names.** A scope registered with `op.WithScope`, listed for a
+  static client, a protected resource or an initial access token has to be
+  printable ASCII without a space, a double quote or a backslash. Rename any
+  other: clients request the new name, and users are asked for consent again.
+  A client record that already holds the old name keeps working: every grant
+  still issues that scope, and a registration update may send it back. Remove
+  the old name from client records after the rename, because a scope the OP no
+  longer registers has no `AllowedClients` restriction.
+- **26. Client metadata length.** Registration refuses a `client_name` over
+  255 characters. A dynamically registered client that already holds a longer
+  value keeps working, and an update may send that value back.
+- **27. Trusted issuer keys.** With `op.WithJWTBearerGrant` and an inline
+  `JWKS`, remove private and symmetric keys, RSA keys under 2048 bits, keys
+  whose `alg` does not fit their type or `use`, and keys whose `key_ops` names
+  only private-key operations, and keep at least one key the OP can verify
+  with: P-256, Ed25519, or RSA of 2048 bits or more, under an algorithm the
+  profile allows. v1.5.0 started with any set that parsed; `op.New` now
+  returns a configuration error.
+- **28. Client registration.** If clients register metadata for a grant or
+  feature the OP has turned off, enable it, for example
+  `op.WithFeature(feature.Introspect)` for
+  `introspection_signed_response_alg`, or have the clients leave the member
+  out.
+- **29. Custom login steps.** An `op.ExternalStep` whose `KindLabel` or prompt
+  type is over 64 characters stops `op.New`; shorten it.
+- **30. `op.New` failures.** Start the new version with the production
+  configuration in a test environment first: the `Changed` section lists the
+  settings that are now refused at construction.
+
+### Security
+
+- A credential guess is counted before it is checked. Guesses sent in parallel
+  used to pass the lock test together, so an attacker had all of them
+  evaluated beyond the lockout threshold and could sign in with a correct one
+  among them. At most the threshold is evaluated now, across every factor, and
+  a lock taken meanwhile refuses a correct guess; a TOTP, email or recovery
+  code refused that way stays usable. The last wrong TOTP or email code before
+  the factor's own lock now counts as well. The callback of a `StepRedirect`
+  is refused while the account is locked.
+
+- An authorization request that names an end-user with `id_token_hint` or
+  `claims.id_token.sub` gets a code for that end-user only. Another account
+  signed in on the same browser could answer it before. `prompt=none` without
+  a matching session answers `login_required`, and a hint that is invalid,
+  issued to another client or in conflict with `sub` answers
+  `invalid_request`.
+
+- Consent is decided for the account that signs in. When a request was
+  re-authenticated, the previous account's grant used to count, so one
+  account's consent could stand in for another's. A login completed after its
+  session ended, or after the browser moved to another account, answers
+  `login_required` instead of issuing a code for the earlier account.
+
+- **BREAKING:** a claim that a client requests through the `claims` parameter
+  is released only with the user's consent. A client could name any claim and
+  receive it in the ID Token and at UserInfo, whether or not the user had
+  approved a scope for it, and even after the user had refused that scope.
+  Consent is now an approved scope that releases the claim, or an approval of
+  the claim by name: the consent page lists every requested claim that no
+  requested scope releases, and approving the page approves them all. A
+  repeated request that names a claim the grant does not cover shows the page
+  again. With `prompt=none` such a claim is left out without an error, also an
+  essential one. A grant from an earlier version asks once for the claims
+  requested by name. An approval covers exactly the name shown, so `name#ja`
+  is asked for beside `name`; a scope that releases `name` covers both. A
+  grant holds up to 16 KiB of names approved this way, counted as JSON; past
+  that the oldest are dropped. A dropped claim is no longer released, also not
+  for tokens issued before, and the user is asked again when a client next
+  requests it. The audit event `consent.claims_dropped` records the number. A
+  Grant Management merge that would drop an approved claim is refused with
+  `invalid_request` and leaves the grant unchanged. A claim that belongs to a
+  scope of this OP is also left out for a client that may request none of the
+  scopes that release it: add the scope to the client. When the user refuses a
+  scope on a later consent page, claims of that scope approved by name stop at
+  UserInfo and on refresh. Access tokens and refresh tokens issued before keep
+  their scopes, and the claims those scopes release. A custom consent page,
+  also one copied from the v1.5.0 `sample/`, must list the names in `Claims`:
+  the OP records the approval whether or not the page showed them (note 8).
+
+- **BREAKING:** a user cannot refuse `openid` when the request asks for it, as
+  the documentation of `op.Scope.Required` already said. The built-in page
+  accepted an answer without it, and the client got an access token without an
+  ID Token, or one without any scope. The consent prompt now marks `openid` as
+  `required`, and an answer that leaves it out gets a 400 and can be corrected
+  on the same page. The rule holds for any interaction that answers for
+  consent, and there for a requested scope registered as `Required` too: an
+  `op.WithInteractions` extension that returned a `Result.Scope` without one
+  could remove it from the code. To refuse the whole request, a custom page
+  sends `DELETE` to the interaction URL, and the client receives
+  `access_denied`.
+
+- A logout no longer reports success while a session is live. A cross-site
+  POST reached `/end_session` without the `SameSite=Lax` session cookie and
+  was answered as signed out, which left the session and its tokens usable. It
+  is now continued as a GET that carries the cookie; a framed GET without the
+  cookie gets a 400, and a retry after a partial failure ends the remaining
+  sessions. A `logout_scope=current` confirmation is refused once another
+  account is active.
+
+- **BREAKING:** a `client_assertion` whose `typ` names another kind of JWT is
+  refused with `invalid_client`. A request object signed with `sub` set to the
+  client_id also authenticated the client, so whoever saw it pass through the
+  browser could reuse it at the token endpoint. Accepted are
+  `client-authentication+jwt`, `JWT` and no `typ`; a relying party that puts
+  the request-object `typ` on its assertions must change that.
+
+- A GET authorization request whose query does not decode is refused. The
+  undecodable pair used to be dropped and the rest served, so a damaged
+  `code_challenge` turned PKCE off for a confidential client.
+
+- A request object whose `exp`, `nbf`, `iat` or `jti` has the wrong type is
+  refused. Such a claim was read as absent, so an object could escape its
+  validity window and the replay check.
+
+- **BREAKING:** under a FAPI profile, a request object whose `exp` lies more
+  than 60 minutes after its own `nbf` is refused, with
+  `invalid_request_object` at the PAR endpoint and `invalid_request` at the
+  backchannel authentication endpoint. `nbf` and `exp` were each compared with
+  the current time, so an object could live for almost two hours. FAPI 2.0
+  Message Signing section 5.3.1 and FAPI-CIBA section 5.2.2 require the limit;
+  `profile.FAPI2Baseline` applies it too, although its specification sets
+  none. A client with a longer lifetime has to shorten it.
+
+- JWT claims, DPoP proofs, `id_token_hint`, the `claims` parameter, JWE
+  headers and `authorization_details` are read by exact member name, and a
+  repeated member is refused. A caller could previously send `iss` beside
+  `ISS`, or one member twice, and have two checks of the same document see
+  different values.
+
+- **BREAKING:** a key verifies only what its JWK declares. A signature made
+  with another algorithm than the JWK's `alg` is refused for client
+  assertions, request objects and `op/rs` token checks, and `key_ops` is
+  honoured together with `use`. A key published for key agreement could verify
+  a client assertion before, and a verification key could receive encrypted
+  responses. A registration whose key set has no usable key left is refused,
+  so a client corrects the members of its JWK Set. An inline JWK Set is
+  refused for a single key whose `use` and `key_ops` permit no public-key
+  operation, and the error names the key's `kid`. That holds for registration,
+  an update that changes `jwks`, static clients and `op.AssertionIssuer`. In a
+  stored client, a Client ID Metadata Document or a set fetched from a
+  `jwks_uri`, the key is skipped. `op.New` also refuses an
+  `op.AssertionIssuer.JWKS` that holds a private or symmetric key, or no key
+  that may verify a signature. A public key whose `key_ops` names only
+  private-key operations, for example `["sign"]`, is no longer used, although
+  it worked before: the client publishes `["verify"]` or leaves `key_ops` out.
+
+- **BREAKING:** an entry of `op.WithEncryptionKeyset` that sets `Algorithm`
+  decrypts only that algorithm. It used to decrypt any algorithm that fits its
+  type, whatever the published key declared. Leave `Algorithm` empty to accept
+  every fitting algorithm.
+
+- An encrypted request object holds one JWE. Up to nine could be nested, so a
+  single unauthenticated request could cost dozens of private-key operations.
+  A JWE with data in the encrypted-key segment next to direct key agreement is
+  refused as well.
+
+- **BREAKING:** a pairwise client without `sector_identifier_uri` must
+  register only `https` redirect URIs on one host. A native client could name
+  a host it does not control in a private-use redirect URI, take that host's
+  sector and receive the pairwise subjects of the clients there. The rule
+  holds for dynamic registration, updates, static clients and Client ID
+  Metadata Documents. Dynamically registered clients that exist already keep
+  their subjects and can still be updated; an update that changes the redirect
+  URIs, `subject_type` or `sector_identifier_uri` of a pairwise client must
+  satisfy the new rule and must not change the host its subjects are derived
+  from. Such a client that needs another loopback or private-use redirect URI
+  registers anew. A static pairwise client without redirect URIs, as one that
+  uses only device code or CIBA, needs one too. Static clients name it in the
+  new `SectorIdentifierURI` field of the seed.
+
+- **BREAKING:** a jwt-bearer assertion under a FAPI profile must be signed
+  with PS256, ES256 or EdDSA, as client assertions already were. An issuer
+  signing with RS256 used to be accepted and now gets `invalid_grant`.
+
+- **BREAKING:** outbound fetches refuse every special-purpose address range,
+  among them shared address space (CGNAT), 6to4, Teredo and local NAT64, and
+  more cloud credential endpoints. A client-supplied URL could make the OP
+  connect to those before. A NAT64 address is judged by the IPv4 address it
+  reaches. An internal host in such a range needs `op.WithAllowPrivateNetwork`
+  for that kind of fetch; the credential endpoints stay blocked.
+
+- **BREAKING:** `jwks_uri` is fetched over `https` only, unless
+  `op.WithAllowPrivateNetwork(op.OutboundJWKS)` is set. A client record
+  written straight to the store could have its verification keys fetched over
+  a connection that anyone on the path can alter.
+
+- A stalled host can no longer hold up the OP's outbound fetches. A Client ID
+  Metadata Document names its URLs without authentication, and enough of them
+  on a stalled host blocked the `jwks_uri` of registered clients; such clients
+  can now use at most half of the fetches the OP runs at the same time. One
+  deadline covers name lookup and transfer, and at most 64 KiB of response
+  headers is read, where a peer could make the OP buffer 10 MiB.
+
+- A `redirect_uri` or `post_logout_redirect_uri` with a `javascript`, `data`
+  or `vbscript` scheme, or one that is not absolute, is never used. A client
+  record written straight to the store could have the OP send the browser to a
+  script. Client links with such a scheme are left out of the prompts.
+
+- `tls_client_auth_subject_dn` is compared attribute by attribute in both
+  directions. Attributes such as DC and UID were ignored, so a certificate
+  that differed only in those from the registered name authenticated the
+  client.
+
+- A file behind a symlinked directory can no longer be served from outside the
+  static root of `op.SPAUI`, and a symlinked directory no longer lists its
+  files.
+
+- The OP itself refuses a session, interaction, pushed `request_uri`, device
+  code, CIBA request or email code that is past its expiry or has none. It
+  relied on the store's lookup for several of these, so a store that returned
+  an expired record kept a session or code usable.
+
+- An exchanged token never outlives its source. An expired `subject_token`
+  could be exchanged inside the clock leeway, and repeating the exchange kept
+  access alive.
+
+- Revocation reaches tokens it could miss. The OP records that a grant is
+  revoked before it revokes the tokens of the grant, under every revocation
+  strategy, so a token issued in between is refused. With
+  `op.RevocationStrategyJTIRegistry`, the row of a revoked token is now kept
+  until no clock tolerance can accept the token any more; a cleanup could
+  delete it earlier. Withdrawing all authorization details from a grant
+  reaches its live refresh chains and access tokens.
+
+- A solved captcha no longer resets the failure count that other login rules
+  read, which let an attacker discharge a step-up due after repeated failures.
+  An unknown risk decision denies the login instead of allowing it, and a
+  risk-demanded step-up starts a factor the user is enrolled in.
+
+- A second passkey assertion that repeats a used signature counter is refused,
+  also when both arrive together. Two copies of one authenticator could each
+  sign in with the same counter before.
+
+- A passkey store that ignores letter case or trailing spaces in a subject
+  lists the passkeys of `"ALICE"` for `"alice"`, and the passkey step accepted
+  them. Someone who had passed the first factor as `"alice"` could complete
+  the second one with the passkey of the other account, and the
+  re-authentication of an account picked in the chooser likewise. It was no
+  sign-in without a factor. The OP now treats such a list as a store fault:
+  the sign-in ends with `server_error`, raises `endpoint.server_error`, and
+  does not count as a failed attempt. As long as the store mixes the two, the
+  user cannot sign in through that step, not even with another factor offered
+  beside the passkey, and cannot enrol one. Make the store compare subjects
+  byte for byte, or remove the other account's passkey. The shipped stores are
+  not affected in this release.
+
+- A user store that answers a lookup by subject with the record of another
+  user could have the email code sent to that user's address, which bypassed
+  the second factor for someone who had passed the first one as the other.
+  `/userinfo` and the ID Token carried that user's email address, name and
+  other claims under the `sub` that was asked for. The OP now takes nothing
+  from such a record; see `UserStore.FindBySubject` under Changed.
+
+- A passkey's RSA key must have 2048 to 4096 bits and an algorithm that
+  registration offers, and a registration response is limited to 32 KiB. A
+  user could enrol an oversized key and make each later sign-in cost seconds
+  of CPU.
+
+- A successful password sign-in replaces an argon2id hash that is cheaper than
+  one `op.HashPassword` makes, measured by memory times iterations, when the
+  store implements `store.UserPasswordHashUpdater`. Such an account answers a
+  wrong password faster than an unknown user, which shows that it exists. A
+  hash of equal or higher cost is left unchanged; `op.PrimaryPassword`
+  documents the differences that remain.
+
+- **BREAKING:** a subject that begins or ends with white space is refused.
+  MySQL compares `"alice "` and `"alice"` as equal, so such a subject reached
+  the other user's records. A factor that returns one ends the sign-in
+  attempt, and `Provider.RevokeSubject`, `ForgetSubject` and
+  `EmitSecurityEvent` return a configuration error. A CIBA `HintResolver` that
+  returns one gets `login_required`; a jwt-bearer `ResolveSubject` or a custom
+  grant handler gets `server_error`; device approval returns
+  `devicecodekit.ErrInvalidArgument`. An approval that already names one, and
+  a token presented for exchange, get `invalid_grant`. A session stored before
+  the upgrade for such a subject counts as expired: it issues no code, is not
+  extended and does not appear in the account chooser, and the user is asked
+  to sign in again. Logout still removes it and revokes its tokens. The OP
+  does not trim the value. A subject over 255 characters, with a NUL byte or
+  with invalid UTF-8 is refused in the same places with the same errors; MySQL
+  answered one with a server error in the middle of the flow.
+  `Provider.RevokeSubject` and `ForgetSubject` accept a subject over 255
+  characters, so that what your own store holds for one can still be ended.
+  Look for such subjects before you upgrade and give those users another
+  identifier (note 10).
+
+- **BREAKING:** a `sub` returned by your `op.WithSubjectGenerator` is held to
+  the same rule: one over 255 characters, with leading or trailing white
+  space, with a NUL byte or with invalid UTF-8 ends the request with
+  `server_error`. It was sent as given. JSON has no form for an invalid byte
+  and replaces each with U+FFFD, so two users could reach a client under one
+  `sub`.
+
+- **BREAKING:** `op.New` refuses `op.WithMTLSProxy` when its trusted proxy
+  list, or the `op.WithTrustedProxies` list it falls back to, contains
+  `0.0.0.0/0` or `::/0`. With such a list any peer could present another
+  client's public certificate in the header and pass as that client. List the
+  addresses or the private range of the proxy instead. `rs.New` refuses such a
+  list in `rs.Config.MTLSProxy` too: with it, a stolen certificate-bound token
+  worked from any address with only the client's public certificate.
+
+- **BREAKING:** under `profile.FAPI2Baseline`, `profile.FAPI2MessageSigning`
+  and `profile.FAPICIBA`, an `http` redirect URI is accepted only for a client
+  with `application_type` `native` on a loopback address (FAPI 2.0 Security
+  Profile section 5.3.2.2). A web client could have its authorization code
+  sent over a connection others can read. Registration, Client ID Metadata
+  Documents and static clients refuse such a URI with `invalid_redirect_uri`;
+  `op.New` does not start with such a static client, also not for a local demo
+  on `http://127.0.0.1`. A client already in the store is refused at
+  `/authorize` and `/par` with `invalid_request`, without a redirect. Move web
+  clients to `https`, or register a desktop client as `native`. For local
+  development, `op.WithAllowLocalhostRedirectURIs` admits loopback `http` for
+  web clients too.
+
+- **BREAKING:** a `jwks` that names a member twice, in the set or in one of
+  its keys, is refused at registration, in an update that changes `jwks`, for
+  static clients and for `op.AssertionIssuer.JWKS`. The last value was used,
+  so a secret in the first was stored unseen. A fetched set is read as before.
+
+- **BREAKING:** a client ID reaches only the client stored under exactly that
+  ID. A MySQL collation can answer a lookup of `RP` or `rp ` with the client
+  `rp`. The authorization endpoint then issued a code that could not be
+  redeemed, and registration management accepted the other ID with the real
+  client's token. Reading a registration under the other ID answered 200, and
+  deleting it 204. Such a request is now answered as an unknown client. So is
+  a client ID over 255 characters, with a NUL byte or with invalid UTF-8,
+  which PostgreSQL and DynamoDB answered with `server_error`. A static seed
+  whose ID differs from the stored one in case or trailing spaces stops
+  `op.New`; use the stored ID (note 18).
+
+- **BREAKING:** a CIBA `binding_message` with an explicit Unicode direction
+  control (U+202A-U+202E, U+2066-U+2069) is refused with
+  `invalid_binding_message`. It could reorder the text the user compares on
+  the authentication device. The marks U+200E, U+200F and U+061C stay allowed.
+
+- **BREAKING:** every URI member of client metadata must be a URI as RFC 3986
+  defines it, and the host of an `http` or `https` member must be a canonical
+  IP address or ASCII labels that do not end in a number. A browser reads
+  `0x7f.1` and `2130706433` as `127.0.0.1` and folds full-width letters, and a
+  Unicode direction control reorders a host on the consent page, so the
+  registered host was not the one the user saw or reached. Refused now:
+  `https://日本.example` (register `https://xn--wgv71a.example`), a raw
+  non-ASCII character, space, quote or backslash in a path or query
+  (percent-encode it), an incomplete percent escape, and an IPv6 address in a
+  long or upper-case spelling. Registration, updates and Client ID Metadata
+  Documents answer `invalid_redirect_uri` for `redirect_uris` and
+  `invalid_client_metadata` for the other members, and `op.New` refuses such a
+  static client. An update that sends a stored value back unchanged passes.
+
+- **BREAKING:** a stored `redirect_uri` or `post_logout_redirect_uri` with an
+  `http` or `https` host that a browser reads as another host is no longer
+  used. The browser went to a host other than the one the client record names:
+  `https://0x7f.1` and `https://2130706433` are `127.0.0.1`, full-width
+  letters become ASCII, and a soft hyphen is dropped. `/authorize` answers
+  with an error page, and a logout ends on the OP's own page. Register the
+  host the browser shows, an international one in its `xn--` form. A stored
+  host in its own script, such as `https://日本.example`, keeps working.
+
+- A TOTP record or recovery batch that belongs to another subject is reported
+  as a store fault. If a store returned one, that person's code completed the
+  sign-in.
+
+- Encoded reserved characters stay distinct in a resource indicator. A request
+  for `/a%2Fb` was issued a token for the registered `/a/b`.
+
+- The consent screen shows the `authorization_details` of the request. It
+  listed only the scopes, so a relying party could have a user approve a
+  payment whose amount the page never showed, and the grant recorded it as
+  consented. The built-in page lists every element and says that approving
+  grants them all. A custom consent template, driver or SPA must render the
+  new `AuthorizationDetails` field itself.
+
+- **BREAKING:** an access token issued for a resource, and its introspection,
+  carry only the `authorization_details` elements meant for that resource.
+  Every resource server could read the details meant for the others. An
+  element whose `locations` does not name the resource is left out; one
+  without `locations` is kept. The whole identifier is compared, so a location
+  below the resource's path does not match. The token response lists the same
+  elements as the access token. A resource server that acts on such an element
+  needs its own resource indicator among the `locations`.
+
+- An access token, or an ID token presented for exchange, whose `nbf` is ahead
+  of the clock by more than the leeway is refused; the claim was ignored.
+
+- The masking of secrets in the records sent to `op.WithLogger` and
+  `op.WithAuditLogger` covers `slog.LogValuer` values, groups with a sensitive
+  name, secrets that follow a line break, and the password in a connection
+  string or URL. It also covers the message, string attributes and the text of
+  errors: `name=value` for a sensitive name, `password: value` or `secret:
+  value`, a quoted value and a JSON member. A reader of the logs could see
+  those values before. A secret in another form, such as an unquoted password
+  with white space, is not recognised.
+
+- Deleting a client also deletes its Shared Signals stream and queued events.
+  The OP kept delivering events to the deleted client's endpoint, and a client
+  registered again under the same ID inherited the stream.
+
+- On DynamoDB, one device code or `auth_req_id` can no longer be redeemed
+  twice. A poll racing the redemption wrote the approved status back.
+
+- On DynamoDB, a revoked refresh token never redeems and a logout by subject
+  reaches every session. A revocation that stopped partway left tokens marked
+  revoked that still worked, and a session saved a moment earlier could be
+  missed.
+
+- On PostgreSQL, a refresh token rotated while its grant or client is being
+  revoked is revoked too; it used to stay live.
+
+- On DynamoDB, a refresh token that rotates while its client is being revoked
+  is revoked too. The new token stayed redeemable in the store; the OP refuses
+  it as long as the client is not registered.
+
+- On DynamoDB, a grant that is deleted and saved again under the same ID is no
+  longer overwritten by an authorization that read the old one. If you deleted
+  a grant and saved it again without its scopes while an authorization that
+  used it was completing, the old consent could come back and a code was
+  issued. That authorization is now refused. The OP never saves a deleted
+  grant again itself, so this concerns only code of yours that does. Clearing
+  the `Scope` of a grant without deleting it was not affected. Shared Signals
+  streams follow the same rule. The tables do not change, and stored rows keep
+  working.
+
+- `Provider.RevokeSubject`, the DELETE of grant management and, with
+  `Deps.Grants` and `Deps.GrantRevocations` set, `devicecodekit.Revoke` also
+  end an authorization code that the OP issues under a grant they are
+  revoking. Such a code could still be redeemed, also after the call. Its
+  refresh token kept working, introspection called it active, and a second
+  `RevokeSubject` did not find it, because the grant was already deleted.
+  `RevokeSubject` now also writes an error line, `op: RevokeSubject did not
+  revoke a grant completely`, with `grant_id` and `error`, for each grant it
+  could not revoke completely. If the store fails after the grant was deleted,
+  calling it again does not find that grant, and this line is where its ID
+  stands. `Provider.ForgetSubject` was not affected once the user was gone
+  from the user store. A sign-in that completes during the call can still
+  create a new grant, through automatic first-party consent or a consent page
+  the user approves at that moment; v1.5.0 does the same, and that grant and
+  its tokens are not revoked. To shut a user out, make the user store stop
+  returning them before the call. For a user who keeps the account, repeat the
+  call.
+
+- A CIBA poll that fails after it recorded its grant now revokes that grant.
+  It only deleted the record. A `prompt=none` request answered in between
+  could be issued a code that stayed redeemable after the grant was gone.
+
+- **BREAKING:** an authorization code whose grant record no longer exists, and
+  a refresh token that descends from such a code, are refused with
+  `invalid_grant`, and introspection calls such a refresh token inactive. A
+  store of your own that returns nil from `GrantRevocations()`, which `op.New`
+  accepts with `store.RevocationStrategyJTIRegistry`, has nowhere to record
+  that a grant was revoked: after `Provider.RevokeSubject` had returned
+  without an error, a code issued before or during the call could still be
+  redeemed. If you delete grant records yourself, for example to ask for
+  consent again, the codes and refresh tokens issued under them stop working,
+  also where the record was deleted before the upgrade. JWT and opaque access
+  tokens are not affected by the missing record. To have a user asked for
+  consent again, read the grant, clear its `Scope` and save it in one
+  transaction instead: the next authorization asks for consent, and the tokens
+  already issued keep working. Until the user consents again, a token exchange
+  of an ID Token is refused with `invalid_scope`. Refresh tokens from the
+  device authorization and CIBA grants are not held to this rule, because
+  v1.3.0 and earlier stored no grant record for them. A `GrantStore` of your
+  own has to find a grant as soon as it is saved: one that reads from a
+  replica that lags behind can make a new code fail.
+
+- Consent that ends while a user signs in is no longer restored. When a stored
+  grant covered the request, the sign-in showed no consent page. If that grant
+  was deleted, or its `Scope` cleared, just before the authorization code was
+  stored, the OP recorded the grant again and issued a code. The client now
+  gets `access_denied` and no code, and the next sign-in shows the consent
+  page. A sign-in in which the user answered the consent page is not affected.
+
+- The tokens issued from an authorization code or a refresh token that is used
+  twice are revoked even when the client of the second request closes the
+  connection, once the OP has authenticated it. The revocation ran on that
+  request, so it could stop halfway and leave the tokens valid. When the first
+  read of a refresh token used twice failed and the next one worked, only its
+  refresh tokens were revoked; the access tokens of the grant stayed valid.
+  The revocation after a user is deleted, and the removal of credentials from
+  a token request that failed, finish in the same way.
+
+- On a store of your own that ignores letter case in a client ID or a subject,
+  the OP used the record of another client or user whose identifier differs
+  only in case. The shipped stores do not ignore it there. The registration
+  access token of one client could read and delete the other, and a token
+  exchange with an ID Token could obtain a scope that only the other user or
+  client had been granted. The Shared Signals stream of the other client could
+  be read, and was deleted with the client. Such a record is now treated as
+  not found. When the deletion of a client finds such a stream, it leaves the
+  stream and raises `dcr.cascade.ssf_stream_delete_failed`; look then for a
+  stream of the deleted client in the store.
+
+- On MySQL, writing a user with a username that another subject holds is
+  refused with `store.ErrAlreadyExists`. It overwrote the other subject's row,
+  so a caller able to choose a username could replace that account's password.
+
+### Changed
+
+- **BREAKING:** the SQL adapter needs migration `000007_v1.6.0`. It adds `acr`
+  and `amr` to the device codes, `amr` to the CIBA requests, a
+  response-signing column to the clients, and `issued_subject` to the refresh
+  tokens and opaque access tokens; on MySQL it also widens eight columns and
+  moves every key a store is asked by to `utf8mb4_0900_bin`: client IDs,
+  subjects, usernames, user codes, and the IDs of grants, sessions, chooser
+  groups, interactions and Shared Signals streams and events. These now match
+  byte for byte. Before, two subjects or client IDs that differed only in
+  trailing spaces were one: revoking or deleting under `"alice"` reached the
+  records of `"alice "`, and storing a user, a TOTP secret or a registration
+  access token under one replaced the other's. v1.5.0 accepted such subjects.
+  The user codes and the IDs a client or a browser sends back also matched in
+  another letter case. `op.New` and `Store.ValidateSchema` name what is
+  missing in the stores the configuration uses, on MySQL also a column that is
+  too short or has the wrong collation. A login typed with a trailing space no
+  longer finds the username without it. Once two keys that differ only in
+  trailing spaces are stored, the change cannot be undone. PostgreSQL and
+  SQLite compared bytes already. See
+  [`MIGRATIONS.md`](op/storeadapter/sql/schema/MIGRATIONS.md).
+
+- **BREAKING:** the SQL adapter refuses MariaDB and MySQL older than 8.0.20 in
+  `Store.Migrate`, `Store.ValidateSchema` and `op.New`. They used to be
+  accepted and failed on the first upsert. Move the database to MySQL 8.0.20
+  or later.
+
+- **BREAKING:** `Store.Migrate`, `Store.ValidateSchema` and `op.New` refuse a
+  MySQL session whose `sql_mode` is not strict. Such a session cut a value
+  longer than its column and reported success, so two client IDs or subjects
+  could be stored as one. Add `STRICT_TRANS_TABLES` to the server's `sql_mode`
+  or to the DSN. The check reads one pooled connection at that moment, so a
+  mode the application changes later is not seen.
+
+- **BREAKING:** `op.New` refuses settings it used to accept and that failed or
+  did nothing later:
+  - a `SecretHash` or `PreviousSecretHash` the OP can never verify, such as a
+    plaintext, bcrypt or weak Argon2id value; `op.SyncStaticClients` refuses
+    it too. Use `op.HashClientSecret`.
+  - a token, PAR, device or CIBA lifetime or poll interval above zero and
+    below one second. Use at least one second, or zero for the default.
+  - `op.WithTrustedProxyHosts` without `op.WithTrustedProxies`, or with an
+    entry that holds a scheme, path, wildcard or list. List plain host names.
+  - a page policy with neither `default-src` nor `script-src`, which allowed
+    every script on a page that holds a CSRF token. Add one of them.
+  - an issuer with userinfo, an empty host, an invalid port, or a bare `?` or
+    `#`.
+  - an issuer whose path contains an escaped slash (`%2F`). Every endpoint
+    answered 404 at its published URL.
+  - an issuer that is not valid UTF-8, and in `rs.New` such an `Issuer` or
+    `Audience`. JSON replaces the byte, so no token could match.
+  - a resource identifier whose host or query is not valid UTF-8, in
+    `op.WithProtectedResources` and `op.WithAccessTokenFormatPerAudience`. A
+    request that names such a resource in percent-encoded form gets
+    `invalid_target`, and one with the raw byte `invalid_request`.
+  - a scope name that is not a scope-token of RFC 6749 section 3.3, which is
+    printable ASCII without a space, a double quote or a backslash: in
+    `op.WithScope`, in the scopes of `op.WithStaticClients` and in
+    `ScopesSupported` of `op.WithProtectedResources`. `op.SyncStaticClients`
+    refuses it too, and `Provider.IssueInitialAccessToken` in `AllowedScopes`.
+    Such names worked before, except one with a space; rename the scope.
+  - a protected resource whose path has an empty or dot segment,
+    percent-encoded dots included, or two spellings of one path.
+  - a static client whose ID is empty or begins or ends with white space,
+    which MySQL cannot tell from the ID without it; `op.SyncStaticClients`
+    refuses it too.
+  - a static client whose ID is over 255 characters, holds a NUL byte or is
+    not valid UTF-8; `op.SyncStaticClients` refuses it too.
+  - an `application_type` of a static client other than `web`, `native` or
+    empty.
+  - an `op.WithMTLSProxy` or `rs.Config.MTLSProxy` entry with an IPv6 zone.
+    `fe80::%eth0/10` was read as the single host `fe80::`, so the proxy it
+    meant was not trusted; a bare address such as `fe80::1%eth0` was trusted
+    on every interface. List the address without the zone.
+  - an `op.WithMTLSProxy` or `rs.Config.MTLSProxy` with a `HeaderName` that is
+    not a valid HTTP field name, such as `"X-Client-Cert "` or
+    `"X-Client-Cert:"`. No forwarded certificate was ever read under such a
+    name, so every request with a certificate-bound token failed. Use the
+    exact header name.
+  - an `rs.Config.MTLSProxy` with `TrustedProxies` and no `HeaderName`. The
+    list was ignored. Set the header name, or leave `MTLSProxy` nil.
+  - an `rs.Config.Audience` with a fragment or userinfo. No token this OP
+    issues for a resource names such a value. A token from a custom grant or
+    another issuer could carry the identical string and was accepted; give the
+    resource server an identifier without either part.
+  - an `op.WithMountPrefix`, a path in `op.WithEndpoints` or an
+    `op.SPAUI.LoginMount` with a character that a URL path has to
+    percent-encode, such as `"`, `<`, `[`, `|` or a non-ASCII letter.
+    Discovery published the path as written, so the endpoint URLs were not
+    valid URIs, although clients that tolerate or escape them worked. Choose
+    another path.
+  - an active signing key that returns an error when asked to sign, returns
+    something that is not a signature, or signs for another key than its
+    `Public()`, and any signing key whose public key has no coordinates or is
+    not on its curve. `op.New` makes one `Sign` call on the active key and
+    none on retiring ones. `rs.New` checks `rs.IntrospectionConfig.PrivateKey`
+    the same way. Both failed at the first signature before.
+  - an `op.WithACRPolicy` with an `op.ACRLevels` key over 255 characters, with
+    a NUL byte or with invalid UTF-8, and an `op.WithACRValuesSupported` value
+    over 255 characters, with white space, a control character or invalid
+    UTF-8. `acr_values` separates its values by white space, so no client
+    could request such a value there.
+  - an `op.WithClaimsSupported` name or an `op.WithAuthorizationDetailTypes`
+    type with a NUL byte or invalid UTF-8, an empty claim name, and an
+    `op.WithCustomGrant` handler whose `Name` holds a control character or
+    invalid UTF-8. No request could carry them.
+  - an `op.ProtectedResource` with an entry in `BearerMethodsSupported` other
+    than `header`, `body` or `query`, or an empty or `none` entry in
+    `ResourceSigningAlgValuesSupported` (RFC 9728 section 2).
+  - `op.WithRefreshTokenTTL`, `op.WithRefreshTokenOfflineTTL`,
+    `op.WithRefreshGracePeriod` or `op.WithStrictOfflineAccess` while
+    `op.WithGrants` leaves out `refresh_token`, `op.WithPARTTL` while neither
+    `op.WithFeature` nor a profile turns PAR on, and
+    `op.WithIDTokenScopeClaims` while `op.WithGrants` enables none of
+    `authorization_code`, `refresh_token`, device code and CIBA. They had no
+    effect. Remove the option or enable what it configures; a value inside
+    `op.WithDefaults` does not count.
+  - an `op.ExternalStep` whose `KindLabel`, or any type its authenticator's
+    `Prompts()` returns, is over 64 characters, holds a NUL byte or is not
+    valid UTF-8. On MySQL a longer one failed every sign-in. A type first
+    returned at run time ends the attempt with a server error on every store,
+    and the log names the step.
+  - an entry in the `MTLSEndpointAliases` field of `op.DiscoveryMetadata` for
+    an endpoint the discovery document leaves out.
+  - an `op.ConfidentialClient` with `op.AuthNone`. Use `op.PublicClient`.
+  - an `op.AssertionIssuer.JWKS` that holds a private or symmetric key or a
+    key whose `use` and `key_ops` permit nothing, or that has no key the OP
+    can verify an assertion with, such as only a P-384 key or an `alg` the
+    active profile leaves out. An RSA key under 2048 bits, an `alg` that does
+    not fit the key's type or `use`, and an unknown `use` are refused even
+    beside a usable key.
+  - options that need the `authorization_code` grant while `op.WithGrants`
+    leaves it out: `op.WithClientIDMetadataDocuments`, `op.WithFeature` with
+    `feature.PAR` or `feature.JARM`, `op.WithPARTTL`, `op.WithLogoutUI`,
+    `op.WithLoginAttemptObserver`, `op.WithMFAEncryptionKeys` and
+    `op.WithAuthorizationDetailTypes`. The error is
+    `op.ErrAuthorizationCodeGrantRequired`, as for `op.WithLoginFlow` and
+    `op.WithUI` before, and names the options. The keys stay valid when the
+    login flow supplies the claims for the device code or CIBA grant, and the
+    detail types while client_credentials or refresh_token is enabled. Add the
+    grant or remove the options.
+  - `op.WithBackchannelLogout` with a nil-pointer `Transport`,
+    `op.WithGrantManagement` over a store without a `GrantStore`, and an
+    `op.WithLogoutUI` template that drops the field names or fails to render.
+
+- **BREAKING:** `op.New` holds the URLs it publishes for other pages to one
+  rule. Each must have a port from 1 to 65535, no userinfo, only characters a
+  URI can carry, and a host that a browser reads as written, so `127.1` and
+  `日本.example` are refused. Percent-encode other characters and write an
+  international host name in its `xn--` form. The error names the member.
+  - `JWKSURI` in `op.WithProtectedResources` must be an absolute `https` URL
+    without a fragment. It was not checked.
+  - `ResourceDocumentation` there must be an absolute `http` or `https` URL.
+    It was not checked either.
+  - `VerificationURI` in `op.WithDeviceCodeGrant` must be an `http` or `https`
+    URL without white space around it. Any scheme with a host was accepted;
+    users of a private-use scheme need a web address. White space, such as a
+    line break read from a file, was trimmed: trim the value yourself.
+  - the URLs of `op.WithDiscoveryMetadata`, `MTLSEndpointAliases` included,
+    keep their `https` rule (`http` for loopback) and gain the common one. A
+    trailing bare `#` is refused too.
+
+- **BREAKING:** `op.New` refuses a changed `op.WithPairwiseSubject` salt with
+  `op.ErrSubjectModeMismatch`. Another salt used to be accepted and gave every
+  user of a pairwise client a new `sub`. The OP records a one-way fingerprint
+  of the salt in the store's `MetadataStore`; a store last used by v1.5.0 has
+  none and takes the salt it is started with. Of two instances that start at
+  the same moment with different salts or subject modes, the one whose record
+  was replaced fails to start. Put the original salt back, or set up a new
+  issuer with its own store. A store without a `MetadataStore` only gets a
+  warning, and a changed secret inside an `op.WithSubjectGenerator` is not
+  detected.
+
+- **BREAKING:** `profile.FAPICIBA` requires PKCE when the OP also serves the
+  authorization-code flow, and `profile.RequiresPKCE` returns true for it. A
+  confidential client could omit `code_challenge` there. Relying parties send
+  an S256 challenge.
+
+- **BREAKING:** a sign-in for a subject the configured user store does not
+  hold ends with 400 and creates no session. The browser used to get a code
+  that the token endpoint refused, and kept a live session. Create the account
+  before the login chain ends; `Redirector.Callback` may do so.
+
+- **BREAKING:** the login chain checks what custom code returns. A factor's
+  `AuthTime` more than 60 seconds ahead, or older than a sign-in the request
+  demanded, ends the attempt, and so does a custom interaction that approves a
+  scope the request did not carry. A `Primary` factor that was given no
+  subject must name one. All were accepted before.
+
+- **BREAKING:** `/authorize` refuses requests it used to serve. A pushed
+  `request_uri` needs `client_id` beside it, as RFC 9126 section 4 requires.
+  An outer parameter sent twice next to `request` or `request_uri` is refused,
+  at `/par` too. A request object may hold an array only for `scope`,
+  `prompt`, `acr_values` and `ui_locales`. A loopback `redirect_uri` may
+  differ from the registered one in the port only, not in a bare `?` or `#`.
+
+- **BREAKING:** a request parameter with a control character (U+0000-U+001F,
+  U+007F) or invalid UTF-8 is refused with `invalid_request` at `/authorize`,
+  `/par` and the token, device, CIBA, introspection, revocation and
+  end-session endpoints, ahead of the parameter's own rule. Line breaks are
+  allowed in `subject_token` and `actor_token`. The parameters the OP decodes
+  or compares itself (`request`, `client_assertion`, `assertion`,
+  `id_token_hint`, `client_secret`), `binding_message` and the `token` of
+  introspection and revocation keep their own answers, and a parameter only a
+  custom grant defines is still the handler's to check. A `login_hint_token`
+  with such a character reached the `HintResolver`; one that ends in a line
+  break, as when it is read from a file, is refused too, so a client must trim
+  it. At `/authorize` and `/par` such a `state`, `nonce`, `login_hint`,
+  `acr_values`, `ui_locales`, `claims` or `grant_id` was accepted, and
+  PostgreSQL then failed on a NUL or invalid UTF-8. Such a `resource` got
+  `invalid_target`, a `scope` `invalid_scope`, a `response_type` or
+  `response_mode` its `unsupported_` code, a pushed or registered
+  `request_uri` `invalid_request_uri`, a `subject_token` or `actor_token`
+  `invalid_grant`, and `authorization_details`
+  `invalid_authorization_details`; a client that branches on these codes must
+  expect `invalid_request`. A value that is text but not acceptable keeps the
+  code of its parameter. `/authorize` sends the refusal to the client, also
+  for `claims` and `max_age`, and leaves out a malformed `state`; for a
+  malformed `request_uri` or a repeated `resource` it shows an error page. In
+  the JSON of `claims` and `authorization_details`, tabs and line breaks may
+  stand between values; inside a string they are a JSON error with the
+  parameter's own code. Any other raw control character, invalid UTF-8 and an
+  escaped NUL (`\u0000`) get `invalid_request`, and in `claims` so does a
+  claim name with an escaped control character. Elsewhere an escaped control
+  character such as `\u0001` is still accepted.
+
+- **BREAKING:** only a space separates the values of `scope` at the
+  backchannel authentication endpoint, as RFC 6749 section 3.3 defines. A tab
+  was accepted as well and is now refused with `invalid_request`.
+
+- **BREAKING:** a grant holds at most 256 KiB of `authorization_details` as
+  JSON. There was no limit. An authorization that passes the limit drops the
+  oldest elements; a token for a dropped element loses it at the next refresh,
+  and the audit event `consent.details_dropped` records the number. A Grant
+  Management merge that passes it is refused with `invalid_request`. The names
+  of claims approved one by one count towards the 256 KiB, so a merge that
+  adds such a claim can be refused too. In both, `<`, `>` and `&` count as six
+  bytes each, so a grant with many of them reaches the limit earlier; the 16
+  KiB limit on the `authorization_details` of one request counts them as sent.
+  Tokens issued after a merge carry the whole merged list, so a JWT access
+  token grows with the grant and may stop fitting in a request header.
+
+- **BREAKING:** a number in `authorization_details` that is neither a signed
+  64-bit integer nor exactly the shortest decimal of a float64 is refused with
+  `invalid_authorization_details`, because not every store returns it
+  unchanged. Examples are `18446744073709551615` and `1e400`. A client sends
+  such a value as a string.
+
+- A user who signs in again and already holds a grant that covers the request
+  is no longer shown the consent page. v1.5.0 asked again when the browser had
+  no session. `prompt=consent`, a Grant Management action and adding an
+  account from the chooser still show the page. For a client of
+  `op.WithFirstPartyClients`, a grant recorded without the page counts too,
+  also when the browser arrives from another site; v1.5.0 already accepted
+  such a grant when the browser had a session.
+
+- Numbers in `authorization_details` have one spelling on every store: `10.50`
+  becomes `10.5`, `1e2` becomes `100` and `1e300` becomes `1e+300`, as MySQL
+  already returned them. The consent page, the grant, the token response and
+  introspection show that spelling; the validator of a detail type still sees
+  what the client sent. A JWT access token issued earlier is introspected as
+  it was signed. The 16 KiB limit on the `authorization_details` of a request
+  counts each number at the longer of that spelling and its plain decimal
+  form, so about 54 numbers of the size of `1e300` reach it; a request over
+  the limit gets `invalid_request`.
+
+- **BREAKING:** `authorization_details` is refused with `invalid_request` at
+  the device and CIBA initiation endpoints and on the jwt-bearer, device-code
+  and CIBA grants, when a type is registered. It was accepted and dropped, so
+  the client got a token without the details it asked for. Send it on the
+  authorization-code flow. The refused code, `auth_req_id` or assertion stays
+  usable.
+
+- **BREAKING:** under a FAPI profile, an `authorization_details` element whose
+  `locations` names anything but the client's registered `Resources` is
+  refused with `invalid_authorization_details` at `/par`, `/authorize` and
+  `/token`. The type's validator used to be the only check, and still is
+  without a profile. Register the resources on the client; a client with none
+  may send only elements without `locations`.
+
+- **BREAKING:** dynamic registration refuses more metadata. An update must
+  carry the `client_id` of its client, as RFC 7592 section 2.2 requires; an
+  update without it was applied, and one that names another client now gets
+  `invalid_client_metadata` instead of `invalid_request`. No URI member may
+  name a port outside 1 to 65535, or end in a bare `#`. A `#` with text after
+  it is still accepted in `request_uris` only, where it carries the hash of
+  the request object; a bare one in a redirect or post-logout URI was refused
+  already. An `http` loopback redirect or post-logout URI of a native or
+  public client may name port 0. `request_object_encryption_alg` must name an
+  algorithm one of the OP's keys decrypts. `require_signed_request_object:
+  true` is accepted only where the OP enforces it. The URI and encryption
+  rules also apply to static clients at `op.New`.
+
+- **BREAKING:** dynamic registration refuses, with `invalid_client_metadata`
+  naming the member, what the OP cannot do for the client: a signed or
+  encrypted authorization or introspection response, encrypted ID Token or
+  UserInfo responses, or `request_uris`, when the discovery document does not
+  advertise the feature. These were stored and never used. The
+  `authorization_code` grant is refused at an OP that does not enable it; the
+  other grants that dynamic registration does not offer were refused already.
+  Some members are left out instead, and are absent from the response: the
+  algorithms of request objects at an OP where no endpoint takes them,
+  `refresh_token` beside another grant at an OP without that grant, and
+  `token_endpoint_auth_signing_alg` of a client whose
+  `token_endpoint_auth_method` is not `private_key_jwt`. A Client ID Metadata
+  Document drops a grant type or response type the OP lacks, and is refused
+  when none is left or for a member that registration refuses. An update that
+  sends the stored values back is accepted. Without the `authorization_code`
+  grant no new client can register; clients registered earlier can still be
+  read, updated and deleted. Enable the feature, or have the client leave the
+  member out.
+
+- **BREAKING:** dynamic registration separates the values of `scope` on the
+  space only, as RFC 6749 section 3.3 defines. A value with a tab or a line
+  break is refused with `invalid_client_metadata`. It was answered with 201
+  and stored as one scope that no request could name.
+
+- **BREAKING:** an `application_type` other than `web` and `native` is refused
+  with `invalid_client_metadata`. Any word was stored and then read as `web`.
+  An update that sends the stored value back is accepted.
+
+- **BREAKING:** registration, updates, Client ID Metadata Documents and static
+  clients refuse metadata that one of the shipped stores cannot hold: a
+  `client_name` over 255 characters; a single-valued URI member, a
+  `tls_client_auth_*` member or `jwks` over 65,535 bytes; a NUL character or
+  invalid UTF-8 in a text member; and more than 350 KiB of metadata in total,
+  with `jwks` counted twice. On MySQL such a write failed with a server error
+  or was cut, depending on `sql_mode`. The error is `invalid_client_metadata`
+  and names the member; for a static client, whose seed has no `client_name`,
+  `op.New` fails. An update that sends a stored value back is accepted.
+
+- **BREAKING:** a JSON body, document or JWT with a string that is not Unicode
+  is refused as malformed: a byte that is not UTF-8, or an escape that names
+  half of a surrogate pair, such as `\ud800`. The character was replaced with
+  U+FFFD before, so two different values, such as two subjects or two
+  usernames, could become one. Registration and its updates answer a 400
+  `invalid_client_metadata`; the `claims` and `authorization_details`
+  parameters `invalid_request`; Shared Signals management, verification and
+  poll requests a 400 `invalid_request`; and a JWT gets the error its place
+  already has for an invalid one. A Client ID Metadata Document, a sector
+  identifier document and a fetched key set count as malformed, and `op/rs`
+  answers 503 for such a discovery document or introspection response.
+  `interaction.JSONDriver` returns `ErrSubmissionMalformed`.
+
+- **BREAKING:** registration, an update that changes `jwks`, and static
+  clients refuse a `jwks` that holds a symmetric key or a malformed private
+  key, even beside a usable public key. Such a key was ignored, and the
+  document was stored with the secret in it. An RSA key that carries `p`, `q`,
+  `dp`, `dq`, `qi` or `oth` without `d` counts as private too; it was read as
+  a public key. Remove the key, and replace it if the document was shared.
+  Fetched key sets ignore a symmetric key as before.
+
+- **BREAKING:** registration, an update that changes `jwks`, and static
+  clients refuse a set in which no key is usable because the only one is a
+  P-384 or P-521 key. That holds for a key meant for signing (`use` of `sig`,
+  or `alg` of `ES384` or `ES512`) with any `token_endpoint_auth_method` but
+  `self_signed_tls_client_auth`, where the key only names a certificate, and
+  for a key without `use` and `alg` when the client uses `private_key_jwt`.
+  Such a client was registered, but the OP never accepted a signature made
+  with the key. Publish a P-256, Ed25519 or RSA key as well. A P-384 key
+  beside a usable one is accepted as before.
+
+- **BREAKING:** a `client_id` URL that ends in white space or is not valid
+  UTF-8 is no longer resolved as a Client ID Metadata Document. A reader
+  cannot see the white space, and some stores compare the URL with and without
+  it as equal.
+
+- **BREAKING:** a client update that would change the subjects of its users is
+  refused with `invalid_client_metadata`: a different `subject_type`, also
+  when the update leaves it out, or another host for the pairwise sector. A
+  live refresh chain used to switch to the new `sub`, which OpenID Connect
+  Core section 12.2 forbids. Send the registered `subject_type` in every
+  update, and register a new client to change it.
+
+- **BREAKING:** the enrolment kits refuse a subject that begins or ends with
+  white space, because no sign-in accepts one: `totpkit.NewEnrolment` with
+  `ErrInvalidSubject`, and `recoverykit` and `passkeykit` with their
+  `ErrSubjectRequired`. `recoverykit.Replace` returns `ErrSubjectRequired` for
+  an empty subject too, where the error had no name. The text of the three
+  errors changed, so match them with `errors.Is`.
+
+- **BREAKING:** `devicecodekit.ApproveUserCode` and `DenyUserCode` return
+  `ErrUnknownDeviceCode` for an empty or malformed code, as for a code nobody
+  issued. They returned `ErrInvalidArgument`, which now only reports a mistake
+  of the calling code. Match the new sentinel on the verification page.
+
+- **BREAKING:** the `op/devicecodekit` helpers check expiry by `Deps.Clock`
+  and answer an expired code, or one without an expiry, with
+  `ErrUnknownDeviceCode`. They relied on the store before. A deployment that
+  pins the store's clock passes the same one in `Deps.Clock`.
+
+- `devicecodekit.Revoke` also works after the device code record is gone, so
+  removing a device long after its approval ends its tokens, and a revocation
+  that stopped partway can be retried at any time. Without a record it returns
+  nil when an access token was revoked or the consent record was still held,
+  and `ErrUnknownDeviceCode` when nothing was found. It returned
+  `ErrUnknownDeviceCode` and revoked nothing once the record had expired, 10
+  minutes after issuance by default. Set `Deps.Grants`: without it, refresh
+  tokens and, under the default revocation strategy, JWT access tokens are
+  revoked as well, but not reported as found.
+
+- With `Deps.GrantRevocations` set, `devicecodekit.Revoke` writes a grant
+  tombstone under every revocation strategy, not only under the default one,
+  so that a code or refresh token still in use is refused. The
+  `device_code.revoked` event then carries `grant_tombstone_written` under
+  every strategy.
+
+- **BREAKING:** `store.SessionStore` refuses a zero `ExpiresAt` on `Save` and
+  `Touch`, in every bundled adapter. A session without an expiry used to be
+  stored and never ended. A bring-your-own store returns an error for it.
+
+- **BREAKING:** the OP treats any code, token, session or request that a store
+  returns without its `ExpiresAt` as expired. A zero value used to mean no
+  expiry in several places. A bring-your-own store returns the value it was
+  given. Only `store.GrantTombstone`, `store.RevokedJTI` and the `jti`s of
+  `store.ConsumedJTIStore` may have none. Of a `store.AccessTokenRecord` the
+  OP reads `Revoked` only; the token carries its own expiry.
+
+- **BREAKING:** `op/store/contract` has new cases, so a store that passed in
+  v1.5.0 can fail. `contract.Run` covers the substores of `store.Store`. These
+  have functions of their own: `RunSSF` for Shared Signals, `RunPasskeys`,
+  `RunAuthnLockouts`, `RunEmailOTPs`, `RunTOTPs` and `RunRecoveryCodes`. The
+  new cases cover:
+  - every record with an expiry: it is gone at the exact instant of
+    `ExpiresAt` and comes back with the value it was saved with. Four reads
+    differ: `PushedAuthRequestStore.Consume` still redeems an expired record,
+    `InitialAccessTokenStore.GetByHash` still returns one, `EmailOTPStore.Get`
+    returns one until `RetainUntil`, and `OpaqueAccessTokenStore.Find` may
+    return one. A session refuses a zero value; an interaction keeps one.
+  - grants: a save replaces `Claims`, also with none, and a claims value may
+    be a list. A `store.GrantTombstone` without `RevokedAt` is refused, one
+    without an expiry outlasts every other, and repeating a revocation of a
+    `jti` keeps its first expiry. `RevokeByGrant` of the refresh and access
+    token stores revokes nothing for an empty grant ID, so tokens without a
+    grant stay.
+  - exact values: an identifier in another letter case or with a trailing
+    space is another value. This holds for a client ID, a subject, a grant ID,
+    a session ID, a chooser group, an interaction ID, a stream ID and a
+    `user_code`, in lookups, lists, writes and deletes: listing or deleting by
+    a subject leaves the records of the other spelling alone, and so do the
+    cascades by client and by grant. A lookup of a record answers
+    `store.ErrNotFound`, and `GrantRevocationStore.IsRevoked` answers `false`
+    without an error. A MySQL column with a `_ci` or `utf8mb4_bin` collation
+    fails these cases; `utf8mb4_0900_bin` passes them.
+  - device codes and CIBA requests: a poll that races a redemption never
+    undoes it.
+  - tokens: `IssuedSubject` comes back as saved. An initial access token comes
+    back with its `HashedValue`, admits every use it allows, and reports each
+    count once.
+  - clients: `UserInfoSignedResponseAlg` and the signed-response algorithms
+    for authorization and introspection are each stored in a field of their
+    own, and a `jwks` byte for byte.
+  - lockouts, passkeys and one-time codes: `FirstFailureAt` and `LockedUntil`
+    come back as saved; a counter that does not advance raises the clone
+    warning, also when two uses race; a code that was replaced by one since
+    expired is answered as not found.
+  - interactions and consumed `jti`s: a save replaces every field, `CreatedAt`
+    included, an interaction with a nil `RawState` is saved, which a `NOT
+    NULL` column refuses, and `CompareAndSwap` accepts a new record that has
+    already expired. A `jti` marked again with a past expiry is still a
+    replay.
+  - Shared Signals: `ClaimDue` returns the earliest due events across all
+    streams, `ClaimDue` and `Pending` return each event with its `StreamID`,
+    and `ListActive` returns each stream with its `ClientID`. Stream
+    identifiers are compared byte for byte in every queue operation, letter
+    case and trailing spaces included, and `Ack` compares the event
+    identifiers the same way.
+  - Shared Signals, deleting expired events: a `DeleteExpired` that its
+    context cuts short has kept a part of 1100 expired events deleted, and
+    never reports more than are gone.
+  - access tokens, opaque access tokens and grant revocations: a `GC` that its
+    context cuts short has kept a part of 1100 expired records deleted.
+  - transactions: grant lookups see writes of the same transaction, deleting a
+    missing grant returns `store.ErrNotFound` as it does outside a
+    transaction, and every call after a commit is refused with
+    `store.ErrTxRequired`, except `Rollback`, which does nothing and returns
+    nil. That holds also for an empty key, so check the transaction before the
+    arguments.
+  - races, redeemed once: of several transactions that consume or save the
+    same authorization code, or consume the same refresh token or pushed
+    request, one commits. The first save of an email code past its retention,
+    the first lockout failure and `RegisterClient` have one winner too. When
+    several calls take over an expired `jti` marker, `user_code` or CIBA
+    request ID, one succeeds and the others get `store.ErrAlreadyConsumed` or
+    `store.ErrAlreadyExists`, not a deadlock error. `DeviceCodeStore.Save`
+    must refuse a `user_code` that is taken; its documentation said it may,
+    though the suite already required it.
+  - races, revoked for good: a refresh token rotated while its chain, grant or
+    client is revoked leaves no successor that can be redeemed, in a
+    transaction or not. A late write never brings back a deleted client,
+    grant, session, interaction, passkey or Shared Signals stream, nor an
+    acknowledged event.
+  - races, one-time codes: `RecoveryStore.Put` replaces the batch in one step;
+    two at once both succeed and leave one whole batch, and a code of the old
+    batch marks nothing in the new one. Codes of different slots used at once
+    are all marked. A failure count from an outdated read undoes neither a
+    used email code nor a used TOTP step.
+  - the four optional store extensions listed under Added. A store without one
+    skips its cases.
+
+- **BREAKING:** a custom `GrantStore` must let at most one of two transactions
+  create the first grant of a user and a client. Both look with
+  `FindBySubjectClient` and find nothing; the second then waits and is given
+  the grant of the first, or fails with `store.ErrConflict` from `Save` or
+  `Commit`. A store that guards only changes to an existing grant ends up with
+  two, and the consent in one of them is no longer used. Lock the pair, look
+  again after the insert, or write a record of the pair on a condition. Of
+  several grants with the same `UpdatedAt`, `FindBySubjectClient` returns the
+  same one on every call. The contract suite checks both rules.
+
+- A store may answer `store.ErrConflict` from `BeginTx`, from any call in a
+  transaction and from `Commit` when the database gave the transaction up for
+  another one, for example after a deadlock. The OP rolls back and runs the
+  transaction again. Any other error is a server error for the request. The
+  SQL adapter does this for every call; it used to do so only when saving a
+  grant. So does the store of `examples/26-byo-store-from-scratch`. If you
+  copied it, translate the lock errors of the database in `BeginTx`, in every
+  statement of a transaction and in `Commit`, and open SQLite with
+  `_txlock=immediate` (a DSN option of `modernc.org/sqlite`).
+
+- With SQLite, a transaction of the SQL adapter takes the write lock when it
+  begins and waits for it up to `busy_timeout`, so set that in the DSN. It
+  used to fail at its first write when another connection had written in
+  between. A transaction that writes nothing takes about 0.1 ms longer.
+
+- With PostgreSQL, every transaction of the SQL adapter runs as READ
+  COMMITTED, whatever `default_transaction_isolation` says.
+
+- **BREAKING:** `UserStore.FindBySubject` must return a record whose `Subject`
+  is the one asked for, byte for byte. A store that leaves `Subject` empty, or
+  returns it in another letter case or without its spaces, worked before. Now
+  a sign-in is refused as for an unknown user, an email code is not sent,
+  `/userinfo` answers `invalid_token`, and the token endpoint answers
+  `server_error` and keeps the grant. Set `Subject` to the value you stored,
+  and return `store.ErrNotFound` for a spelling you did not issue.
+  `FindByUsername` may still normalise usernames.
+
+- **BREAKING:** `SSFEventStore.Pending` must return each event with its
+  `StreamID`, byte for byte the stream asked for. The OP did not look at the
+  field there, so a store that left it empty worked. Now such an event is not
+  sent, and a poll answers 500 as long as SETs are queued. Fill the field from
+  the stored row; the bundled adapters do.
+
+- **BREAKING:** `SSFEventStore.DeleteExpired` must keep its progress when its
+  context ends. The OP calls it once an hour and now ends the call after 30
+  seconds. A call that was cut short after deleting some events is repeated
+  every few seconds, with 5 seconds each, until none is left. A store whose
+  delete the context can cut short deletes in steps of at most 1000 events
+  that each take effect by themselves, and returns the number deleted so far
+  together with the error. A store that deletes everything in one statement
+  never gets through a backlog that takes longer than 30 seconds, because each
+  run is undone. Add a row limit and a loop. A store that finishes a delete
+  once it has begun needs no change.
+
+- The SQL adapter deletes expired security event tokens 500 rows at a time,
+  each batch committed by itself. It used one statement for all of them. No
+  migration is needed. On PostgreSQL a sweep passes over rows that another
+  instance is deleting, and on MySQL a batch that loses a deadlock is run
+  again, up to four attempts in all.
+
+- **BREAKING:** the SQL adapter no longer deletes expired device codes and
+  CIBA requests when it saves a new one. The first save after a start and
+  every 64th one deleted all expired rows in one statement, and failed when a
+  large backlog made that run out of time. A save now removes only an expired
+  row that holds the same key. `Store.GC` deletes the rest and counts them in
+  the new fields `GCStats.DeviceCodes` and `GCStats.CIBARequests`, which
+  `Total` includes. If you use the device-code or the CIBA grant, schedule
+  `Store.GC` or run `Store.RunGC`: without it, `oidc_device_codes` and
+  `oidc_ciba_requests` only grow.
+
+- **BREAKING:** `GC` of `AccessTokenRegistry`, `OpaqueAccessTokenStore` and
+  `GrantRevocationStore` must keep its progress when its context ends, as
+  `SSFEventStore.DeleteExpired` must. A store whose delete the context can cut
+  short deletes in steps of at most 1000 records that each take effect by
+  themselves, and returns the number deleted so far together with the error. A
+  delete that is undone as a whole never gets through a backlog that takes
+  longer than its limit. The OP does not call these methods. The contract
+  suite checks the steps; it does not check the count returned with the error.
+
+- `Store.GC` of the SQL adapter deletes at most 500 rows per statement and
+  commits each batch. A run whose context ended used to be undone, so a
+  backlog that took longer than the limit never shrank. Now it keeps what it
+  deleted, returns the counts together with the error, and the next run goes
+  on from there. A complete run over a large backlog takes longer: one million
+  expired access tokens took 4 to 5 minutes on MySQL, where one statement took
+  about 1.5, and 21 seconds on PostgreSQL, where it took 1.2. A run of 30
+  seconds deleted between 33,500 and 67,500 of them on MySQL. The refresh
+  tokens are swept last. A process that runs `Store.GC` once and exits needs a
+  limit that also covers reading the expired refresh tokens it has to keep,
+  which took up to 20 seconds for 500,000 on MySQL.
+
+- `op/store/contract` no longer requires that usernames match byte for byte.
+  `store.UserPasswordStore` leaves letter case and spaces to your directory,
+  but the suite failed a store that ignored letter case. Another spelling may
+  now be unknown or find the user, always the same one. The shipped SQL and
+  in-memory stores still compare bytes.
+
+- **BREAKING:** an `AccessToken` or `IDToken` that a custom grant handler
+  returns with a character outside printable ASCII (0x20 to 0x7E) gets
+  `server_error`. JSON replaced a byte that is not UTF-8, so the client
+  received another credential than the handler issued, with status 200. Encode
+  binary tokens, for example in base64url.
+
+- **BREAKING:** a custom-grant handler, token-exchange policy or ID-JAG policy
+  that returns a lifetime between zero and one second gets `server_error`. The
+  token was issued with `expires_in: 0`. Return at least one second, or zero
+  for the default.
+
+- **BREAKING:** the JWKS entry of an EC encryption key without a declared
+  `Algorithm` has no `alg` member. It said `ECDH-ES`, although the key
+  decrypts three `ECDH-ES` variants and discovery lists all of them. A relying
+  party that picks the algorithm from the JWKS reads
+  `request_object_encryption_alg_values_supported` instead, or the operator
+  sets `EncryptionKey.Algorithm`. RSA keys are unchanged.
+
+- **BREAKING:** an audience returned by a custom grant is issued in canonical
+  form with repeats dropped, as in the built-in grants. It was issued as the
+  handler spelled it. A resource server that compares the old spelling adjusts
+  its expected value; names that are not URIs are unchanged.
+
+- **BREAKING:** a custom grant handler that returns an empty `Scope` entry, or
+  one with a space, is answered with a 500 `server_error`. An entry with a
+  space went out as two scopes. `Client.Scopes` in the handler's request
+  leaves such entries out.
+
+- **BREAKING:** an ID-JAG policy decision is answered with a 500
+  `server_error` when a scope entry is empty or holds a space, or when its
+  client ID, email or a scope entry is not valid UTF-8 or holds a NUL byte. An
+  entry `chat.read chat.write` reached the assertion as two scopes, and an
+  invalid byte as a replacement character. Return one scope per entry.
+
+- **BREAKING:** protected-resource metadata publishes `resource` in the
+  canonical form that tokens carry in `aud`, instead of as configured. A
+  configured trailing slash or upper-case host, for example, is no longer
+  published. A client that compares the member with the old spelling adjusts.
+
+- A record is expired from the exact instant of its expiry, for authorization
+  codes, refresh tokens, email codes, initial access tokens, CSRF tokens and
+  request objects and in every bundled adapter. Some were still accepted at
+  that instant.
+
+- Tokens from the device-code and CIBA grants carry the `acr` and `amr`
+  recorded at the approval. The device grant issued neither, and CIBA dropped
+  `amr`.
+
+- `offline_access` is dropped from the granted scope of client_credentials and
+  jwt-bearer, which issue no refresh token. A token issued with no scope omits
+  the `scope` member instead of returning an empty string.
+
+- The token endpoint treats a parameter sent without a value as omitted, and
+  one resource sent in two spellings as one. Some grants refused both.
+
+- An `acr` requested in the `claims` parameter overrides the client's
+  `default_acr_values`, which used to apply as well.
+
+- `login_hint` fills the username on the password prompt. It selects no
+  account.
+
+- Signing in through the add-account link as an account the chooser already
+  holds replaces that entry instead of listing it twice.
+
+- Control characters and line separators are removed from every
+  `error_description`, in JSON bodies, authorization errors and the HTML error
+  page. A character that breaks a line becomes a space; other text, non-ASCII
+  included, is unchanged.
+
+- The error for an unsupported `acr` names the value, cut at 64 bytes and with
+  `?` for each character that RFC 6749 section 5.2 bars. The value was left
+  out before when it held such a character. Registration errors, and the error
+  of `op.New` for a static client, name client-supplied values the same way.
+  Several descriptions changed wording: `§` became `section`, and double
+  quotes were dropped. Error codes and statuses are unchanged, so match on
+  those.
+
+- Error pages are sent with `Cache-Control: no-store`.
+
+- `/userinfo` honours quality values in `Accept`: `application/jwt;q=0` no
+  longer selects the JWT. A token whose client is gone is refused for the JSON
+  response too.
+
+- **BREAKING:** the endpoints that take an access token, `/userinfo` and the
+  Shared Signals endpoints for streams, status, verification and polling, tell
+  faults apart. A store failure answers 500 instead of `invalid_token`, so a
+  client that matches on the code adjusts and can send the token again. That
+  includes the client lookup that `/userinfo` and the Shared Signals endpoints
+  make for a certificate-bound token under `op.WithMTLSRootCAs`, when the
+  certificate does not chain to those roots. It also includes the `sub` of an
+  opaque token whose record holds none, such as one issued before the upgrade,
+  when it cannot be derived from the client; an `op.WithSubjectGenerator` that
+  returns an unusable `sub` therefore gives 500 for such a token until it
+  expires. On these endpoints, two `Authorization` headers answer 400, a token
+  that is not DPoP-bound is refused under the DPoP scheme, and the challenge
+  names the scheme that was used. A refused client that used HTTP Basic always
+  gets a `WWW-Authenticate: Basic` challenge.
+
+- **BREAKING:** a request object whose `jti` could not be recorded because the
+  store failed is answered with a 500 `server_error`. It was a 400:
+  `invalid_request_object`, or `invalid_request` at `/bc-authorize`. The
+  object is not used up and can be sent again. `/bc-authorize` no longer
+  records such a failure as `ciba.authorization.rejected`. A client that
+  matches on the old codes adjusts.
+
+- **BREAKING:** `/bc-authorize` answers a request with an `id_token_hint` with
+  a 500 `server_error` when the subject generator fails. It was a 400
+  `invalid_request` that blamed the registration of the client, and the event
+  `ciba.authorization.rejected` with the reason
+  `id_token_hint_projected_subject`; the event is now `endpoint.server_error`.
+  A client whose subject identifiers are projected is still refused with the
+  400. A client that matches on the code adjusts.
+
+- **BREAKING:** a store failure while a pushed `request_uri` is redeemed for a
+  signed-in browser is a `server_error` redirect; it was `access_denied`, as
+  if the `request_uri` were used up. When the store no longer knows the
+  `request_uri` after a login page, the client gets `access_denied`; the
+  browser got a 500 that no reload could clear. When the store fails while a
+  login completes with a `request_uri` that was already used, the browser gets
+  a 500 `server_error` and can retry; the client got `access_denied` and the
+  interaction was lost. A client that matches on the codes adjusts.
+
+- **BREAKING:** a token exchange whose `subject_token` or `actor_token` cannot
+  be checked because a store or the subject generator failed is answered with
+  a 500 `server_error`. It was a 400 `invalid_grant`, which tells the client
+  that its token is unusable. A client that matches on the code adjusts, and
+  can send the same token again.
+
+- **BREAKING:** `ExtraClaims` of a custom grant response, a bound access token
+  or a token-exchange decision whose JSON holds a NUL character, or is not
+  Unicode text, get `server_error`. The token used to be signed with them.
+  Only a `json.RawMessage` or a type that writes its own JSON can produce the
+  latter; an invalid byte in a Go string still becomes U+FFFD. Encode binary
+  data, for example in base64url, before returning it.
+
+- **BREAKING:** a logout request that names its client by `client_id` is
+  answered with a 503 when the client store fails. It was a 400
+  `invalid_request`, as if the client did not exist.
+
+- **BREAKING:** audit events no longer carry the text of an internal error,
+  which can hold a host, a query or a credential. The member `error` is gone
+  from `session.destroy_failed`, `logout.token_revoke_failed`,
+  `logout.back_channel.failed`, `logout.back_channel.resolve_failed`,
+  `device_code.poll_observation.failed`, `ciba.poll_observation.failed`,
+  `interaction.render_failed`, `ssf.enqueue_failed`, `ssf.push_retried`,
+  `ssf.push_rejected`, `ssf.push_abandoned` and the `dcr.cascade.*_failed`
+  events, and `panic_value` from `custom_grant.failed`, which keeps the stack.
+  `token.revoke_failed` and `refresh.grant_revoke_failed` lose the text in
+  `err`, and `reason` of `refresh.chain_revoke_failed` is one of four fixed
+  words. Where a step failed, `failure_stage` names it, and `retryable` says
+  whether trying again can help; `ssf.enqueue_failed` has neither and the push
+  events only the first. Match alerts on those. `err` of a Shared Signals push
+  event is still the code the receiver sent. The error text goes to the logger
+  of `op.WithLogger` instead, with those of `event`, `client_id`, `endpoint`,
+  `failure_stage` and `reason` that apply, and with passwords and tokens
+  masked. An error gets one line there, also when it raises two events; the
+  line names the more specific one. The error of a custom grant handler or a
+  token exchange policy is logged the same way, unless the answer to the
+  client already says all of it. Set `op.WithLogger`: without it the text is
+  recorded nowhere, and `op.New` now warns about that also when
+  `op.WithAuditLogger` is set. If audit records go to the same logger, such a
+  failure also gives its audit records. The handler behind either logger
+  receives an error attribute as its text, no longer as an `error` value. For
+  token exchange, `token_exchange.policy_error` has the fixed word
+  `policy_failed` in `cause` when the policy returned an error, and an
+  `*op.Error` with `server_error`, `temporarily_unavailable` or
+  `configuration_error` raises it instead of `token_exchange.policy_denied`.
+  `token_exchange.policy_denied` carries `error_code`, and its `reason` is the
+  `error_description` the client gets, without the cause behind it.
+
+- `Provider.Shutdown` also waits for the clean-ups a request owes after its
+  client has left, such as the revocation of a replayed code's tokens.
+  `Reloadable.Reload` waits for those of the outgoing Provider. Both waited
+  only for back-channel logout deliveries and the Shared Signals push worker.
+  They also wait for the audit records of that work, and for those that
+  `RevokeSubject`, `ForgetSubject` and `EmitSecurityEvent` write about queued
+  security event tokens. They do not wait for these three calls themselves, so
+  let them return before you close the store. `http.Server.Shutdown` does not
+  cover this work: once an HTTP/2 client has left, or `http.TimeoutHandler`
+  has fired, it returns while the handler still runs, and the store could be
+  closed before the revocation was written. `Shutdown` can now return the
+  error of `ctx` where it returned nil, also on a Provider without
+  back-channel logout. Call `http.Server.Shutdown` first and
+  `Provider.Shutdown` second, and close the store only after both returned
+  nil. Give each call a context of its own: the server can wait about 5
+  seconds for a connection that a client opened and never used, and a short
+  shared context is then spent. Allow `Provider.Shutdown` at least 90 seconds,
+  and more with a longer `BackchannelLogout.FanOutBudget`. That time does not
+  include your `op.WithAuditLogger` handler: each record adds the time the
+  handler takes, and a handler that ignores its context has no limit.
+
+- After its client has left, a token request goes on just long enough to find
+  out whether the code or refresh token was used before. It ended at once in
+  v1.5.0. A request that finds nothing holds its database connection for at
+  most 5 more seconds. One that finds a replay goes on to revoke the tokens;
+  with a revocation that never answered, it ended after 34.1 seconds. With a
+  pool of 4 connections and 12 clients that hung up, another query waited up
+  to 5.0 seconds (all measured on SQLite with added delays). The limit is per
+  request: a client that keeps sending and hanging up can keep the pool of a
+  slow database full, so limit the request rate in front of the token
+  endpoint.
+
+- The context given to the handler of `op.WithAuditLogger` can end as soon as
+  the handler returns. For some events it could be used longer. A handler that
+  writes a record later, on another goroutine, needs a context of its own for
+  that write.
+
+- The level of a log line or audit event now follows its cause: a store that
+  cannot answer, or a fault inside the OP, is an error. A filter that matches
+  the old level alone no longer finds them: match the event name, or warn and
+  above. The first was info, the others were warn:
+  - the audit event `custom_grant.failed`, when the error your handler returns
+    is answered with a server error. For a refusal it stays info.
+  - the audit events `token.revoke_failed` from the token endpoint,
+    `refresh.chain_revoke_failed` and `refresh.grant_revoke_failed`, when a
+    store failed. A grant that cannot be found, without a store fault, still
+    gives warn.
+  - the audit events `token_exchange.subject_token_registry_error`,
+    `interaction.render_failed`, `device_code.poll_observation.failed` and
+    `ciba.poll_observation.failed`.
+  - the log lines `authn: factor could not evaluate the submitted credential`,
+    unless the factor itself ended the attempt, and `password factor: rehash
+    to argon2id failed; will retry on next login`.
+  - the lines of both DPoP nonce sources, about a failed rotation in memory
+    and an unavailable state in Redis.
+
+- When a user has been deleted, `token.revoked` is raised only if everything
+  was revoked. It was raised even when a store failed: beside
+  `token.revoke_failed` for the tokens of a grant, and alone for an approved
+  device code or CIBA request, which stayed redeemable if the user came back.
+  Now `token.revoke_failed` is raised alone. For such an approval its
+  `surface` is `subject_deprovisioned_approval`, its `failure_stage` is
+  `device_code_redeem` or `ciba_request_redeem`, and it carries `grant_type`.
+  If you count refused redemptions of deleted users by `token.revoked`, count
+  these as well.
+
+- `token_exchange.subject_token_registry_error` is raised when a store or the
+  subject generator fails while the `subject_token` or `actor_token` is
+  checked. The log line with the cause carries the name of this event, or
+  `token_exchange.policy_error` when a policy returns a decision that cannot
+  be used.
+
+- Three groups of log and error texts have a new beginning, so that the
+  masking leaves them readable: `password: ` is `password factor: `, `totp:
+  open secret: ` is `totp: open sealed key: `, and `authn: read client secret:
+  ` is `authn: read random bytes for a client secret failed: `. Change log
+  filters that match the old text.
+
+- **BREAKING:** the log lines `authorize endpoint server error` and these 11
+  are replaced by one line, `a request failed for a reason inside the OP`,
+  with `event` `endpoint.server_error`: `dcr.client.register_failed`,
+  `dcr.client.update_failed`, `dcr.client.delete_failed`,
+  `dcr.client.lookup_failed`, `dcr.client_id.generate_failed`,
+  `dcr.client_secret.generate_failed`, `dcr.rat.generate_failed`,
+  `dcr.iat.lookup_failed`, `dcr.iat.increment_failed`, `dcr.rat.lookup_failed`
+  and `dcr.rat.put_failed`. The message is the same for all of them, so match
+  `event` together with `endpoint` (`registration`, `authorize`, `interaction`
+  or `interaction_callback`) and `failure_stage`. `client_save` stands for a
+  failed registration or update, `client_delete` and `client_lookup` for the
+  lines of that name, `random_generate` for the three generate lines,
+  `initial_token_lookup` and `initial_token_redeem` for the `iat` lines, and
+  `registration_token_lookup` and `registration_token_save` for the last two.
+  The `dcr.cascade.*_failed` lines keep their name, in `event` instead of the
+  message, and `dcr.client.subject_snapshot_failed` is now
+  `dcr.cascade.subject_snapshot_failed`. The error is under `error`, where the
+  `dcr` lines had `err`.
+
+- **BREAKING:** the other log lines of dynamic registration are renamed too. A
+  refused token writes one line, with the name of its audit event in `event`
+  instead of the message and with the level of that event: `dcr.iat.invalid`
+  is info and `dcr.iat.consumed` is info when a concurrent registration took
+  the last use, both were warn; `dcr.rat.invalid` stays warn.
+  `dcr.iat.expired` is new there. The tag of an initial access token is in the
+  text of `error`, no longer under `tag`. The lines
+  `dcr.client.rollback_failed`, `dcr.client.update_rollback_failed`,
+  `dcr.client.iat_rollback_failed`, `dcr.rat.iat_rollback_failed`,
+  `dcr.rat.delete_failed_orphan`, `dcr.client.backchannel_delete_failed`,
+  `dcr.client.snapshot_cascade_failed` and `dcr.client.cascade_failed` are
+  error lines with a sentence as the message and `client_id`, `endpoint`
+  (`registration`), `failure_stage` and `error`; they have no `event`.
+  `dcr.sector_identifier.fetch_failed` is a warn line of that shape, with the
+  URI in the text of `error`. `dcr.client.subject_snapshot_bounded` has a
+  sentence as well, keeps `client_id` and `limit`, and gains `endpoint`. The
+  warning `outbound fetch refused by the private-network deny-list` has its
+  error under `error`, no longer `err`. A client that hangs up is not logged
+  as a failure. Change filters that match the old names or keys.
+
+- Registration, read and update responses return
+  `userinfo_signed_response_alg`, `require_signed_request_object` and, when
+  the OP signs authorization responses, `authorization_signed_response_alg`.
+  They were left out.
+
+- A client may register `userinfo_signed_response_alg` with the OP's signing
+  algorithm. Without UserInfo encryption the member was refused with 400. The
+  client's `/userinfo` responses are then always a signed `application/jwt`,
+  whatever its `Accept` header says, and are encrypted as well when encryption
+  is registered. A client that omits the member or sends `none` keeps the
+  negotiation by `Accept`. `none` beside UserInfo encryption and any other
+  algorithm are still refused.
+
+- `/userinfo` and introspection name the `sub` a token was issued with. They
+  derived it from the current client record, so after a change to the client
+  it could differ from the ID token's `sub`, which OpenID Connect Core section
+  5.3.2 forbids. A custom store keeps `store.OpaqueAccessToken.IssuedSubject`;
+  one that drops it keeps the old behaviour. So does an opaque access token
+  issued before the upgrade, until it expires.
+
+- **BREAKING:** every refresh token rotated from the same sign-in keeps the
+  `sub` the first one was issued with. A refresh that would change it, after
+  the client's metadata changed, answers `invalid_grant` and emits
+  `refresh.subject_changed`. The presented refresh token stays unspent, except
+  on a store without transactions whose first read, for example from a lagging
+  replica, did not find the token. It used to return an ID token with another
+  `sub`. A custom store keeps `store.RefreshToken.IssuedSubject`; one that
+  drops it keeps the old behaviour. Refresh tokens issued before the upgrade
+  keep the old behaviour until they expire or until their next rotation.
+
+- Of two client updates sent with one registration access token, one succeeds
+  and the other gets 401, when the store implements `store.ClientRegistryCAS`.
+  Both used to report success.
+
+- Discovery under FAPI 2.0 Message Signing lists only the JWT response modes
+  and publishes `require_signed_request_object`. Without an authorization
+  endpoint it no longer claims `request_uri` support.
+
+- Discovery lists what the enabled grants can use. Without
+  `authorization_code` the document leaves out `response_modes_supported`,
+  `code_challenge_methods_supported`, `prompt_values_supported`,
+  `claims_parameter_supported`,
+  `authorization_response_iss_parameter_supported`,
+  `require_request_uri_registration` and `registration_endpoint`, which stays
+  mounted for clients registered earlier. It also leaves out
+  `ui_locales_supported`, unless `op.WithDiscoveryMetadata` sets it, and says
+  `false` in `request_uri_parameter_supported`. The request object members
+  remain with CIBA. An OP with only `client_credentials` and jwt-bearer leaves
+  out `userinfo_endpoint` and the UserInfo and ID Token encryption members.
+
+- `op.New` logs a startup warning when `op.WithTrustedProxies` contains
+  `0.0.0.0/0` or `::/0`. Forwarded headers are then honoured from every peer
+  of that address family, and audit records and login rules see the connecting
+  peer instead of the client. List the addresses of the proxies instead. Space
+  around an entry is ignored in this list and in `op.WithMTLSProxy`.
+
+- The OP reads a signer's `Public()` once in `op.New` and verifies every
+  signature under it before the token leaves. A key replaced behind the signer
+  later answers `server_error`; rotate with a new `Keyset` entry. A PS256
+  signature must use a 32-byte salt. The check costs about 35 microseconds for
+  each ES256 signature and 20 for RS256. `Sign` must not panic: during a
+  request the OP does not recover it. In back-channel logout and Shared
+  Signals delivery the panic is logged and that delivery fails. When signing
+  fails at the token endpoint the authorization code is spent, while a refresh
+  token can be sent again.
+
+- CORS preflights offer the methods each route serves instead of GET and POST
+  only, so a browser client can update a registration, revoke a grant or
+  change a Shared Signals stream.
+
+- The logout confirmation form has another hidden field, `session_binding`. A
+  template that ranges over `Fields` needs no change.
+
+- `Reloadable.Reload` returns an error for a keyset with a nil signer and
+  keeps the running configuration; it panicked. Changing a keyset slice in
+  place no longer hides a removed key.
+
+- The composite and DynamoDB adapters refuse a nil pointer passed as a store
+  or client at construction. It failed at the first request.
+
+- The in-memory, SQL and DynamoDB adapters refuse a `store.GrantTombstone`
+  without `RevokedAt`, and the SQL and DynamoDB adapters refuse every call on
+  a transaction that was committed or rolled back.
+
+- The SQL and DynamoDB adapters keep a pushed authorization request for one
+  day past its expiry, so a login already in progress can finish.
+
+- Every module moves to the `go1.27.5` toolchain line and current releases of
+  its cryptography, passkey and storage-driver dependencies.
+
 ### Added
+
+- `op.New` logs a startup warning when the issuer is plain `http` on a
+  loopback IP address (`http://127.0.0.1`, `http://[::1]`), as it already did
+  for `localhost`.
+
+- `op.New` logs a warning when the issuer path has characters a URL must
+  percent-encode, and names the valid spelling. The issuer is still accepted
+  and published unchanged, because the valid spelling is a different issuer to
+  every client and token. With such an issuer the published endpoint URLs are
+  not valid URIs, and a strict client may refuse them.
+
+- `interaction.DisplayText` returns client- or request-supplied text as the
+  built-in pages show it, with explicit Unicode direction controls replaced by
+  U+FFFD. Custom drivers and pages can use it; HTML escaping stays with the
+  caller.
 
 - `op.StepRedirect` and the `op.Redirector` family (`RedirectInput`,
   `RedirectTarget`, `CallbackInput`, in `op/authn` and re-exported from `op`):
@@ -59,20 +1880,829 @@ go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.5.0
   and enforces `state` and an S256 PKCE challenge on the outbound URL. A
   failed callback answers a uniform 400 and is audited as
   `interaction.callback_rejected`. The callback query carries the upstream
-  `code`, so it appears in embedder access logs.
+  `code`, so it appears in embedder access logs. A fresh upstream login is
+  demanded only for `prompt=login`, an unmet `acr` or an unmet `max_age`. The
+  subject the step returns must exist in the user store when the login chain
+  ends; `Callback` may create the account.
+
 - `op.Endpoints.Callback` (default `/callback`): the path prefix of the
   callback, mounted as `<prefix>/<kind>` only when a `StepRedirect` is
   configured.
+
 - `op.ErrFactorDenied`: wraps `op.ErrFactorAbort` and ends the authorization
   with `error=access_denied` at the relying party. Any factor may return it.
-- `audit.InteractionCallbackRejected` (`interaction.callback_rejected`), emitted
-  when a callback is refused before it reaches the `Redirector`, with a closed
-  `reason` set and no query values.
+
+- `audit.InteractionCallbackRejected` (`interaction.callback_rejected`),
+  emitted when a callback is refused before it reaches the `Redirector`, with
+  a closed `reason` set and no query values.
+
 - A `StepRedirect` can also bridge an embedder's own login system. What keeps
   `acr` and `auth_time` honest there: `AllowedHosts` limits where the browser
   can be sent, the OP rejects an `AuthTime` that is zero, in the future, or
   older than a required re-authentication, and PKCE is enforced by the OP
   rather than left to the `Redirector`.
+
+- `devicecodekit.PendingRequest` returns the record a verification page shows,
+  found by the code as the user typed it.
+  `devicecodekit.ApproveUserCodeWithAuthContext` with
+  `devicecodekit.AuthContext` records `acr`, `amr` and the authentication time
+  with an approval, and returns `devicecodekit.ErrAuthContextUnsupported` when
+  the store cannot keep `acr` or `amr`. `examples/31-device-code-cli` serves a
+  complete verification page.
+
+- `store.DeviceCode.ACR`, `store.DeviceCode.AMR` and `store.CIBARequest.AMR`
+  hold how the approving user authenticated.
+
+- Four optional store extensions, detected at run time. A store without one
+  keeps working as before:
+  - `store.ClientRegistryCAS` applies a client update and its token rotation
+    in one step. Without it, concurrent updates all succeed and the last token
+    written is the valid one.
+  - `store.SSFStreamStoreCAS` applies a stream change only to the version that
+    was read. Without it, the later of two concurrent changes wins.
+  - `store.DeviceCodeStoreAuthContext` and `store.CIBARequestStoreAuthContext`
+    record `acr` and `amr` with an approval. Without the second, tokens from a
+    CIBA approval carry no `amr`.
+
+  The in-memory, SQL and DynamoDB adapters implement all four and Redis
+  implements `store.SSFStreamStoreCAS`. The startup log names each one the
+  configuration misses.
+
+- `op.ClientMetadata.UserInfoSignedResponseAlg` shows the registered value to
+  the registration hook, and `store.Client.UserInfoSignedResponseAlg` stores
+  it.
+
+- `SectorIdentifierURI` on `op.PublicClient`, `op.ConfidentialClient`,
+  `op.PrivateKeyJWTClient`, `op.TLSClientAuthClient` and
+  `op.SelfSignedTLSClientAuthClient` names the pairwise sector of a static
+  client. `op.New` checks the form of the value and does not fetch the
+  document. A static pairwise client with redirect URIs on several hosts, or
+  with none, could not receive a token before.
+
+- `store.RefreshToken.IssuedSubject` and
+  `store.OpaqueAccessToken.IssuedSubject` hold the `sub` a token was issued
+  with. The in-memory, SQL and DynamoDB adapters store both.
+
+- `store.SubjectSaltKey` names the `MetadataStore` entry that holds the salt's
+  fingerprint.
+
+- Audit events `audit.RefreshSubjectChanged` (`refresh.subject_changed`) and
+  `audit.TokenPairwiseSectorUnproven` (`token.pairwise_sector_unproven`). The
+  second names, at warn level and once per client and process, a stored
+  pairwise client that registration would refuse today, with its `client_id`
+  and sector host and without a subject.
+
+- Audit event `audit.EndpointServerError` (`endpoint.server_error`, error
+  level), raised once per request whenever a fault inside the OP changed the
+  outcome the caller asked for, also beside another event that names it. That
+  includes answers that do not look like a fault: an introspection that says
+  inactive, a revocation answered 200, or a replayed refresh token refused
+  with `invalid_grant` while its revocation was not saved. Work beside the
+  outcome, such as a cleanup, keeps only its own event. The event carries the
+  endpoint, a `failure_stage` from the list in the documentation of
+  `audit.EndpointServerError`, `retryable`, and the `client_id` when known.
+  The error text of a store or signer is not included, because it can hold
+  addresses or credentials; it goes to the logger of `op.WithLogger`. A
+  request that ended only because its client gave up raises nothing. That can
+  hide a store that hangs longer than clients wait, so give the store's driver
+  a deadline of its own. Responses are unchanged.
+
+- The audit event `custom_grant.failed` has the reasons
+  `subject_lookup_failed` and `grant_check_failed` for a store failure. It was
+  recorded as a deleted user or a revoked grant.
+
+- The audit event `redirect_uri.mismatch` is also raised at `/par` and
+  `/end_session`; it was raised at `/authorize` and `/token` only.
+  `/authorize` also raises it for an `http` redirect URI that the profile
+  refuses. Except at `/token` it carries `registered`: `false` for a URI the
+  client never listed, `true` for one the stored client lists but the OP does
+  not redirect to, which stays that way until the client record is corrected.
+
+- Audit event `audit.ConsentDetailsDropped` (`consent.details_dropped`, warn
+  level) with `grant_id` and the number of elements dropped.
+
+- Audit event `audit.ConsentClaimsDropped` (`consent.claims_dropped`, warn
+  level) with `grant_id` and `dropped`, the number of claim names an
+  authorization pushed out of a grant whose approved names passed 16 KiB.
+
+- `profile.RequiresHTTPSRedirectURI` reports whether a profile restricts
+  `http` redirect URIs to native clients on a loopback address, and the log
+  record `startup.profile`, which `op.New` writes, carries
+  `https_redirect_required`.
+
+- `interaction.PasskeyPromptData.RPID` (`rp_id`) and `UserVerification`
+  (`user_verification`), which the browser's passkey call needs for
+  credentials enrolled under a parent domain.
+
+- `interaction.PasswordPromptData.IDTokenHintSub` (`id_token_hint_sub`) and
+  `IDTokenHintLocked` (`id_token_hint_locked`) name the account a request is
+  fixed to.
+
+- `interaction.ConsentScopePromptData.AuthorizationDetails`
+  (`authorization_details`) and
+  `interaction.ConsentTemplateData.AuthorizationDetails` list the RFC 9396
+  elements the user is asked to approve.
+
+- `interaction.ConsentScopePromptData.Claims` (`claims`) and
+  `interaction.ConsentTemplateData.Claims` list the claims the user is asked
+  to approve by name.
+
+- `interaction.ConsentTemplateData.Locale` and
+  `interaction.ChooserTemplateData.Locale`, so a custom template can set the
+  page language.
+
+- Audit events `audit.CORSOriginRejected`, `audit.DeviceCodePollAbuseLockout`,
+  `audit.ClientCredentialsGranted`, `audit.ClientCredentialsRejected` and
+  `audit.DCRCascadeSSFStreamDeleteFailed`. `audit.ClientCredentialsGranted` is
+  one more info record for each token of the `client_credentials` grant.
+
+- The audit event `dcr.rat.invalid` carries `reason`, which says why the
+  registration access token was refused: `client_not_found`,
+  `non_dynamic_client`, `rat_missing` or `hash_mismatch`.
+
+- `logout.client_lookup_failed`, and `introspection.error` for a token lookup
+  that a store could not answer, carry `failure_stage` and `retryable`. Their
+  `reason` stays.
+
+- Audit event `audit.DCRCascadeSubjectSnapshotFailed`
+  (`dcr.cascade.subject_snapshot_failed`, error level). A client was deleted,
+  but the users who hold its grants could not be listed, so its Back-Channel
+  Logout was not sent or the hook that receives them was not called. A client
+  with neither raises nothing. Its credentials are revoked all the same. Only
+  a log line reported this.
+
+- The log record `startup.profile` carries `access_token_revocation`, and
+  lists `shared_signals` and `client_id_metadata_document` among the features.
+
+### Fixed
+
+- One unusable key in a Client ID Metadata Document, such as an RSA key under
+  2048 bits, a private key or an `alg` that does not fit the key, is skipped.
+  The document was refused as a whole, although a usable key stood beside it.
+
+- A signing key held in a KMS or HSM, or behind any `crypto.Signer` that hides
+  its concrete type, works. `op.New` accepted such a key and every signature
+  then failed. The fix also covers `rs.IntrospectionConfig.PrivateKey` and the
+  `SignedJWT` method of the provider in `op/testkit`.
+
+- A registration update that sends back a scope the client already holds is
+  accepted when `op.WithScope` no longer registers that scope. It was refused
+  with `invalid_client_metadata`.
+
+- A `dpop_jkt` that is not a base64url SHA-256 thumbprint is refused with
+  `invalid_request` at `/authorize` and `/par`. It was stored, and the
+  exchange failed at the token endpoint.
+
+- A stored redirect URI that is not a valid URI, such as
+  `https://rp.example.com/a\b`, is percent-encoded where it was sent as
+  stored: as the target of a `form_post` response and in a post-logout
+  redirect without `state`. A browser reads the backslash as a slash. The
+  other redirects encoded it already.
+
+- `verification_uri_complete` spells the path as `verification_uri` does and
+  keeps the order and encoding of a configured query.
+
+- A `WWW-Authenticate: DPoP` challenge from the userinfo, Grant Management and
+  Shared Signals endpoints carries `algs`, the list discovery publishes as
+  `dpop_signing_alg_values_supported` (RFC 9449 section 7.1).
+
+- An OP without `feature.DPoP` answers a request that uses the `DPoP` scheme,
+  or presents a DPoP-bound token, with a `Bearer` challenge. It used to name
+  `DPoP`, which it does not accept. Status, error code and description are
+  unchanged.
+
+- Introspection answers `token_type` `DPoP` for an access token bound to a
+  DPoP key, as RFC 9449 section 6.2 requires. It answered `Bearer`. A resource
+  server that insists on `Bearer` must accept `DPoP` for such a token; `op/rs`
+  does not read the member. Tokens bound to a client certificate keep
+  `Bearer`.
+
+- `op/rs` compares `aud` with `rs.Config.Audience` in the canonical form the
+  OP issues. An `Audience` written with a trailing slash, an upper-case host,
+  a default port or another percent-encoding matched no token issued for the
+  resource. A value that is not an absolute URI is compared byte for byte, as
+  before.
+
+- The redirect to the interaction page spells the issuer path as
+  `op.WithIssuer` has it. It carried the decoded path.
+
+- The OP does not redirect to an `http` or `https` URL without a host, such as
+  `https:/\host/cb` or `https:///host/cb`, also when the stored client lists
+  it. A browser reads a host from such a URL that the OP had not compared. An
+  authorization request gets the `redirect_uri` error, and a logout ends on
+  the OP's own page. Registration refuses these URLs, so only a client record
+  written by your own code can hold one.
+
+- `/authorize` no longer answers `server_error` when the store returns the
+  grant of another subject or client, as a collation that ignores case or
+  trailing spaces can, or neither a record nor an error. The request goes on
+  as if there were no grant: the user is asked for consent, `prompt=none` gets
+  `consent_required`, and approval creates a new grant. The grant of the other
+  subject or client is neither used nor changed.
+
+- `/authorize` no longer answers `server_error` when a grant is deleted, or
+  loses a scope the request needs, while a request that needs no page is being
+  answered. The request is decided again: `prompt=none` gets
+  `consent_required`, and any other request gets the consent page.
+
+- A `grant_id` or Shared Signals `stream_id` over 255 characters, with a NUL
+  byte or with invalid UTF-8 is answered as not found, and a `grant_id` over
+  255 characters in an authorization request with `invalid_grant`. One with a
+  control character or invalid UTF-8 gets `invalid_request` there. The same
+  holds for a `grant_id` or `stream_id` in another letter case on a store that
+  ignores case, as a MySQL collation can: grant management and the Shared
+  Signals endpoints acted on the record, and the authorization endpoint
+  answered `server_error`. A session found under another ID is no session, and
+  the user signs in again. `invalid_grant` is also the answer when your store
+  returns neither a grant nor an error. A username with a NUL byte or invalid
+  UTF-8 is an unknown user. PostgreSQL refused such values, and the request
+  ended with a server error.
+
+- A token that is not valid UTF-8 or holds a NUL byte is unknown to
+  introspection, revocation and the endpoints that take an access token, and
+  the store is not asked for it. The answers are those of v1.5.0. PostgreSQL
+  refused the lookup, so any client could make the audit log report a store
+  failure.
+
+- A stored scope entry that contains a space is no longer granted. A client
+  record that held `a b` as one entry got the scopes `a` and `b` from the
+  client credentials, JWT bearer and device authorization grants when the
+  request named no scope. Redeeming a stored grant, introspection and the
+  grant query leave such an entry out too. A JWT access token issued before
+  the upgrade keeps the scopes until it expires, and reading a client
+  registration still shows the stored value.
+
+- An `acr` or `amr` from an ACR policy that no shipped store can hold counts
+  as not satisfied. A voluntary request reports the level reached, and an
+  essential one fails with `unmet_authentication_requirements`.
+  `devicecodekit.ApproveUserCodeWithAuthContext` refuses such a value with
+  `ErrInvalidArgument`.
+
+- `Provider.IssueInitialAccessToken` returns a configuration error for a `Tag`
+  over 255 characters, or a `Tag` or `AllowedScopes` entry with a NUL byte or
+  invalid UTF-8. It returned `server_error`, which is documented as worth
+  retrying.
+
+- Passkey registration refuses a credential ID over 512 bytes with
+  `ErrAttestationInvalid`; MySQL refused the write before. A sign-in without a
+  username that names a credential ID over 1023 bytes is answered as an
+  unknown credential.
+
+- Passkey registration drops a `transports` entry that cannot be a transport
+  name: an empty one, one over 32 bytes, or one with a character other than a
+  lowercase ASCII letter, a digit or `-`. A malformed value was stored and
+  sent to browsers at each sign-in. The registration still succeeds, and
+  unknown names that fit are kept.
+
+- A client whose `jwks` holds a key for an algorithm this OP does not offer,
+  such as `RS384` or `RSA-OAEP`, beside a usable key can register. The whole
+  set was refused.
+
+- `Provider.RevokeSubject`, `Provider.ForgetSubject` and logout no longer
+  revoke the grants or delete the passkeys of another subject when the store
+  lists them with the user's own. The account chooser no longer shows, selects
+  or signs out a session of another browser that the store lists with the
+  group.
+
+- On a store that compares keys ignoring letter case or trailing spaces, the
+  OP no longer uses the record of another key for the one it asked about. This
+  covers the grant behind a token at token exchange, at the token endpoint and
+  at introspection, the revocation record of a JWT access token, and the
+  request `devicecodekit` finds by `user_code`. A revoked access token could
+  pass as active there, and the device page could show another request. The
+  digest of an initial access token is compared as well, so a store has to
+  return `HashedValue` with it, as the field's documentation already said.
+
+- The OP uses an interaction only if the store returned it under the ID asked
+  for. Another record is answered as a missing interaction: 404 on the
+  interaction page, 400 on the callback of an upstream login.
+
+- Logout of the current session, and removal of an account from the chooser
+  group, delete nothing when the store answers with a session under another
+  ID. On a store that ignores letter case the delete could end another session
+  of the group. It is now reported as a store fault.
+
+- `Provider.ForgetSubject` returns a `server_error` when a user store answers
+  with the record of another subject. It reported that the subject still
+  resolves, and refused again on every retry. As before, nothing is erased.
+
+- A store that returns neither a record nor an error no longer causes a panic
+  at dynamic registration or when a refresh token is replayed.
+
+- When registration or `op.New` refuses a `jwks` for one key, the error names
+  the key's `kid`, and a private key is no longer reported as malformed JSON.
+
+- A client stored with `application_type` in another case, such as `Native`,
+  is read as native by registration too, so it can be updated with its own
+  redirect URIs.
+
+- A store that answers a missing client with neither a record nor an error is
+  read as having no such client. A static client seed, `op.SyncStaticClients`
+  and the registration management endpoint panicked on it, and the JWT access
+  token of a deleted client still passed the revocation check. The contract of
+  `store.ClientStore` asks for `store.ErrNotFound`, so a conforming store sees
+  no change.
+
+- `devicecodekit.Revoke` and `DenyUserCode` return `ErrInvalidArgument` for a
+  reason over 64 characters, or one with a NUL byte or invalid UTF-8. `Revoke`
+  denied the device code first, so on MySQL the grant could then fail to be
+  revoked for the same reason, and its JWT access tokens stayed valid.
+  `Revoke` reports a `Deps` without a tombstone store as an error even when
+  the device code is unknown.
+
+- An OP without the `authorization_code` grant no longer mounts or advertises
+  PAR and JARM that a FAPI profile turned on, and does not need a store for
+  pushed requests. No request could use them.
+
+- The consent page, account chooser, sign-in page, error page, logout
+  confirmation template, and the data of login, consent and account chooser
+  templates show Unicode direction controls (U+202A-U+202E, U+2066-U+2069) in
+  text that a client, a request or your configuration and user data supply as
+  U+FFFD, or as a `\uXXXX` escape in the `authorization_details` JSON, instead
+  of letting them reorder the page. Custom drivers and SPAs receive the
+  original values and must do the same; `interaction.DisplayText` does it in
+  Go. When `id_token_hint` holds the sign-in to one account and `login_hint`
+  contains such a control, the prompt carries no username: the user types it,
+  and only that account is accepted.
+
+- A user claim that does not encode as JSON, or whose own JSON is not Unicode
+  text, such as a `json.RawMessage` with an invalid byte or half a surrogate
+  pair, is left out of the ID Token and `/userinfo`, with one warning for each
+  claim name. The other claims are released. The log gives a fixed reason, the
+  claim name and the Go type that failed. It repeats neither the value nor the
+  text of an error or a panic, your own `MarshalJSON` included; the same holds
+  for each claim of `ExtraClaims`. The OP encodes a value once for each
+  response and sends that JSON, so a `MarshalJSON` that answers differently on
+  a later call, fails or panics there changes nothing. With a value that
+  failed to encode, panicked or contained itself, `/userinfo` answered 500 or
+  broke the connection, and so did `/token` when the ID Token carried the
+  claim. After a panic, the error log of the HTTP server held its text. An
+  invalid byte made both responses malformed, and with half a surrogate pair
+  the OP refused its own ID Token as `id_token_hint`.
+
+- When your code panics and the OP recovers it, the log line gives a fixed
+  reason, the Go type of the panic value and the function, file and line. It
+  never gives the text of the value, which can quote a secret or personal
+  data; that text was logged, in some places masked. This covers the log
+  handlers, the metrics, the rules and the `Decider` of a login flow, login
+  attempt observers and custom grants. An error that a custom grant handler
+  returns still appears in the log with its text; only its panic does not. The
+  reports of the audit log handler and of the metrics now go to the logger of
+  `op.WithLogger` instead of `slog.Default()`. Without that option these two
+  and the reports of login attempt observers are discarded, like the other
+  lines of a request.
+
+- The login flow reports to the logger of `op.WithLogger`, as the
+  documentation of `op.Rule` and `op.Decider` says. It was built without that
+  logger, so these lines were lost: a panic of a rule, of the `Decider` or of
+  a login attempt observer, a refused subject, a login the `Decider` denied,
+  an unknown step, a dropped `amr` value and the messages about risk scores.
+  When a factor could not be checked because of a fault, such as an
+  unreachable store, the cause was lost as well. It is now one line with
+  secrets masked.
+
+- A panic of your code outside a request no longer ends the process. This
+  covers a store, a `SubjectGenerator`, a signer or a transport during
+  back-channel logout, the fetch of a remote document such as a client's
+  `jwks_uri`, and the rotation of the DPoP nonce. A panic for one client costs
+  that client its notification, and the others are still notified. A panic of
+  the transport of `op.WithJWKSHTTPTransport` while the keys of a client are
+  fetched is answered with a 503 `server_error`, and so is one while a
+  `request_uri` is fetched. During the fetch of a `sector_identifier_uri` it
+  makes a registration answer 500 `server_error`, and a client metadata
+  document that asked for it can be tried again. Other fetches fail as they do
+  on an error. The previous nonce stays in use. A panic in a TLS callback of
+  an `http.Transport` still ends the process, because `net/http` runs it on a
+  goroutine of its own.
+
+- More faults are written to the logger of `op.WithLogger`; the answers stay
+  as they were. These are the reason a `jwks_uri` or a `request_uri` could not
+  be fetched when a request was refused for it, the issuer keys of a
+  jwt-bearer assertion included (at warn level when the remote host failed, at
+  error level when the OP or your transport did), the cause of
+  `cimd.fetch_failed`, and a fault met while a logout hint is compared with
+  the session. In a sign-in they are, at error level, a store that fails after
+  a wrong email code, while the enrollment for an optional factor is read,
+  while the account chooser reads a name or the chosen session, while the
+  recorded grant is read before the consent page, or while an attempt without
+  a verdict is taken back from the lockout count. Also logged are a refused
+  interaction that cannot be deleted, the read that follows a failed commit of
+  an authorization without a page, a hinted username that cannot be checked
+  for the sign-in page, an error of the CIBA hint resolver, a lockout for
+  polling too fast that cannot be stored, and a parent refresh token that
+  cannot be read while its chain is revoked. The same holds for the CIBA
+  request or device code of a deleted user that cannot be used up, and for the
+  grant of such a redemption that issued nothing and cannot be deleted. When
+  the store cannot schedule the retry of a failed security event token push, a
+  warn line, `security event token push failed`, names why the push failed.
+
+- `token.revoke_failed` is also raised when a used authorization code comes
+  back and the store fails while the grant of that code is looked up, so its
+  tokens stay valid. Its `failure_stage` is `code_lookup`. Nothing reported
+  this.
+
+- A request that ends because its client closed the connection is no longer
+  logged or audited as a fault while a sign-in factor checks a submission, a
+  password hash is upgraded, a prompt is rendered, or a device or CIBA poll is
+  recorded. A store that fails for a reason of its own at that moment still
+  is, also when it ran into a time limit.
+
+- The registration errors about `post_logout_redirect_uris` name the real
+  terms of loopback `http`: `127.0.0.1` and `[::1]` for every client,
+  `localhost` only with `op.WithAllowLocalhostRedirectURIs`. They offered
+  `localhost` to everyone, and one said that a web client could not use
+  loopback `http`. What is accepted is unchanged.
+
+- The SQL adapter keeps the refresh token records of a grant until ten minutes
+  after the grant's last refresh token expired. A refresh accepted just before
+  that expiry could finish while `Store.GC` deleted the older records, and a
+  later replay on that chain was then not traced and revoked nothing.
+
+- A configuration error states its reason once. The text of an `op.New` error
+  about a static client, a login step or the keys of an assertion issuer, and
+  of an error from `op.HashHighEntropyClientSecret`, ended with the same
+  reason twice. `Error.Description` and the wrapped cause are unchanged. Only
+  code that compares the whole text is affected; compare `Error.Code`, or the
+  cause with `errors.Is`.
+
+- The events of a failed revocation say whose tokens may still be valid.
+  `token.revoke_failed` for the grant of a deleted user, and
+  `refresh.grant_revoke_failed` and `refresh.chain_revoke_failed` for a
+  refresh token that was used twice, carry the client and the user;
+  `token.revoke_failed` for an authorization code that was used twice carries
+  the client. They named neither. When the refresh token itself could not be
+  read, both stay empty.
+
+- Introspection raises `endpoint.server_error` when an
+  `op.WithSubjectGenerator` returns an error of its own store, such as
+  `store.ErrNotFound`. It was taken for an unknown token and nothing was
+  reported. The answer stays inactive.
+
+- Introspection answers inactive for a refresh token whose grant was revoked
+  or whose user the user store no longer holds. The same holds under
+  `op.WithStrictOfflineAccess` for one without `offline_access`, and for one
+  whose client would now get another `sub`. The token endpoint refuses such a
+  token, but introspection called it active. The `scope` member leaves out a
+  scope the client may no longer use, and a token with no scope left is
+  inactive; a refresh has to name the scopes that are left. Introspecting a
+  refresh token now also reads the grant revocations and the user store. If
+  one of them cannot answer, the token is reported inactive and
+  `introspection.error` names the failed read in `failure_stage`.
+
+- The Redis adapter's log line about an unavailable DPoP nonce state names the
+  cause.
+
+- A token request with `authorization_details` whose grant cannot be read gets
+  `server_error` before the authorization code is used up, so the client can
+  send it again.
+
+- In `op/rs`, `Config.Logger` also receives the refusal of a JWK Set fetch by
+  the private-network deny-list. It was discarded.
+
+- The `value` and `values` members of the `claims` parameter match a user
+  claim by its JSON, whatever Go type the user store returns. A `[]string`, a
+  named string, a pointer, a `json.RawMessage` or a type with its own
+  `MarshalJSON` never matched, so the claim was left out of the ID Token and
+  `/userinfo`. The claim still needs the user's consent. Integers compare
+  exactly, except that a `float64` claim, and a `uint64` claim above
+  `math.MaxInt64`, still match a requested integer that rounds to the same
+  `float64`. The value released is the claim's own.
+
+- When encoding `ExtraClaims` panics, for example in a claim's own
+  `MarshalJSON`, the request gets `server_error` and an
+  `endpoint.server_error` event. A custom grant dropped the connection without
+  an answer.
+
+- `inmem` copies a value that contains itself. The copy used to run until the
+  stack was exhausted, which ended the process.
+
+- `/userinfo` finds the user through the token's grant when no subject
+  projector is configured. Tokens issued while `op.WithPairwiseSubject` or
+  `op.WithSubjectGenerator` was configured were answered with `invalid_token`
+  after the option was removed. This is reachable only on a store without a
+  `MetadataStore`, since `op.New` refuses the change otherwise.
+
+- A `client_assertion` or plain jwt-bearer assertion may name a published
+  `mtls_endpoint_aliases` URL as its `aud`, wherever the endpoint's main URL
+  is accepted. A client that called an endpoint through its alias was refused
+  with `invalid_client`. The FAPI 2.0 profiles and ID-JAG still accept the
+  issuer alone.
+
+- With `response_mode=form_post`, a callback that redirects to another origin,
+  or one on an IPv6 loopback host or a private-use scheme, works. The page's
+  `form-action` policy blocked it after the code was delivered.
+
+- TPM authenticators can enrol under an AAGUID allowlist with attestation
+  roots. Their certificate chain never verified.
+
+- The passkey prompt leaves out credentials that would be refused, and a clone
+  warning is recorded as a failed credential.
+
+- An email code stays usable across a reload or a captcha shown in between,
+  and a sign-in retried after another tab used the session completes.
+
+- The logout confirmation form can be sent again after a 503. Logout appends
+  `state` to `post_logout_redirect_uri` without rewriting the registered
+  query, and authorization responses keep the registered `redirect_uri` query
+  as well.
+
+- A login step that cannot begin because its store cancelled the call raises
+  `login.step_begin_failed`. It raised nothing, as if the browser had left.
+
+- A request whose client left before the answer raises no
+  `introspection.error`, `logout.client_lookup_failed`,
+  `client_authn.failure`, `token_exchange.subject_token_registry_error` or
+  `token_exchange.policy_error`. Each was recorded as if a store had failed. A
+  deadline that passes, and a store that cancels a call itself, are still
+  recorded.
+
+- When the host of a `request_uri` answers with another content type than a
+  request object's, `error_description` shows that type in the characters RFC
+  6749 section 5.2 allows, cut at 64 bytes. It repeated the whole value
+  before.
+
+- A client update whose `jwks` equals the stored one keeps the stored
+  document. It was replaced by the bytes the client sent, and a repeated
+  member could leave a key set the OP cannot read.
+
+- A client whose clock runs slightly ahead can use the full five-minute client
+  assertion lifetime, and fractional dates in assertions and tokens are
+  accepted.
+
+- A DPoP proof with a fractional `iat` or a bare `?` in `htu` is accepted.
+
+- A request object verifies when several client keys share a `kid` or none is
+  named, and `application/JWT` is accepted as a `typ` wherever `JWT` is.
+
+- A request object with a lifetime of exactly 60 minutes under a FAPI profile
+  is accepted when the client's clock runs a few seconds ahead.
+
+- A signed request object whose `iat` lies slightly in the future can no
+  longer be used twice in the last seconds of its validity when the clock of
+  the replay store is ahead of the OP's. The replay record outlives the object
+  by the clock-skew allowance.
+
+- `op/rs` honours an `nbf` with a fraction, and refetches the key set for a
+  token without a `kid` after a key rotation.
+
+- An oversized CIBA `requested_expiry` is capped. It wrapped negative and
+  issued an expired request.
+
+- A custom grant whose ID token fails leaves no refresh token behind.
+
+- Integers above 2^53 in `authorization_details` survive the login, and
+  numbers copied from a request into signed claims stay JSON numbers.
+
+- Numbers in `authorization_details` are compared by value. MySQL returned
+  `10.50`, and MySQL and PostgreSQL `1e2`, in another spelling. An approved
+  request then asked for consent again or got `consent_required` for
+  `prompt=none`, each approval added another copy to the grant, and `/token`
+  refused details that were granted.
+
+- Numbers with large exponents in one request no longer push unrelated details
+  out of the user's grant on PostgreSQL, and numbers with thousands of
+  trailing zeros can no longer make a grant impossible to save on DynamoDB.
+
+- A forwarded client certificate folded onto one line is accepted, and a
+  certificate from the TLS handshake is validated through the intermediate
+  certificates the client sent.
+
+- Trusted-proxy checks match IPv4-mapped prefixes, link-local zones, and
+  `X-Forwarded-Host` entries with a port or an IPv6 literal.
+
+- Rejected device and CIBA polls, scope and resource rejections, refused
+  public clients, and tokens refused for audience or sender constraint are
+  audited. A code replay names its client, and a failure before the first
+  factor names no user.
+
+- Back-channel logout does not panic when a logout starts while
+  `Provider.Shutdown` returns. Deleting a client with more users than one
+  notification run covers emits `logout.back_channel.overflow`; the rest were
+  skipped with only a log line.
+
+- Client deletion and registration rollbacks finish after the caller
+  disconnects.
+
+- Shared Signals: a paused, disabled or re-pointed stream stops receiving at
+  once, concurrent changes no longer overwrite each other on a store with
+  `store.SSFStreamStoreCAS`, a disconnect no longer loses the verification or
+  session-revoked event, and `moreAvailable` is right for a poll with
+  `maxEvents` 0. The status reason is cut to 256 characters, as the
+  description is, and a NUL character in a management or poll request answers
+  400.
+
+- Shared Signals: a store that stops answering no longer holds up push
+  delivery for good, nor makes `Provider.Shutdown` time out. Each store call
+  of the push worker now has a limit of 5 seconds, and the hourly deletion of
+  expired events one of 30 seconds. A call that reaches its limit is logged
+  and the worker goes on. A deletion that ran out of time after deleting some
+  events is logged once as a warning with their number in `deleted`. The
+  worker goes on with it after the deliveries of each following round, for 5
+  seconds at most, until no expired event is left. Any other failed deletion
+  stays the error line `ssf: delete expired SETs`, which now has `deleted`
+  too. When the store cannot record a delivery, the remaining events of that
+  stream wait until their lease of 60 seconds ends. An event that would
+  outlast its lease is not begun, so another instance does not push it at the
+  same time.
+
+- Shared Signals on MySQL: when the database gives up an acknowledgement, a
+  retry or a claim of a queued event because of a deadlock, the statement is
+  run again, up to four attempts in all. A lost acknowledgement was logged as
+  an error and the event was delivered a second time.
+
+- Shared Signals: stopping the provider while the push worker reads a stream
+  no longer logs `ssf: load stream for push` as an error.
+
+- A refresh no longer waits for a second database connection while its
+  transaction holds one. It read the user inside the transaction, so with the
+  user store on the same connection pool, as many simultaneous refreshes as
+  the pool has connections blocked each other and none was answered. With a
+  pool of one, a single refresh was enough. The user, the `sub` from a subject
+  generator and the keys for an encrypted ID Token are now read before the
+  transaction, and so is the answer of an `op.ACRPolicy` for an authorization
+  without a screen. A pool of one connection is enough for a request.
+
+- The audit records of a refresh reach the handler of `op.WithAuditLogger`
+  after its transaction has ended, in the same order. A handler that writes to
+  the same database could block the refresh.
+
+- The audit records of a replayed code or refresh token, and of a revocation
+  that failed, reach a handler of `op.WithAuditLogger` that checks its context
+  after the client has left. They were passed on with the context of the ended
+  request, so such a handler dropped them.
+
+- The back-channel logout after a client is deleted stays within
+  `BackchannelLogout.FanOutBudget`. The time spent on finding the `sub` of
+  each user did not count.
+
+- Shared Signals: a panic of the store, the signer or the transport while an
+  event is pushed no longer ends the process. A panic during the delivery
+  spends one attempt of that event, which is retried or abandoned as after any
+  other failure, and the other streams go on. A log handler that panics
+  changes no delivery.
+
+- Shared Signals: on a store that compares keys ignoring letter case or
+  trailing spaces, a receiver no longer gets the events of another stream,
+  neither pushed to its endpoint nor by polling. A poll for which the store
+  returns only events of other streams answers 500. A stream or event the
+  store returns as nil is skipped, and an event with a negative `Attempts` is
+  abandoned once its push fails.
+
+- Shared Signals: the audit event of a refused push replaces each character of
+  the receiver's `err` that an error code cannot hold by `?`, and leaves `err`
+  out when the receiver's answer is not valid Unicode.
+
+- A sector document is read again when a redirect URI is missing from the
+  cached copy, a registration refused because too many fetches run at once
+  gets an error the client can retry, and a fetch that times out is not
+  repeated at once. When two loads of one document overlap, a failure or the
+  older result no longer replaces the newer one.
+
+- The SQL adapter runs a Shared Signals stream change, an event enqueue, a
+  passkey assertion, a recovery-code regeneration and the static-client update
+  at startup again when the database aborts it for a lock conflict, such as a
+  deadlock. The caller got the error before. A MySQL lock-wait timeout is
+  returned after one attempt, where a token rotation or revocation could wait
+  it out four times.
+
+- With the SQL adapter, two generations of recovery codes for one user at once
+  both succeed and leave one whole batch. On PostgreSQL, and on MySQL under
+  READ COMMITTED, one could fail with a duplicate key error.
+
+- `op.LoadPublicJWKS` gives a key derived from a private one the matching
+  public operations in `key_ops`, such as `verify` for `sign`.
+
+- A nil-pointer optional substore or `MetadataStore` counts as absent, and a
+  nil `*op.Error` can be unwrapped and classified.
+
+- Startup errors about a missing substore name the method of `Store` that has
+  to return it, such as `Store.AuthorizationCodes()`, and errors about the
+  issuer and the signing keys name `WithIssuer` and `WithKeyset`. The refusal
+  of an issuer path names the character the OP cannot route.
+
+- `totpkit.Verify` reports `ErrCodeRejected` when concurrent checks exhaust
+  its retries, and `op/devicecodekit` treats a missing record as an unknown
+  code.
+
+- A protected-resource path with a space or a brace no longer makes `op.New`
+  panic.
+
+- `op.WithScope` with a name that begins or ends with white space no longer
+  makes `op.New` panic; it returns a configuration error.
+
+- `Accept-Language` weights are read without regard to case, and an error page
+  is not followed by a JSON body when its renderer fails halfway.
+
+- Where sender-constrained tokens are required, refreshing a token that is not
+  bound to a client certificate gets an error that tells the client to present
+  a DPoP proof, or to obtain a new authorization when the OP does not offer
+  DPoP.
+
+- Two first logins of one user at the same client at the same time, in two
+  tabs for example, leave one grant with the scopes of both. On PostgreSQL and
+  DynamoDB each could store its own, and the consent in one of them was no
+  longer used. Instances of v1.5.0 do not follow the rule during a rolling
+  upgrade. Nothing is merged: where two are left, the one with the latest
+  `UpdatedAt` is used, and of equals the one with the greater ID. More than
+  one grant for a user and a client is not a fault in itself, because Grant
+  Management, the device code grant and CIBA create such grants on purpose. Do
+  not delete one for that reason; live refresh tokens can depend on it.
+
+- Users who sign in at the same moment no longer get a server error because
+  their transactions collide in the database. In a test with 16 users at once,
+  v1.5.0 failed 120 of 320 first logins on SQLite, and 128 of 320 on MySQL
+  when the subjects sorted next to each other, as ascending numbers do; random
+  subjects did not collide there. In the same test now, none of 64 failed on
+  either. The user saw an error page after the consent page and could mostly
+  reload it to finish. A login, a silent authorization or a refresh that meets
+  a conflict is run again after a short random wait, up to eight times, and no
+  attempt starts later than 3 seconds after the first. When all of them fail,
+  the answer is 503 instead of 500, still with `server_error`. One attempt
+  still lasts as long as the database lets it wait for a lock, 50 seconds by
+  default on MySQL.
+
+- Parallel `/authorize` requests of one browser no longer fail when they
+  extend the same session at the same time. When the session store answered
+  `store.ErrConflict` to `Touch`, as the DynamoDB and Redis adapters do once
+  their own attempts run out, the client got `server_error`, or the user a 500
+  after the consent page. The OP now reads the session again and goes on with
+  it as stored. A session that has ended or expired meanwhile counts as no
+  session. If your own code saves a session with another `AuthTime`, `ACR` or
+  `AMR` while an authorization that uses it is being completed, the client now
+  gets `login_required`; v1.5.0 could issue a code with the old values. The OP
+  itself writes these to a new session ID only.
+
+- `consent.granted` is recorded only when the user approved a consent page in
+  that login. A login that an earlier grant covered recorded it too, for
+  example with `prompt=login`, so the audit log held an approval that nobody
+  gave. Such a login now records `code.issued` alone, which names the grant. A
+  count of `consent.granted` will be lower.
+
+- The SQL adapter admits every concurrent registration within an initial
+  access token's limit, reports a failed read as an error instead of an
+  already used token, and lets several processes run `Store.Migrate` on one
+  new SQLite file. On MySQL a long `nonce`, `state`, denial reason or `acr` no
+  longer fails the write.
+
+- The relying party in `sample/` and the one the examples share send no
+  credentials for a client without a secret. The `oauth2` package tried HTTP
+  Basic first, so every normal login recorded a `client_authn.failure` event
+  and needed a second token request. If you copied `sample/rp.go`, set
+  `AuthStyle` of the endpoint to `oauth2.AuthStyleInParams` for a public
+  client.
+
+- On PostgreSQL, a session ID with a NUL byte, posted from the account
+  chooser, is refused like any unknown session. It was answered with a 500.
+
+- In the SQL adapter, `Commit` on a transaction whose context has ended
+  returns the context's error instead of `sql.ErrTxDone`. On DynamoDB, a write
+  that waits for a transaction in progress returns the context's error when
+  the request ends during the wait. A request its client gave up on is
+  therefore not reported as a fault of the OP.
+
+- On DynamoDB, a write that the AWS SDK sends again after a lost response is
+  no longer refused by its own first attempt. A code, token, `jti` or passcode
+  redeemed once could be reported as already used, and an authorization code
+  redeemed once could revoke its own grant. Two recovery-code replacements at
+  the same time leave one complete batch.
+
+- On DynamoDB, a grant or passkey saved a moment earlier is found at once, a
+  write that collides with a transaction is retried, a retried passkey write
+  is not read as a cloned authenticator, and a failed read is reported as an
+  error, not as a conflict or an already used code. A static client whose key
+  set is only formatted differently no longer conflicts.
+
+- On DynamoDB, a device code or CIBA request that is revoked or denied while a
+  poll redeems it is reported as `store.ErrConflict`, not as already redeemed.
+  The token endpoint answers `invalid_grant` for a device revoked at that
+  moment; it answered `expired_token`. No token was issued before either.
+
+- On DynamoDB, saving an authorization code, pushed request, refresh token or
+  access token under a taken ID inside a transaction returns
+  `store.ErrAlreadyExists` from the call, as the store contract asks. An ID
+  already in the table was reported by `Commit` as `store.ErrConflict`, so
+  trying the transaction again could not help, and a second save in the same
+  transaction replaced the first. Each such save costs one more consistent
+  read.
+
+- On DynamoDB, records are stored without HTML escaping, so 256 KiB of
+  `authorization_details`, a pushed request or a verification `state` fits an
+  item whatever characters it contains. Records written by v1.5.0 are still
+  read. A lookup or delete under a key over 2048 bytes, and a poll that
+  acknowledges such a `jti`, answers not found instead of a service error.
+
+- On Redis, a script that the client sends again after a lost response is no
+  longer refused by its own first attempt. A fresh DPoP proof or client
+  assertion could be reported as a replay, and an interaction update as a
+  conflict.
+
+- On Redis, session indexes live as long as their sessions, a replay of a live
+  `jti` with a past expiry is refused, an interaction with a zero or past
+  expiry is stored as given, and due Shared Signals events are taken in order
+  across streams.
+
+- The in-memory adapter replaces the username and password when a user is
+  rewritten; the old ones kept working.
 
 ## [v1.5.0] — 2026-11-05
 
