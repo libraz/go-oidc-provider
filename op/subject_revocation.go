@@ -21,6 +21,14 @@ import (
 // A record that is already gone counts as deleted. The teardown runs once
 // more after the deletion, for a code /authorize issued meanwhile.
 //
+// The call revokes the grants it lists at its start. A sign-in that completes
+// while it runs can create a new one, by the automatic consent of a
+// first-party client or by a consent page the user approves at that moment;
+// that grant and its tokens stay valid after the call returns. To shut a user
+// out, make the store given to [WithUserStore] stop resolving the subject
+// before the call: sign-ins, codes and refresh tokens are then refused. For a
+// user who keeps the account, repeat the call: it lists the new grant too.
+//
 // The call is idempotent: a subject that holds no grants returns nil.
 // A subject that is empty, has leading or trailing white space, or has a
 // NUL byte or invalid UTF-8 is a configuration_error [*Error], as is a

@@ -44,6 +44,10 @@ const (
 	// GrantActionCreate mints a fresh grant_id on every use, so the same
 	// (subject, client) pair may hold further grants that the delete
 	// leaves usable.
+	// A sign-in that completes while the delete runs can also create a new
+	// grant, by the automatic consent of a first-party client or by a
+	// consent page the user approves at that moment; it and its tokens stay
+	// valid.
 	GrantActionRevoke GrantManagementAction = "revoke"
 )
 
