@@ -7,16 +7,15 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// chainPublicSubject returns the "sub" a refresh of the chain yields under
-// client's current record. A chain that stores a public subject keeps it.
-func chainPublicSubject(ctx context.Context, deps Deps, client *store.Client, subject string, public bool) (string, error) {
-	if public {
-		return subject, nil
-	}
-	return projectPublicSubject(ctx, deps, subject, client)
+// chainPublicSubject is [revocation.ChainPublicSubject] for client's record.
+func chainPublicSubject(ctx context.Context, deps Deps, client *store.Client, rec *store.RefreshToken) (sub string, kept bool, err error) {
+	return revocation.ChainPublicSubject(rec, func() (string, error) {
+		return projectPublicSubject(ctx, deps, rec.Subject, client)
+	})
 }
 
 // requireIssuedSubject refuses a refresh whose tokens would carry another
@@ -27,12 +26,12 @@ func requireIssuedSubject(ctx context.Context, w http.ResponseWriter, deps Deps,
 	if rec.IssuedSubject == "" {
 		return true
 	}
-	current, err := chainPublicSubject(ctx, deps, client, rec.Subject, rec.SubjectPublic)
+	_, kept, err := chainPublicSubject(ctx, deps, client, rec)
 	if err != nil {
 		failToken(ctx, w, deps, auditevent.StageSubjectProject, err)
 		return false
 	}
-	if current == rec.IssuedSubject {
+	if kept {
 		return true
 	}
 	deps.audit().Emit(ctx, audit.Event{

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
@@ -114,7 +115,8 @@ func resolveToken(
 	ctx context.Context,
 	deps Deps,
 	verifier *tokens.AccessTokenVerifier,
-	authenticatedClientID, token, hint string,
+	caller *store.Client,
+	token, hint string,
 ) response {
 	// No token of this OP is such a value, and not every store can look it up.
 	if !identifier.Text(token) {
@@ -127,7 +129,7 @@ func resolveToken(
 	// emit).
 	jwtShaped := endpointsupport.LooksLikeJWT(token)
 	for _, branch := range branchOrder(hint, jwtShaped) {
-		if got, ok := branch(ctx, deps, verifier, authenticatedClientID, token); ok {
+		if got, ok := branch(ctx, deps, verifier, caller, token); ok {
 			return got
 		}
 	}
@@ -142,13 +144,14 @@ type branchFn func(
 	ctx context.Context,
 	deps Deps,
 	verifier *tokens.AccessTokenVerifier,
-	authenticatedClientID, token string,
+	caller *store.Client,
+	token string,
 ) (response, bool)
 
 // branchOrder returns the resolver branches to try, in the order
 // dictated by token_type_hint and the JWT-shape probe.
 func branchOrder(hint string, jwtShaped bool) []branchFn {
-	opaque := func(ctx context.Context, deps Deps, _ *tokens.AccessTokenVerifier, c, t string) (response, bool) {
+	opaque := func(ctx context.Context, deps Deps, _ *tokens.AccessTokenVerifier, c *store.Client, t string) (response, bool) {
 		return resolveOpaque(ctx, deps, c, t)
 	}
 	return endpointsupport.OrderTokenBranches[branchFn](hint == endpointsupport.HintRefreshToken, jwtShaped, resolveJWT, opaque)
@@ -158,7 +161,8 @@ func branchOrder(hint string, jwtShaped bool) []branchFn {
 // projects its claims onto the introspection response. The bool return
 // reports success: false means the verifier rejected the token (or
 // same-client-only failed) and the caller MUST fall through.
-func resolveJWT(ctx context.Context, deps Deps, verifier *tokens.AccessTokenVerifier, authenticatedClientID, token string) (response, bool) {
+func resolveJWT(ctx context.Context, deps Deps, verifier *tokens.AccessTokenVerifier, caller *store.Client, token string) (response, bool) {
+	authenticatedClientID := caller.ID
 	claims, _, err := verifier.Verify(ctx, token)
 	if err != nil {
 		return response{}, false
@@ -252,7 +256,8 @@ func projectAccessTokenClaims(c *tokens.AccessTokenClaims, issuer string) respon
 // A nil substore disables the corresponding branch. With both nil the
 // opaque path short-circuits and the caller's final inactive() fallback
 // takes over.
-func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token string) (response, bool) {
+func resolveOpaque(ctx context.Context, deps Deps, caller *store.Client, token string) (response, bool) {
+	authenticatedClientID := caller.ID
 	if deps.OpaqueAccessTokens != nil {
 		if got, ok := resolveOpaqueAccessToken(ctx, deps, authenticatedClientID, token); ok {
 			return got, true
@@ -285,14 +290,15 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 		// is inactive from this client's point of view.
 		return response{}, false
 	}
-	if !refreshTokenRedeemable(ctx, deps, rec) {
+	scope, ok := refreshableScope(deps, caller, rec.Scope)
+	if !ok || !refreshTokenRedeemable(ctx, deps, rec) {
 		return response{}, false
 	}
-	publicSubject, ok := refreshTokenSubject(ctx, deps, authenticatedClientID, rec)
+	publicSubject, ok := refreshTokenSubject(ctx, deps, caller, rec)
 	if !ok {
 		return response{}, false
 	}
-	out := projectRefreshToken(rec, publicSubject, deps.Issuer)
+	out := projectRefreshToken(rec, scope, publicSubject, deps.Issuer)
 	var g *store.Grant
 	if rec.Origin != store.RefreshOriginCustomGrant {
 		if g, err = findGrant(ctx, deps, rec.GrantID); err != nil {
@@ -373,10 +379,14 @@ func findGrant(ctx context.Context, deps Deps, grantID string) (*store.Grant, er
 }
 
 // refreshTokenRedeemable reports whether the token endpoint would still issue
-// for the chain of rec: its grant is open to issuance and the user store holds
-// its subject. It asks through the token endpoint's own helpers. A store that
-// cannot answer is a reported fault, and the token is not called active.
+// for the chain of rec: the offline policy allows it, its grant is open to
+// issuance and the user store holds its subject. It asks through the token
+// endpoint's own helpers. A store that cannot answer is a reported fault, and
+// the token is not called active.
 func refreshTokenRedeemable(ctx context.Context, deps Deps, rec *store.RefreshToken) bool {
+	if !revocation.OfflineAccessAllows(deps.StrictOfflineAccess, rec.Scope, rec.Origin) {
+		return false
+	}
 	closed, err := revocation.GrantClosedToIssuance(ctx, deps.GrantRevocations, rec.GrantID, rec.CreatedAt)
 	if err != nil {
 		emitLookupFault(ctx, deps, "grant revocation", auditevent.StageGrantClosureCheck, rec.ClientID, err)
@@ -400,48 +410,38 @@ func refreshTokenRedeemable(ctx context.Context, deps Deps, rec *store.RefreshTo
 	return err == nil
 }
 
-// refreshTokenSubject returns the wire "sub" for a refresh-token record.
-// A record whose Subject is already the public value
-// ([store.RefreshToken.SubjectPublic], set by custom-grant and
-// token-exchange chains) is reported verbatim; projecting it again would
-// publish a subject no other surface issued for this chain. Otherwise the
-// "sub" the chain was issued with wins over the client's current metadata.
-func refreshTokenSubject(ctx context.Context, deps Deps, authenticatedClientID string, rec *store.RefreshToken) (string, bool) {
-	if rec.SubjectPublic {
-		return rec.Subject, true
-	}
-	if rec.IssuedSubject != "" {
-		return rec.IssuedSubject, true
-	}
-	subject, err := projectIntrospectionSubject(ctx, deps, rec.Subject, rec.ClientID)
-	if err != nil {
-		holdLookupFault(deps, auditevent.StageSubjectProject, authenticatedClientID, err)
-		return "", false
-	}
-	return subject, true
+// refreshableScope returns what is left of scope for client, by the rules the
+// token endpoint holds a refresh to: the client's registration and the
+// allowlist of each scope. A refresh may ask for that part alone, so the token
+// is alive with it; with nothing left every refresh is refused, and ok is false.
+func refreshableScope(deps Deps, client *store.Client, scope []string) (left []string, ok bool) {
+	left = slices.DeleteFunc(oidcscope.Grantable(scope), func(s string) bool {
+		return !slices.Contains(client.Scopes, s) || !deps.Scopes.Allows(s, client.ID)
+	})
+	return left, len(left) > 0
 }
 
-// projectIntrospectionSubject converts the OP-internal raw subject on
-// a refresh-token record into the per-client
-// pairwise value the introspection response carries. A nil
-// SubjectProjector (the OP is not configured for pairwise) returns the
-// raw value verbatim. A configured projector that errors, returns the
-// empty string, or fails to resolve the client collapses onto inactive
-// per RFC 7662 §2.2 — leaking a 5xx (or a partially-projected response)
-// would reveal that the token does descend from a live record.
-func projectIntrospectionSubject(ctx context.Context, deps Deps, rawSubject, clientID string) (string, error) {
+// refreshTokenSubject returns the wire "sub" for a refresh-token record of
+// client: the one a refresh would yield. ok is false when that is no longer the
+// "sub" the chain was issued with, which the token endpoint refuses, and when
+// the subject cannot be projected.
+func refreshTokenSubject(ctx context.Context, deps Deps, client *store.Client, rec *store.RefreshToken) (subject string, ok bool) {
+	subject, kept, err := revocation.ChainPublicSubject(rec, func() (string, error) {
+		return projectIntrospectionSubject(ctx, deps, rec.Subject, client)
+	})
+	if err != nil {
+		holdLookupFault(deps, auditevent.StageSubjectProject, client.ID, err)
+		return "", false
+	}
+	return subject, kept
+}
+
+// projectIntrospectionSubject converts the OP-internal raw subject on a
+// refresh-token record into the value client sees. Without a SubjectProjector
+// (the OP is not configured for pairwise) the two are the same.
+func projectIntrospectionSubject(ctx context.Context, deps Deps, rawSubject string, client *store.Client) (string, error) {
 	if deps.SubjectProjector == nil {
 		return rawSubject, nil
-	}
-	if deps.Clients == nil {
-		return "", errSubjectNotProjected
-	}
-	client, err := deps.Clients.GetClient(ctx, clientID)
-	if err != nil {
-		return "", err
-	}
-	if client == nil {
-		return "", store.ErrNotFound
 	}
 	projected, err := deps.SubjectProjector(ctx, rawSubject, client)
 	if err != nil {
@@ -453,8 +453,7 @@ func projectIntrospectionSubject(ctx context.Context, deps Deps, rawSubject, cli
 	return projected, nil
 }
 
-// errSubjectNotProjected marks a pairwise projection that is not set up or
-// returned no subject.
+// errSubjectNotProjected marks a pairwise projection that returned no subject.
 var errSubjectNotProjected = errors.New("introspection: subject not projected")
 
 // projectOpaqueAccessToken builds an active introspection response
@@ -512,9 +511,10 @@ func projectOpaqueAccessToken(view *tokens.OpaqueAccessTokenView, issuer string)
 // wire matches the JWT access-token branch (RFC 9068 §3 / OIDC §8.1);
 // issuer is carried for the same reason. "jti" is omitted here on the
 // same grounds as [projectOpaqueAccessToken].
-func projectRefreshToken(rec *store.RefreshToken, publicSubject, issuer string) response {
+func projectRefreshToken(rec *store.RefreshToken, scope []string, publicSubject, issuer string) response {
 	out := response{
 		Active:   true,
+		Scope:    oidcscope.Join(scope),
 		ClientID: rec.ClientID,
 		Sub:      publicSubject,
 		Iss:      issuer,
@@ -522,9 +522,6 @@ func projectRefreshToken(rec *store.RefreshToken, publicSubject, issuer string) 
 	}
 	if !rec.CreatedAt.IsZero() {
 		out.Iat = rec.CreatedAt.Unix()
-	}
-	if len(rec.Scope) > 0 {
-		out.Scope = oidcscope.Join(oidcscope.Grantable(rec.Scope))
 	}
 	if cnf := refreshTokenCnf(rec); cnf != nil {
 		out.Cnf = cnf

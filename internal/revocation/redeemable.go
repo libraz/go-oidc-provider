@@ -6,13 +6,16 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/lookup"
+	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // This file holds what decides, beyond its own record, whether a credential
-// may still mint. The token endpoint refuses by these answers and
-// introspection reports by them, so the two never disagree about one token.
+// may still mint: the state of its grant, its user, the offline policy and the
+// "sub" its client now yields.
+// The token endpoint refuses by these answers and introspection reports by
+// them. What depends on the refresh request itself is not judged here.
 
 // GrantClosedToIssuance reports whether a credential issued under grantID
 // at issuedAt may no longer mint. A store that keeps access-token-only
@@ -79,4 +82,25 @@ func ChainSubject(
 		return "", false, err
 	}
 	return lineage.Subject, true, nil
+}
+
+// OfflineAccessAllows reports whether a chain whose bound scope is scope may
+// refresh. Under strict (op.WithStrictOfflineAccess) the scope must contain
+// "offline_access", except on a chain a custom grant rooted.
+func OfflineAccessAllows(strict bool, scope []string, origin store.RefreshTokenOrigin) bool {
+	return !strict || origin == store.RefreshOriginCustomGrant || oidcscope.ContainsOfflineAccess(scope)
+}
+
+// ChainPublicSubject returns the "sub" a refresh of rec's chain would yield, and
+// whether it is still the one the chain was issued with (OIDC Core 1.0 §12.2).
+// A chain that stores a public subject keeps it; otherwise project derives it
+// from the client's current record. A record without an issued "sub" fits any.
+func ChainPublicSubject(rec *store.RefreshToken, project func() (string, error)) (sub string, kept bool, err error) {
+	sub = rec.Subject
+	if !rec.SubjectPublic {
+		if sub, err = project(); err != nil {
+			return "", false, err
+		}
+	}
+	return sub, rec.IssuedSubject == "" || sub == rec.IssuedSubject, nil
 }

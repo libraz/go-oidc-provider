@@ -72,17 +72,18 @@ type Deps struct {
 	// It is the store the token endpoint reads. A nil value skips the check.
 	UserStore store.UserStore
 
+	// StrictOfflineAccess mirrors the token endpoint's setting: when true, a
+	// refresh token without "offline_access" is refused there and inactive here.
+	StrictOfflineAccess bool
+
 	// Keys is the active OP keyset. Required so the JWT branch can
 	// verify access-token signatures; the active key plus all retiring
 	// keys MUST be present so tokens minted before a rotation continue
 	// to verify.
 	Keys *keys.Set
 
-	// Scopes is the read-only scope registry. Reserved for future use
-	// (per-scope introspection ACLs); v1.0 does not consult it but the
-	// field is present so the wire shape aligns with the sibling
-	// endpoints and a later release can read it without a breaking
-	// change.
+	// Scopes is the read-only scope registry. A scope it no longer allows
+	// the client is left out of a refresh token's answer.
 	Scopes *scoperegistry.Registry
 
 	// Clock supplies the current wall-clock reading. A nil Clock falls
@@ -250,7 +251,7 @@ func serve(w http.ResponseWriter, r *http.Request, deps Deps, verifier *tokens.A
 	}
 	hint := r.PostForm.Get("token_type_hint")
 	deps.lookupFault = &endpointsupport.HeldFault{}
-	resp := resolveToken(r.Context(), deps, verifier, client.ID, token, hint)
+	resp := resolveToken(r.Context(), deps, verifier, client, token, hint)
 	if resp.Active {
 		deps.lookupFault.Release()
 	}

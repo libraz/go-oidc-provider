@@ -267,6 +267,7 @@ func mustRegisterFuzzClient(tb testing.TB, mem *inmem.Store, clientID string) {
 		tb.Fatalf("hash fuzz client secret: %v", err)
 	}
 	err = mem.RegisterClient(context.Background(), &store.Client{
+		Scopes:                  []string{"openid"},
 		ID:                      clientID,
 		SecretHash:              hash,
 		TokenEndpointAuthMethod: "client_secret_post",

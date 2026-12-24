@@ -172,7 +172,9 @@ func mintRefreshAccessToken(
 	authorizationDetails []map[string]any,
 	now time.Time,
 ) (accessToken, publicSubject string, err error) {
-	publicSubject, err = chainPublicSubject(ctx, deps, client, exchanged.Subject, exchanged.SubjectPublic)
+	publicSubject, _, err = chainPublicSubject(ctx, deps, client, &store.RefreshToken{
+		Subject: exchanged.Subject, SubjectPublic: exchanged.SubjectPublic,
+	})
 	if err != nil {
 		return "", "", err
 	}

@@ -59,7 +59,7 @@ func (downUsers) FindBySubject(context.Context, string) (*store.User, error) {
 
 // TestHandler_RefreshTokenActiveMeansRedeemable introspects one refresh token
 // and then redeems it: "active" and a 200 at the token endpoint always go
-// together (RFC 7662 §2.2).
+// together (RFC 7662 §2.2), for the scope the answer names.
 func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 	t.Parallel()
 
@@ -76,6 +76,11 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 		accessOnly bool
 		down       downStore
 		usersDown  bool
+		strict     bool     // refresh tokens need offline_access
+		scope      []string // scope of the chain, openid when nil
+		left       string   // the part of scope a refresh may still ask for
+		issuedSub  string   // the sub the chain was issued with
+		noSub      bool     // the subject generator fails for the client
 		status     int
 		stage      string
 	}{
@@ -89,6 +94,20 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 		{name: "token exchange of a user", origin: custom, grantOf: "alice", subject: "public-alice", status: http.StatusOK},
 		{name: "token exchange of a user who is gone", origin: custom, grantOf: "bob", subject: "public-bob", status: http.StatusBadRequest},
 		{name: "token exchange with the grant closed", origin: custom, grantOf: "alice", subject: "public-alice", tombstone: now, status: http.StatusBadRequest},
+
+		{name: "strict policy without offline_access", grantOf: "alice", subject: "alice", strict: true, status: http.StatusBadRequest},
+		{name: "strict policy with offline_access", grantOf: "alice", subject: "alice", strict: true, scope: []string{"openid", "offline_access"}, status: http.StatusOK},
+		{name: "strict policy on a custom grant", origin: custom, subject: "svc-bob", strict: true, status: http.StatusOK},
+
+		{name: "scope no longer registered", grantOf: "alice", subject: "alice", scope: []string{"openid", "gone"}, left: "openid", status: http.StatusBadRequest},
+		{name: "scope restricted to another client", grantOf: "alice", subject: "alice", scope: []string{"openid", "restricted"}, left: "openid", status: http.StatusBadRequest},
+		{name: "no scope left", grantOf: "alice", subject: "alice", scope: []string{"gone", "restricted"}, status: http.StatusBadRequest},
+		{name: "chain without a scope", origin: custom, subject: "svc-bob", scope: []string{}, status: http.StatusInternalServerError},
+
+		{name: "sub as issued", grantOf: "alice", subject: "alice", issuedSub: "alice", status: http.StatusOK},
+		{name: "client yields another sub", grantOf: "alice", subject: "alice", issuedSub: "pairwise-alice", status: http.StatusBadRequest},
+
+		{name: "sub cannot be derived", grantOf: "alice", subject: "alice", issuedSub: "sub-alice", noSub: true, status: http.StatusInternalServerError},
 
 		{name: "revocation store down", grantOf: "alice", subject: "alice", down: downStore{revocations: true}, status: http.StatusInternalServerError, stage: "grant_closure_check"},
 		{name: "user store down", grantOf: "alice", subject: "alice", usersDown: true, status: http.StatusInternalServerError, stage: "user_lookup"},
@@ -107,13 +126,29 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 				users = downUsers{users}
 			}
 			capture := newAuditCapture()
-			prov := testkit.NewProvider(t, testkit.WithClock(clock), testkit.WithOptions(
+			opts := []op.Option{
+				op.WithScope(op.Scope{Name: "restricted", AllowedClients: []string{"client-other"}}),
 				op.WithFeature(feature.Introspect), op.WithStore(tc.down), op.WithUserStore(users),
 				op.WithAuditLogger(capture.logger()),
-			))
+			}
+			if tc.strict {
+				opts = append(opts, op.WithStrictOfflineAccess())
+			}
+			if tc.noSub {
+				opts = append(opts, op.WithSubjectGenerator(failingFor{clientID: "client-redeemable"}))
+			}
+			scope := tc.scope
+			if scope == nil {
+				scope = []string{"openid"}
+			}
+			prov := testkit.NewProvider(t, testkit.WithClock(clock), testkit.WithOptions(opts...))
 			prov.Store = base
 			f := &fixture{prov: prov, endpoint: prov.Server.URL + "/oidc/introspect", clock: clock}
 			client, secret := f.confidentialClient(t, "client-redeemable")
+			client.Scopes = []string{"openid", "offline_access", "restricted"}
+			if err := base.UpdateClient(ctx, client); err != nil {
+				t.Fatalf("UpdateClient: %v", err)
+			}
 			other, otherSecret := f.confidentialClient(t, "client-other")
 
 			if tc.grantOf != "" {
@@ -133,7 +168,7 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 			}
 			if err := base.RefreshTokens().Save(ctx, &store.RefreshToken{
 				ID: "rt-1", ClientID: client.ID, Subject: tc.subject, SubjectPublic: tc.origin == custom,
-				GrantID: "grant-1", Origin: tc.origin, Scope: []string{"openid"},
+				GrantID: "grant-1", Origin: tc.origin, Scope: scope, IssuedSubject: tc.issuedSub,
 				CreatedAt: issued, ExpiresAt: now.Add(time.Hour),
 			}); err != nil {
 				t.Fatalf("RefreshTokens.Save: %v", err)
@@ -156,8 +191,11 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 			}
 
 			body := introspect(client.ID, secret)
-			if active := tc.status == http.StatusOK; body["active"] != active || (!active && len(body) != 1) {
+			if active := tc.status == http.StatusOK || tc.left != ""; body["active"] != active || (!active && len(body) != 1) {
 				t.Errorf("introspection = %v, want active=%t", body, active)
+			}
+			if scope, _ := body["scope"].(string); tc.left != "" && scope != tc.left {
+				t.Errorf("introspection scope = %q, want %q", scope, tc.left)
 			}
 			events := capture.findEvents(t, string(audit.IntrospectionError))
 			switch {
@@ -171,11 +209,22 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 				}
 			}
 
-			resp := httptestutil.PostForm(t, prov.HTTPClient(nil), prov.Server.URL+"/oidc/token",
-				url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt-1"}}, client.ID, secret)
-			defer resp.Body.Close()
-			if resp.StatusCode != tc.status {
-				t.Errorf("/token status=%d body=%v, want %d", resp.StatusCode, decodeJSON(t, resp), tc.status)
+			if faults := capture.findEvents(t, string(audit.EndpointServerError)); (len(faults) != 0) != (tc.noSub || tc.stage != "") {
+				t.Errorf("endpoint.server_error = %v", faults)
+			}
+
+			redeem := func(want int, form url.Values) {
+				form.Set("grant_type", "refresh_token")
+				form.Set("refresh_token", "rt-1")
+				resp := httptestutil.PostForm(t, prov.HTTPClient(nil), prov.Server.URL+"/oidc/token", form, client.ID, secret)
+				defer resp.Body.Close()
+				if resp.StatusCode != want {
+					t.Errorf("/token status=%d body=%v, want %d", resp.StatusCode, decodeJSON(t, resp), want)
+				}
+			}
+			redeem(tc.status, url.Values{})
+			if tc.left != "" {
+				redeem(http.StatusOK, url.Values{"scope": {tc.left}})
 			}
 		})
 	}

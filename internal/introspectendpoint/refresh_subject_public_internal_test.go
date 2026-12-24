@@ -19,12 +19,9 @@ func TestResolveOpaque_RefreshTokenSubjectPublicIsNotReprojected(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 	st := inmem.New(inmem.WithClock(fixedTestClock{now: now}))
-	if err := st.RegisterClient(ctx, &store.Client{ID: "rp", TokenEndpointAuthMethod: "client_secret_basic"}); err != nil {
-		t.Fatalf("RegisterClient: %v", err)
-	}
+	client := &store.Client{ID: "rp", Scopes: []string{"api"}}
 	deps := Deps{
 		RefreshTokens: st.RefreshTokens(),
-		Clients:       st.Clients(),
 		Clock:         fixedTestClock{now: now},
 		SubjectProjector: func(_ context.Context, raw string, c *store.Client) (string, error) {
 			return c.ID + ":" + raw, nil
@@ -38,10 +35,11 @@ func TestResolveOpaque_RefreshTokenSubjectPublicIsNotReprojected(t *testing.T) {
 	}{
 		{"internal subject is projected", false, "", "rp:user-1"},
 		{"public subject is reported verbatim", true, "", "user-1"},
-		{"issued subject wins over a projection", false, "rp-before:user-1", "rp-before:user-1"},
+		{"issued subject the client still yields", false, "rp:user-1", "rp:user-1"},
+		{"issued subject the client no longer yields", false, "rp-before:user-1", ""},
 	}
 	for i, tc := range cases {
-		id := []string{"rt-internal", "rt-public", "rt-issued"}[i]
+		id := []string{"rt-internal", "rt-public", "rt-issued", "rt-moved"}[i]
 		if err := st.RefreshTokens().Save(ctx, &store.RefreshToken{
 			ID: id, ClientID: "rp", Subject: "user-1", SubjectPublic: tc.subjectPublic, IssuedSubject: tc.issued,
 			Origin: store.RefreshOriginCustomGrant, Scope: []string{"api"},
@@ -49,9 +47,9 @@ func TestResolveOpaque_RefreshTokenSubjectPublicIsNotReprojected(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("RefreshTokens.Save: %v", err)
 		}
-		got, ok := resolveOpaque(ctx, deps, "rp", id)
-		if !ok || !got.Active {
-			t.Fatalf("%s: resolveOpaque active=%v ok=%v want an active token", tc.name, got.Active, ok)
+		got, ok := resolveOpaque(ctx, deps, client, id)
+		if want := tc.want != ""; ok != want || got.Active != want {
+			t.Fatalf("%s: resolveOpaque active=%v ok=%v want %v", tc.name, got.Active, ok, want)
 		}
 		if got.Sub != tc.want {
 			t.Errorf("%s: sub=%q want %q", tc.name, got.Sub, tc.want)

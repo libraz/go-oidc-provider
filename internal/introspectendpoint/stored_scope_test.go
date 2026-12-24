@@ -16,6 +16,10 @@ func TestHandler_StoredScopeWithSpaceIsLeftOut(t *testing.T) {
 
 	f := newFixture(t)
 	client, secret := f.confidentialClient(t, "client-stored-scope")
+	client.Scopes = append(client.Scopes, "read")
+	if err := f.prov.Store.UpdateClient(t.Context(), client); err != nil {
+		t.Fatalf("UpdateClient: %v", err)
+	}
 	held := []string{"openid", "read", "a b"}
 	f.saveOpaqueAccessToken(t, &store.OpaqueAccessToken{
 		ID: "opaque-stored-scope", Subject: "user-stored-scope", ClientID: client.ID, Scope: held,

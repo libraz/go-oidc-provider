@@ -261,6 +261,9 @@ rows:
     behaviour: |
       Introspecting an unused refresh token returns {"active": false}
       whenever the token endpoint would refuse it because the grant was
-      revoked or the end user no longer exists, and active: true
-      otherwise.
+      revoked, the end user no longer exists, strict offline access
+      requires an offline_access scope the token lacks, or the client now
+      yields another sub, and active: true otherwise. A scope the client
+      may no longer use is left out of the answer; with none left the
+      token is inactive.
     status: active

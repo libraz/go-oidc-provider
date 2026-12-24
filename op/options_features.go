@@ -204,7 +204,8 @@ func WithPARTTL(ttl time.Duration) Option {
 // token is left unconsumed: it stays refused while the flag is on and
 // becomes redeemable again if the flag is lifted. A token presented
 // again inside its rotation grace window, already consumed by the
-// first use, is held to the same check after the exchange.
+// first use, is held to the same check after the exchange. While the
+// flag is on, introspection reports a token it refuses as inactive.
 //
 // The flag is incompatible with [WithOpenIDScopeOptional]: §11 has
 // no meaning for non-OIDC requests, so combining the two would

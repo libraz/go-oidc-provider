@@ -280,9 +280,9 @@ rows:
     spec: OIDC Core §5.3.2; RFC 7662 §2.2
     behaviour: |
       After a change of the client's metadata that yields another sub,
-      /userinfo and introspection of a live access token (JWT and opaque),
-      and introspection of a live refresh token, still name the sub of the
-      ID Token issued with them.
+      /userinfo and introspection of a live access token (JWT and opaque)
+      still name the sub of the ID Token issued with it. The refresh token,
+      which the token endpoint now refuses, is introspected as inactive.
     status: active
 
   - id: REF-027

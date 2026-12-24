@@ -186,8 +186,9 @@ func introspectedSub(t *testing.T, tk *testkit.Provider, token string) any {
 	return body["sub"]
 }
 
-// TestScenario_REF_026_LiveTokenKeepsIssuedSub reads live tokens after the
-// client moved: every answer names the sub of the ID Token.
+// TestScenario_REF_026_LiveTokenKeepsIssuedSub reads the tokens after the
+// client moved: every answer about the access token names the sub of the ID
+// Token, and the refresh token, which no longer refreshes, is inactive.
 //
 // Spec: OIDC Core 1.0 §5.3.2 / RFC 7662 §2.2.
 func TestScenario_REF_026_LiveTokenKeepsIssuedSub(t *testing.T) {
@@ -200,11 +201,13 @@ func TestScenario_REF_026_LiveTokenKeepsIssuedSub(t *testing.T) {
 			want := idTokenSub(t, tokens.Raw)
 			move()
 			got := readSubjects(t, tk, tokens.AccessToken)
-			got["refresh token introspection"] = introspectedSub(t, tk, tokens.RefreshToken)
 			for reader, sub := range got {
 				if sub != want {
 					t.Errorf("%s: sub = %v, want the ID Token's %v", reader, sub, want)
 				}
+			}
+			if status, body := postIntrospect(t, tk, tokens.RefreshToken, opaqueClientID, opaqueClientSecret); status != http.StatusOK || body["active"] != false {
+				t.Errorf("refresh token introspection = %d %v, want inactive", status, body)
 			}
 		})
 	}

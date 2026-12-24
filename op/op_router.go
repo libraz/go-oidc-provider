@@ -532,6 +532,7 @@ func mountIntrospectionEndpoint(
 			RefreshTokens:              cfg.substores().RefreshTokens(),
 			Grants:                     cfg.substores().Grants(),
 			UserStore:                  users,
+			StrictOfflineAccess:        cfg.strictOfflineAccess,
 			Keys:                       keySet,
 			Scopes:                     scopes,
 			Clock:                      cfg.clock,

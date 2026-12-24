@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -240,13 +241,7 @@ func revalidateRefreshAuthorizationDetails(
 // the grace path, whose record is already consumed, relies on the
 // post-exchange call. Returns true when the request may proceed.
 func enforceStrictOfflineAccess(w http.ResponseWriter, deps Deps, scope []string, origin store.RefreshTokenOrigin) bool {
-	if !deps.StrictOfflineAccess {
-		return true
-	}
-	if origin == store.RefreshOriginCustomGrant {
-		return true
-	}
-	if oidcscope.ContainsOfflineAccess(scope) {
+	if revocation.OfflineAccessAllows(deps.StrictOfflineAccess, scope, origin) {
 		return true
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant,

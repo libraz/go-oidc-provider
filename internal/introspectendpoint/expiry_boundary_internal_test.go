@@ -59,7 +59,7 @@ func TestResolveOpaque_ExpiryBoundary(t *testing.T) {
 				Clock:   fixedTestClock{now: now},
 				RefreshTokens: staleRefreshTokens{st.RefreshTokens(), &store.RefreshToken{
 					ID: "rt", ClientID: "rp", Subject: "user-1", SubjectPublic: true,
-					Origin: store.RefreshOriginCustomGrant, ExpiresAt: tc.expires, CreatedAt: now.Add(-time.Hour),
+					Origin: store.RefreshOriginCustomGrant, Scope: []string{"api"}, ExpiresAt: tc.expires, CreatedAt: now.Add(-time.Hour),
 				}},
 			}
 			opaque := Deps{
@@ -71,7 +71,7 @@ func TestResolveOpaque_ExpiryBoundary(t *testing.T) {
 				}},
 			}
 			for kind, deps := range map[string]Deps{"refresh token": refresh, "opaque access token": opaque} {
-				got, ok := resolveOpaque(ctx, deps, "rp", "presented")
+				got, ok := resolveOpaque(ctx, deps, &store.Client{ID: "rp", Scopes: []string{"api"}}, "presented")
 				if ok != tc.active || got.Active != tc.active {
 					t.Errorf("%s: active=%v ok=%v want %v", kind, got.Active, ok, tc.active)
 				}
