@@ -30,5 +30,10 @@ type RevokeByClient interface {
 	// callers only require that subsequent Find / lookup calls
 	// treat the records as absent. A non-existent client is not
 	// an error.
+	//
+	// On [RefreshTokenStore] the rule of [RefreshTokenStore.RevokeChain]
+	// applies: a rotation of one of the client's tokens that runs at the
+	// same time, in a transaction or not, MUST NOT leave a redeemable
+	// successor.
 	RevokeByClient(ctx context.Context, clientID string) error
 }

@@ -166,6 +166,10 @@ type GrantStore interface {
 	// [ErrNotFound] if no such grant exists. Backends MAY soft-delete or
 	// hard-delete; the library only requires that subsequent Find and
 	// FindBySubjectClient calls treat the grant as absent.
+	//
+	// A transaction that read the grant and saves it while Delete runs MUST
+	// NOT bring it back once Delete has returned nil: it commits before the
+	// delete, finds no grant, or fails with [ErrConflict].
 	Delete(ctx context.Context, id string) error
 
 	// HasAny reports whether the substore contains at least one

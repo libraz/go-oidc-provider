@@ -43,7 +43,9 @@ type ConsumedJTIStore interface {
 	// if the same jti is already marked and that marker has not expired.
 	// Backends MUST treat expired markers as absent: once the previous
 	// expiresAt is at or before the backend's clock, a new Mark for the
-	// same jti MUST succeed and replace the stale marker. expiresAt is
+	// same jti MUST succeed and replace the stale marker. Of several
+	// calls that find the same stale marker at once, exactly one MUST
+	// succeed and the others MUST return [ErrAlreadyConsumed]. expiresAt is
 	// the wall-clock time at which the record may safely be discarded;
 	// backends use it to drive TTL-based eviction. The caller is
 	// responsible for computing expiresAt from the JWT's exp claim.

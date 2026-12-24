@@ -144,6 +144,8 @@ type InteractionStoreCAS interface {
 
 	// DeleteIfUnchanged removes previous only when its RawState is still the
 	// current optimistic-concurrency version.
+	// Of a CompareAndSwap and a DeleteIfUnchanged that present the same
+	// previous at once, exactly one applies.
 	DeleteIfUnchanged(ctx context.Context, previous *Interaction) error
 }
 

@@ -24,6 +24,7 @@ var authnLockoutCases = []factorCase[AuthnLockoutFactory]{
 	{"UpdateMissingDoesNotInsert", authnLockoutUpdateMissing},
 	{"DefensiveCopies", authnLockoutDefensiveCopies},
 	{"ConcurrentSameVersionHasOneWinner", authnLockoutConcurrentCAS},
+	{"ConcurrentFirstFailureHasOneWinner", authnLockoutConcurrentInsert},
 	{"RejectsMalformedInput", authnLockoutRejectsMalformed},
 	{"DeleteRemovesTheRecord", authnLockoutDeleteRemoves},
 	{"DeleteMissingIsNotFound", authnLockoutDeleteMissing},

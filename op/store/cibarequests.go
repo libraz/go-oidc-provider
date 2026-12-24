@@ -247,6 +247,9 @@ type CIBARequestStore interface {
 	// [CIBARequest.ID] before persisting it (see the type godoc) and
 	// MUST return [ErrAlreadyExists] when a hashed-ID collision is
 	// detected; the library treats that as a fatal randomness fault.
+	// An expired record does not hold its ID, and of several calls that
+	// take it over at once one MUST succeed and the others MUST return
+	// [ErrAlreadyExists].
 	Save(ctx context.Context, req *CIBARequest) error
 
 	// FindByAuthReqID returns the record identified by authReqID.

@@ -303,6 +303,8 @@ type RefreshTokenStore interface {
 	// [RefreshTokenStore.RevokeChain]: implementations MAY delete or mark
 	// the rows, and a missing grant is not an error (returning nil is
 	// appropriate when no rows match).
+	// A rotation that runs at the same time, in a transaction or not, MUST
+	// NOT leave a redeemable successor.
 	RevokeByGrant(ctx context.Context, grantID string) error
 }
 

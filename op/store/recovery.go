@@ -79,6 +79,11 @@ type RecoveryStore interface {
 	// Generate, to install a fresh batch. Verify-driven slot consumption
 	// goes through [RecoveryStore.Consume] instead; regenerating a fresh
 	// batch through Put overwrites the previous one wholesale.
+	//
+	// The replacement MUST be atomic. Of two Puts at once both succeed and
+	// one batch is stored whole, and a [RecoveryStore.Consume] at the same
+	// time marks no slot of the new batch. Codes of two batches side by side
+	// would leave codes redeemable that the user has replaced.
 	Put(ctx context.Context, b *RecoveryBatch) error
 
 	// Consume atomically marks one recovery-code slot as consumed. It

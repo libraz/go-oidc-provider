@@ -57,6 +57,7 @@ var deviceCodeCases = []subtest{
 	{"Expired", deviceCodeExpired},
 	{"ExpiredSaveReleasesUserCode", deviceCodeExpiredSaveReleasesUserCode},
 	{"DuplicateUserCode", deviceCodeDuplicateUserCode},
+	{"ConcurrentSaveOverExpiredUserCodeHasOneWinner", deviceCodeConcurrentExpiredUserCode},
 	{"TransitionMissing", deviceCodeTransitionMissing},
 	{"ExpiredAtExpiresAt", deviceCodeExpiryBoundary},
 	{"ExpiresAtRoundTrip", deviceCodeExpiryRoundTrip},

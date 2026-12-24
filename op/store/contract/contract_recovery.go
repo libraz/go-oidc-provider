@@ -30,6 +30,9 @@ var recoveryCases = []factorCase[store.RecoveryStore]{
 	{"SubjectMatchesVerbatim", recoverySubjectVerbatim},
 	{"DefensiveCopies", recoveryDefensiveCopies},
 	{"ConcurrentConsumeHasOneWinner", recoveryConcurrentConsume},
+	{"ConcurrentConsumeKeepsEverySlot", recoveryConcurrentSlots},
+	{"ConsumeRacingPutLeavesTheNewBatchWhole", recoveryConsumeRacingPut},
+	{"ConcurrentPutStoresOneBatch", recoveryConcurrentPut},
 }
 
 // RunRecoveryCodes exercises the single-use slot guarantees of

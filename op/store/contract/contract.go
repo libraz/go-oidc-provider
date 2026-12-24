@@ -108,6 +108,8 @@ var runGroups = []struct {
 	{"Transactional", transactionalCases},
 	{"ApprovalAuthContext", approvalAuthContextCases},
 	{"Concurrency", concurrencyCases},
+	{"TransactionRaces", transactionRaceCases},
+	{"ClientRaces", clientRaceCases},
 	{"SubstoreNamespace", namespaceCases},
 }
 

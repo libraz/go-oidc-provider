@@ -55,6 +55,7 @@ var cibaRequestCases = []subtest{
 	{"ConcurrentPollViolationsRecordEveryIncrement", cibaConcurrentPollViolations},
 	{"Expired", cibaExpired},
 	{"ExpiredSaveReleasesID", cibaExpiredSaveReleasesID},
+	{"ConcurrentSaveOverExpiredIDHasOneWinner", cibaConcurrentExpiredID},
 	{"TransitionMissing", cibaTransitionMissing},
 	{"ExpiredAtExpiresAt", cibaRequestExpiryBoundary},
 	{"ExpiresAtRoundTrip", cibaExpiryRoundTrip},

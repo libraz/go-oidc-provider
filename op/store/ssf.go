@@ -180,6 +180,9 @@ type SSFStreamStore interface {
 	// Delete removes the stream and every event queued for it in
 	// [SSFEventStore], so no delivery outlives its stream. It MUST
 	// return [ErrNotFound] when no stream has the ID.
+	// An [SSFStreamStore.Update] or [SSFStreamStoreCAS.CompareAndSwap]
+	// at the same time MUST NOT bring the stream back or leave its notice
+	// queued.
 	Delete(ctx context.Context, id string) error
 }
 
@@ -343,6 +346,8 @@ type SSFEventStore interface {
 	// Reschedule sets the event's NextAttemptAt and Attempts after a
 	// failed push. It MUST return [ErrNotFound] when the event is no
 	// longer queued.
+	// The check and the write MUST be one atomic operation: an
+	// event acknowledged meanwhile MUST NOT be queued again.
 	Reschedule(ctx context.Context, jti string, next time.Time, attempts int) error
 
 	// Ack deletes the listed events of streamID. A JTI that is not

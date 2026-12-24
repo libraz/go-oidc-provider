@@ -73,6 +73,8 @@ var emailOTPCases = []factorCase[EmailOTPBackend]{
 	{"DefensiveCopies", emailOTPDefensiveCopies},
 	{"ConcurrentCompareAndSwapHasOneWinner", emailOTPConcurrentCAS},
 	{"ConcurrentConsumeHasOneWinner", emailOTPConcurrentConsume},
+	{"ConsumeRacingFailureHasOneWinner", emailOTPConsumeRacingFailure},
+	{"ConcurrentFirstSendPastRetentionHasOneWinner", emailOTPConcurrentReclaim},
 	{"ExpiredAtExpiresAt", emailOTPExpiryBoundary},
 }
 

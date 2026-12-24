@@ -31,6 +31,7 @@ var passkeyCases = []factorCase[store.PasskeyStore]{
 	{"SubjectMatchesVerbatim", passkeySubjectVerbatim},
 	{"ConcurrentCrossSubjectPutHasOneOwner", passkeyConcurrentCrossSubjectPut},
 	{"ConcurrentUpdateAssertionKeepsHighestSignCount", passkeyConcurrentUpdateAssertion},
+	{"AssertionNeverRestoresADeletedPasskey", passkeyAssertionRacingDelete},
 }
 
 // RunPasskeys exercises the atomic assertion-update guarantees of

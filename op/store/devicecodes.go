@@ -222,18 +222,23 @@ type DeviceCodeStore interface {
 	// Backends MUST hash [DeviceCode.ID] before persisting it (see
 	// the type godoc) and MUST return [ErrAlreadyExists] when a
 	// hashed-ID collision is detected; the library treats that as a
-	// fatal randomness fault. Implementations MAY reject Save when
-	// [DeviceCode.UserCode] collides with an existing pending or
-	// approved record by returning [ErrAlreadyExists]; the library
-	// retries with a fresh user_code in that case.
+	// fatal randomness fault. Save MUST also return [ErrAlreadyExists]
+	// when [DeviceCode.UserCode] collides with an existing pending or
+	// approved record; the library retries with a fresh user_code in
+	// that case.
 	//
-	// A backend that enforces the user_code collision check MUST make
-	// it atomic with the write it guards — a unique constraint, or a
-	// conditional write onto the code itself. Looking the code up and
-	// then inserting leaves a window in which two device authorization
-	// requests both find it free, and the verification page would then
-	// approve whichever record its lookup happened to return while the
-	// other device polls a record nobody can approve.
+	// The user_code collision check MUST be atomic with the write it
+	// guards — a unique constraint, or a conditional write onto the
+	// code itself. Looking the code up and then inserting leaves a
+	// window in which two device authorization requests both find it
+	// free, and the verification page would then approve whichever
+	// record its lookup happened to return while the other device polls
+	// a record nobody can approve.
+	//
+	// An expired record does not hold its user_code. Of several calls that
+	// take over such a code at once, one MUST succeed and the others MUST
+	// return [ErrAlreadyExists], also when the database reports the collision
+	// as a deadlock.
 	Save(ctx context.Context, code *DeviceCode) error
 
 	// FindByDeviceCode returns the record identified by deviceCode.

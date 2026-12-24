@@ -21,6 +21,9 @@ var ssfRaceCases = []factorCase[SSFBackend]{
 	{"StreamCreateRacingClientHasOneWinner", ssfStreamCreateRace},
 	{"UpdateRacingNoticesKeepOne", ssfUpdateNoticeRace},
 	{"UpdateRacingUpdatesLeaveQueueAtFinalState", ssfUpdateStateRace},
+	{"RescheduleNeverRestoresAnAcknowledgedEvent", ssfAckRacingReschedule},
+	{"UpdateNeverRestoresADeletedStream", ssfUpdateRacingDelete},
+	{"CompareAndSwapNeverRestoresADeletedStream", ssfCASRacingDelete},
 }
 
 // ssfStateRaceBacklog is the number of ordinary events queued before

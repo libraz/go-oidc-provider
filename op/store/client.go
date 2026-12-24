@@ -428,6 +428,8 @@ type ClientRegistry interface {
 	// UpdateClient replaces the stored representation of c.ID with c. It
 	// MUST return [ErrNotFound] if no client with that ID exists. Backends
 	// that implement optimistic concurrency MAY return [ErrConflict].
+	// The check and the write MUST be one atomic operation, so an update
+	// never brings back a client that DeleteClient removed meanwhile.
 	UpdateClient(ctx context.Context, c *Client) error
 
 	// DeleteClient removes the client identified by id. It MUST return

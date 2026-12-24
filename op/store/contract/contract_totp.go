@@ -59,6 +59,7 @@ var totpCases = []factorCase[TOTPBackend]{
 	{"DefensiveCopies", totpDefensiveCopies},
 	{"ConcurrentCompareAndSwapHasOneWinner", totpConcurrentCAS},
 	{"ConcurrentAcceptHasOneWinner", totpConcurrentAccept},
+	{"AcceptRacingFailureKeepsTheStep", totpAcceptRacingFailure},
 }
 
 // RunTOTPs exercises the round-trip, compare-and-swap, and single-use
