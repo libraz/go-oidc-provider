@@ -86,9 +86,16 @@ check_report() {
   return "$rejected"
 }
 
+# require_rows stops on a report without a single dependency: every module this
+# script scans has some, so an empty report is a scan that did not work.
+require_rows() {
+  [ -n "$(third_party_rows "$1")" ] || die "no dependency in the license report of $2"
+}
+
 # gate_report fails the run unless every dependency a report lists is
 # positively allowed.
 gate_report() {
+  require_rows "$1" "$1"
   if ! check_report "$1"; then
     die "dependency license is not on the project allowlist (see above)"
   fi
@@ -107,42 +114,44 @@ if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 
-MERGED=/tmp/go-licenses.csv
+WORK="${TMPDIR:-/tmp}"
+MERGED="$WORK/go-licenses.csv"
+SCAN="$WORK/go-licenses-scan.csv"
+DRAFT="$WORK/go-licenses-index.md"
 : > "$MERGED"
 
 run_module() {
   local mod="$1"
   local tags="${2:-}" os
+  # Without it go would answer for the module around the directory.
+  [ -f "$mod/go.mod" ] || die "no go.mod in $mod"
   for os in "${SCANNED_OS[@]}"; do
     log "go-licenses csv ./... ($mod, GOOS=$os${tags:+, tags=$tags})"
     # -exec hands GOOS to the scanner only; go run builds it for the host.
-    ( cd "$mod" && go run -exec "env GOOS=$os GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>/dev/null ) >> "$MERGED"
+    ( cd "$mod" && go run -exec "env GOOS=$os GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>/dev/null ) > "$SCAN" ||
+      die "go-licenses failed ($mod, GOOS=$os)"
+    require_rows "$SCAN" "$mod (GOOS=$os)"
+    cat "$SCAN" >> "$MERGED"
   done
 }
 
 # Host module is always inspected. Storage-adapter sub-modules are
-# inspected when present so their driver dependencies (mysql, pgx,
+# inspected too, so their driver dependencies (mysql, pgx,
 # sqlite, go-redis) appear in the canonical THIRD_PARTY.md. Example
 # sub-modules are deliberately skipped: they pull in the same drivers
 # transitively through the adapters they import, so adding them would
 # only duplicate rows and surface tooling-only deps that the user
 # never imports.
 run_module "$REPO_ROOT"
-if [ -f "$REPO_ROOT/op/storeadapter/sql/go.mod" ]; then
-  # The SQL adapter does not import any driver itself — embedders
-  # pick the engine and pass an open *sql.DB. The drivers
-  # (modernc.org/sqlite, mysql, pgx) are surfaced via a build-tagged
-  # licenses_drivers.go file gated by `//go:build licenses`, which is
-  # compiled only by this script so the driver licenses appear in the
-  # canonical THIRD_PARTY index without polluting regular builds.
-  run_module "$REPO_ROOT/op/storeadapter/sql" licenses
-fi
-if [ -f "$REPO_ROOT/op/storeadapter/redis/go.mod" ]; then
-  run_module "$REPO_ROOT/op/storeadapter/redis"
-fi
-if [ -f "$REPO_ROOT/op/storeadapter/dynamodb/go.mod" ]; then
-  run_module "$REPO_ROOT/op/storeadapter/dynamodb"
-fi
+# The SQL adapter does not import any driver itself — embedders
+# pick the engine and pass an open *sql.DB. The drivers
+# (modernc.org/sqlite, mysql, pgx) are surfaced via a build-tagged
+# licenses_drivers.go file gated by `//go:build licenses`, which is
+# compiled only by this script so the driver licenses appear in the
+# canonical THIRD_PARTY index without polluting regular builds.
+run_module "$REPO_ROOT/op/storeadapter/sql" licenses
+run_module "$REPO_ROOT/op/storeadapter/redis"
+run_module "$REPO_ROOT/op/storeadapter/dynamodb"
 
 gate_report "$MERGED"
 
@@ -169,5 +178,7 @@ INDEX="$REPO_ROOT/THIRD_PARTY.md"
     | while IFS=, read -r mod link lic; do
         printf '| `%s` | %s | <%s> |\n' "$mod" "$lic" "$link"
       done
-} > "$INDEX"
+} > "$DRAFT"
+# Written aside first, so a run that fails leaves the committed index alone.
+cp "$DRAFT" "$INDEX"
 log "Wrote $INDEX"

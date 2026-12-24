@@ -95,6 +95,54 @@ func TestLicenseGateRejectsUnallowedLicense(t *testing.T) {
 	}
 }
 
+// TestLicenseGateRejectsAReportWithoutDependencies pins that a scan that found
+// nothing is a failure: it holds no license the gate could refuse.
+func TestLicenseGateRejectsAReportWithoutDependencies(t *testing.T) {
+	t.Parallel()
+
+	for name, rows := range map[string]string{
+		"empty":            "",
+		"own modules only": "github.com/libraz/go-oidc-provider/op,Unknown,Unknown\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if out, ok := checkReport(t, rows); ok || !strings.Contains(out, "no dependency in the license report") {
+				t.Errorf("passed = %t, want a refusal of the report:\n%s", ok, out)
+			}
+		})
+	}
+}
+
+// TestLicenseScanLeavesTheIndexWhenAModuleYieldsNothing pins that a scan which
+// fails part-way names the module and leaves THIRD_PARTY.md as it was.
+func TestLicenseScanLeavesTheIndexWhenAModuleYieldsNothing(t *testing.T) {
+	t.Parallel()
+
+	const before = "the committed index\n"
+	dir := t.TempDir()
+	scriptTree(t, dir, false, map[string]string{"THIRD_PARTY.md": before})
+	index := func() string {
+		body, err := os.ReadFile(filepath.Join(dir, "THIRD_PARTY.md")) //nolint:gosec // a path this test created.
+		if err != nil {
+			t.Fatalf("read the index: %v", err)
+		}
+		return string(body)
+	}
+
+	runs, out, ok := runGoScript(t, dir, "licenses.sh", "redis")
+	if ok || !strings.Contains(out, "op/storeadapter/redis") || len(runs["op/storeadapter/sql"]) == 0 {
+		t.Errorf("passed = %t, want a failure on op/storeadapter/redis after the scan of the SQL adapter:\n%s", ok, out)
+	}
+	if got := index(); got != before {
+		t.Errorf("the failed scan wrote the index:\n%s", got)
+	}
+
+	if _, out, ok := runGoScript(t, dir, "licenses.sh"); !ok || !strings.Contains(index(), "`example.test/pkg` | MIT") {
+		t.Errorf("passed = %t, want the index written after a full scan:\n%s", ok, out)
+	}
+}
+
 // TestLicenseGateAcceptsAllowlistedLicenses guards the other side: the gate
 // has to pass the licenses the project actually depends on, or the first
 // green run would be the one where somebody removes it.

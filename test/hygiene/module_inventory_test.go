@@ -209,8 +209,8 @@ func TestFuzzReportsAModuleWithoutPackages(t *testing.T) {
 }
 
 // runGoScript runs a script of the tree at root against a stand-in go command
-// that names one package and one fuzz target, and no package in the directories
-// whose base name is in empty. It returns the arguments the command got, by
+// that names one package, one fuzz target and one license, and none of them in
+// the directories whose base name is in empty. It returns the arguments the command got, by
 // module directory, the output and whether the script exited zero.
 func runGoScript(tb testing.TB, root, script string, empty ...string) (runs map[string][]string, out string, ok bool) {
 	tb.Helper()
@@ -220,7 +220,11 @@ func runGoScript(tb testing.TB, root, script string, empty ...string) (runs map[
 	goStub := `#!/bin/sh
 printf '%s\t%s\n' "$(pwd -P)" "$*" >> '` + record + `'
 case "$1" in
-list) case " ` + strings.Join(empty, " ") + ` " in *" $(basename "$PWD") "*) exit 0 ;; esac; echo example.test/pkg ;;
+list | run) case " ` + strings.Join(empty, " ") + ` " in *" $(basename "$PWD") "*) exit 0 ;; esac ;;
+esac
+case "$1" in
+list) echo example.test/pkg ;;
+run) echo example.test/pkg,https://example.test/LICENSE,MIT ;;
 test) echo FuzzTarget ;;
 esac
 `
@@ -228,7 +232,7 @@ esac
 		tb.Fatalf("write the stand-in go command: %v", err)
 	}
 	cmd := exec.CommandContext(tb.Context(), filepath.Join(root, "scripts", script)) //nolint:gosec // a script of this repository.
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin)
 	raw, runErr := cmd.CombinedOutput()
 
 	realRoot, err := filepath.EvalSymlinks(root)
