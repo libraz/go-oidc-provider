@@ -142,7 +142,7 @@ func run() error {
 	// track schema versions through their own migration tooling instead
 	// of throwing the database away.
 	_ = os.Remove(dbPath)
-	dsn := "file:" + dbPath + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := sqliteDSN(dbPath)
 	db, err := databasesql.Open("sqlite", dsn)
 	if err != nil {
 		return fmt.Errorf("open sqlite: %w", err)

@@ -49,6 +49,13 @@ func newScratchStore(db *databasesql.DB) *scratchStore {
 	return s
 }
 
+// sqliteDSN opens the database the way this store needs it. With
+// _txlock=immediate a transaction takes the write lock when it begins and
+// waits for it up to busy_timeout. WAL lets readers go on meanwhile.
+func sqliteDSN(path string) string {
+	return "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+}
+
 // Migrate applies the hand-rolled DDL. Production embedders run this
 // through their own migration tooling instead.
 func (s *scratchStore) Migrate(ctx context.Context) error {

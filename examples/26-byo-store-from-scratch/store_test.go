@@ -27,15 +27,7 @@ import (
 func newTestStore(t *testing.T) (*scratchStore, *databasesql.DB) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "scratch-test.db")
-	// The pragmas match the ones main.go opens the database with. WAL is
-	// not a tuning knob here: without it a transaction that reads a row
-	// before writing it cannot take the write lock while any other
-	// connection is still reading, and the contract's concurrent grant
-	// amendment — several authorizations for one (subject, client)
-	// landing together — has every attempt refused instead of one at a
-	// time.
-	dsn := "file:" + dbPath + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
-	db, err := databasesql.Open("sqlite", dsn)
+	db, err := databasesql.Open("sqlite", sqliteDSN(dbPath))
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -721,6 +713,45 @@ func TestMetadata(t *testing.T) {
 	// Set is idempotent / upsert.
 	if err := md.Set(ctx, store.SubjectModeKey, store.SubjectModePublic); err != nil {
 		t.Fatalf("re-Set: %v", err)
+	}
+}
+
+// TestTransactionLockConflict holds the write lock on a second pool, as another
+// process on the same file does. The transaction that cannot have it is told
+// ErrConflict, on which the OP runs the whole transaction again.
+func TestTransactionLockConflict(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "locked.db")
+	open := func(dsn string) *databasesql.DB {
+		db, err := databasesql.Open("sqlite", dsn)
+		if err != nil {
+			t.Fatalf("open sqlite: %v", err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	s := newScratchStore(open(strings.Replace(sqliteDSN(dbPath), "busy_timeout(5000)", "busy_timeout(50)", 1)))
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	holder, err := open(sqliteDSN(dbPath)).BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("take the write lock: %v", err)
+	}
+	if _, err := s.BeginTx(ctx); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("BeginTx under a foreign write lock = %v, want ErrConflict", err)
+	}
+	if err := holder.Rollback(); err != nil {
+		t.Fatalf("release the write lock: %v", err)
+	}
+	tx, err := s.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("BeginTx once the lock is free: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Errorf("Rollback: %v", err)
 	}
 }
 

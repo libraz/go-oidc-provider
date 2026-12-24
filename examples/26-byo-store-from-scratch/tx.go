@@ -27,6 +27,7 @@ import (
 	databasesql "database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -35,15 +36,13 @@ import (
 // Tx hands out is bound to the single underlying *sql.Tx.
 //
 // Only one transaction runs at a time. A grant is amended rather than
-// replaced — the OP reads the record, adds to it, and writes it back —
-// and store.GrantStore.Save requires a backend to hold that basis under
-// a lock or to refuse a write whose basis moved. SQLite has no row lock
-// to hold: a transaction that read before it writes cannot take the
-// write lock while another connection is still reading, and the engine
-// refuses it rather than waiting. Several such cycles retrying together
-// then refuse each other indefinitely. Admitting one at a time is the
-// lock the engine does not offer, and it costs nothing here because
-// SQLite already permits a single writer.
+// replaced: the OP reads the record, adds to it, and writes it back, or
+// finds none and saves the first. store.GrantStore.Save requires a backend
+// to hold what was read under a lock, or to refuse the write. SQLite has
+// one lock for the whole file, and sqliteDSN has every transaction take it
+// at the start; one that reads first is refused its first write, without a
+// wait, once another connection has written. The gate keeps this store's
+// own transactions from waiting for each other inside the engine.
 func (s *scratchStore) BeginTx(ctx context.Context) (store.Tx, error) {
 	select {
 	case s.txGate <- struct{}{}:
@@ -53,7 +52,7 @@ func (s *scratchStore) BeginTx(ctx context.Context) (store.Tx, error) {
 	dbtx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		<-s.txGate
-		return nil, fmt.Errorf("scratch: begin transaction: %w", err)
+		return nil, fmt.Errorf("scratch: begin transaction: %w", translateTxErr(err))
 	}
 	return &scratchTx{parent: s, tx: dbtx}, nil
 }
@@ -110,7 +109,7 @@ func (t *scratchTx) Commit() error {
 	t.done = true
 	defer t.release()
 	if err := t.tx.Commit(); err != nil {
-		return fmt.Errorf("scratch: commit transaction: %w", err)
+		return fmt.Errorf("scratch: commit transaction: %w", translateTxErr(err))
 	}
 	return nil
 }
@@ -144,8 +143,8 @@ func requireOpen(ctx context.Context, q querier) error {
 	return q.QueryRowContext(ctx, "SELECT 1").Scan(&one)
 }
 
-// txQuerier adapts *sql.Tx to querier and translates the driver's
-// settled-transaction failure into errTxClosed.
+// txQuerier adapts *sql.Tx to querier and translates the errors of the
+// driver that store.Tx gives a meaning to; see translateTxErr.
 //
 // database/sql already refuses every statement on a committed or
 // rolled-back *sql.Tx, so nothing here reaches stale data; what it
@@ -156,12 +155,12 @@ type txQuerier struct{ tx *databasesql.Tx }
 
 func (q txQuerier) ExecContext(ctx context.Context, query string, args ...any) (databasesql.Result, error) {
 	res, err := q.tx.ExecContext(ctx, query, args...)
-	return res, translateTxDone(err)
+	return res, translateTxErr(err)
 }
 
 func (q txQuerier) QueryContext(ctx context.Context, query string, args ...any) (*databasesql.Rows, error) {
 	rows, err := q.tx.QueryContext(ctx, query, args...)
-	return rows, translateTxDone(err)
+	return rows, translateTxErr(err)
 }
 
 // QueryRowContext hands back a row that translates on Scan, because that
@@ -174,13 +173,28 @@ func (q txQuerier) QueryRowContext(ctx context.Context, query string, args ...an
 // single-row query.
 type txRow struct{ row *databasesql.Row }
 
-func (r txRow) Scan(dest ...any) error { return translateTxDone(r.row.Scan(dest...)) }
+func (r txRow) Scan(dest ...any) error { return translateTxErr(r.row.Scan(dest...)) }
 
-// translateTxDone maps the driver's closed-transaction error onto the
-// sentinel callers match on and leaves every other error untouched.
-func translateTxDone(err error) error {
-	if errors.Is(err, databasesql.ErrTxDone) {
+// translateTxErr maps the driver's closed-transaction error onto the
+// sentinel callers match on, and a lock another connection holds onto
+// store.ErrConflict, on which the OP runs the transaction again. Every
+// other error stays as it is.
+func translateTxErr(err error) error {
+	switch {
+	case errors.Is(err, databasesql.ErrTxDone):
 		return errTxClosed
+	case err != nil && isLocked(err):
+		return fmt.Errorf("%w: %w", store.ErrConflict, err)
+	default:
+		return err
 	}
-	return err
+}
+
+// isLocked reports whether SQLite refused a statement because of another
+// connection. The check is by message because the store does not import the
+// driver's error types.
+func isLocked(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked")
 }
