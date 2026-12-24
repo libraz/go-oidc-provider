@@ -683,7 +683,7 @@ func TestJWTBearer_IssuerKeyFetchFailure_NamedInTheLog(t *testing.T) {
 
 	jbExpectError(t, f.post(t, jbClient, jbForm(f.plain(t, "alice"))), http.StatusBadRequest, "invalid_grant")
 	f.expectRejectedReason(t, "signature")
-	for _, want := range []string{"level=ERROR", "client_id=" + jbClient, "endpoint=token", "failure_stage=issuer_keys_fetch", "key host is down"} {
+	for _, want := range []string{"level=WARN", "client_id=" + jbClient, "endpoint=token", "failure_stage=issuer_keys_fetch", "key host is down"} {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("the log lacks %q: %s", want, log.String())
 		}
