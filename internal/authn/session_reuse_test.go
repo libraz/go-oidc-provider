@@ -1,10 +1,13 @@
 package authn_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -235,7 +238,11 @@ func TestLoginFlowRequiresStep_SkipUnenrolled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CompileLoginFlow: %v", err)
 			}
-			o, err := authn.New(authn.Config{LoginFlow: flow, AuditEmitter: emitter, StateRefSigner: newSigner(t)})
+			var log bytes.Buffer
+			o, err := authn.New(authn.Config{
+				LoginFlow: flow, AuditEmitter: emitter, StateRefSigner: newSigner(t),
+				Logger: slog.New(slog.NewTextHandler(&log, nil)),
+			})
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
@@ -244,6 +251,20 @@ func TestLoginFlowRequiresStep_SkipUnenrolled(t *testing.T) {
 			}
 			if got := stepBeginFailedEvents(emitter.snapshot()); len(got) != 0 {
 				t.Errorf("audit events = %+v, want none from the pre-mint check", got)
+			}
+			if tc.probeErr == nil {
+				if log.Len() != 0 {
+					t.Errorf("log = %q, want nothing", log.String())
+				}
+				return
+			}
+			if got := strings.Count(log.String(), "\n"); got != 1 {
+				t.Errorf("%d log lines, want 1: %s", got, log.String())
+			}
+			for _, want := range []string{"level=WARN", "subject=user-1", "client_id=client-test", tc.probeErr.Error()} {
+				if !strings.Contains(log.String(), want) {
+					t.Errorf("log = %q, want %q in it", log.String(), want)
+				}
 			}
 		})
 	}

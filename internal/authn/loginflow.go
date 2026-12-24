@@ -836,7 +836,7 @@ func (o *Orchestrator) LoginFlowRequiresStep(ctx context.Context, st State) bool
 		if !recoverPredicate(ctx, o.logger, i, r.when, lc) {
 			continue
 		}
-		if skipsUnenrolled(ctx, st.Subject, r.then) {
+		if o.skipsUnenrolled(ctx, st, r.then) {
 			continue
 		}
 		return true
@@ -862,7 +862,7 @@ func (o *Orchestrator) deciderRequiresStep(ctx context.Context, st State, flow *
 		if !ok {
 			return true, true
 		}
-		if !step.isCaptcha && !stepSettled(st, lc, step) && !skipsUnenrolled(ctx, st.Subject, step) {
+		if !step.isCaptcha && !stepSettled(st, lc, step) && !o.skipsUnenrolled(ctx, st, step) {
 			return true, true
 		}
 	}
@@ -870,14 +870,19 @@ func (o *Orchestrator) deciderRequiresStep(ctx context.Context, st State, flow *
 }
 
 // skipsUnenrolled reports whether step is a one-of step under
-// [UnenrolledSkip] that subject has none of the factors of. A probe
-// error answers false, so the step stays demanded.
-func skipsUnenrolled(ctx context.Context, subject string, step compiledStep) bool {
+// [UnenrolledSkip] that the subject of st has none of the factors of. A
+// probe error is logged and answers false, so the step stays demanded.
+func (o *Orchestrator) skipsUnenrolled(ctx context.Context, st State, step compiledStep) bool {
 	if len(step.oneOf) == 0 || step.unenrolled != UnenrolledSkip {
 		return false
 	}
-	enrolled, err := enrolledSteps(ctx, subject, step.oneOf)
-	return err == nil && len(enrolled) == 0
+	enrolled, err := enrolledSteps(ctx, st.Subject, step.oneOf)
+	if err != nil {
+		o.logger.Warn("authn: enrollment could not be read; the step stays demanded",
+			slog.String("subject", st.Subject), slog.String("client_id", st.ClientID), slog.Any("error", err))
+		return false
+	}
+	return len(enrolled) == 0
 }
 
 // enrolledSteps returns the steps subject is enrolled in, in declaration
