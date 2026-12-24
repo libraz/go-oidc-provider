@@ -464,7 +464,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 	cascadeRevokeByClient(cleanup, deps, clientID)
 	_ = deleteSSFStream(cleanup, deps, clientID, false) // reported by the helper
 	if snapshotErr != nil && (deps.OnClientDeletedSnapshot != nil || deps.Backchannel != nil && backchannel.TellsOfDeletion(client)) {
-		deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
+		audit.EmitDetached(ctx, deps.audit(), audit.Event{
 			Name:     string(auditevent.AuditDCRCascadeSubjectSnapshotFailed),
 			Level:    audit.LevelError,
 			Message:  "dynamic client deletion skipped its back-channel logout and snapshot hook",
@@ -488,8 +488,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 // logout fan-out has spent its.
 func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapshot backchannel.ClientDeletionSnapshot) {
 	if snapshot.Client != nil && deps.Backchannel != nil {
-		// The coordinator bounds its own fan-out.
-		if _, err := deps.Backchannel.NotifyClientDeleted(context.WithoutCancel(ctx), snapshot); err != nil {
+		if _, err := deps.Backchannel.NotifyClientDeleted(ctx, snapshot); err != nil {
 			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
 		}
 	}

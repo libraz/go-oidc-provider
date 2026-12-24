@@ -393,7 +393,8 @@ func TellsOfDeletion(client *store.Client) bool {
 // NotifyClientDeleted delivers Logout Tokens for a client that has just been
 // removed from the registry. It consumes only the caller's pre-delete
 // snapshot, so the method remains usable after the ClientStore and GrantStore
-// rows have been deleted. The operation is synchronous and runs for at most
+// rows have been deleted. The operation is synchronous, goes on when ctx is
+// cancelled, since the client is gone by then, and runs for at most
 // Config.FanOutBudget (the same budget [Coordinator.NotifyDetached]
 // applies), so an unresponsive audience cannot hold the caller's request
 // open for DefaultMaxTargets / DefaultMaxConcurrentDeliveries waves of the
@@ -409,6 +410,8 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 	if !TellsOfDeletion(snapshot.Client) {
 		return 0, nil
 	}
+	ctx, end := timex.Detach(ctx, c.fanOutBudget)
+	defer end()
 	overflow := snapshot.NextCursor != ""
 	seen := make(map[string]struct{}, min(len(snapshot.Subjects), c.maxTargets))
 	targets := make([]Target, 0, min(len(snapshot.Subjects), c.maxTargets))
@@ -437,9 +440,7 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 	if overflow {
 		c.emitOverflow(ctx, Notice{}, snapshot.Client.ID, snapshot.NextCursor)
 	}
-	bounded, cancel := context.WithTimeout(ctx, c.fanOutBudget)
-	defer cancel()
-	return c.dispatchTargets(bounded, targets, Notice{}), nil
+	return c.dispatchTargets(ctx, targets, Notice{}), nil
 }
 
 // EachBounded calls fn for every item on at most workers goroutines and
@@ -503,7 +504,7 @@ func (c *Coordinator) dispatchTargets(ctx context.Context, targets []Target, not
 //
 //   - a per-fan-out deadline (Config.FanOutBudget) so the goroutine
 //     cannot outlive the request indefinitely. The context is derived
-//     with [context.WithoutCancel] so request-scoped values (request
+//     with [timex.Detach] so request-scoped values (request
 //     id, trace context) still reach the audit records, while the
 //     browser disconnecting no longer aborts delivery;
 //   - the existing per-RP timeout, target cap, and worker-pool width;
@@ -524,19 +525,18 @@ func (c *Coordinator) NotifyDetached(ctx context.Context, notice Notice) {
 		c.emitFanOutShed(ctx, notice)
 		return
 	}
-	base := context.WithoutCancel(ctx)
-	detached, cancel := context.WithTimeout(base, c.fanOutBudget)
+	detached, end := timex.Detach(ctx, c.fanOutBudget)
 	c.running.add()
 	go func() {
 		defer c.running.done()
-		defer cancel()
+		defer end()
 		defer func() { <-c.slots }()
 		err := panicsafe.Do(detached, c.logger, "back-channel logout: fan-out", func() error {
 			_, err := c.Notify(detached, notice)
 			return err
 		})
 		if err != nil {
-			c.emitFanOutFailure(base, notice, err)
+			c.emitFanOutFailure(detached, notice, err)
 		}
 	}()
 }
@@ -802,7 +802,7 @@ func (c *Coordinator) emitNoSessionsForSubject(ctx context.Context, notice Notic
 // abandoned. Request-scoped values (request id, trace context) survive
 // the strip, so correlation is unaffected.
 func (c *Coordinator) emitEvent(ctx context.Context, ev audit.Event) {
-	c.emitter.Emit(context.WithoutCancel(ctx), ev)
+	audit.EmitDetached(ctx, c.emitter, ev)
 }
 
 // emit assembles the audit record. The helper centralises the field
