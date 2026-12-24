@@ -77,27 +77,41 @@ func findEvent(events []audit.Event, name string, level audit.Level) *audit.Even
 func TestReplayCascade_UnresolvedGrantIsReported(t *testing.T) {
 	t.Parallel()
 
-	capture := &captureEmitter{}
-	deps := Deps{
-		Clock:              fixedClock{now: time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)},
-		Audit:              capture,
-		RefreshTokens:      &captureRefreshStore{},
-		RevocationStrategy: store.RevocationStrategyGrantTombstone,
-	}
-	cascade := &replayCascade{}
-	cascade.arm("stolen-refresh-token")
+	for name, tc := range map[string]struct {
+		tokens       store.RefreshTokenStore
+		client, user string
+	}{
+		"record gone":            {&captureRefreshStore{}, "", ""},
+		"record without a grant": {grantBoundRefreshStore{}, "client-1", "user-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			capture := &captureEmitter{}
+			deps := Deps{
+				Clock:              fixedClock{now: time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)},
+				Audit:              capture,
+				RefreshTokens:      tc.tokens,
+				RevocationStrategy: store.RevocationStrategyGrantTombstone,
+			}
+			cascade := &replayCascade{}
+			cascade.arm("stolen-refresh-token")
 
-	cascade.run(context.Background(), deps)
+			cascade.run(context.Background(), deps)
 
-	ev := findEvent(capture.events, auditRefreshGrantRevokeFailed, audit.LevelWarn)
-	if ev == nil {
-		t.Fatalf("no warn-level %s event; capture=%+v", auditRefreshGrantRevokeFailed, capture.events)
-	}
-	if got := ev.Extras["surface"]; got != teardownReasonRefreshReplay {
-		t.Errorf("extras.surface=%v want %q", got, teardownReasonRefreshReplay)
-	}
-	if got := ev.Extras["err"]; got != "grant_unresolved" {
-		t.Errorf("extras.err=%v want grant_unresolved", got)
+			ev := findEvent(capture.events, auditRefreshGrantRevokeFailed, audit.LevelWarn)
+			if ev == nil {
+				t.Fatalf("no warn-level %s event; capture=%+v", auditRefreshGrantRevokeFailed, capture.events)
+			}
+			if got := ev.Extras["surface"]; got != teardownReasonRefreshReplay {
+				t.Errorf("extras.surface=%v want %q", got, teardownReasonRefreshReplay)
+			}
+			if got := ev.Extras["err"]; got != "grant_unresolved" {
+				t.Errorf("extras.err=%v want grant_unresolved", got)
+			}
+			if ev.ClientID != tc.client || ev.ActorID != tc.user {
+				t.Errorf("client, user = %q, %q; want %q, %q", ev.ClientID, ev.ActorID, tc.client, tc.user)
+			}
+		})
 	}
 }
 
