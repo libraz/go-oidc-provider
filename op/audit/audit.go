@@ -747,7 +747,7 @@ const (
 	// RFC 8693 handler could not judge a subject_token (or actor_token)
 	// because a store or the subject projection failed. The request is
 	// answered server_error and also raises [EndpointServerError]; this
-	// event names the token it happened to. Warn-level: a healthy
+	// event names the token it happened to. Error-level: a healthy
 	// deployment should never emit it. Extras carry: reason
 	// ("registry_error", "store_error" or "subject_projection"),
 	// is_subject (true for subject_token, false for actor_token).

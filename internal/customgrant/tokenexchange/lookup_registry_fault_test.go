@@ -116,7 +116,7 @@ func (e *recordingEmitter) Emit(_ context.Context, ev audit.Event) {
 //   - the wire response is server_error;
 //   - the audit stream carries token_exchange.subject_token_registry_error
 //     and NOT token_exchange.subject_token_invalid;
-//   - the dedicated event is emitted at warn level (a healthy
+//   - the dedicated event is emitted at error level (a healthy
 //     deployment should never see it);
 //   - extras["reason"] == "registry_error" and extras["is_subject"]
 //     == true so SOC tooling can pivot.
@@ -214,8 +214,8 @@ func TestHandle_RegistryFault_EmitsRegistryErrorAudit(t *testing.T) {
 	if found == nil {
 		t.Fatalf("expected audit event %q; got %v", auditSubjectTokenRegistryError, eventNames(emitter.events))
 	}
-	if found.Level != audit.LevelWarn {
-		t.Errorf("event level=%v, want LevelWarn", found.Level)
+	if found.Level != audit.LevelError {
+		t.Errorf("event level=%v, want LevelError", found.Level)
 	}
 	if got, _ := found.Extras["reason"].(string); got != "registry_error" {
 		t.Errorf("extras.reason=%q, want %q", got, "registry_error")

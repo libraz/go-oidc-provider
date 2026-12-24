@@ -68,8 +68,8 @@ func TestHandle_OpaqueTokenNotJudged(t *testing.T) {
 			if ev.Name != tc.wantEvent || ev.Extras["reason"] != tc.wantReason {
 				t.Errorf("event = %s %v, want %s with reason %s", ev.Name, ev.Extras, tc.wantEvent, tc.wantReason)
 			}
-			if tc.project != nil && ev.Level != audit.LevelWarn {
-				t.Errorf("level = %v, want warn", ev.Level)
+			if tc.project != nil && ev.Level != audit.LevelError {
+				t.Errorf("level = %v, want error", ev.Level)
 			}
 		})
 	}

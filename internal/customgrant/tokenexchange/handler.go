@@ -13,7 +13,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/customgrant"
-	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jsontext"
@@ -288,11 +287,8 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 		err = lookup.Verify(grant, subjectView.GrantID, tokens.GrantID)
 	}
 	if err != nil {
-		h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
-			"token-exchange rejected: subject_token grant lookup failed",
-			customgrant.ClientIDOf(client), "",
-			map[string]any{"reason": reasonStoreError, "is_subject": true}, err)
-		return nil, serverError(audit.Logged(err, audit.LevelWarn))
+		return nil, serverError(h.emitNotJudged(ctx, "token-exchange rejected: subject_token grant lookup failed",
+			customgrant.ClientIDOf(client), map[string]any{"reason": reasonStoreError, "is_subject": true}, err))
 	}
 	if !identifier.Acceptable(grant.Subject) {
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
@@ -645,13 +641,8 @@ func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, 
 			map[string]any{"detected_issuer": result.reason}, nil)
 		return invalidGrant("token issuer not recognised")
 	case errors.Is(err, errTokenNotJudged):
-		if !endpointsupport.CallerLeft(ctx, err) {
-			h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
-				"token-exchange rejected: "+role+" could not be judged",
-				customgrant.ClientIDOf(client), "", extras, err)
-			err = audit.Logged(err, audit.LevelWarn)
-		}
-		return serverError(err)
+		return serverError(h.emitNotJudged(ctx, "token-exchange rejected: "+role+" could not be judged",
+			customgrant.ClientIDOf(client), extras, err))
 	case errors.Is(err, errTokenInvalid):
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: "+role+" failed verification",

@@ -31,7 +31,7 @@ const (
 	// auditSubjectTokenRegistryError fires when a store or the subject
 	// projection failed, so a subject_token (or actor_token) could not be
 	// judged. The request answers server_error, and the event names the
-	// token. Warn-level: a healthy deployment should never emit it.
+	// token. Error-level, as every other fault of the OP's own side.
 	auditSubjectTokenRegistryError = string(auditevent.AuditTokenExchangeSubjectTokenRegistryError)
 )
 
@@ -66,6 +66,16 @@ func (h *Handler) emitPolicyFailed(ctx context.Context, msg, clientID, actor str
 		Extras:   map[string]any{"cause": causePolicyFailed},
 		Cause:    err,
 	})
+	return audit.Logged(err, audit.LevelError)
+}
+
+// emitNotJudged records a fault that left a token unjudged, and returns err for
+// the answer. A request its caller gave up on records nothing.
+func (h *Handler) emitNotJudged(ctx context.Context, msg, clientID string, extras map[string]any, err error) error {
+	if endpointsupport.CallerLeft(ctx, err) {
+		return err
+	}
+	h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelError, msg, clientID, "", extras, err)
 	return audit.Logged(err, audit.LevelError)
 }
 

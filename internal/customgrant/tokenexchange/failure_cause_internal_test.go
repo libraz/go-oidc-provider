@@ -31,7 +31,6 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fail  func(ctx context.Context, h *Handler) error
 		event string
-		level string
 		cause string
 	}{
 		"token could not be judged": {
@@ -39,7 +38,7 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 				err := fmt.Errorf("%w: registry is down", errTokenNotJudged)
 				return h.translateLookupErr(ctx, client, err, lookupResult{reason: reasonRegistryError}, true)
 			},
-			auditSubjectTokenRegistryError, "WARN", "registry is down",
+			auditSubjectTokenRegistryError, "registry is down",
 		},
 		"grant of the token could not be read": {
 			func(ctx context.Context, h *Handler) error {
@@ -47,7 +46,7 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 				_, err := h.grantLineage(ctx, client, TokenView{GrantID: "g"})
 				return err
 			},
-			auditSubjectTokenRegistryError, "WARN", "grant store is down",
+			auditSubjectTokenRegistryError, "grant store is down",
 		},
 		"claims of the policy cannot be encoded": {
 			func(ctx context.Context, h *Handler) error {
@@ -56,13 +55,13 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 					&Decision{ExtraClaims: map[string]any{"x": make(chan int)}})
 				return err
 			},
-			auditPolicyError, "ERROR", "extra_claims_unusable",
+			auditPolicyError, "extra_claims_unusable",
 		},
 		"ID-JAG decision names no client": {
 			func(ctx context.Context, h *Handler) error {
 				return h.checkIDJAGDecision(ctx, client, "user", idjagInput{}, &IDJAGDecision{}, nil)
 			},
-			auditPolicyError, "ERROR", "empty_client_id",
+			auditPolicyError, "empty_client_id",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -81,7 +80,7 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 			if len(lines) != 1 {
 				t.Fatalf("log = %q, want one line", lines)
 			}
-			for _, want := range []string{tc.event, "level=" + tc.level, tc.cause} {
+			for _, want := range []string{tc.event, "level=ERROR", tc.cause} {
 				if !strings.Contains(lines[0], want) {
 					t.Errorf("line = %s, want %q in it", lines[0], want)
 				}
@@ -91,4 +90,28 @@ func TestFailureEvents_LogTheirCauseOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFailureEvents_StaySilentForACallerThatLeft: the store stopped because the
+// request ended, which is no fault.
+func TestFailureEvents_StaySilentForACallerThatLeft(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	trail := &recordingEmitter{}
+	h := &Handler{audit: trail, grants: canceledGrants{}}
+	if _, err := h.grantLineage(ctx, &store.Client{ID: "exchanger"}, TokenView{GrantID: "g"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if len(trail.events) != 0 {
+		t.Errorf("events = %+v, want none", trail.events)
+	}
+}
+
+// canceledGrants answers as a store whose query ended with the request.
+type canceledGrants struct{ store.GrantStore }
+
+func (canceledGrants) Find(ctx context.Context, _ string) (*store.Grant, error) {
+	return nil, ctx.Err()
 }

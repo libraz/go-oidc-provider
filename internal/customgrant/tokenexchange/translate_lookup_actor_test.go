@@ -49,8 +49,8 @@ func TestTranslateLookupErr_MessageNamesTheRejectedToken(t *testing.T) {
 			if got, _ := ev.Extras["is_subject"].(bool); got != tc.isSubject {
 				t.Errorf("extras.is_subject=%v, want %v", got, tc.isSubject)
 			}
-			if tc.wantEvent == auditSubjectTokenRegistryError && ev.Level != audit.LevelWarn {
-				t.Errorf("level=%v, want warn", ev.Level)
+			if tc.wantEvent == auditSubjectTokenRegistryError && ev.Level != audit.LevelError {
+				t.Errorf("level=%v, want error", ev.Level)
 			}
 		})
 	}

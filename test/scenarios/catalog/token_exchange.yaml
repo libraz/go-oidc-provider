@@ -272,7 +272,7 @@ rows:
       A non-NotFound fault from the access-token registry during
       subject_token (or actor_token) lookup MUST surface on the
       dedicated token_exchange.subject_token_registry_error audit
-      event at warn level, NOT on token_exchange.subject_token_invalid.
+      event at error level, NOT on token_exchange.subject_token_invalid.
       The answer MUST be 500 server_error, never invalid_grant: the
       token was not judged, and invalid_grant would make the client
       discard a token that may be good.
