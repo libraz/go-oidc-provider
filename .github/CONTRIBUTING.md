@@ -11,7 +11,8 @@ Thanks for considering a contribution to `go-oidc-provider`.
   and the complete set is generated into `api/experimental.txt`.
 - Public API lives in `op/` and its sub-packages. The `internal/` tree is not
   part of the API surface and may change without notice.
-- Run `make verify` locally before opening a pull request.
+- Run `make verify` locally before opening a pull request. The scripts behind
+  it need bash 4.4 or newer; macOS ships 3.2.
 
 ## Conventional Commits
 

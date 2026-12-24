@@ -11,6 +11,12 @@ log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m==>\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
+# An empty array expands under `set -u` from bash 4.4 on. Every script sources
+# this file first, and what stands above this line runs on older versions too.
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  die "bash 4.4 or newer is required, found $BASH_VERSION at $BASH (macOS ships 3.2; install a newer one and put it first in PATH)"
+fi
+
 # Test commands must stay usable on a developer workstation as well as in CI.
 # `go test` otherwise defaults both its package work and t.Parallel scheduling
 # to the machine CPU count, which makes a -race run capable of monopolising a

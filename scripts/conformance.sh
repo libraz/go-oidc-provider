@@ -60,7 +60,11 @@
 # bash script owns openssl/docker-compose/op-demo orchestration only.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+ROOT="$REPO_ROOT"
 CONF="${ROOT}/conformance"
 CERTS="${CONF}/certs"
 PIDFILE="${CONF}/op-demo.pid"
