@@ -58,7 +58,11 @@ func verifyIAT(
 		writeInvalidToken(w, deps.Issuer, "Initial Access Token is required")
 		return iatVerification{}, false
 	}
-	rec, err := deps.InitialAccessTokens.GetByHash(ctx, patterns.Digest(bearer))
+	digest := patterns.Digest(bearer)
+	rec, err := deps.InitialAccessTokens.GetByHash(ctx, digest)
+	if err == nil && (rec == nil || !patterns.ConstantTimeKeyMatch(rec.HashedValue, digest)) {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			deps.logger().Warn("dcr.iat.invalid", "reason", "not_found")
