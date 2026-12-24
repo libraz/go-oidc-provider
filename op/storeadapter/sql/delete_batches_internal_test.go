@@ -34,6 +34,7 @@ func TestDeleteInBatches_ReturnsWhatItDeletedWithTheError(t *testing.T) {
 type deadlockedConn struct {
 	driver.Conn
 	execs, only int
+	err         error // what a write fails with instead, if set
 }
 
 func (c *deadlockedConn) Connect(context.Context) (driver.Conn, error) { return c, nil }
@@ -47,6 +48,9 @@ func (c *deadlockedConn) ExecContext(context.Context, string, []driver.NamedValu
 	c.execs++
 	if c.only != 0 && c.execs != c.only {
 		return driver.RowsAffected(1), nil
+	}
+	if c.err != nil {
+		return nil, c.err
 	}
 	return nil, &mysql.MySQLError{Number: 1213, Message: "Deadlock found when trying to get lock"}
 }

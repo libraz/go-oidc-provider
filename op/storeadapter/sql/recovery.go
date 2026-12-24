@@ -62,6 +62,18 @@ func (s *recoveryStore) Put(ctx context.Context, b *store.RecoveryBatch) error {
 	if b.Subject == "" {
 		return errors.New("oidcsql: recovery batch missing Subject")
 	}
+	// Two batches that find no row to lock both insert slot 0. The one refused
+	// starts over and replaces the batch that is committed by then.
+	var err error
+	for range lockConflictAttempts {
+		if err = s.replaceBatch(ctx, b); !isDuplicate(err) {
+			break
+		}
+	}
+	return err
+}
+
+func (s *recoveryStore) replaceBatch(ctx context.Context, b *store.RecoveryBatch) error {
 	generated := timeToInt64(b.GeneratedAt)
 	return s.parent.inInternalTx(ctx, "recoveryCodes.Put", func(tx *internalTx) error {
 		if _, err := tx.ExecContext(ctx, s.parent.queries.recoveryDeleteAll, b.Subject); err != nil {
