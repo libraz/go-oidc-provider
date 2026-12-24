@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -205,5 +206,77 @@ func TestRevoke_ReportsTheGrantTombstone(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+var errStoreDown = errors.New("store down")
+
+// lostDelete deletes the record a second later than it was asked to, and the
+// store goes down with the answer.
+type lostDelete struct {
+	store.GrantStore
+	clock *tickingClock
+	down  *bool
+}
+
+func (s lostDelete) Delete(ctx context.Context, id string) error {
+	if err := s.GrantStore.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.clock.now = s.clock.now.Add(time.Second)
+	*s.down = true
+	return errStoreDown
+}
+
+type sweepUntilDown struct {
+	store.RefreshTokenStore
+	down *bool
+}
+
+func (s sweepUntilDown) RevokeByGrant(ctx context.Context, grantID string) error {
+	if *s.down {
+		return errStoreDown
+	}
+	return s.RefreshTokenStore.RevokeByGrant(ctx, grantID)
+}
+
+type tombstoneTimes struct {
+	store.GrantRevocationStore
+	at *[]time.Time
+}
+
+func (s tombstoneTimes) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
+	*s.at = append(*s.at, t.RevokedAt)
+	return s.GrantRevocationStore.RevokeGrant(ctx, t)
+}
+
+// What fails from the deletion of the grant record on is in the event, and
+// the second tombstone carries the time of [devicecodekit.Deps.Clock].
+func TestRevoke_ReportsAFailureAfterTheFirstCascade(t *testing.T) {
+	t.Parallel()
+	_, clock, deps, emitter := redeemedDevice(t)
+	var down bool
+	var at []time.Time
+	deps.Grants = lostDelete{deps.Grants, clock, &down}
+	deps.RefreshTokens = sweepUntilDown{deps.RefreshTokens, &down}
+	deps.GrantRevocations = tombstoneTimes{deps.GrantRevocations, &at}
+	start := clock.now
+	if err := revokeRedeemed(t, deps); !errors.Is(err, errStoreDown) {
+		t.Fatalf("Revoke: err = %v, want the store's failure", err)
+	}
+	extras := emitter.snapshot()[0].Extras
+	for key, want := range map[string]any{
+		"cascade_complete":               false,
+		"grant_record_deleted":           false,
+		"refresh_token_cascade_complete": false,
+		"grant_tombstone_written":        true,
+		"revoked_opaque_access_tokens":   1,
+	} {
+		if extras[key] != want {
+			t.Errorf("extras[%q] = %v, want %v", key, extras[key], want)
+		}
+	}
+	if want := []time.Time{start, start.Add(time.Second)}; !slices.EqualFunc(at, want, time.Time.Equal) {
+		t.Errorf("tombstones at %v, want %v", at, want)
 	}
 }
