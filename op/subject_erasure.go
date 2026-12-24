@@ -41,7 +41,8 @@ import (
 // [Provider.RevokeSubject] would refuse, a user store that still resolves the subject, and a session or lockout
 // store that lacks its extension are configuration_error [*Error]s; the
 // last names every missing interface in one error. A user store failing
-// the lookup is a server_error [*Error].
+// the lookup, or answering it with the record of another subject, is a
+// server_error [*Error].
 //
 // Once the preconditions hold, every step is attempted even when an
 // earlier one fails, and the failures are joined into one server_error
@@ -117,10 +118,14 @@ func (p *Provider) ForgetSubject(ctx context.Context, subject string) error {
 }
 
 // checkUsersForgotten refuses the erasure while any user store still
-// resolves subject.
+// resolves subject. A record of another subject is a store fault: it does not
+// say whether the user is gone.
 func checkUsersForgotten(ctx context.Context, users []namedStore[store.UserStore], subject string) error {
 	for _, u := range users {
-		_, err := u.store.FindBySubject(ctx, subject)
+		user, err := u.store.FindBySubject(ctx, subject)
+		if err == nil {
+			err = lookup.Verify(user, subject, func(u *store.User) string { return u.Subject })
+		}
 		switch {
 		case err == nil:
 			return newConfigurationError("ForgetSubject: "+u.label+

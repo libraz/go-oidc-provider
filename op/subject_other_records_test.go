@@ -2,6 +2,8 @@ package op_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -74,25 +76,42 @@ func TestProvider_RecordsOfAnotherSubjectStay(t *testing.T) {
 	}
 }
 
-// paddedUsers answers a lookup with the user of sub+" ".
-type paddedUsers struct{ *erasureUsers }
+// respellingUsers answers for erasedSubject with a user of the subject answer.
+type respellingUsers struct {
+	*erasureUsers
+	answer string
+}
 
-func (u paddedUsers) FindBySubject(ctx context.Context, sub string) (*store.User, error) {
-	return u.erasureUsers.FindBySubject(ctx, sub+" ")
+func (u respellingUsers) FindBySubject(ctx context.Context, sub string) (*store.User, error) {
+	if sub == erasedSubject {
+		return &store.User{Subject: u.answer}, nil
+	}
+	return u.erasureUsers.FindBySubject(ctx, sub)
 }
 
 // TestProvider_ForgetSubject_RefusesOnTheUserOfAnotherSubject forgets a subject
-// while the user store answers with another user. That does not show the
-// subject is gone, so nothing is erased.
+// while the user store answers with another user. That does not show whether the
+// subject is gone, so it is a store fault and nothing is erased.
 func TestProvider_ForgetSubject_RefusesOnTheUserOfAnotherSubject(t *testing.T) {
 	t.Parallel()
 
-	st := newErasureStore()
-	users := paddedUsers{newErasureUsers(erasedSubject + " ")}
-	factors := erasureFactors{passkey: true}
-	p := newErasureOP(t, st, st, users, erasureLoginFlow(st, users, factors))
-	seedSubjectRecords(t, st, erasedSubject)
+	for name, answer := range map[string]string{
+		"trailing space": erasedSubject + " ", "another case": strings.ToUpper(erasedSubject), "no subject": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := newErasureStore()
+			users := respellingUsers{newErasureUsers(keptSubject), answer}
+			factors := erasureFactors{passkey: true}
+			p := newErasureOP(t, st, st, users, erasureLoginFlow(st, users, factors))
+			seedSubjectRecords(t, st, erasedSubject)
 
-	assertConfigurationError(t, p.ForgetSubject(t.Context(), erasedSubject), "still resolves")
-	assertSubjectRecords(t, st, erasedSubject, true, factors)
+			err := p.ForgetSubject(t.Context(), erasedSubject)
+			var fault *op.Error
+			if !errors.As(err, &fault) || fault.Code != "server_error" || strings.Contains(err.Error(), "still resolves") {
+				t.Errorf("ForgetSubject = %v, want a server_error about the store", err)
+			}
+			assertSubjectRecords(t, st, erasedSubject, true, factors)
+		})
+	}
 }
