@@ -28,5 +28,5 @@
 internal/authn/orchestrator.go:265	StateRefSigner.Verify checks a signature and has no storage behind it; it shares its name and shape with jar.Verify, which has.
 internal/rpjwks/fetcher.go:614	forced is a cache in the memory of the process, whose Get cannot fail for a backend; it shares its name with the reads of op/store.
 internal/ssf/mgmt.go:290	The transmitter audits every store fault of an enqueue as ssf.enqueue_failed; the stream exists, so its creation still succeeds.
-op/ssf.go:202	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the session it reports has ended either way.
-op/subject_revocation.go:76	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the revocation proceeds regardless.
+internal/ssf/transmitter.go:174	Publish audits every store fault as ssf.enqueue_failed, and what the event reports has happened either way.
+op/subject_revocation.go:77	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the revocation proceeds regardless.
