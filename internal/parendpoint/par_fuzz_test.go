@@ -20,7 +20,7 @@ import (
 //     authentication parsing, and authorize-request parsing all run on
 //     untrusted bytes; a single panic here would crash the OP process.
 //  2. The response status MUST be one of a closed set of HTTP codes
-//     (400 / 401 / 405 / 413 / 500). RFC 9126 §2.3 plus this library's
+//     (400 / 401). RFC 9126 §2.3 plus this library's
 //     /par contract admit no other code from the parse path; a 200 / 201
 //     would mean the fuzzer accidentally produced a fully valid request,
 //     which the seed corpus does NOT contain (no client is registered),
@@ -41,7 +41,7 @@ import (
 //   - duplicate client_id: RFC 6749 §3.1 single-value rule.
 //   - "%%%": malformed urlencoded body; ParseForm error → 400.
 //   - field with embedded NUL: parser tolerance check.
-//   - 65 KiB body: hits the maxFormBytes ceiling; expect 413 / 400.
+//   - 65 KiB body: hits the form body ceiling; expect 400.
 //   - body declaring request_uri (forbidden in PAR): 400.
 //   - body with bare "client_assertion=...": triggers the
 //     private_key_jwt unsupported path; 401 invalid_client.
@@ -70,11 +70,9 @@ func FuzzPARFormBody(f *testing.F) {
 	// DoS hardening seeds. CVE-2024-29371 (CVSS 7.5; jose4j JWE
 	// decompression bomb) and RFC 8725 §3.11 motivate stress-testing
 	// the body-size ceiling. MaxBytesReader should reject oversize
-	// bodies as 413 before any CPU-bound parsing kicks in; a
-	// regression bypassing the cap surfaces via the closed-status
-	// assertion below.
+	// bodies before any CPU-bound parsing kicks in.
 	f.Add(strings.Repeat("a=b&", 1<<14))                       // ~64 KiB exact.
-	f.Add(strings.Repeat("a=b&", 1<<15))                       // ~128 KiB: must 413.
+	f.Add(strings.Repeat("a=b&", 1<<15))                       // ~128 KiB: over the ceiling.
 	f.Add(strings.Repeat("scope=openid+profile+email&", 5000)) // repeated valid-looking pairs.
 	f.Add("client_id=" + strings.Repeat("A", 1<<14))           // single huge value.
 	f.Add("scope=" + strings.Repeat("openid+", 8000))          // huge space-separated list.
@@ -95,10 +93,7 @@ func FuzzPARFormBody(f *testing.F) {
 
 		switch resp.StatusCode {
 		case http.StatusBadRequest,
-			http.StatusUnauthorized,
-			http.StatusMethodNotAllowed,
-			http.StatusRequestEntityTooLarge,
-			http.StatusInternalServerError:
+			http.StatusUnauthorized:
 			// allowed: every parse / auth failure converges on these.
 		default:
 			t.Fatalf("unexpected status %d for body %q", resp.StatusCode, truncate(body, 64))

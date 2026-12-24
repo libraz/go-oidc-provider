@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/introspectendpoint"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -42,7 +44,6 @@ func FuzzIntrospectFormBody(f *testing.F) {
 		assertFuzzStatus(t, resp, body,
 			http.StatusBadRequest,
 			http.StatusUnauthorized,
-			http.StatusRequestEntityTooLarge,
 		)
 		assertFuzzNoStore(t, resp, body)
 	})
@@ -59,7 +60,9 @@ func FuzzIntrospectFormBody(f *testing.F) {
 //   - a consumed RT must be found but return inactive.
 //
 // Any other mutated token is disclosure-equivalent and therefore returns an
-// inactive RFC 7662 response rather than a parser error.
+// inactive RFC 7662 response rather than a parser error, a token that is not
+// text included. Only an empty token, a hint that is not text and a body over
+// the limit answer 400.
 func FuzzIntrospectAuthenticatedToken(f *testing.F) {
 	fixture := newAuthenticatedIntrospectFuzzFixture(f)
 
@@ -69,6 +72,13 @@ func FuzzIntrospectAuthenticatedToken(f *testing.F) {
 	f.Add(fixture.consumedRT, "refresh_token")
 	f.Add("eyJhbGciOiJub25lIn0.e30.", "access_token")
 	f.Add(strings.Repeat("A", 1<<14), "unknown")
+	f.Add(strings.Repeat("A", endpointsupport.MaxFormBytes), "")
+	f.Add("abc", "\x00")
+	f.Add("abc", "\xff")
+	for _, suffix := range []string{"\x00", "\n", "\xff"} {
+		f.Add(fixture.liveJWT+suffix, "access_token")
+		f.Add(fixture.liveRT+suffix, "refresh_token")
+	}
 
 	f.Fuzz(func(t *testing.T, token, hint string) {
 		form := url.Values{
@@ -79,28 +89,23 @@ func FuzzIntrospectAuthenticatedToken(f *testing.F) {
 		if hint != "" {
 			form.Set("token_type_hint", hint)
 		}
-		resp := postFuzzBody(t, fixture.server, form.Encode())
+		encoded := form.Encode()
+		resp := postFuzzBody(t, fixture.server, encoded)
 		defer resp.Body.Close()
 		defer drainFuzzResponse(resp)
 
-		if token == "" {
-			assertFuzzStatus(t, resp, form.Encode(), http.StatusBadRequest)
-			assertFuzzNoStore(t, resp, form.Encode())
+		assertFuzzNoStore(t, resp, encoded)
+		if token == "" || !httpx.WellFormedParameter("token_type_hint", hint) || len(encoded) > endpointsupport.MaxFormBytes {
+			assertFuzzStatus(t, resp, encoded, http.StatusBadRequest)
 			return
 		}
-		if isIntrospectReachabilitySeed(fixture, token) {
-			assertFuzzStatus(t, resp, form.Encode(), http.StatusOK)
-		} else {
-			assertFuzzStatus(t, resp, form.Encode(),
-				http.StatusOK,
-				http.StatusRequestEntityTooLarge,
-			)
-		}
-		assertFuzzNoStore(t, resp, form.Encode())
-		if resp.StatusCode != http.StatusOK {
-			return
-		}
+		assertFuzzStatus(t, resp, encoded, http.StatusOK)
 		active := decodeFuzzActive(t, resp)
+		// The rule of subject_token is the one for JWT text: line breaks pass,
+		// because the decoder drops them.
+		if active && !httpx.WellFormedParameter("subject_token", token) {
+			t.Fatalf("token %q that is not text returned active", truncateForFuzz(token, 64))
+		}
 		switch token {
 		case fixture.liveJWT, fixture.liveRT:
 			if !active {
@@ -354,13 +359,6 @@ func decodeFuzzActive(tb testing.TB, resp *http.Response) bool {
 
 func drainFuzzResponse(resp *http.Response) {
 	_, _ = io.Copy(io.Discard, resp.Body)
-}
-
-func isIntrospectReachabilitySeed(fixture authenticatedIntrospectFuzzFixture, token string) bool {
-	return token == fixture.liveJWT ||
-		token == fixture.revokedJWT ||
-		token == fixture.liveRT ||
-		token == fixture.consumedRT
 }
 
 type fuzzClock struct{ now time.Time }

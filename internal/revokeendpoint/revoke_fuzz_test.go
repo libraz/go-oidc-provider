@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/revokeendpoint"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
@@ -40,7 +42,6 @@ func FuzzRevokeFormBody(f *testing.F) {
 		assertRevokeFuzzStatus(t, resp, body,
 			http.StatusBadRequest,
 			http.StatusUnauthorized,
-			http.StatusRequestEntityTooLarge,
 		)
 		assertRevokeFuzzNoStore(t, resp, body)
 	})
@@ -60,6 +61,10 @@ func FuzzRevokeFormBody(f *testing.F) {
 // These state assertions make a future regression that stops at client
 // authentication or at token-shape dispatch fail even though RFC 7009 keeps
 // every wire response disclosure-equivalent.
+//
+// Only the shape of the request answers 400: an empty token, a hint that is
+// not text, or a body over the limit. A token that is not text is an unknown
+// token.
 func FuzzRevokeAuthenticatedToken(f *testing.F) {
 	fixture := newAuthenticatedRevokeFuzzFixture(f)
 
@@ -69,6 +74,11 @@ func FuzzRevokeAuthenticatedToken(f *testing.F) {
 	f.Add(fixture.consumedRT, "refresh_token")
 	f.Add("eyJhbGciOiJub25lIn0.e30.", "access_token")
 	f.Add(strings.Repeat("X", 1<<14), "unknown")
+	f.Add(strings.Repeat("X", endpointsupport.MaxFormBytes), "")
+	f.Add("abc", "\x00")
+	f.Add("abc", "\xff")
+	f.Add("abc\x00", "access_token")
+	f.Add("abc\xff", "refresh_token")
 
 	f.Fuzz(func(t *testing.T, token, hint string) {
 		form := url.Values{
@@ -83,23 +93,12 @@ func FuzzRevokeAuthenticatedToken(f *testing.F) {
 		defer resp.Body.Close()
 		defer drainRevokeFuzzResponse(resp)
 
-		if token == "" {
-			assertRevokeFuzzStatus(t, resp, encoded, http.StatusBadRequest)
-			assertRevokeFuzzNoStore(t, resp, encoded)
-			return
-		}
-		if isRevokeReachabilitySeed(fixture, token) {
-			assertRevokeFuzzStatus(t, resp, encoded, http.StatusOK)
-		} else {
-			assertRevokeFuzzStatus(t, resp, encoded,
-				http.StatusOK,
-				http.StatusRequestEntityTooLarge,
-			)
-		}
 		assertRevokeFuzzNoStore(t, resp, encoded)
-		if resp.StatusCode != http.StatusOK {
+		if token == "" || !httpx.WellFormedParameter("token_type_hint", hint) || len(encoded) > endpointsupport.MaxFormBytes {
+			assertRevokeFuzzStatus(t, resp, encoded, http.StatusBadRequest)
 			return
 		}
+		assertRevokeFuzzStatus(t, resp, encoded, http.StatusOK)
 
 		switch token {
 		case fixture.liveJWT:
@@ -392,13 +391,6 @@ func assertRevokeFuzzNoStore(tb testing.TB, resp *http.Response, input string) {
 
 func drainRevokeFuzzResponse(resp *http.Response) {
 	_, _ = io.Copy(io.Discard, resp.Body)
-}
-
-func isRevokeReachabilitySeed(fixture authenticatedRevokeFuzzFixture, token string) bool {
-	return token == fixture.liveJWT ||
-		token == fixture.expiredJWT ||
-		token == fixture.liveRT ||
-		token == fixture.consumedRT
 }
 
 func assertRevokeFuzzAccessToken(
