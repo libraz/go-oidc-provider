@@ -20,17 +20,19 @@ posture and the conformance scoreboard. This README covers installation, the
 shape of the repository, and the decisions to know about before adopting the
 library.
 
-> **Status: `v1.5.0`.** The public `op` surface follows
-> [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from the 1.0
-> release on. Symbols documented with an `Experimental:` marker are exempt.
+> **Status: `v1.5.0`.** Versions are numbered as in
+> [Semantic Versioning](https://semver.org/spec/v2.0.0.html), with one
+> difference: a minor release may contain breaking changes to the stable API.
+> [`CHANGELOG.md`](CHANGELOG.md) marks each of them **BREAKING** and says what
+> to do; read its entry before upgrading to a new minor version.
+> Symbols documented with an `Experimental:` marker are not stable.
 > Today that is Grant Management, Client ID Metadata Documents, the ID-JAG
 > profile (issuing and redeeming Identity Assertion JWT Authorization Grants)
 > and the RISC security event types delivered through Shared Signals. Each
-> tracks a draft specification whose wire shape may still change. The exempt
-> set is inventoried in
+> tracks a draft specification whose wire shape may still change. The
+> experimental set is inventoried in
 > [`api/experimental.txt`](api/experimental.txt), which `make verify`
-> regenerates and diffs, so the exempt set cannot grow without review.
-> [`CHANGELOG.md`](CHANGELOG.md) carries the migration notes.
+> regenerates and diffs, so it cannot grow without review.
 >
 > This is an independently maintained project, not a vendor product. Every
 > release is regressed against the OpenID Foundation conformance suite, but the

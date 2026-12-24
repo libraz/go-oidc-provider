@@ -249,15 +249,15 @@
 // # Stability
 //
 // The store package is part of the public API of go-oidc-provider and follows
-// the same SemVer policy as the root [github.com/libraz/go-oidc-provider/op]
-// package: a breaking change to any interface declared here requires a major
-// release, and CHANGELOG.md records it.
+// the same versioning policy as the root [github.com/libraz/go-oidc-provider/op]
+// package: a minor release may contain a breaking change to an interface
+// declared here, and CHANGELOG.md marks it BREAKING.
 //
 // Adding a method to an existing substore interface is a breaking change,
 // because every backend that satisfies it stops compiling. That is why new
 // capabilities arrive as opt-in extension interfaces under the placement rule
-// above rather than as methods on the core substores. What a minor release
-// may change is the godoc on an existing method — the semantics are carried
-// by that godoc, so a backend author should re-read the contract of any
-// substore they implement when upgrading, not only the signatures.
+// above rather than as methods on the core substores. The semantics of a method
+// are carried by its godoc and can change while the signature stays, so a
+// backend author should re-read the contract of every substore they implement
+// when upgrading, and run op/store/contract against it.
 package store

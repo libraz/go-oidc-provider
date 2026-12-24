@@ -65,7 +65,7 @@
 // # Stability
 //
 // composite is part of the public API of go-oidc-provider and follows the
-// same SemVer policy as the root [github.com/libraz/go-oidc-provider/op]
+// same versioning policy as the root [github.com/libraz/go-oidc-provider/op]
 // package.
 package composite
 

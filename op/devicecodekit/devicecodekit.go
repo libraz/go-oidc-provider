@@ -72,8 +72,8 @@ const DefaultAttemptTTL = devicecode.DefaultExpiresIn
 // embedder-visible: SOC tooling subscribes to
 // op/audit.DeviceCodeRevoked / op/audit.DeviceCodeVerificationDenied
 // and reads the "reason" extra to triage. New reasons MAY be added in
-// a minor release; existing values are part of the API surface and
-// only renamed in a major release with a deprecation notice.
+// a minor release. Existing values are part of the API surface: renaming
+// one is a breaking change, which CHANGELOG.md marks BREAKING.
 const (
 	// DenyReasonUserCodeLockout is the reason the brute-force gate
 	// stamps when [VerifyUserCode] crosses [MaxUserCodeStrikes]

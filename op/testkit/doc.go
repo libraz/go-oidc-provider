@@ -29,8 +29,9 @@
 //
 // # Stability
 //
-// testkit follows the same SemVer promise as the rest of the public
-// surface: breaking changes are reserved for a major version. Helpers
-// that construct an [op.Provider] around an experimental option inherit
-// that option's exemption — see the op package godoc.
+// testkit follows the same versioning policy as the rest of the public
+// surface: a minor release may contain a breaking change, which
+// CHANGELOG.md marks BREAKING. Helpers that construct an [op.Provider]
+// around an experimental option are as experimental as that option — see
+// the op package godoc.
 package testkit

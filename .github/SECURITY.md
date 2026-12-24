@@ -22,7 +22,7 @@ mitigation timeline within 14 days for confirmed issues.
 
 ## Supported Versions
 
-`v1.0.0` is the first release under the SemVer promise. Security fixes go
+`v1.0.0` is the first release with a stable API. Security fixes go
 to the latest minor of the current major line and to the minor before it,
 so a deployment has one minor release of room to upgrade before it is
 unsupported. Releases in the `v0.x` series predate the stability promise

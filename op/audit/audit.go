@@ -24,9 +24,9 @@ import "github.com/libraz/go-oidc-provider/internal/auditevent"
 // metrics bridge — a single emission updates both the slog audit
 // stream and the matching counter.
 //
-// Stable since v1.5. New events MAY be added in a minor release;
-// existing event names are part of the API surface and only renamed
-// in a major release with a deprecation notice.
+// Stable since v1.5. New events MAY be added in a minor release.
+// Existing event names are part of the API surface: renaming one is a
+// breaking change, which CHANGELOG.md marks BREAKING.
 type Event string
 
 // EventDefinition describes one row in the OP's closed audit-event

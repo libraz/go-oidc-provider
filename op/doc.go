@@ -8,22 +8,22 @@
 //
 // # Status
 //
-// The public API follows Semantic Versioning: a breaking change to anything
-// documented here requires a major version, and every such change is recorded
-// in CHANGELOG.md.
+// Versions are numbered as in Semantic Versioning, with one difference: a minor
+// release may contain breaking changes to the stable API. CHANGELOG.md marks
+// each of them BREAKING and says what to do, so read its entry before upgrading
+// to a new minor version.
 //
-// There is one exemption, and it is enumerated rather than described. A symbol
-// whose godoc begins with "Experimental:" may change in a minor release; the
-// same marker on a package doc exempts everything that package declares. The
-// complete set is generated from those markers into api/experimental.txt and
-// diffed by the build, so the exemption cannot grow without the diff showing
-// it. Everything absent from that file is stable. The exempt surface today is
-// Grant Management ([GrantManagementAction] and [WithGrantManagement]), Client
-// ID Metadata Documents ([WithClientIDMetadataDocuments]), the ID-JAG profile
-// of the JWT bearer grant together with ID-JAG issuance through token
-// exchange, and the RISC event types ([AccountDisabled] and its siblings)
-// delivered through Shared Signals: each tracks an external draft whose wire
-// shape may still change, so its stability is not this library's to promise.
+// Everything documented here is stable unless its godoc begins with
+// "Experimental:"; the same marker on a package doc covers everything that
+// package declares. The complete set of experimental symbols is generated from
+// those markers into api/experimental.txt and diffed by the build, so it cannot
+// grow without the diff showing it. Today it is Grant Management
+// ([GrantManagementAction] and [WithGrantManagement]), Client ID Metadata
+// Documents ([WithClientIDMetadataDocuments]), the ID-JAG profile of the JWT
+// bearer grant together with ID-JAG issuance through token exchange, and the
+// RISC event types ([AccountDisabled] and its siblings) delivered through
+// Shared Signals: each tracks an external draft whose wire shape may still
+// change, so its stability is not this library's to promise.
 //
 // # Quickstart
 //

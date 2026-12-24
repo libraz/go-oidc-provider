@@ -4,11 +4,11 @@ Thanks for considering a contribution to `go-oidc-provider`.
 
 ## Ground rules
 
-- The public API follows **Semantic Versioning** from `v1.0.0` on. A breaking
-  change to anything in `op/` needs a major release and a `CHANGELOG.md`
-  entry. The one exemption is enumerated rather than described: a symbol
-  whose godoc begins with `Experimental:` may change in a minor release,
-  and the complete set is generated into `api/experimental.txt`.
+- A breaking change to the stable API in `op/` may ship in a minor release.
+  It needs a `CHANGELOG.md` entry marked **BREAKING** that says what to do.
+  Avoid one where an addition does the job. A symbol is stable unless its
+  godoc begins with `Experimental:`; the complete set of those is generated
+  into `api/experimental.txt`.
 - Public API lives in `op/` and its sub-packages. The `internal/` tree is not
   part of the API surface and may change without notice.
 - Run `make verify` locally before opening a pull request. The scripts behind
@@ -44,8 +44,8 @@ project-specific scopes:
   documentation: core interface only if every OP needs it, otherwise an opt-in
   extension verified at `op.New`. Extend the requirement matrix in the same
   place when you add one.
-- Adding or removing an `Experimental:` godoc marker changes the API exempt
-  from the SemVer promise. Run `make stability` to regenerate
+- Adding or removing an `Experimental:` godoc marker changes which API
+  is stable. Run `make stability` to regenerate
   `api/experimental.txt` and commit the result; `make verify` fails on an
   unregenerated report. The marker needs a rationale saying what is expected
   to change, and a symbol cannot claim both `Experimental:` and
