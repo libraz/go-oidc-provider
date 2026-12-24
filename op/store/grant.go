@@ -140,6 +140,11 @@ type GrantStore interface {
 	// Find returns the grant identified by id. It MUST return
 	// [ErrNotFound] when no such grant exists. IDs match byte for byte: the
 	// OP treats a record whose ID differs from id as not found.
+	//
+	// A grant that Save or [Tx.Commit] has stored MUST be found from then on,
+	// on every instance: the token endpoint refuses an authorization code
+	// whose grant is not found, so a read from a lagging replica can refuse a
+	// sign-in that just completed.
 	Find(ctx context.Context, id string) (*Grant, error)
 
 	// FindBySubjectClient returns the active grant for the given
@@ -170,6 +175,17 @@ type GrantStore interface {
 	// A transaction that read the grant and saves it while Delete runs MUST
 	// NOT bring it back once Delete has returned nil: it commits before the
 	// delete, finds no grant, or fails with [ErrConflict].
+	//
+	// An embedder that deletes a record itself does not end every token: the
+	// token endpoint refuses the grant's authorization codes and the refresh
+	// tokens that came from one, but access tokens already issued work until
+	// they expire. Provider.RevokeSubject ends all of a user's tokens.
+	//
+	// To have the user asked for consent again and keep the tokens, read the
+	// grant, clear its Scope and Save it in one transaction; outside one, the
+	// Save can drop a consent given in between. Until the user consents again,
+	// a token exchange of an ID Token is refused, because it takes its scopes
+	// from the grant.
 	Delete(ctx context.Context, id string) error
 
 	// HasAny reports whether the substore contains at least one
