@@ -90,6 +90,25 @@ func gatesInABranch(r *http.Request, deps resolved, rec *store.Interaction, st a
 	return prepareCompletionIntent(r, deps, rec, st, res, c, c, d, req)
 }
 
+func ignoresTheRefusal(r *http.Request, deps resolved, rec *store.Interaction, st authn.State, res interaction.Result, c grantAuthContext, d scopeDecision, req *authorize.Request) (*authorize.CompletionIntent, error) {
+	if _, err := validateTerminalAuthorization(r.Context(), deps, req, terminalAuthorization{}); err != nil && d.answered {
+		return nil, err
+	}
+	return prepareCompletionIntent(r, deps, rec, st, res, c, c, d, req)
+}
+
+func goesOnAfterTheRefusal(r *http.Request, deps resolved, rec *store.Interaction, st authn.State, res interaction.Result, c grantAuthContext, d scopeDecision, req *authorize.Request) (*authorize.CompletionIntent, error) {
+	_, err := validateTerminalAuthorization(r.Context(), deps, req, terminalAuthorization{})
+	if err != nil {
+		d.answered = false
+	}
+	return prepareCompletionIntent(r, deps, rec, st, res, c, c, d, req)
+}
+
+var savesFromAVariable = func(ctx context.Context, deps resolved, code *store.AuthorizationCode) error {
+	return deps.Codes.Save(ctx, code)
+}
+
 func buildsARecord() authorize.CompletionIntent { return authorize.CompletionIntent{} }
 `})
 	const pkg = "internal/authorizeendpoint "
@@ -101,6 +120,9 @@ func buildsARecord() authorize.CompletionIntent { return authorize.CompletionInt
 		{"a save through a variable", scan.saves, "savesDirectly"},
 		{"a save handed on as a function", scan.saves, "savesByValue"},
 		{"a gate that only one branch runs", scan.ungated, "gatesInABranch"},
+		{"a refusal that a second condition can ignore", scan.ungated, "ignoresTheRefusal"},
+		{"a refusal that ends nothing", scan.ungated, "goesOnAfterTheRefusal"},
+		{"a save in a function held by a variable", scan.saves, "a package variable"},
 		{"a completion record built elsewhere", scan.intents, "buildsARecord"},
 	} {
 		if !slices.Contains(tc.in, pkg+tc.site) {
@@ -121,8 +143,20 @@ func scanCodeSaves(tb testing.TB, replaced map[string]string) codeSaveScan {
 		}
 		for _, file := range files {
 			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-					scan.visit(pkg, fn, info)
+				switch decl := decl.(type) {
+				case *ast.FuncDecl:
+					if decl.Body != nil {
+						scan.visit(pkg+" "+decl.Name.Name, pkg, decl.Body, info)
+					}
+				case *ast.GenDecl:
+					// A function held by a package variable has no name to list.
+					ast.Inspect(decl, func(n ast.Node) bool {
+						if lit, ok := n.(*ast.FuncLit); ok {
+							scan.visit(pkg+" a package variable", pkg, lit.Body, info)
+							return false
+						}
+						return true
+					})
 				}
 			}
 		}
@@ -132,14 +166,13 @@ func scanCodeSaves(tb testing.TB, replaced map[string]string) codeSaveScan {
 	return scan
 }
 
-// visit records what fn does.
-func (s *codeSaveScan) visit(pkg string, fn *ast.FuncDecl, info *types.Info) {
-	site := pkg + " " + fn.Name.Name
-	saves := holds(fn.Body, func(n ast.Node) bool { return isCodeSave(n, info) })
+// visit records what the function of pkg reported as site does.
+func (s *codeSaveScan) visit(site, pkg string, body *ast.BlockStmt, info *types.Info) {
+	saves := holds(body, func(n ast.Node) bool { return isCodeSave(n, info) })
 	if saves {
 		s.saves = append(s.saves, site)
 	}
-	if holds(fn.Body, func(n ast.Node) bool {
+	if holds(body, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
 		return ok && namedType(info.TypeOf(lit)) == modulePath+"internal/authorize.CompletionIntent"
 	}) {
@@ -152,16 +185,16 @@ func (s *codeSaveScan) visit(pkg string, fn *ast.FuncDecl, info *types.Info) {
 		}
 		return usesStep(n, pkg, info)
 	}
-	if !holds(fn.Body, takesStep) {
+	if !holds(body, takesStep) {
 		return
 	}
 	s.steps = append(s.steps, site)
-	for _, stmt := range fn.Body.List {
+	for i, stmt := range body.List {
 		if holds(stmt, takesStep) {
 			s.ungated = append(s.ungated, site)
 			return
 		}
-		if runsGate(stmt) {
+		if passesGate(body.List[i:]) {
 			return
 		}
 	}
@@ -186,18 +219,43 @@ func usesStep(n ast.Node, pkg string, info *types.Info) bool {
 	return false
 }
 
-// runsGate reports whether stmt always calls the gate: as an assignment, or as
-// the first part of an if. A call inside a block may be skipped.
-func runsGate(stmt ast.Stmt) bool {
-	if branch, ok := stmt.(*ast.IfStmt); ok {
-		stmt = branch.Init
+// passesGate reports whether stmts start with a call of the gate that ends the
+// function when the gate refuses: an if with the call in its first part, or an
+// assignment followed by an if. A call inside a block may be skipped.
+func passesGate(stmts []ast.Stmt) bool {
+	branch, ok := stmts[0].(*ast.IfStmt)
+	call := stmts[0]
+	switch {
+	case ok:
+		call = branch.Init
+	case len(stmts) > 1:
+		branch, _ = stmts[1].(*ast.IfStmt)
 	}
-	assign, ok := stmt.(*ast.AssignStmt)
-	if !ok || len(assign.Rhs) != 1 {
+	assign, ok := call.(*ast.AssignStmt)
+	if !ok || branch == nil || len(assign.Rhs) != 1 {
 		return false
 	}
-	call, ok := assign.Rhs[0].(*ast.CallExpr)
-	return ok && calleeName(call.Fun) == terminalGate
+	gate, ok := assign.Rhs[0].(*ast.CallExpr)
+	if !ok || calleeName(gate.Fun) != terminalGate {
+		return false
+	}
+	refused, ok := assign.Lhs[len(assign.Lhs)-1].(*ast.Ident)
+	if !ok || !isNotNil(branch.Cond, refused.Name) || len(branch.Body.List) == 0 {
+		return false
+	}
+	_, ends := branch.Body.List[len(branch.Body.List)-1].(*ast.ReturnStmt)
+	return ends
+}
+
+// isNotNil reports whether cond is exactly "name != nil".
+func isNotNil(cond ast.Expr, name string) bool {
+	bin, ok := cond.(*ast.BinaryExpr)
+	if !ok || bin.Op != token.NEQ {
+		return false
+	}
+	left, ok := bin.X.(*ast.Ident)
+	right, isIdent := bin.Y.(*ast.Ident)
+	return ok && isIdent && left.Name == name && right.Name == "nil"
 }
 
 // isCodeSave reports whether n selects Save of an authorization code store.
