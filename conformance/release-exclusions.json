@@ -15,7 +15,7 @@
       "module": "oidcc-backchannel-rp-initiated-logout",
       "status": "INTERRUPTED",
       "result": "FAILED",
-      "reason": "Cascades from the discovery-endpoint-verification module above: the plan aborts on the session_supported assertion before this module can run. Same rationale as that exclusion.",
+      "reason": "The module registers a client with backchannel_logout_session_required: true. The OP advertises backchannel_logout_session_supported: false and refuses the registration with invalid_client_metadata (backchannel_logout_session_required is not supported), so the module stops at registration. Same rationale as the exclusion above.",
       "owner": "@libraz",
       "expires": "2027-01-31"
     },
@@ -29,11 +29,20 @@
       "expires": "2027-01-31"
     },
     {
-      "plan": "oidcc-dynamic-certification-test-plan",
-      "module": "oidcc-userinfo-rs256",
-      "status": "INTERRUPTED",
-      "result": "FAILED",
-      "reason": "The module registers a client with userinfo_signed_response_alg RS256 and no userinfo encryption. Dynamic registration rejects that member with invalid_client_metadata because the OP returns the signed UserInfo shape to a request carrying Accept: application/jwt rather than to a registration value. The algorithm is not the cause: the same registration is rejected with ES256, and the OP issues RS256 UserInfo when configured with WithSigningAlgorithm(AlgRS256).",
+      "plan": "fapi2-security-profile-final-test-plan",
+      "module": "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint",
+      "status": "FINISHED",
+      "result": "SKIPPED",
+      "reason": "The client presents no TLS certificate in this variant (DPoP sender constraint with private_key_jwt), so the suite skips the module whatever the OP publishes.",
+      "owner": "@libraz",
+      "expires": "2027-01-31"
+    },
+    {
+      "plan": "fapi2-message-signing-final-test-plan",
+      "module": "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint",
+      "status": "FINISHED",
+      "result": "SKIPPED",
+      "reason": "The client presents no TLS certificate in this variant (DPoP sender constraint with private_key_jwt), so the suite skips the module whatever the OP publishes.",
       "owner": "@libraz",
       "expires": "2027-01-31"
     }
@@ -49,14 +58,14 @@
     {
       "result": "SKIPPED",
       "module": "*request-object*",
-      "reason": "Request-object modules under the OIDC basic / formpost / dynamic plans. Those plans run op-demo in its non-FAPI profile, which does not enable JAR, so request= and request_uri= are not advertised and the suite skips the modules that would exercise them. JAR is covered by the FAPI 2.0 plans, where it is mandatory and every request-object module runs.",
+      "reason": "Request-object modules under the OIDC basic / formpost / dynamic plans. They send an unsigned (alg=none) request object. op-demo enables JAR, but request_object_signing_alg_values_supported lists only signing algorithms, so the suite skips them. Refusing unsigned request objects is the intended posture; signed ones are covered by the FAPI 2.0 plans.",
       "owner": "@libraz",
       "expires": "2027-01-31"
     },
     {
       "result": "SKIPPED",
       "module": "oidcc-request-uri-unsigned",
-      "reason": "Same cause as the request-object family: the OIDC dynamic plan runs the non-FAPI profile, which does not advertise request_uri support.",
+      "reason": "Same cause as the request-object family: the request_uri points at an unsigned (alg=none) request object, and the OP does not list none.",
       "owner": "@libraz",
       "expires": "2027-01-31"
     },
