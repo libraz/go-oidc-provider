@@ -2,6 +2,7 @@ package registrationendpoint_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -68,6 +69,54 @@ func TestStorageBounds_EveryRegistrationPath(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "client_name") {
 		t.Errorf("static client: error = %v, want one that names client_name", err)
+	}
+}
+
+// TestStorageBounds_UnusableClientName sends a client_name with a NUL
+// character or a byte that is not UTF-8 through each path that admits a client.
+// PostgreSQL stores neither.
+func TestStorageBounds_UnusableClientName(t *testing.T) {
+	t.Parallel()
+
+	const redirect, document = "https://rp.example.com/cb", "https://rp.example.com/client"
+	for name, raw := range map[string]string{"NUL": `"a\u0000b"`, "not UTF-8": "\"a\xffb\""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, op.DynamicRegistration{})
+			_, iat := f.issueIAT(t, op.InitialAccessTokenSpec{})
+			created := f.register(t, map[string]any{"redirect_uris": []string{redirect}, "client_name": "short"})
+			body := map[string]any{"redirect_uris": []string{redirect}, "client_name": json.RawMessage(raw)}
+			post := f.post(t, body, iat)
+			defer post.Body.Close()
+			put := f.manage(t, http.MethodPut, created.registrationClientURI, created.registrationAccessToken,
+				withClientID(body, created.clientID))
+			defer put.Body.Close()
+			for method, resp := range map[string]*http.Response{"POST": post, "PUT": put} {
+				if answer := decodeBody(t, resp); resp.StatusCode != http.StatusBadRequest {
+					t.Errorf("%s: status = %d, body = %v; want 400", method, resp.StatusCode, answer)
+				}
+			}
+
+			_, err := registrationendpoint.ValidateClientMetadataDocument(
+				[]byte(`{"client_id":"`+document+`","redirect_uris":["`+redirect+`"],"client_name":`+raw+`}`),
+				document, registrationendpoint.MetadataDocumentOptions{},
+			)
+			if err == nil {
+				t.Error("metadata document: no error")
+			}
+
+			decoded := map[string]string{"NUL": "a\x00b", "not UTF-8": "a\xffb"}[name]
+			err = registrationendpoint.ValidateStaticClient(store.Client{
+				ID: "rp", RedirectURIs: []string{redirect}, GrantTypes: []string{"authorization_code"},
+				ResponseTypes: []string{"code"}, TokenEndpointAuthMethod: "none", ClientName: decoded,
+			}, registrationendpoint.StaticClientValidationOptions{
+				AllowedGrantTypes: []string{"authorization_code"}, AllowedResponseTypes: []string{"code"},
+			})
+			if err == nil || !strings.Contains(err.Error(), "client_name") {
+				t.Errorf("static client: error = %v, want one that names client_name", err)
+			}
+		})
 	}
 }
 
