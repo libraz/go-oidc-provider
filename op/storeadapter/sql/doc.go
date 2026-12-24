@@ -27,7 +27,8 @@
 // MySQL 8.4 and PostgreSQL 16 containers via Docker and runs the
 // same contract harness against them, exercising the canonical
 // drivers github.com/go-sql-driver/mysql and
-// github.com/jackc/pgx/v5/stdlib. Production embedders may substitute
+// github.com/jackc/pgx/v5/stdlib. The PostgreSQL tests pass on 14, 15
+// and 16, and CI runs them on 14 and 16. Production embedders may substitute
 // alternative drivers provided they speak the same wire dialect.
 //
 // # Schema
