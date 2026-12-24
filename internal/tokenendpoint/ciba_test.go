@@ -498,7 +498,7 @@ func ptrTime(t time.Time) *time.Time { return &t }
 // inner substore so the rest of the poll flow behaves exactly like
 // the production path. The test that consumes this stub asserts that
 // the poll decision still proceeds (fail-open) and that the failure
-// is observable as a warn-level audit event.
+// is observable as an error-level audit event.
 type recordPollFailingStore struct {
 	inner store.CIBARequestStore
 }
@@ -534,7 +534,7 @@ func (s recordPollFailingStore) Consume(ctx context.Context, id string) (*store.
 }
 
 // recordingEmitter captures every emitted [audit.Event] in order so
-// tests can assert on the warn-level audit record produced by a
+// tests can assert on the error-level audit record produced by a
 // failing RecordPoll. The struct is intentionally not goroutine-safe
 // — every test that consumes it drives a single request from the
 // foreground.

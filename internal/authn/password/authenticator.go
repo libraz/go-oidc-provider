@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
@@ -356,6 +357,9 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 		a.unsupportedOnce.Do(func() {
 			a.logger.InfoContext(ctx, "password factor: store does not support hash updates; stored hashes are kept")
 		})
+		return
+	}
+	if endpointsupport.CallerLeft(ctx, err) {
 		return
 	}
 	a.logger.ErrorContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",

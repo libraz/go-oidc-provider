@@ -41,23 +41,26 @@ import (
 // render error: a Driver that committed its own response already told
 // the user what happened in whatever terms it chose, and the OP has
 // nothing to add to a record of it. Only the branch where the Driver
-// produced nothing leaves the fault to the OP.
+// produced nothing leaves the fault to the OP. A render that ended because
+// the browser had left raises none.
 func renderPrompt(w http.ResponseWriter, r *http.Request, deps resolved, clientID string, prompt interaction.Prompt) {
 	rw := &committingResponseWriter{ResponseWriter: w}
 	err := deps.Driver.Render(rw, r, prompt)
 	if err == nil || rw.committed {
 		return
 	}
-	extras := auditevent.FailureExtras(auditevent.StagePageRender, true)
-	extras["prompt_type"] = prompt.Type
-	deps.auditEmitter().Emit(r.Context(), audit.Event{
-		Name:     opAuditInteractionRenderFailed,
-		Level:    audit.LevelError,
-		Message:  "interaction driver could not render the prompt",
-		ClientID: clientID,
-		Extras:   extras,
-		Cause:    err,
-	})
+	if !endpointsupport.CallerLeft(r.Context(), err) {
+		extras := auditevent.FailureExtras(auditevent.StagePageRender, true)
+		extras["prompt_type"] = prompt.Type
+		deps.auditEmitter().Emit(r.Context(), audit.Event{
+			Name:     opAuditInteractionRenderFailed,
+			Level:    audit.LevelError,
+			Message:  "interaction driver could not render the prompt",
+			ClientID: clientID,
+			Extras:   extras,
+			Cause:    err,
+		})
+	}
 	const description = "could not render interaction prompt"
 	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, audit.Logged(err, audit.LevelError))
 }

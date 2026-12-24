@@ -108,12 +108,13 @@ func applyPollOutcome(
 ) bool {
 	// A store fault while stamping the observation is non-fatal: the next poll
 	// merely reads stale state, which fails open for a transient outage. The
-	// event lets operators see an outage that quietly defeats slow_down.
+	// event lets operators see an outage that quietly defeats slow_down. A
+	// caller that has left ends the write too, and that is no outage.
 	nextInterval := currentInterval
 	if decision.Decision == pollinterval.OutcomeSlowDown {
 		nextInterval = decision.NextInterval
 	}
-	if err := spec.recordPoll(ctx, now, nextInterval); err != nil {
+	if err := spec.recordPoll(ctx, now, nextInterval); err != nil && !endpointsupport.CallerLeft(ctx, err) {
 		deps.audit().Emit(ctx, audit.Event{
 			Name:     spec.observationFailedEvent,
 			Level:    audit.LevelError,
