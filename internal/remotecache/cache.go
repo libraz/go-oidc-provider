@@ -304,7 +304,7 @@ func (c *Cache[V]) run(ctx context.Context, loader TTLLoader[V], stale staleResu
 // work stays with the loader, which is the only layer that knows what its
 // upstream costs — every current one carries its own request timeout.
 func detach(ctx context.Context) context.Context {
-	return context.WithoutCancel(ctx)
+	return context.WithoutCancel(ctx) //nolint:forbidigo // a fetch into memory owes nobody a write, so a shutdown need not wait for it; the loader's client bounds it.
 }
 
 // await blocks on a singleflight result while still honouring the caller's

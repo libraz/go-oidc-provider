@@ -77,6 +77,10 @@ linters:
           msg: "math/rand is forbidden; use crypto/rand via internal/keys"
         - pattern: ^panic$
           msg: "panic is forbidden in library code; return an error"
+        # Provider.Shutdown waits only for what runs under the helper.
+        - pattern: ^context\.WithoutCancel$
+          pkg: ^context$
+          msg: "work that outlives its request needs a limit and a shutdown that waits for it; use timex.Detach"
         # Without op.WithLogger the OP logs nothing at request time, so a nil
         # logger discards. Only the warnings of op.New go to the default one.
         - pattern: ^slog\.Default$
@@ -266,6 +270,11 @@ linters:
           - depguard
           - gochecknoglobals
           - gosec
+      # The home of timex.Detach.
+      - path: ^internal/timex/
+        linters:
+          - forbidigo
+        text: context\.WithoutCancel
       # Examples act as relying parties, which cannot import internal/jose.
       - path: examples/
         linters:

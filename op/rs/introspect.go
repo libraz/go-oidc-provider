@@ -209,7 +209,7 @@ func (v *Verifier) metadata(ctx context.Context) (*serverMetadata, *Error) {
 	if !v.metaFailedAt.IsZero() && now.Before(v.metaFailedAt.Add(rpjwks.DefaultNegativeTTL)) {
 		return nil, unavailable("the issuer's discovery document is unavailable")
 	}
-	meta, err := v.discover(context.WithoutCancel(ctx))
+	meta, err := v.discover(context.WithoutCancel(ctx)) //nolint:forbidigo // a resource server has no Provider to wait for this read; the fetch client bounds it.
 	if err != nil {
 		v.metaFailedAt = now
 		v.logFault("discovery failed", err)

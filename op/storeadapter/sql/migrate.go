@@ -312,7 +312,7 @@ func (m *migrator) applySQLite(ctx context.Context, n int64, file string, stmts 
 // rollbackSQLite ends the open transaction, or discards the connection when it
 // cannot, since a connection inside a transaction must not return to the pool.
 func (m *migrator) rollbackSQLite(ctx context.Context) {
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrateCleanupTimeout)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrateCleanupTimeout) //nolint:forbidigo // a module of its own cannot import timex, and no Provider exists during a migration.
 	defer cancel()
 	if _, err := m.conn.ExecContext(cctx, "ROLLBACK"); err != nil {
 		m.discard()
@@ -499,7 +499,7 @@ func (m *migrator) lockPostgres(ctx context.Context) (func(), error) {
 // unlock releases the advisory lock even when ctx is done. When that fails the
 // connection is discarded instead: ending the session releases the lock.
 func (m *migrator) unlock(ctx context.Context, query string, arg any) {
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrateCleanupTimeout)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrateCleanupTimeout) //nolint:forbidigo // a module of its own cannot import timex, and no Provider exists during a migration.
 	defer cancel()
 	if _, err := m.conn.ExecContext(cctx, query, arg); err != nil {
 		m.discard()
