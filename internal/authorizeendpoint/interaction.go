@@ -646,7 +646,8 @@ func chooserPicked(st authn.State) bool {
 // orchestrator, which plans the LoginFlow from it as from an entry
 // session. A session that may not serve the request under the
 // constraints the door applied to the entry session, or that cannot be
-// read, is withheld so the chain re-authenticates its subject.
+// read, is withheld so the chain re-authenticates its subject. The log names
+// the fault of the read.
 func chooserPick(deps resolved, state authorize.RequestState, now time.Time) func(context.Context, authn.State) *authn.EntryAuthn {
 	return func(ctx context.Context, st authn.State) *authn.EntryAuthn {
 		if !chooserPicked(st) {
@@ -659,6 +660,12 @@ func chooserPick(deps resolved, state authorize.RequestState, now time.Time) fun
 			subject:   st.Subject,
 		}.authContext(ctx)
 		if err != nil {
+			if !errors.Is(err, errSessionAuthnUnavailable) && !errors.Is(err, errChooserSubjectMismatch) {
+				endpointsupport.LogFault(ctx, deps.auditEmitter(), "the session picked in the account chooser could not be read; its user signs in again",
+					endpointsupport.ServerFault{
+						Endpoint: deps.endpoint, Stage: auditevent.StageAuthContextRead, ClientID: st.ClientID, Err: err,
+					})
+			}
 			return nil
 		}
 		entry := authCtx.entry(st.Subject)
