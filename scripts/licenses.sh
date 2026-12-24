@@ -115,7 +115,9 @@ if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 
-WORK="${TMPDIR:-/tmp}"
+# A directory of this run's own: two runs that share a report mix their rows.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 MERGED="$WORK/go-licenses.csv"
 SCAN="$WORK/go-licenses-scan.csv"
 DRAFT="$WORK/go-licenses-index.md"

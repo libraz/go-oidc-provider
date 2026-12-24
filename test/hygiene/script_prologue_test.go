@@ -19,19 +19,18 @@ source "$SCRIPT_DIR/lib.sh"
 
 var shellShebang = regexp.MustCompile(`^#!.*\b(ba|da|k|z)?sh\b`)
 
-// scriptsWithoutLibrary returns the files under dir that are shell scripts, by
-// name or by shebang, and do not start with scriptPrologue, and the executable
-// files that are no shell script.
-func scriptsWithoutLibrary(tb testing.TB, dir string) []string {
+// eachScript calls visit with every file under dir, by path, and tells whether
+// it is a shell script by name or by shebang. It fails when there is none.
+func eachScript(tb testing.TB, dir string, visit func(rel, body string, mode os.FileMode, shell bool)) {
 	tb.Helper()
 
-	var found []string
+	seen := 0
 	err := filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
 		rel, err := filepath.Rel(dir, name)
-		if err != nil || rel == "lib.sh" {
+		if err != nil {
 			return err
 		}
 		info, err := os.Stat(name)
@@ -42,26 +41,47 @@ func scriptsWithoutLibrary(tb testing.TB, dir string) []string {
 		if err != nil {
 			return err
 		}
-		if !strings.HasSuffix(name, ".sh") && !shellShebang.Match(body) {
-			if info.Mode()&0o111 != 0 {
-				found = append(found, filepath.ToSlash(rel))
-			}
-			return nil
+		shell := strings.HasSuffix(name, ".sh") || shellShebang.Match(body)
+		if shell {
+			seen++
 		}
-		var code strings.Builder
-		for line := range strings.Lines(string(body)) {
-			if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-				code.WriteString(line)
-			}
-		}
-		if !strings.HasPrefix(code.String(), scriptPrologue) {
-			found = append(found, filepath.ToSlash(rel))
-		}
+		visit(filepath.ToSlash(rel), string(body), info.Mode(), shell)
 		return nil
 	})
 	if err != nil {
 		tb.Fatalf("walk %s: %v", dir, err)
 	}
+	if seen == 0 {
+		tb.Fatalf("no shell script under %s: the walk is broken, not the tree", dir)
+	}
+}
+
+// commandLines returns the lines of a script that are neither blank nor a
+// comment.
+func commandLines(body string) string {
+	var code strings.Builder
+	for line := range strings.Lines(body) {
+		if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			code.WriteString(line)
+		}
+	}
+	return code.String()
+}
+
+// scriptsWithoutLibrary returns the shell scripts under dir that do not start
+// with scriptPrologue, and the executable files that are no shell script.
+func scriptsWithoutLibrary(tb testing.TB, dir string) []string {
+	tb.Helper()
+
+	var found []string
+	eachScript(tb, dir, func(rel, body string, mode os.FileMode, shell bool) {
+		switch {
+		case rel == "lib.sh":
+		case !shell && mode&0o111 != 0,
+			shell && !strings.HasPrefix(commandLines(body), scriptPrologue):
+			found = append(found, rel)
+		}
+	})
 	return found
 }
 

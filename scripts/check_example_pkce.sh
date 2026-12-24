@@ -19,9 +19,10 @@ bad=0
 # shasum's default output is hex; PKCE wants base64url. Even if a
 # downstream pipeline transforms the hex, the snippet is misleading
 # enough that we reject it outright.
-if grep -RnE 'code_challenge.*shasum|shasum.*code_challenge' examples/ >/tmp/pkce_shasum.txt 2>/dev/null && [ -s /tmp/pkce_shasum.txt ]; then
+hits="$(grep -RnE 'code_challenge.*shasum|shasum.*code_challenge' examples/ || [ "$?" -eq 1 ])"
+if [ -n "$hits" ]; then
   warn "examples derive code_challenge with shasum (produces hex; PKCE requires base64url):"
-  cat /tmp/pkce_shasum.txt >&2
+  printf '%s\n' "$hits" >&2
   bad=1
 fi
 
@@ -29,22 +30,22 @@ fi
 # command directly through `cut -d' ' -f1`, the canonical hex
 # extraction shape. This catches code_challenge=$(echo ... | sha256sum
 # | cut -d' ' -f1) and similar.
-if grep -RnE "code_challenge=.*\| *cut " examples/ >/tmp/pkce_cut.txt 2>/dev/null && [ -s /tmp/pkce_cut.txt ]; then
+hits="$(grep -RnE "code_challenge=.*\| *cut " examples/ || [ "$?" -eq 1 ])"
+if [ -n "$hits" ]; then
   warn "examples extract code_challenge via cut (implies hex parsing):"
-  cat /tmp/pkce_cut.txt >&2
+  printf '%s\n' "$hits" >&2
   bad=1
 fi
 
 # Pattern 3: an obviously short verifier literal. RFC 7636 §4.1
 # mandates 43..128 chars; anything under 43 chars in a quoted shell
 # variable named VERIFIER fails on the wire.
-if grep -RnE "VERIFIER=['\"][^'\"]{1,42}['\"]" examples/ >/tmp/pkce_short.txt 2>/dev/null && [ -s /tmp/pkce_short.txt ]; then
+hits="$(grep -RnE "VERIFIER=['\"][^'\"]{1,42}['\"]" examples/ || [ "$?" -eq 1 ])"
+if [ -n "$hits" ]; then
   warn "examples declare a short PKCE verifier (RFC 7636 §4.1 requires 43..128 chars):"
-  cat /tmp/pkce_short.txt >&2
+  printf '%s\n' "$hits" >&2
   bad=1
 fi
-
-rm -f /tmp/pkce_shasum.txt /tmp/pkce_cut.txt /tmp/pkce_short.txt
 
 # Example 04 documents a concrete verifier and derives the challenge in the
 # command sequence. Execute the documented derivation and ensure both request
