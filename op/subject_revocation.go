@@ -6,9 +6,11 @@ import (
 	"fmt"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/ssf"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // RevokeSubject revokes every grant the subject holds, for an embedder
@@ -84,8 +86,8 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 		Reason:             "subject_revoked",
 	}
 	var errs []error
-	for _, g := range list {
-		if g == nil || g.ID == "" {
+	for _, g := range lookup.Filter(list, subject, func(g *store.Grant) string { return g.Subject }) {
+		if g.ID == "" {
 			continue
 		}
 		if err := revoker.RevokeGrant(ctx, grants, g.ID); err != nil {

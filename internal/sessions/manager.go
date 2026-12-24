@@ -550,9 +550,9 @@ func (m *Manager) Accounts(ctx context.Context, chooserGroupID string) ([]Accoun
 	if chooserGroupID == "" {
 		return nil, errors.New("sessions: Accounts requires ChooserGroupID")
 	}
-	sessions, err := m.store.ListByChooserGroup(ctx, chooserGroupID)
+	sessions, err := m.listGroup(ctx, chooserGroupID)
 	if err != nil {
-		return nil, fmt.Errorf("sessions: list: %w", err)
+		return nil, err
 	}
 	live := m.liveSessions(sessions)
 	out := make([]Account, 0, len(live))
@@ -614,9 +614,9 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 	if err := m.store.Delete(ctx, removeID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return Removal{}, fmt.Errorf("sessions: delete: %w", err)
 	}
-	remaining, err := m.store.ListByChooserGroup(ctx, chooserGroupID)
+	remaining, err := m.listGroup(ctx, chooserGroupID)
 	if err != nil {
-		return Removal{}, fmt.Errorf("sessions: list: %w", err)
+		return Removal{}, err
 	}
 	remaining = m.liveSessions(remaining)
 	out := Removal{Remaining: remainingIDs(remaining)}
@@ -638,7 +638,7 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 }
 
 // SnapshotGroup returns a defensive copy of every session row the store
-// returns for a chooser group. It does not judge expiry: a logout has to
+// holds for a chooser group. It does not judge expiry: a logout has to
 // reach a row the read paths already refuse. Callers that need a stable
 // logout fan-out must take this snapshot before deleting any row; later
 // backend failures cannot erase the identity needed for token revocation or
@@ -647,17 +647,25 @@ func (m *Manager) SnapshotGroup(ctx context.Context, chooserGroupID string) ([]*
 	if chooserGroupID == "" {
 		return nil, errors.New("sessions: SnapshotGroup requires ChooserGroupID")
 	}
+	rows, err := m.listGroup(ctx, chooserGroupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*store.Session, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, cloneSession(row))
+	}
+	return out, nil
+}
+
+// listGroup reads the rows of a chooser group, expired ones included. A row of
+// another group is not among them, see [lookup.Filter].
+func (m *Manager) listGroup(ctx context.Context, chooserGroupID string) ([]*store.Session, error) {
 	rows, err := m.store.ListByChooserGroup(ctx, chooserGroupID)
 	if err != nil {
 		return nil, fmt.Errorf("sessions: list: %w", err)
 	}
-	out := make([]*store.Session, 0, len(rows))
-	for _, row := range rows {
-		if row != nil {
-			out = append(out, cloneSession(row))
-		}
-	}
-	return out, nil
+	return lookup.Filter(rows, chooserGroupID, func(s *store.Session) string { return s.ChooserGroupID }), nil
 }
 
 // ResolveGroup returns the live sessions of the chooser group cookieValue

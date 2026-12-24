@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -296,8 +297,8 @@ func revokeAccessTokens(ctx context.Context, deps Deps, subject string) error {
 		deps.RevocationStrategy, deps.AccessTokenTTL, timex.OrSystem(deps.Clock).Now().UTC(), "logout",
 	)
 	var errs []error
-	for _, g := range grants {
-		if g == nil || g.ID == "" {
+	for _, g := range lookup.Filter(grants, subject, func(g *store.Grant) string { return g.Subject }) {
+		if g.ID == "" {
 			continue
 		}
 		out := revoker.Run(ctx, revocation.WholeGrant(g.ID))

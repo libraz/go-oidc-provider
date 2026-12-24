@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -247,8 +248,8 @@ func (set *subjectStoreSet) deleteFactors(ctx context.Context, subject string) [
 			record(s.label+" ListBySubject", err)
 			continue
 		}
-		for _, cred := range creds {
-			if cred == nil || len(cred.CredentialID) == 0 {
+		for _, cred := range lookup.Filter(creds, subject, func(r *store.PasskeyRecord) string { return r.Subject }) {
+			if len(cred.CredentialID) == 0 {
 				continue
 			}
 			record(s.label+" Delete", s.store.Delete(ctx, cred.CredentialID))
