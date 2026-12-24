@@ -173,7 +173,6 @@ type queries struct {
 	deviceCodeViolationRead   string
 	deviceCodeGC              string
 	deviceCodeReclaimID       string
-	deviceCodeReclaimUserCode string
 
 	// CIBA requests (OpenID Connect CIBA Core 1.0)
 	cibaSave          string
@@ -887,13 +886,8 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		deviceCodeViolationRead: d.rebind(
 			"SELECT poll_violations FROM " + n.deviceCodes + " WHERE id = ?" + notExpiredGuard,
 		),
-		// Two statements, because MySQL may read the whole table for an OR
-		// across the two unique keys.
 		deviceCodeReclaimID: d.rebind(
 			"DELETE FROM " + n.deviceCodes + " WHERE id = ? AND " + deadGuard,
-		),
-		deviceCodeReclaimUserCode: d.rebind(
-			"DELETE FROM " + n.deviceCodes + " WHERE user_code = ? AND " + deadGuard,
 		),
 		deviceCodeGC: d.rebind(d.deleteBatch(n.deviceCodes, "id", sweepGuard)),
 

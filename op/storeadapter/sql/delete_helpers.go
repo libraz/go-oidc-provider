@@ -5,6 +5,7 @@ import (
 	databasesql "database/sql"
 	"errors"
 
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -37,16 +38,27 @@ func execRerun(ctx context.Context, e execer, op, query string, args ...any) (in
 	if _, ok := e.(txRunner); ok {
 		attempts = 1
 	}
-	var (
-		n   int64
-		err error
-	)
-	for range attempts {
-		if n, err = execCount(ctx, e, op, query, args...); !isRerunnable(err) {
-			break
+	var n int64
+	err := rerun(ctx, attempts, func() (err error) {
+		n, err = execCount(ctx, e, op, query, args...)
+		return err
+	})
+	return n, err
+}
+
+// rerun runs try up to attempts times while it fails with what [isRerunnable]
+// accepts. Victims that start over at the same moment meet again, so each one
+// waits a random time first; when ctx ends the wait, its error is returned.
+func rerun(ctx context.Context, attempts int, try func() error) error {
+	for n := 1; ; n++ {
+		err := try()
+		if !isRerunnable(err) || n >= attempts {
+			return err
+		}
+		if gone := commitretry.Pause(ctx, n); gone != nil {
+			return gone
 		}
 	}
-	return n, err
 }
 
 // execDeleteOne runs a DELETE and reports [store.ErrNotFound] when it

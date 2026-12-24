@@ -50,10 +50,7 @@ func Run[T any](ctx context.Context, attempt func() (T, error)) (T, error) {
 		if err == nil || !errors.Is(err, store.ErrConflict) || n >= MaxAttempts {
 			return value, err
 		}
-		select {
-		case <-starts.Done():
-		case <-time.After(delay(n)):
-		}
+		_ = Pause(starts, n) // the two checks below tell why it ended early
 		if ctx.Err() != nil {
 			return value, ctx.Err()
 		}
@@ -61,6 +58,17 @@ func Run[T any](ctx context.Context, attempt func() (T, error)) (T, error) {
 			return value, err
 		}
 	}
+}
+
+// Pause waits before the retry that follows the failed attempt n, and returns
+// the error of ctx if that ends the wait. It is for a loop that cannot be
+// [Run], as one that repeats a single statement.
+func Pause(ctx context.Context, n int) error {
+	select {
+	case <-ctx.Done():
+	case <-time.After(delay(n)):
+	}
+	return ctx.Err()
 }
 
 // delay returns the wait after the failed attempt n: a random time between

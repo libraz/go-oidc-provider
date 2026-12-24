@@ -323,12 +323,9 @@ const lockConflictAttempts = 4
 // successor the rotation committed. A caller-owned transaction is the
 // caller's to retry. label prefixes the begin and commit errors.
 func (s *Store) inInternalTx(ctx context.Context, label string, fn func(*internalTx) error) error {
-	var err error
-	for range lockConflictAttempts {
-		if err = s.internalTxOnce(ctx, label, fn); !isRerunnable(err) {
-			break
-		}
-	}
+	err := rerun(ctx, lockConflictAttempts, func() error {
+		return s.internalTxOnce(ctx, label, fn)
+	})
 	return hideLockConflict(err)
 }
 

@@ -161,7 +161,7 @@ func hideLockConflict(err error) error {
 }
 
 // isRerunnable reports whether a transaction that failed with err is worth
-// running again at once. A failure that comes after the engine's whole wait
+// running again after a short pause. A failure that comes after the engine's whole wait
 // is not, since a re-run would wait that long again: a MySQL lock-wait timeout
 // (innodb_lock_wait_timeout, 50 s by default) and SQLite's "database is
 // locked" (busy_timeout). SQLite refuses an outdated snapshot in the same

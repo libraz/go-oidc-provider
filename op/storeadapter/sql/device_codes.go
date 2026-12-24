@@ -44,12 +44,20 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 	}
 	idDigest := patterns.Digest(code.ID)
 	reclaim := func(ctx context.Context) error {
-		now := s.now()
-		if _, err := execRerun(ctx, s.runner(), "reclaim id", s.parent.queries.deviceCodeReclaimID, idDigest, now); err != nil {
+		if err := s.reclaimID(ctx, idDigest); err != nil {
 			return err
 		}
-		_, err := execRerun(ctx, s.runner(), "reclaim user_code", s.parent.queries.deviceCodeReclaimUserCode, code.UserCode, now)
-		return err
+		// A DELETE by user_code would lock that index first, as the inserts
+		// waiting for the same code do, and MySQL would go on giving up one
+		// of them. The look takes no lock, and the primary key none they hold.
+		holder, holderID, err := s.scanOne(ctx, s.parent.queries.deviceCodeFindByUserCode, code.UserCode)
+		if errors.Is(err, store.ErrNotFound) || err == nil && !isExpired(holder.ExpiresAt, s.parent.clock) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return s.reclaimID(ctx, holderID)
 	}
 	err := insertReclaimingExpired(ctx, reclaim, func() error {
 		_, err := execRerun(ctx, s.runner(), "insert", s.parent.queries.deviceCodeSave,
@@ -69,6 +77,12 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 		return wrapErr("deviceCodes.Save", err)
 	}
 	return nil
+}
+
+// reclaimID deletes the row keyed on idDigest if it has expired.
+func (s *deviceCodeStore) reclaimID(ctx context.Context, idDigest string) error {
+	_, err := execRerun(ctx, s.runner(), "reclaim expired", s.parent.queries.deviceCodeReclaimID, idDigest, s.now())
+	return err
 }
 
 // GC drops every row whose expires_at is strictly before cutoff, in the shape
