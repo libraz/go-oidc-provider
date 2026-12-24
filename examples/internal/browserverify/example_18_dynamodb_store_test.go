@@ -90,7 +90,8 @@ func startComposeStack(t *testing.T, docker, relComposeFile, project, logService
 	}
 
 	down := func() {
-		if out, err := run(2*time.Minute, "down", "-v", "--remove-orphans"); err != nil {
+		// Longer than the stop_grace_period of any stack.
+		if out, err := run(5*time.Minute, "down", "-v", "--remove-orphans"); err != nil {
 			t.Logf("compose down: %v\n%s", err, out)
 		}
 	}
