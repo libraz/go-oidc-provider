@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +64,7 @@ var ssfCases = []factorCase[SSFBackend]{
 	{"UpdateDisabledDropsOnlyOrdinaryEvents", ssfUpdateDisabled},
 	{"UpdateReplacesQueuedStreamUpdated", ssfUpdateNotice},
 	{"DeleteExpired", ssfDeleteExpired},
+	{"DeleteExpiredKeepsProgressWhenCutShort", ssfDeleteExpiredCutShort},
 	{"EventDefensiveCopies", ssfEventDefensiveCopies},
 }
 
@@ -70,8 +72,9 @@ var ssfCases = []factorCase[SSFBackend]{
 // [store.SharedSignalsStore]: stream CRUD and the one-stream-per-receiver
 // rule, the hold / move / drop rules a stream Update applies to its queue
 // that keep control events flowing through paused and disabled streams,
-// the stream-state check on Enqueue, control-event replacement, and the
-// lease ClaimDue hands to exactly one of several OP replicas. Adapter
+// the stream-state check on Enqueue, control-event replacement, the
+// lease ClaimDue hands to exactly one of several OP replicas, and the
+// progress a DeleteExpired cut short by its context keeps. Adapter
 // authors call it from their black-box test suite.
 func RunSSF(t *testing.T, f SSFFactory) {
 	t.Helper()
@@ -920,6 +923,96 @@ func ssfDeleteExpired(t *testing.T, b SSFBackend) {
 		t.Fatalf("Update: %v", err)
 	}
 	assertPending(t, b, "stream-1", []string{"live"})
+}
+
+// ssfExpiredBacklog is more events than one step of DeleteExpired may take.
+const ssfExpiredBacklog = 1100
+
+// ssfDeleteExpiredCutShort ends the context of DeleteExpired a little later on
+// each call until one is cut short with part of the backlog deleted. When every
+// call deletes nothing or everything, one step took more than it may. A backend
+// that ignores the context, or asks for its state once before it deletes, is
+// not cut short and may delete everything at once.
+func ssfDeleteExpiredCutShort(t *testing.T, b SSFBackend) {
+	t.Helper()
+	for i := range ssfExpiredBacklog {
+		ev := ssfEvent(fmt.Sprintf("past-%04d", i), "stream-1", store.SSFEventKindEvent, store.SSFDeliveryPoll)
+		ev.ExpiresAt = Reference.Add(-time.Second)
+		enqueueSSF(t, b, ev)
+	}
+	enqueueSSF(t, b, ssfEvent("live", "stream-1", store.SSFEventKindEvent, store.SSFDeliveryPoll))
+
+	left, looks, cut := ssfExpiredBacklog, int64(0), false
+	for {
+		before := left
+		ctx := newEndingContext(looks)
+		n, err := b.Events.DeleteExpired(ctx, Reference)
+		ctx.cancel()
+		done := err == nil
+		left = ssfExpiredLeft(t, b)
+		if n > before-left {
+			t.Fatalf("DeleteExpired reported %d deleted, but only %d are gone", n, before-left)
+		}
+		// A call that ran out of time as it committed deletes everything too.
+		cut = cut || looks > 0 && !done
+		if cut && before == ssfExpiredBacklog && left == 0 {
+			t.Fatalf("no DeleteExpired that was cut short kept a part of %d events deleted; delete them in steps of at most 1000", ssfExpiredBacklog)
+		}
+		// A step whose answer the end of the context hid is not counted, and a
+		// server may commit it a little later still. So the calls go on until one
+		// reports what it deleted, and the next may find fewer than were left.
+		if done || n > 0 {
+			break
+		}
+		looks += 1 + looks/8
+	}
+	rest, err := b.Events.DeleteExpired(context.Background(), Reference)
+	if err != nil || rest > left {
+		t.Fatalf("the next DeleteExpired = %d, %v; want at most the %d expired events that were left", rest, err, left)
+	}
+	assertPending(t, b, "stream-1", []string{"live"})
+}
+
+// ssfExpiredLeft counts the expired events of stream-1, which holds one live
+// event besides.
+func ssfExpiredLeft(t *testing.T, b SSFBackend) int {
+	t.Helper()
+	got, _, err := b.Events.Pending(context.Background(), "stream-1", ssfExpiredBacklog+1)
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	return len(got) - 1
+}
+
+// endingContext ends once it has been asked for its state a number of times,
+// which cuts a store call short at a point that does not depend on its speed.
+type endingContext struct {
+	context.Context
+	cancel context.CancelFunc
+	looks  atomic.Int64
+}
+
+func newEndingContext(looks int64) *endingContext {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &endingContext{Context: ctx, cancel: cancel}
+	c.looks.Store(looks)
+	return c
+}
+
+func (c *endingContext) look() {
+	if c.looks.Add(-1) < 0 {
+		c.cancel()
+	}
+}
+
+func (c *endingContext) Done() <-chan struct{} {
+	c.look()
+	return c.Context.Done()
+}
+
+func (c *endingContext) Err() error {
+	c.look()
+	return c.Context.Err()
 }
 
 func ssfEventDefensiveCopies(t *testing.T, b SSFBackend) {

@@ -3,6 +3,7 @@ package oidcsql
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -241,6 +242,29 @@ func (s *Store) sweep(ctx context.Context, query string, args []any) (int64, err
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// sweepBatch caps the rows one statement of a sweep deletes.
+const sweepBatch = 500
+
+// deleteInBatches runs query, a [Dialect.deleteBatch], until no full batch is
+// left. Each batch is committed by itself on a pool, so a sweep that fails or is
+// cut short keeps, and returns with the error, what the batches before deleted.
+// On MySQL two sweeps, or a sweep and a write of the same rows, can deadlock;
+// the batch that was given up is run again ([execRerun]).
+func deleteInBatches(ctx context.Context, e execer, op, query string, args ...any) (int64, error) {
+	args = append(slices.Clone(args), sweepBatch)
+	var total int64
+	for {
+		n, err := execRerun(ctx, e, op, query, args...)
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < sweepBatch {
+			return total, nil
+		}
+	}
 }
 
 // parRetention is how long GC keeps a pushed authorization request past its

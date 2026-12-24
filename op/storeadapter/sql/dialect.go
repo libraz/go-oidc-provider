@@ -189,6 +189,27 @@ func (d Dialect) forUpdate() string {
 	return " FOR UPDATE"
 }
 
+// deleteBatch returns the DELETE that takes the rows of table matching expired
+// from the earliest expires_at on. The row limit is the last bind, after those
+// of expired; [deleteInBatches] adds it. MySQL refuses a LIMIT inside
+// an IN subquery, and the key makes its order total, so a statement-based
+// replica deletes the same rows. PostgreSQL passes over rows another sweep
+// holds, because two that lock overlapping batches could deadlock, and the
+// ARRAY keeps the plan from evaluating the limited subquery more than once.
+func (d Dialect) deleteBatch(table, key, expired string) string {
+	rows := " WHERE " + expired + " ORDER BY expires_at"
+	switch d.name {
+	case "mysql":
+		return "DELETE FROM " + table + rows + ", " + key + " LIMIT ?"
+	case "postgres":
+		return "DELETE FROM " + table + " WHERE " + key + " = ANY(ARRAY(SELECT " + key + " FROM " + table +
+			rows + " LIMIT ? FOR UPDATE SKIP LOCKED))"
+	default:
+		return "DELETE FROM " + table + " WHERE " + key + " IN (SELECT " + key + " FROM " + table +
+			rows + " LIMIT ?)"
+	}
+}
+
 // serializesTransactions reports whether the adapter has to admit one
 // transaction at a time on this engine.
 //

@@ -1199,7 +1199,7 @@ func addSSFQueries(q *queries, d Dialect, n nameMap) {
 	)
 	q.ssfEventPurgeKind = d.rebind("DELETE FROM " + n.ssfEvents + " WHERE stream_id = ? AND kind = ?")
 	q.ssfEventPurgeStream = d.rebind("DELETE FROM " + n.ssfEvents + " WHERE stream_id = ?")
-	q.ssfEventDeleteExpired = d.rebind("DELETE FROM " + n.ssfEvents + " WHERE expires_at <= ?")
+	q.ssfEventDeleteExpired = d.rebind(d.deleteBatch(n.ssfEvents, "jti", "expires_at <= ?"))
 }
 
 // joinColumns renders cols as a comma-separated list. The argument is

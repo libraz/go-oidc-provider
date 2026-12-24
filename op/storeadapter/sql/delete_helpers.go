@@ -28,6 +28,27 @@ func execCount(ctx context.Context, e execer, op, query string, args ...any) (in
 	return n, nil
 }
 
+// execRerun is [execCount] for a write that stands alone. On a pool it runs the
+// statement again when the engine aborted it for a lock conflict
+// ([isRerunnable]); inside a transaction the abort took the whole transaction,
+// which is the caller's to retry.
+func execRerun(ctx context.Context, e execer, op, query string, args ...any) (int64, error) {
+	attempts := lockConflictAttempts
+	if _, ok := e.(txRunner); ok {
+		attempts = 1
+	}
+	var (
+		n   int64
+		err error
+	)
+	for range attempts {
+		if n, err = execCount(ctx, e, op, query, args...); !isRerunnable(err) {
+			break
+		}
+	}
+	return n, err
+}
+
 // execDeleteOne runs a DELETE and reports [store.ErrNotFound] when it
 // removed no row.
 func execDeleteOne(ctx context.Context, e execer, op, query string, args ...any) error {

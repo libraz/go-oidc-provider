@@ -425,11 +425,8 @@ func (s *ssfEventStore) Pending(ctx context.Context, streamID string, n int) ([]
 }
 
 func (s *ssfEventStore) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
-	n, err := execCount(ctx, s.parent.db, "ssf_events.DeleteExpired", s.parent.queries.ssfEventDeleteExpired, timeToInt64(now))
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	n, err := deleteInBatches(ctx, s.parent.db, "ssf_events.DeleteExpired", s.parent.queries.ssfEventDeleteExpired, timeToInt64(now))
+	return int(n), err
 }
 
 // requireRow reports [store.ErrNotFound] for an UPDATE that affected no

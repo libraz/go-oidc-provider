@@ -47,8 +47,8 @@ const (
 // quarter of the lease.
 const workerStoreTimeout = 5 * time.Second
 
-// workerSweepTimeout bounds the hourly delete, one statement over every
-// expired SET.
+// workerSweepTimeout bounds the hourly delete, which goes on an hour later
+// from where it was cut short.
 const workerSweepTimeout = 30 * time.Second
 
 // workerMaxErrCodeLen bounds the RFC 8935 err code copied into audit; a longer
@@ -243,11 +243,7 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 			now := w.clock.Now()
 			if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
 				lastSweep = now
-				sweep, cancel := context.WithTimeout(ctx, w.sweepTimeout)
-				defer cancel()
-				if _, err := w.events.DeleteExpired(sweep, now); err != nil && ctx.Err() == nil {
-					w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "error", err)
-				}
+				w.deleteExpired(ctx, now)
 			}
 			return nil
 		})
@@ -255,6 +251,21 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 			w.runRounds(ctx)
 			return nil
 		})
+	}
+}
+
+// deleteExpired drops the SETs expired at now, for sweepTimeout at most. Running
+// out of time is an error only when nothing was deleted.
+func (w *Worker) deleteExpired(ctx context.Context, now time.Time) {
+	sweep, cancel := context.WithTimeout(ctx, w.sweepTimeout)
+	defer cancel()
+	deleted, err := w.events.DeleteExpired(sweep, now)
+	switch {
+	case err == nil || ctx.Err() != nil:
+	case deleted > 0 && sweep.Err() != nil:
+		w.logger.WarnContext(ctx, "ssf: deleting expired SETs ran out of time and goes on at the next hourly run", "deleted", deleted)
+	default:
+		w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "deleted", deleted, "error", err)
 	}
 }
 

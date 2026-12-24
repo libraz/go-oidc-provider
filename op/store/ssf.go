@@ -370,5 +370,11 @@ type SSFEventStore interface {
 
 	// DeleteExpired deletes every event with ExpiresAt <= now and
 	// reports how many it deleted.
+	//
+	// The OP calls it hourly and ends ctx after a time limit. A backend
+	// whose delete ctx can cut short MUST delete in steps of at most 1000
+	// events that each take effect by themselves, and MUST return the
+	// number deleted so far with the error: a delete undone as a whole
+	// never gets through a backlog that takes longer than the limit.
 	DeleteExpired(ctx context.Context, now time.Time) (int, error)
 }
