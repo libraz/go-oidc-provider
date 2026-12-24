@@ -22,12 +22,10 @@ func resolveSession(w http.ResponseWriter, r *http.Request, deps resolved) (*ses
 	if err != nil {
 		return nil, err
 	}
-	// TouchAndReissue refreshes the store row after Resolve returned its
-	// snapshot. Keep the in-memory view aligned for decision paths that
-	// carry Active into a later establishment plan.
+	// Another request may have written the session since Resolve read it, so
+	// what follows decides on the record read after the touch.
+	active.Session = touch.Session
 	now := deps.now().UTC()
-	active.Session.ExpiresAt = touch.ExpiresAt
-	active.Session.UpdatedAt = touch.UpdatedAt
 	if w != nil && sessionCookieNeedsRefresh(active.Payload, now) {
 		if err := setSessionCookie(w, touch.Cookie, touch.ExpiresAt, now); err != nil {
 			return nil, err

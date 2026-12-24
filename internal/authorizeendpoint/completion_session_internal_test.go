@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
+	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
@@ -44,6 +45,7 @@ func TestRefreshCompletionSession_RequiresTheServingSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sessions.NewManager: %v", err)
 	}
+	records := map[string]store.Session{}
 	establish := func(id string) string {
 		plan, err := manager.PlanEstablishment(context.Background(), sessions.EstablishPlan{
 			Login:                sessions.Login{Subject: "subject-" + id, AuthTime: now},
@@ -58,12 +60,17 @@ func TestRefreshCompletionSession_RequiresTheServingSession(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Establish: %v", err)
 		}
+		records[id] = plan.Record
 		return out.Cookie
 	}
 	serving, other, ended := establish("serving"), establish("other"), establish("ended")
 	if err := manager.Logout(context.Background(), "ended"); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
+	// The plan of a session whose sign-in has been written anew since.
+	rewritten := records["serving"]
+	rewritten.AuthTime = now.Add(-time.Hour)
+	records["rewritten"] = rewritten
 	deps := resolved{Deps: Deps{Sessions: manager, Clock: clock}}
 
 	for _, tc := range []struct {
@@ -75,6 +82,9 @@ func TestRefreshCompletionSession_RequiresTheServingSession(t *testing.T) {
 		{"reuse, switched account", other, "serving", sessions.EstablishReuse, errSessionAuthnUnavailable},
 		{"reuse, no cookie", "", "serving", sessions.EstablishReuse, errSessionAuthnUnavailable},
 		{"reuse, ended session", ended, "ended", sessions.EstablishReuse, errSessionAuthnUnavailable},
+		{"reuse, rewritten session", serving, "rewritten", sessions.EstablishReuse, errSessionAuthnUnavailable},
+		{"switch, same session", other, "serving", sessions.EstablishSwitch, nil},
+		{"switch, rewritten session", other, "rewritten", sessions.EstablishSwitch, errSessionAuthnUnavailable},
 		{"switch, ended session", serving, "ended", sessions.EstablishSwitch, errSessionAuthnUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,9 +93,9 @@ func TestRefreshCompletionSession_RequiresTheServingSession(t *testing.T) {
 			if tc.cookie != "" {
 				r.AddCookie(&http.Cookie{Name: cookie.SessionProfile.Name, Value: tc.cookie})
 			}
-			intent := &authorize.CompletionIntent{Session: authorize.CompletionSessionIntent{
-				Mode: string(tc.mode), SessionID: tc.sessionID, ChooserGroupID: "group-" + tc.sessionID,
-			}}
+			intent := &authorize.CompletionIntent{Session: encodeCompletionSession(sessions.Establishment{
+				Mode: tc.mode, Record: records[tc.sessionID],
+			})}
 			if err := refreshCompletionSession(httptest.NewRecorder(), r, deps, intent); !errors.Is(err, tc.want) {
 				t.Errorf("err=%v want %v", err, tc.want)
 			}

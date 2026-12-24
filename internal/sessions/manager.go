@@ -157,7 +157,10 @@ type Outcome struct {
 // past the server-side session's absolute lifetime. UpdatedAt is the exact
 // timestamp persisted by the store during the refresh; resumable completion
 // intents must carry it forward when Establish validates the full record.
+// Session is the record read after the refresh, the one to decide on: another
+// request may have written it since the caller resolved its own copy.
 type TouchOutcome struct {
+	Session   *store.Session
 	Cookie    string
 	ExpiresAt time.Time
 	UpdatedAt time.Time
@@ -195,18 +198,19 @@ func (m *Manager) Resolve(ctx context.Context, cookieValue string) (*Active, err
 // group and refreshes its idle timer, leaving the browser's current
 // selection alone. It reports the errors [Manager.Resolve] does.
 func (m *Manager) ResolveSibling(ctx context.Context, active *Active, sessionID string) (*Active, error) {
-	sibling, err := m.resolvePayload(ctx, Payload{
+	payload := Payload{
 		ChooserGroupID:   active.Payload.ChooserGroupID,
 		CurrentSessionID: sessionID,
 		IssuedAt:         active.Payload.IssuedAt,
-	})
-	if err != nil {
+	}
+	// Checked before the touch, which must not extend another group's session.
+	if _, err := m.resolvePayload(ctx, payload); err != nil {
 		return nil, err
 	}
 	if err := m.Touch(ctx, sessionID); err != nil {
 		return nil, err
 	}
-	return sibling, nil
+	return m.resolvePayload(ctx, payload)
 }
 
 // resolvePayload loads the session payload names and checks that it is
@@ -291,6 +295,10 @@ func (m *Manager) findSessionRow(ctx context.Context, id string) (*store.Session
 // so the caller clears the cookie. The deletion is best-effort: a delete
 // failure is wrapped and returned but the absolute-expiry signal still wins
 // — a backend hiccup must not silently keep an over-aged session alive.
+//
+// [store.ErrConflict] says that another request has just written the session.
+// Touch then succeeds without extending it when it is still live. The caller
+// must read the record again: its own copy is older than that write.
 func (m *Manager) Touch(ctx context.Context, sessionID string) error {
 	now := m.clock().UTC()
 	// Live or not: a row at its absolute cap still has to be deleted below.
@@ -318,13 +326,18 @@ func (m *Manager) Touch(ctx context.Context, sessionID string) error {
 	if !honoured(sess, now) {
 		return ErrCurrentSessionExpired
 	}
-	if err := m.store.Touch(ctx, sessionID, expiresAt, now); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return ErrCurrentSessionExpired
-		}
+	err = m.store.Touch(ctx, sessionID, expiresAt, now)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrNotFound):
+		return ErrCurrentSessionExpired
+	case errors.Is(err, store.ErrConflict):
+		_, err = m.findSession(ctx, sessionID)
+		return err
+	default:
 		return fmt.Errorf("sessions: touch: %w", err)
 	}
-	return nil
 }
 
 // TouchAndReissue refreshes active and re-seals its browser cookie with the
@@ -344,16 +357,18 @@ func (m *Manager) TouchAndReissue(ctx context.Context, active *Active) (TouchOut
 	if err := m.Touch(ctx, active.Session.ID); err != nil {
 		return TouchOutcome{}, err
 	}
-	sess, err := m.findSession(ctx, active.Session.ID)
+	fresh, err := m.resolvePayload(ctx, active.Payload)
 	if err != nil {
 		return TouchOutcome{}, err
 	}
+	sess := fresh.Session
 	now := m.clock().UTC()
 	value, err := m.seal(active.Payload.ChooserGroupID, active.Payload.CurrentSessionID, now.Unix())
 	if err != nil {
 		return TouchOutcome{}, err
 	}
 	return TouchOutcome{
+		Session:   sess,
 		Cookie:    value,
 		ExpiresAt: sess.ExpiresAt,
 		UpdatedAt: sess.UpdatedAt,

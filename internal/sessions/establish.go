@@ -44,6 +44,12 @@ type Establishment struct {
 	PreviousSessionID string
 }
 
+// ServedBy reports whether sess still is the record the plan was made from,
+// apart from the lifetime every request extends.
+func (e Establishment) ServedBy(sess *store.Session) bool {
+	return sameStableSession(sess, &e.Record)
+}
+
 // EstablishPlan is the authorization endpoint's input for selecting a
 // stable Session operation before it persists its completion intent.
 type EstablishPlan struct {

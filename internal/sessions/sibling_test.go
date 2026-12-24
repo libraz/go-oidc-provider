@@ -24,6 +24,14 @@ func TestManager_ResolveSibling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
+	before, err := mgr.Resolve(ctx, second.Cookie)
+	if err != nil {
+		t.Fatalf("Resolve sibling: %v", err)
+	}
+	strangerBefore, err := mgr.Resolve(ctx, stranger.Cookie)
+	if err != nil {
+		t.Fatalf("Resolve stranger: %v", err)
+	}
 
 	advance(time.Hour)
 	sibling, err := mgr.ResolveSibling(ctx, active, second.SessionID)
@@ -33,15 +41,18 @@ func TestManager_ResolveSibling(t *testing.T) {
 	if sibling.Session.Subject != "user-b" || sibling.Payload.CurrentSessionID != second.SessionID {
 		t.Errorf("sibling=%+v want user-b's session", sibling)
 	}
-	touched, err := mgr.Resolve(ctx, second.Cookie)
-	if err != nil {
-		t.Fatalf("Resolve sibling: %v", err)
-	}
-	if !touched.Session.ExpiresAt.After(sibling.Session.ExpiresAt) {
+	if !sibling.Session.ExpiresAt.After(before.Session.ExpiresAt) {
 		t.Error("using the sibling did not extend its idle lifetime")
 	}
 	if _, err := mgr.ResolveSibling(ctx, active, stranger.SessionID); !errors.Is(err, sessions.ErrCookieInvalid) {
 		t.Errorf("a session of another group: err=%v want ErrCookieInvalid", err)
+	}
+	untouched, err := mgr.Resolve(ctx, stranger.Cookie)
+	if err != nil {
+		t.Fatalf("Resolve stranger: %v", err)
+	}
+	if !untouched.Session.ExpiresAt.Equal(strangerBefore.Session.ExpiresAt) {
+		t.Error("naming a session of another group extended its idle lifetime")
 	}
 	advance(400 * 24 * time.Hour)
 	if _, err := mgr.ResolveSibling(ctx, active, second.SessionID); !errors.Is(err, sessions.ErrCurrentSessionExpired) {

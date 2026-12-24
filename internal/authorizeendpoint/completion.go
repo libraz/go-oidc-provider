@@ -279,7 +279,7 @@ func failDurableCompletion(
 // fresh record and therefore do not touch the pre-interaction session.
 //
 // Reuse and switch are served by an existing session. When that session has
-// ended, or the browser has moved to another one, the result is
+// ended or was rewritten, or the browser has moved to another one, the result is
 // [errSessionAuthnUnavailable] rather than a code for the earlier account.
 func refreshCompletionSession(
 	w http.ResponseWriter,
@@ -287,20 +287,21 @@ func refreshCompletionSession(
 	deps resolved,
 	intent *authorize.CompletionIntent,
 ) error {
-	switch sessions.EstablishMode(intent.Session.Mode) {
+	planned := decodeCompletionSession(intent.Session)
+	switch planned.Mode {
 	case sessions.EstablishReuse:
 		active, err := resolveSession(w, r, deps)
 		if err != nil {
 			return completionSessionError(err)
 		}
-		if active == nil || active.Session.ID != intent.Session.SessionID {
+		if active == nil || !planned.ServedBy(active.Session) {
 			return errSessionAuthnUnavailable
 		}
 		return nil
 	case sessions.EstablishIssue, sessions.EstablishRotate, sessions.EstablishAddAccount:
 		return nil
 	case sessions.EstablishSwitch:
-		record := decodeCompletionSession(intent.Session).Record
+		record := planned.Record
 		active := &sessions.Active{
 			Payload: sessions.Payload{
 				ChooserGroupID:   record.ChooserGroupID,
@@ -311,6 +312,9 @@ func refreshCompletionSession(
 		touch, err := deps.Sessions.TouchAndReissue(r.Context(), active)
 		if err != nil {
 			return completionSessionError(err)
+		}
+		if !planned.ServedBy(touch.Session) {
+			return errSessionAuthnUnavailable
 		}
 		intent.Session.ExpiresAt = touch.ExpiresAt
 		intent.Session.UpdatedAt = touch.UpdatedAt
