@@ -73,6 +73,17 @@ type deprovisionedRedemption struct {
 	GrantID string
 }
 
+// logUnretiredApproval writes the fault that kept the approval of an absent
+// subject from being used up. An approval that is gone or used raises nothing.
+func logUnretiredApproval(ctx context.Context, deps Deps, clientID string, stage auditevent.FailureStage, err error) {
+	if err == nil || errors.Is(err, store.ErrNotFound) ||
+		errors.Is(err, store.ErrAlreadyConsumed) || errors.Is(err, store.ErrConflict) {
+		return
+	}
+	endpointsupport.LogFault(ctx, deps.audit(), "the approval of a subject that no longer exists was not used up",
+		endpointsupport.ServerFault{Endpoint: auditevent.EndpointToken, Stage: stage, ClientID: clientID, Err: err})
+}
+
 // retireDeprovisionedGrant tears the refused redemption's grant down
 // through the shared [revocation.Revoker] and records the refusal. The
 // teardown is best-effort: the client is owed invalid_grant either way,

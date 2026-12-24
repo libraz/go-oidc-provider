@@ -296,12 +296,13 @@ func deviceCodeAuthError(err error) (code string, status int, description string
 // retireDeprovisionedDeviceCode spends an approval whose subject no
 // longer exists and records the refusal. The grant is allocated only at
 // redemption, so no credential exists yet to tear down. A Consume fault
-// is dropped: the approval then lapses on its TTL, and every poll until
-// then meets the same subject lookup.
+// is logged: until its TTL the approval is redeemable again if the subject
+// comes back.
 func retireDeprovisionedDeviceCode(ctx context.Context, deps Deps, clientID, subject, deviceCode string) {
 	ctx, cancel := timex.Detach(ctx)
 	defer cancel()
-	_, _ = deps.DeviceCodes.Consume(ctx, deviceCode)
+	_, err := deps.DeviceCodes.Consume(ctx, deviceCode)
+	logUnretiredApproval(ctx, deps, clientID, auditevent.StageDeviceCodeRedeem, err)
 	emitDeviceCodeReject(ctx, deps, clientID, errInvalidGrant)
 	retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{
 		ClientID:  clientID,
