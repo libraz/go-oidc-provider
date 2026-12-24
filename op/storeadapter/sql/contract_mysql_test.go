@@ -110,6 +110,8 @@ func newMySQLServerDBFactory(t *testing.T, image string, clientFoundRows bool, o
 		mysqlmod.WithDatabase("oidc_admin"),
 		// Servers side by side can use up the host's fs.aio-max-nr, and the next one exits.
 		testcontainers.WithCmdArgs("--innodb-use-native-aio=OFF"),
+		// Each sub-test creates and migrates a database, and most of that time is disk flushing.
+		testcontainers.WithTmpfs(map[string]string{"/var/lib/mysql": "rw"}),
 		testcontainers.WithWaitStrategy(wait.ForLog("port: 3306  ")),
 	)
 	container.Require(t, "mysql", err)
