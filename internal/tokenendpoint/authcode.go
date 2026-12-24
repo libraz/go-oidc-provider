@@ -211,7 +211,6 @@ func writeAuthCodeExchangeError(
 	in authCodeInputs,
 	err error,
 ) {
-	code := in.Code
 	switch {
 	case errors.Is(err, errRedemptionRefused):
 		// The gate has written the response.
@@ -234,7 +233,7 @@ func writeAuthCodeExchangeError(
 		// chain is compromised. Revoke every refresh token descended
 		// from the same grant before responding.
 		emitCodeReplayDetected(ctx, deps, in, authcode.ReplayGrantID(err))
-		revokeChainForCode(ctx, deps, code, authcode.ReplayGrantID(err))
+		revokeChainForCode(ctx, deps, in, authcode.ReplayGrantID(err))
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "authorization code rejected")
 	case errors.Is(err, pkce.ErrChallengeMethodUnsupported),
 		errors.Is(err, pkce.ErrVerifierFormat),
@@ -306,11 +305,18 @@ func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, g
 //
 // The walk is best-effort: replayGrantID is preferred because some stores hide
 // consumed rows from Find. For older stores that only expose consumed rows via
-// Find, the function falls back to looking the code up before returning.
-func revokeChainForCode(ctx context.Context, deps Deps, code, replayGrantID string) {
+// Find, the function falls back to looking the code up before returning. When
+// that lookup fails the tokens stay valid, and the log says so.
+func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, replayGrantID string) {
 	grantID := replayGrantID
 	if grantID == "" {
-		rec, err := deps.Codes.Find(ctx, code)
+		rec, err := deps.Codes.Find(ctx, in.Code)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			endpointsupport.LogFault(ctx, deps.audit(), "the tokens of a replayed authorization code were not revoked: its grant could not be read",
+				endpointsupport.ServerFault{
+					Endpoint: auditevent.EndpointToken, Stage: auditevent.StageGrantRevoke, ClientID: in.ClientID, Err: err,
+				})
+		}
 		if err != nil || rec == nil {
 			return
 		}

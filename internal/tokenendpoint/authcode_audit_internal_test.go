@@ -55,7 +55,7 @@ func TestRevokeChainForCode_JWTStoreFault_EmitsAudit(t *testing.T) {
 		AccessTokenTTL:     5 * time.Minute,
 	}
 
-	revokeChainForCode(context.Background(), deps, "code-1", grantID)
+	revokeChainForCode(context.Background(), deps, authCodeInputs{Code: "code-1"}, grantID)
 
 	if len(capture.events) != 1 {
 		t.Fatalf("events=%d want 1", len(capture.events))
@@ -91,7 +91,7 @@ func TestRevokeChainForCode_UsesReplayGrantIDWhenFindCannotRecoverConsumedCode(t
 		RevocationStrategy: store.RevocationStrategyNone,
 	}
 
-	revokeChainForCode(context.Background(), deps, "code-1", "grant-1")
+	revokeChainForCode(context.Background(), deps, authCodeInputs{Code: "code-1"}, "grant-1")
 
 	if got := refreshes.revokedGrantID(); got != "grant-1" {
 		t.Fatalf("revoked grant=%q want grant-1", got)
