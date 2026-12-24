@@ -17,6 +17,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/netsec"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -92,9 +93,8 @@ var ErrFetch = errors.New("rpjwks: jwks fetch failed")
 var ErrOverloaded = remotecache.ErrOverloaded
 
 // TransientError marks a failure that callers should retry rather than treat
-// as evidence that the RP's JWKS document is bad. Overload currently uses this
-// type; the wrapper leaves room for other transient fetch conditions without
-// changing the caller's errors.As contract.
+// as evidence that the RP's JWKS document is bad: a load refused for capacity,
+// or a panic of the embedder's transport.
 type TransientError struct {
 	Cause error
 }
@@ -114,8 +114,8 @@ func (e *TransientError) Unwrap() error {
 }
 
 // IsKeySourceUnavailable reports whether err is a fetch-capacity refusal or a
-// transient fetch failure: a server-side fault the client cannot fix, which
-// callers answer as retryable rather than as bad client keys.
+// recovered panic of the transport: a server-side fault the client cannot fix,
+// which callers answer as retryable rather than as bad client keys.
 func IsKeySourceUnavailable(err error) bool {
 	var transient *TransientError
 	return errors.Is(err, ErrOverloaded) || errors.As(err, &transient)
@@ -711,11 +711,14 @@ func (f *Fetcher) result(e *entry, err error) (*josev4.JSONWebKeySet, error) {
 // sentinel — a negative-cache hit replayed to a second caller — passes through
 // unchanged rather than accumulating a prefix per replay.
 //
-// Saturation surfaces as a [TransientError]: it is local pressure, not a
-// verdict on the peer.
+// Saturation and a panic of the embedder's transport surface as a
+// [TransientError]: both are faults on this side, not a verdict on the peer.
 func (f *Fetcher) wrap(err error) error {
-	if errors.Is(err, ErrOverloaded) {
+	switch {
+	case errors.Is(err, ErrOverloaded):
 		err = &TransientError{Cause: ErrOverloaded}
+	case errors.Is(err, panicsafe.ErrPanic):
+		err = &TransientError{Cause: err}
 	}
 	if errors.Is(err, f.fetchErr) {
 		return err

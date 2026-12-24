@@ -21,6 +21,7 @@ import (
 	josev4 "github.com/go-jose/go-jose/v4"
 
 	"github.com/libraz/go-oidc-provider/internal/netsec"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 )
@@ -1130,8 +1131,9 @@ func TestFetcher_SetAllowPrivateAppliesAfterConstruction(t *testing.T) {
 }
 
 // TestIsKeySourceUnavailable pins the predicate every caller classifies a
-// key-resolution failure with: capacity refusals and transient failures,
-// bare or wrapped, are server-side; a plain fetch failure is not.
+// key-resolution failure with: capacity refusals, transient failures and
+// a panic of the transport are server-side, bare or wrapped; a plain fetch
+// failure is not.
 func TestIsKeySourceUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -1143,6 +1145,7 @@ func TestIsKeySourceUnavailable(t *testing.T) {
 		"transient":         {&TransientError{Cause: ErrOverloaded}, true},
 		"wrapped transient": {fmt.Errorf("jar: fetch: %w", &TransientError{Cause: errors.New("x")}), true},
 		"fetch failure":     {fmt.Errorf("%w: status 404", ErrFetch), false},
+		"transport panic":   {New(Config{}).wrap(fmt.Errorf("load: %w", panicsafe.ErrPanic)), true},
 		"nil":               {nil, false},
 	} {
 		if got := IsKeySourceUnavailable(tc.err); got != tc.want {
