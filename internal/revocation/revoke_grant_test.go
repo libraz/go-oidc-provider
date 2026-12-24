@@ -15,6 +15,9 @@ import (
 
 var errGrantStoreDown = errors.New("grant store down")
 
+// The stores below refuse a context that has ended, as a database does and
+// inmem does not.
+
 // grantDeleteHook runs during while the record is being deleted, and answers
 // a completed deletion with err.
 type grantDeleteHook struct {
@@ -24,6 +27,9 @@ type grantDeleteHook struct {
 }
 
 func (s grantDeleteHook) Delete(ctx context.Context, id string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err := s.GrantStore.Delete(ctx, id); err != nil {
 		return err
 	}
@@ -38,10 +44,23 @@ type refreshSweepFault struct {
 }
 
 func (s refreshSweepFault) RevokeByGrant(ctx context.Context, grantID string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if *s.down {
 		return errGrantStoreDown
 	}
 	return s.RefreshTokenStore.RevokeByGrant(ctx, grantID)
+}
+
+// tombstones refuses to write one for a caller that has left.
+type tombstones struct{ store.GrantRevocationStore }
+
+func (s tombstones) RevokeGrant(ctx context.Context, t store.GrantTombstone) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return s.GrantRevocationStore.RevokeGrant(ctx, t)
 }
 
 // Until the record of a grant is gone, a code can be issued under it. The
@@ -88,7 +107,7 @@ func TestRevokeGrant_ClosesTheGrantForWhatWasIssuedBeforeTheDeletion(t *testing.
 				}, c.deleteErr}
 				_, err := revocation.NewRevoker(
 					refreshSweepFault{s.RefreshTokens(), &down}, s.OpaqueAccessTokens(), s.AccessTokens(),
-					s.GrantRevocations(), strategy, time.Hour, start, "test",
+					tombstones{s.GrantRevocations()}, strategy, time.Hour, start, "test",
 				).RevokeGrant(ctx, grants, "grant-1", timex.ClockFunc(func() time.Time { return now }))
 
 				switch {
