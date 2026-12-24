@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -54,6 +55,13 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 	presented, ok := preflightRefreshBeforeConsume(ctx, w, r, deps, client, in, dpopOut)
 	if !ok {
 		return
+	}
+	if presented == nil || presented.Revoked {
+		// Nothing here can spend a live token, so a caller that hangs up
+		// does not stop the detection of a replay.
+		var cancel context.CancelFunc
+		ctx, cancel = timex.Detach(ctx)
+		defer cancel()
 	}
 	// Resolve authorization_details before opening the transaction. A SQL
 	// transaction begins a read snapshot on its first lookup; doing this

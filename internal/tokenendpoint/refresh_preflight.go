@@ -54,7 +54,10 @@ func preflightRefreshBeforeConsume(
 	dpopOut *dpopOutcome,
 ) (*store.RefreshToken, bool) {
 	clientID := client.ID
-	rec, err := deps.RefreshTokens.Find(ctx, in.Token)
+	// The read tells a replay from a live token, so it outlives its caller.
+	detached, cancel := timex.Detach(ctx)
+	defer cancel()
+	rec, err := deps.RefreshTokens.Find(detached, in.Token)
 	if err == nil && rec == nil {
 		// A nil record alongside a nil error violates the store contract.
 		// Treat it as a miss: the preflight has nothing to check against and

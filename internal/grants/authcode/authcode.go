@@ -213,15 +213,30 @@ type Exchanged struct {
 // replay whose presentation fails the bindings or Admit on the returned record
 // reports that error instead, so it does not arm that revocation.
 //
+// A caller that hangs up does not stop the detection of a replay. It still
+// stops the redemption of an unspent code, which stays redeemable.
+//
 //nolint:gocognit // Exchange enumerates the code-replay / binding / expiry gates in flat shape; refactor would obscure spec mapping.
 func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged, error) {
 	if in.Code == "" {
 		return nil, ErrCodeMissing
 	}
-	if err := e.preflight(ctx, in); err != nil {
+	// A caller that hangs up must not hide a replay, so the calls that cannot
+	// spend the code outlive the request. A concurrent second use that read the
+	// code as unspent is missed when its caller hangs up inside Consume: were
+	// that call detached, a client retrying after a slow store would replay its
+	// own code and lose its grant.
+	detached, cancel := timex.Detach(ctx)
+	defer cancel()
+	unspent, err := e.preflight(detached, in)
+	if err != nil {
 		return nil, err
 	}
-	rec, err := e.consume(ctx, in.Code)
+	consumeCtx := detached
+	if unspent {
+		consumeCtx = ctx
+	}
+	rec, err := e.consume(consumeCtx, in.Code)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
@@ -255,18 +270,19 @@ func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged,
 	return project(rec), nil
 }
 
-// preflight runs [admit] on the unconsumed record. A store that hides the
-// record from Find (unknown, expired or already consumed) defers the decision
-// to Consume, which reports those states authoritatively.
-func (e *Exchanger) preflight(ctx context.Context, in ExchangeInput) error {
+// preflight runs [admit] on the record before Consume and reports whether the
+// code is still unspent. A store that hides the record from Find (unknown,
+// expired or already consumed) defers the decision to Consume, which reports
+// those states authoritatively.
+func (e *Exchanger) preflight(ctx context.Context, in ExchangeInput) (unspent bool, err error) {
 	rec, err := e.store.Find(ctx, in.Code)
 	switch {
 	case errors.Is(err, store.ErrNotFound), err == nil && rec == nil:
-		return nil
+		return false, nil
 	case err != nil:
-		return fmt.Errorf("authcode: find: %w", err)
+		return false, fmt.Errorf("authcode: find: %w", err)
 	}
-	return admit(rec, in)
+	return rec.ConsumedAt == nil, admit(rec, in)
 }
 
 // admit runs [checkBindings] and then the caller's [ExchangeInput.Admit].
