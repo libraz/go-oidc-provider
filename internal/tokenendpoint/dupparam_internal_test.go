@@ -4,17 +4,21 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+// tokenFormReaders are the packages that read a token request's form: this
+// one, the client credential parser, and the custom grant dispatcher.
+var tokenFormReaders = []string{".", "../clientauth", "../customgrant"}
+
 // TestTokenSingleValuedParams_MatchesFormReads derives the set of form
-// parameters this package reads as single-valued straight from its own
-// source and asserts the duplicate-parameter allow-list covers all of
-// them.
+// parameters the token endpoint reads as single-valued straight from the
+// source and asserts the duplicate-parameter allow-list is exactly that
+// set.
 //
 // The hand-maintained list is the only thing standing between a
 // repeated request parameter and RFC 6749 §3.1's prohibition on it, and
@@ -23,18 +27,21 @@ import (
 // asymmetry an upstream proxy or WAF reading a different occurrence
 // exploits. Enumerating the reads by hand in a table would reproduce
 // the same failure mode one layer up, so the read set is recovered from
-// the AST: any new PostForm.Get call fails this test until the
+// the AST: any new Get call on a form fails this test until the
 // allow-list grows a row.
 func TestTokenSingleValuedParams_MatchesFormReads(t *testing.T) {
 	t.Parallel()
 
 	single, multi := formReads(t)
-	if len(single) == 0 {
-		t.Fatal("no PostForm.Get reads found; the source scan is broken, not the allow-list")
+	for _, name := range tokenSingleValuedParams {
+		if !slices.Contains(single, name) {
+			t.Errorf("tokenSingleValuedParams names %q, which no Get call on a form reads: "+
+				"the row is dead, or the scan lost the read", name)
+		}
 	}
 	for _, name := range single {
 		if !slices.Contains(tokenSingleValuedParams, name) {
-			t.Errorf("form parameter %q is read via PostForm.Get but is absent from tokenSingleValuedParams: "+
+			t.Errorf("form parameter %q is read via Get but is absent from tokenSingleValuedParams: "+
 				"a repeated %q would be silently resolved to one occurrence", name, name)
 		}
 	}
@@ -50,69 +57,116 @@ func TestTokenSingleValuedParams_MatchesFormReads(t *testing.T) {
 	}
 }
 
-// formReads scans the package's non-test sources and returns the form
-// parameter names read through PostForm.Get (single-valued) and through
-// PostForm indexing (multi-valued), each with duplicates collapsed.
+// formReads scans the non-test sources of [tokenFormReaders] and returns the
+// form parameter names read through Get (single-valued) and through indexing
+// (multi-valued), each with duplicates collapsed.
 func formReads(t *testing.T) (single, multi []string) {
 	t.Helper()
 
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("read package directory: %v", err)
-	}
 	fset := token.NewFileSet()
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	for _, dir := range tokenFormReaders {
+		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("list the sources of %s: %v, found %d", dir, err, len(paths))
 		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch node := n.(type) {
-			case *ast.CallExpr:
-				if name, ok := postFormGetArg(node); ok {
-					single = appendUnique(single, name)
-				}
-			case *ast.IndexExpr:
-				if name, ok := postFormIndex(node); ok {
-					multi = appendUnique(multi, name)
-				}
+		for _, path := range paths {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
 			}
-			return true
-		})
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				t.Fatalf("parse %s: %v", path, err)
+			}
+			ones, lists := fileFormReads(file)
+			for _, name := range ones {
+				single = appendUnique(single, name)
+			}
+			for _, name := range lists {
+				multi = appendUnique(multi, name)
+			}
+		}
 	}
 	return single, multi
 }
 
-// postFormGetArg reports the string literal passed to a
-// `<expr>.PostForm.Get("name")` call.
-func postFormGetArg(call *ast.CallExpr) (string, bool) {
+// fileFormReads returns the form parameters file reads, in order.
+func fileFormReads(file *ast.File) (single, multi []string) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.CallExpr:
+			if name, ok := formGetArg(node); ok {
+				single = append(single, name)
+			}
+		case *ast.IndexExpr:
+			if name, ok := formIndex(node); ok {
+				multi = append(multi, name)
+			}
+		}
+		return true
+	})
+	return single, multi
+}
+
+// TestFileFormReads_SeesEveryHolder feeds the scan each name a form is read
+// under.
+func TestFileFormReads_SeesEveryHolder(t *testing.T) {
+	t.Parallel()
+
+	file, err := parser.ParseFile(token.NewFileSet(), "synth.go", `package x
+func f() {
+	r.PostForm.Get("a")
+	in.Form.Get("b")
+	form.Get("c")
+	r.Header.Get("D")
+	_ = r.PostForm["e"]
+	_ = form["f"]
+	_ = other["g"]
+}`, 0)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	single, multi := fileFormReads(file)
+	if want := []string{"a", "b", "c"}; !slices.Equal(single, want) {
+		t.Errorf("single-valued reads = %v, want %v", single, want)
+	}
+	if want := []string{"e", "f"}; !slices.Equal(multi, want) {
+		t.Errorf("multi-valued reads = %v, want %v", multi, want)
+	}
+}
+
+// formGetArg reports the string literal passed to a `<form>.Get("name")`
+// call.
+func formGetArg(call *ast.CallExpr) (string, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Get" || len(call.Args) != 1 {
 		return "", false
 	}
-	if !isPostForm(sel.X) {
+	if !isForm(sel.X) {
 		return "", false
 	}
 	return stringLit(call.Args[0])
 }
 
-// postFormIndex reports the string literal used in a
-// `<expr>.PostForm["name"]` index expression.
-func postFormIndex(idx *ast.IndexExpr) (string, bool) {
-	if !isPostForm(idx.X) {
+// formIndex reports the string literal used in a `<form>["name"]` index
+// expression.
+func formIndex(idx *ast.IndexExpr) (string, bool) {
+	if !isForm(idx.X) {
 		return "", false
 	}
 	return stringLit(idx.Index)
 }
 
-// isPostForm reports whether expr selects the PostForm field.
-func isPostForm(expr ast.Expr) bool {
-	sel, ok := expr.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "PostForm"
+// isForm reports whether expr is a request form: a PostForm or Form field, or
+// a variable named form.
+func isForm(expr ast.Expr) bool {
+	switch expr := expr.(type) {
+	case *ast.SelectorExpr:
+		return expr.Sel.Name == "PostForm" || expr.Sel.Name == "Form"
+	case *ast.Ident:
+		return expr.Name == "form"
+	default:
+		return false
+	}
 }
 
 // stringLit unquotes expr when it is an untagged string literal.
