@@ -29,6 +29,13 @@
 // method allows returning an expired record. A GC cutoff is exclusive, so a
 // record expiring exactly at the cutoff is left for the next pass.
 //
+// The OP calls no GC method: the application schedules them, and an expired
+// record stays in the store until then. The one sweep the OP runs itself is
+// [SSFEventStore.DeleteExpired], under op.WithSharedSignals. A backend whose
+// sweep a context can cut short deletes in steps of at most 1000 records that
+// each take effect by themselves, and returns the number removed so far with
+// the error.
+//
 // Whether a zero ExpiresAt is acceptable is decided in one place, the OP's
 // reader. The OP writes a non-zero ExpiresAt on every artifact it gives a
 // lifetime, and its reader treats such an artifact with a zero one as expired.
@@ -190,6 +197,7 @@
 // An error a method does not name is a fault of the backend. As a rule the
 // request ends with a server error, and the OP raises the audit event
 // endpoint.server_error, which names the endpoint and the step that failed.
+// An error that only says the client has left is not recorded.
 // The text of the error goes to the logger set with op.WithLogger, and to no
 // audit event. Without that logger the backend has to log its own errors.
 // Keep credentials out of the text.

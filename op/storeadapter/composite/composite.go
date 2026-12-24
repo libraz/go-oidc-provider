@@ -41,14 +41,17 @@
 // [SSFStreams], [SSFEvents] and [AuthnLockouts] are the exception: left
 // unrouted with no [WithDefault], they resolve to the backend routed for
 // [Clients] instead of returning [ErrKindNotRouted], so configurations
-// written before those Kinds existed keep starting. Both MUST resolve to the same backend, because a
-// stream update or deletion acts on the stream and its queued events at
-// once; [New] returns [ErrSSFSplit] otherwise. [Store.SSFStreams] and
+// written before those Kinds existed keep starting. [SSFStreams] and
+// [SSFEvents] MUST resolve to the same backend, because a stream update or
+// deletion acts on the stream and its queued events at once; [New] returns
+// [ErrSSFSplit] otherwise. [Store.SSFStreams] and
 // [Store.SSFEvents] return nil when the resolved backend does not
 // implement [store.SharedSignalsStore]. [Store.AuthnLockouts] returns nil
 // when the backend routed for [AuthnLockouts] does not implement
 // [store.AuthnLockoutProvider]; lockout counters are keyed by subject, so
 // route them to a durable backend.
+//
+// The facade has no GC of its own: run the sweep of each backend behind it.
 //
 // # Client write capabilities
 //

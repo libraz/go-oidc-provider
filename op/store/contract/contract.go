@@ -4,6 +4,11 @@
 // [Run] from a black-box test and the harness reports any deviation from the
 // contract via the standard [testing.T] surface.
 //
+// [Run] covers the substores of [store.Store]. A backend that also holds
+// authentication factors, lockout counters or Shared Signals state calls
+// [RunTOTPs], [RunPasskeys], [RunEmailOTPs], [RunRecoveryCodes],
+// [RunAuthnLockouts] and [RunSSF] as well.
+//
 // The harness is intentionally pure stdlib: it depends on [testing] and the
 // store package itself, nothing else. Backend authors are expected to seed
 // records with timestamps drawn from [Reference] or whatever clock their
