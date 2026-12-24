@@ -821,7 +821,7 @@ func TestServerErrorEvent_TokenEndpoint(t *testing.T) {
 		{name: "refresh transaction does not commit", call: "tx.commit", stage: "refresh_transaction", form: refreshForm},
 		{
 			name: "refresh transaction loses every commit race", call: "tx.commit", stage: "refresh_transaction",
-			err: store.ErrConflict, form: refreshForm,
+			err: store.ErrConflict, retryable: true, form: refreshForm,
 		},
 		{name: "refresh rolls back", call: "refresh.rotate", stage: "refresh_token_issue", retryable: true, form: refreshForm},
 	} {

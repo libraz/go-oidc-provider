@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -50,5 +51,41 @@ func TestDelay(t *testing.T) {
 			t.Errorf("attempt %d always waits the same time", attempt)
 		}
 		full = min(2*full, longestWait)
+	}
+}
+
+// TestRun_SlowAttempts pins that attempts which are slow to fail, as after a
+// lock wait that ran out, do not add up: none begins after StartLimit. Quick
+// ones all run, with their pauses in between.
+func TestRun_SlowAttempts(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		takes time.Duration
+		want  int
+	}{
+		{0, MaxAttempts},
+		{time.Second, 3},
+		{StartLimit, 1},
+		{50 * time.Second, 1},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			attempts, start := 0, time.Now()
+			_, err := Run(t.Context(), func() (struct{}, error) {
+				attempts++
+				time.Sleep(tc.takes)
+				return struct{}{}, store.ErrConflict
+			})
+			if !errors.Is(err, store.ErrConflict) {
+				t.Errorf("attempts of %v: err = %v, want the conflict", tc.takes, err)
+			}
+			if attempts != tc.want {
+				t.Errorf("attempts of %v: %d of them, want %d", tc.takes, attempts, tc.want)
+			}
+			const half, full = 237 * time.Millisecond, 475 * time.Millisecond
+			if paused := time.Since(start); tc.takes == 0 && (paused < half || paused > full) {
+				t.Errorf("the pauses took %v, want %v to %v", paused, half, full)
+			}
+		})
 	}
 }

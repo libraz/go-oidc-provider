@@ -453,7 +453,10 @@ func runRefreshTokenTransaction(
 			reportTokenFault(ctx, deps, auditevent.StageRefreshTransaction, err)
 			return staged, nil
 		}
-		runAgain = errors.Is(err, store.ErrConflict)
+		if errors.Is(err, store.ErrConflict) {
+			runAgain = true
+			deps.faults.keep() // nothing was written
+		}
 		return nil, err
 	}
 	release()

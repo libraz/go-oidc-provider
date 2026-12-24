@@ -20,6 +20,7 @@ import (
 type consumeConflictStore struct {
 	store.Store
 	left, met *atomic.Int32
+	wait      *atomic.Int64 // how long the database takes to give up
 }
 
 func (s consumeConflictStore) BeginTx(ctx context.Context) (store.Tx, error) {
@@ -52,6 +53,7 @@ func (c consumeConflictTokens) Consume(ctx context.Context, id string) (*store.R
 		return rec, err
 	}
 	c.s.met.Add(1)
+	time.Sleep(time.Duration(c.s.wait.Load()))
 	return nil, fmt.Errorf("deadlock: %w", store.ErrConflict)
 }
 
@@ -63,7 +65,7 @@ func TestRefresh_ConflictBeforeCommit(t *testing.T) {
 
 	clock := fixedClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
 	backing := inmem.New(inmem.WithClock(clock))
-	st := consumeConflictStore{Store: backing, left: &atomic.Int32{}, met: &atomic.Int32{}}
+	st := consumeConflictStore{Store: backing, left: &atomic.Int32{}, met: &atomic.Int32{}, wait: &atomic.Int64{}}
 	capture := newAuditCapture()
 	prov := testkit.NewProvider(t, testkit.WithClock(clock),
 		testkit.WithOptions(op.WithStore(st), op.WithUserStore(backing.Users()), op.WithAuditLogger(capture.logger())))
@@ -72,23 +74,35 @@ func TestRefresh_ConflictBeforeCommit(t *testing.T) {
 	client, secret := f.confidentialClientFixture(t)
 	tip := seedReplayChain(t, f, client.ID, secret, "rt-conflict", "grant-conflict")
 
-	st.left.Store(commitretry.MaxAttempts)
-	resp := f.post(t, refreshForm(tip, ""), client.ID, secret)
-	body := decodeJSON(t, resp)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable || body["error"] != "server_error" {
-		t.Errorf("conflicts throughout: %d %v, want 503 server_error", resp.StatusCode, body)
-	}
-	if got := st.met.Load(); got != commitretry.MaxAttempts {
-		t.Errorf("attempts = %d, want %d", got, commitretry.MaxAttempts)
-	}
-	if got := countAuditEvents(t, capture, "endpoint.server_error"); got != 1 {
-		t.Errorf("endpoint.server_error recorded %d times, want once", got)
+	for i, tc := range []struct {
+		name     string
+		wait     time.Duration
+		attempts int32
+	}{
+		{"conflicts throughout", 0, commitretry.MaxAttempts},
+		{"a lock wait that ran out", commitretry.StartLimit + 200*time.Millisecond, 1},
+	} {
+		st.wait.Store(int64(tc.wait))
+		st.met.Store(0)
+		st.left.Store(commitretry.MaxAttempts)
+		resp := f.post(t, refreshForm(tip, ""), client.ID, secret)
+		body := decodeJSON(t, resp)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable || body["error"] != "server_error" {
+			t.Errorf("%s: %d %v, want 503 server_error", tc.name, resp.StatusCode, body)
+		}
+		if got := st.met.Load(); got != tc.attempts {
+			t.Errorf("%s: attempts = %d, want %d", tc.name, got, tc.attempts)
+		}
+		if got := countAuditEvents(t, capture, "endpoint.server_error"); got != i+1 {
+			t.Errorf("%s: endpoint.server_error recorded %d times in all, want %d", tc.name, got, i+1)
+		}
 	}
 
+	st.wait.Store(0)
 	st.left.Store(commitretry.MaxAttempts - 1)
 	rotateRefresh(t, f, client.ID, secret, tip)
-	if got := countAuditEvents(t, capture, "endpoint.server_error"); got != 1 {
+	if got := countAuditEvents(t, capture, "endpoint.server_error"); got != 2 {
 		t.Errorf("endpoint.server_error recorded %d times after a refresh that got through, want no more", got)
 	}
 	if got := countAuditEvents(t, capture, "token.refreshed"); got != 3 {
