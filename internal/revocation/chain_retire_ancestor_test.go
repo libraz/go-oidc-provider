@@ -38,12 +38,57 @@ func TestRetire_NamesAnUnreadableAncestor(t *testing.T) {
 				byCredential: map[string]*store.RefreshToken{"leaf": refresh("leaf", "client", ptr("parent"))},
 				handleErr:    map[string]error{"parent": tc.err},
 			}}
-			got := revocation.Retire(t.Context(), tokens, "leaf", "grant")
+			got := revocation.Retire(t.Context(), tokens, "leaf", nil)
 			if !got.Retired() || got.FellBackToGrant() || tokens.revoked != "leaf" {
 				t.Errorf("Retire = %+v from %q, want the chain retired from leaf", got, tokens.revoked)
 			}
 			if !errors.Is(got.AncestorErr, tc.want) {
 				t.Errorf("AncestorErr = %v, want %v", got.AncestorErr, tc.want)
+			}
+		})
+	}
+}
+
+// grantChain fails the chain revocation and records the grant one.
+type grantChain struct {
+	*recordingRefreshStore
+	grants []string
+}
+
+func (s *grantChain) RevokeChain(context.Context, string) error {
+	return errors.New("connection refused")
+}
+
+func (s *grantChain) RevokeByGrant(_ context.Context, id string) error {
+	s.grants = append(s.grants, id)
+	return nil
+}
+
+// TestRetire_KeysTheGrantOnItsOwnRead retires a chain for a caller that could
+// not read the record. When the chain revocation fails too, the record the walk
+// read names the grant, unless that grant is another client's.
+func TestRetire_KeysTheGrantOnItsOwnRead(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		origin  store.RefreshTokenOrigin
+		grants  int
+		retired bool
+	}{
+		"own grant":     {grants: 1, retired: true},
+		"foreign grant": {origin: store.RefreshOriginCustomGrant},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			leaf := refresh("leaf", "client", nil)
+			leaf.GrantID, leaf.Origin = "grant", tc.origin
+			tokens := &grantChain{recordingRefreshStore: &recordingRefreshStore{
+				byCredential: map[string]*store.RefreshToken{"leaf": leaf},
+			}}
+			got := revocation.Retire(t.Context(), tokens, "leaf", nil)
+			if got.Start != leaf || got.Retired() != tc.retired || len(tokens.grants) != tc.grants {
+				t.Errorf("Retire = %+v with grants %v, want retired %v by %d grant revocations", got, tokens.grants, tc.retired, tc.grants)
 			}
 		})
 	}

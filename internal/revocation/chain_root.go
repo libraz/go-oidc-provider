@@ -55,28 +55,36 @@ import (
 // Every other failure (client mismatch, limit exhausted, a malformed call)
 // returns a nil error.
 func FindRoot(ctx context.Context, tokens store.RefreshTokenStore, startID string, limit int) (string, bool, error) {
+	_, rootID, ok, err := walkToRoot(ctx, tokens, startID, limit)
+	return rootID, ok, err
+}
+
+// walkToRoot is [FindRoot], and also returns the record of startID it read,
+// nil when that did not resolve.
+func walkToRoot(ctx context.Context, tokens store.RefreshTokenStore, startID string, limit int) (start *store.RefreshToken, rootID string, ok bool, err error) {
 	if tokens == nil || startID == "" || limit <= 0 {
-		return "", false, nil
+		return nil, "", false, nil
 	}
 	current := startID
-	var clientID, deepest string
+	var deepest string
 	for i := range limit {
 		rec, err := findNode(ctx, tokens, current, i == 0)
 		if err != nil {
-			return findRootErrorOutcome(err, deepest)
+			rootID, ok, err = findRootErrorOutcome(err, deepest)
+			return start, rootID, ok, err
 		}
-		if clientID == "" {
-			clientID = rec.ClientID
-		} else if rec.ClientID != clientID {
-			return "", false, nil
+		if start == nil {
+			start = rec
+		} else if rec.ClientID != start.ClientID {
+			return start, "", false, nil
 		}
 		if rec.ParentID == nil {
-			return current, true, nil
+			return start, current, true, nil
 		}
 		deepest = current
 		current = *rec.ParentID
 	}
-	return "", false, nil
+	return start, "", false, nil
 }
 
 // findRootErrorOutcome classifies a lookup failure encountered while

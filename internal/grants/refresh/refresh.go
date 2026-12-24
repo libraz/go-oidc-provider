@@ -869,25 +869,35 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 	// The record is read before anything is revoked: either rung rewrites
 	// the records it would otherwise have to be read back from.
 	rec, err := e.store.Find(ctx, presentedID)
-	if err == nil && rec == nil {
-		err = store.ErrNotFound
-	}
 	if err != nil {
-		r := revocation.Retire(ctx, e.store, presentedID, "")
-		// The walk retries the read; when it only misses, the fault that
-		// kept the record from resolving here is the one to report.
-		if r.RootUnresolved && r.RootErr == nil && !errors.Is(err, store.ErrNotFound) {
+		rec = nil
+	}
+	r := revocation.Retire(ctx, e.store, presentedID, rec)
+	var out ReplayedChain
+	var clientID string
+	if r.Start != nil {
+		clientID = r.Start.ClientID
+		out = ReplayedChain{
+			GrantID:     r.Start.GrantID,
+			ChainID:     r.Start.ChainID,
+			JoinedGrant: revocation.JoinsForeignGrant(r.Start),
+		}
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		// The walk reads the record again. When it resolved no root for a
+		// reason of its own, this fault is the one to report.
+		switch {
+		case !r.RootUnresolved:
+			endpointsupport.LogFault(ctx, e.audit, "a replayed refresh token could be read only at the second attempt",
+				endpointsupport.ServerFault{
+					Endpoint: auditevent.EndpointToken, Stage: auditevent.StageRefreshTokenLookup,
+					ClientID: clientID, Err: err,
+				})
+		case r.RootErr == nil:
 			r.RootErr = err
 		}
-		e.reportRetirement(ctx, "", r)
-		return ReplayedChain{}
 	}
-	out := ReplayedChain{
-		GrantID:     rec.GrantID,
-		ChainID:     rec.ChainID,
-		JoinedGrant: revocation.JoinsForeignGrant(rec),
-	}
-	e.reportRetirement(ctx, rec.ClientID, revocation.RetireRecord(ctx, e.store, presentedID, rec))
+	e.reportRetirement(ctx, clientID, r)
 	return out
 }
 

@@ -17,6 +17,11 @@ const chainWalkLimit = 1024
 // Retirement reports what [Retire] did. The zero value means the chain
 // was retired through its root.
 type Retirement struct {
+	// Start is the record of startID as it was before anything was revoked:
+	// the one the caller had, or else the one the walk read. It is nil when
+	// neither resolved.
+	Start *store.RefreshToken
+
 	// RootErr is the store fault that kept startID itself from
 	// resolving. It is nil for an ordinary miss and for a walk that
 	// stopped for any other reason.
@@ -58,15 +63,21 @@ func (r Retirement) Retired() bool {
 
 // Retire revokes the rotation chain that holds startID: from its root
 // through [store.RefreshTokenStore.RevokeChain] when the walk resolves
-// one, otherwise every refresh token of grantID through
+// one, otherwise every refresh token of its grant through
 // [store.RefreshTokenStore.RevokeByGrant]. Every token of a chain carries
 // the grant it was issued under, so the grant rung may retire sibling
-// chains but never leaves a live successor of startID behind. grantID is
-// resolved by the caller before anything is revoked, since either rung
-// rewrites the records it would otherwise be read from.
-func Retire(ctx context.Context, tokens store.RefreshTokenStore, startID, grantID string) Retirement {
-	var out Retirement
-	rootID, ok, err := FindRoot(ctx, tokens, startID, chainWalkLimit)
+// chains but never leaves a live successor of startID behind.
+//
+// rec is the record of startID, or nil when the caller could not read it;
+// the walk's own read then names the grant. A chain that [JoinsForeignGrant]
+// has no grant rung: it is reported unretired rather than widened onto the
+// foreign grant.
+func Retire(ctx context.Context, tokens store.RefreshTokenStore, startID string, rec *store.RefreshToken) Retirement {
+	start, rootID, ok, err := walkToRoot(ctx, tokens, startID, chainWalkLimit)
+	if rec == nil {
+		rec = start
+	}
+	out := Retirement{Start: rec}
 	if ok {
 		out.AncestorErr = err
 		if out.ChainErr = tokens.RevokeChain(ctx, rootID); out.ChainErr == nil {
@@ -76,11 +87,11 @@ func Retire(ctx context.Context, tokens store.RefreshTokenStore, startID, grantI
 		out.RootErr = err
 		out.RootUnresolved = true
 	}
-	if grantID == "" {
+	if rec == nil || rec.GrantID == "" || JoinsForeignGrant(rec) {
 		out.GrantUnresolved = true
 		return out
 	}
-	out.GrantErr = tokens.RevokeByGrant(ctx, grantID)
+	out.GrantErr = tokens.RevokeByGrant(ctx, rec.GrantID)
 	return out
 }
 
@@ -90,16 +101,4 @@ func Retire(ctx context.Context, tokens store.RefreshTokenStore, startID, grantI
 // clients' credentials are not the holder's to tear down.
 func JoinsForeignGrant(rec *store.RefreshToken) bool {
 	return rec.Origin == store.RefreshOriginCustomGrant
-}
-
-// RetireRecord is [Retire] for a resolved record: the grant rung is keyed
-// on rec's grant unless the chain [JoinsForeignGrant], in which case a
-// chain whose root does not resolve is reported unretired rather than
-// widened onto the foreign grant.
-func RetireRecord(ctx context.Context, tokens store.RefreshTokenStore, startID string, rec *store.RefreshToken) Retirement {
-	grantID := rec.GrantID
-	if JoinsForeignGrant(rec) {
-		grantID = ""
-	}
-	return Retire(ctx, tokens, startID, grantID)
 }

@@ -19,8 +19,8 @@
 //     opaque access token is a store row whatever the JWT strategy
 //     says — cannot be forgotten at one site and applied at another.
 //
-// Refresh rotation chains are retired by [Retire] and [RetireRecord],
-// which walk the parent pointers ([FindRoot]) and fall back to the grant;
+// Refresh rotation chains are retired by [Retire],
+// which walks the parent pointers ([FindRoot]) and falls back to the grant;
 // the refresh exchanger keeps only the audit vocabulary for a replayed
 // chain. Its caller then hands the resolved grant to [Revoker.Run] for the
 // access-token classes.

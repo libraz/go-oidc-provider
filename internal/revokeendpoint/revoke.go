@@ -198,7 +198,7 @@ func revokeOpaque(ctx context.Context, deps Deps, authenticatedClientID, token s
 // the token dies. Each store fault is audited; the wire stays 200 (RFC 7009
 // §2.2). The surface names the rung that retired the chain.
 func retireRefreshChain(ctx context.Context, deps Deps, authenticatedClientID string, rec *store.RefreshToken) (string, bool) {
-	r := revocation.RetireRecord(ctx, deps.RefreshTokens, rec.ID, rec)
+	r := revocation.Retire(ctx, deps.RefreshTokens, rec.ID, rec)
 	if r.RootErr != nil {
 		failRevocation(ctx, deps, authenticatedClientID, "refresh_chain_walk", auditevent.StageTokenRevoke, r.RootErr)
 	}
