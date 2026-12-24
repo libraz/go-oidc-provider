@@ -9,6 +9,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -343,7 +344,7 @@ func (a *Authenticator) Begin(ctx context.Context, in authn.BeginInput) (interac
 // Enrolled implements [authn.EnrollmentProber]: subject exists and has
 // an email claim bound.
 func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, error) {
-	user, err := a.users.FindBySubject(ctx, subject)
+	user, err := a.findUser(ctx, subject)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
@@ -351,6 +352,20 @@ func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, err
 		return false, fmt.Errorf("emailotp: load user: %w", err)
 	}
 	return claimEmail(user) != "", nil
+}
+
+// findUser reads the user a code is sent to. The record of another subject is
+// a fault: its address must not receive the code, and "not found" reads as "not
+// enrolled", which can skip the factor.
+func (a *Authenticator) findUser(ctx context.Context, subject string) (*store.User, error) {
+	user, err := a.users.FindBySubject(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	if err := lookup.Verify(user, subject, func(u *store.User) string { return u.Subject }); err != nil {
+		return nil, err
+	}
+	return user, nil
 }
 
 // Continue implements [op.Authenticator]. The function dispatches on
@@ -409,7 +424,7 @@ func (a *Authenticator) handleSendInner(ctx context.Context, in authn.ContinueIn
 	if !ok || email == "" {
 		return interaction.Step{}, ErrEmailMissing
 	}
-	user, err := a.users.FindBySubject(ctx, in.Subject)
+	user, err := a.findUser(ctx, in.Subject)
 	if err != nil {
 		return interaction.Step{}, fmt.Errorf("emailotp: load user: %w", err)
 	}
@@ -494,10 +509,6 @@ func carryVerifyCounters(rec, prior *store.EmailOTPRecord) {
 	rec.LockedUntil = prior.LockedUntil
 }
 
-// errSubjectMismatch reports a store that answered Get with another
-// subject's record. It is a store fault, not a judgement on the code.
-var errSubjectMismatch = errors.New("emailotp: store returned record for a different subject")
-
 // loadRecord returns the persisted record for subject (if any),
 // translating [store.ErrNotFound] to a nil record so callers can
 // branch on nilness without unwrapping. Any other error is wrapped
@@ -512,8 +523,8 @@ func (a *Authenticator) loadRecord(ctx context.Context, subject string) (*store.
 		}
 		return nil, fmt.Errorf("emailotp: load record: %w", err)
 	}
-	if rec != nil && rec.Subject != subject {
-		return nil, errSubjectMismatch
+	if err := lookup.Verify(rec, subject, func(r *store.EmailOTPRecord) string { return r.Subject }); err != nil {
+		return nil, fmt.Errorf("emailotp: load record: %w", err)
 	}
 	return rec, nil
 }
@@ -714,7 +725,7 @@ func cloneRecord(r *store.EmailOTPRecord) *store.EmailOTPRecord {
 // chain-fatal error. The returned Step carries [scratchVerify] so the
 // orchestrator preserves the verify sub-step across the retry.
 func (a *Authenticator) retryVerifyStep(ctx context.Context, subject string, expiresAt time.Time) interaction.Step {
-	user, err := a.users.FindBySubject(ctx, subject)
+	user, err := a.findUser(ctx, subject)
 	if err != nil {
 		return interaction.Step{}
 	}

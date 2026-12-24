@@ -17,6 +17,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/mtls"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -494,13 +495,7 @@ func assembleClaims(
 	if !ok {
 		return nil, false
 	}
-	user, err := deps.UserStore.FindBySubject(ctx, rawSubject)
-	if err == nil && user == nil {
-		// A nil record alongside a nil error violates the store contract.
-		// A subject the backend cannot produce is answered as an unknown
-		// one rather than served a claim set assembled from nothing.
-		err = store.ErrNotFound
-	}
+	user, err := lookup.Exact(ctx, rawSubject, deps.UserStore.FindBySubject, func(u *store.User) string { return u.Subject })
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			respondGenericInvalidToken(w)
@@ -561,15 +556,9 @@ func resolveGrant(
 	if deps.Grants == nil {
 		return nil, store.ErrNotFound
 	}
-	g, err := deps.Grants.Find(ctx, claims.GrantID)
+	g, err := lookup.Exact(ctx, claims.GrantID, deps.Grants.Find, func(g *store.Grant) string { return g.ID })
 	if err != nil {
 		return nil, fmt.Errorf("userinfo: resolve grant: %w", err)
-	}
-	if g == nil {
-		// A nil record alongside a nil error violates the store
-		// contract; treat it as the absence it resembles rather than
-		// handing a nil grant to the projection.
-		return nil, store.ErrNotFound
 	}
 	return g, nil
 }

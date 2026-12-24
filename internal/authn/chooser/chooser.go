@@ -32,6 +32,7 @@ import (
 	"fmt"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -209,8 +210,8 @@ func (i *Interaction) displayNameFor(ctx context.Context, subject string) string
 	if i.users == nil || subject == "" {
 		return ""
 	}
-	user, err := i.users.FindBySubject(ctx, subject)
-	if err != nil || user == nil {
+	user, err := lookup.Exact(ctx, subject, i.users.FindBySubject, func(u *store.User) string { return u.Subject })
+	if err != nil {
 		return ""
 	}
 	name, _ := user.Claims[displayNameClaim].(string)

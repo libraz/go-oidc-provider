@@ -76,6 +76,13 @@ type UserStore interface {
 	// return [ErrNotFound] when no such user exists; any other non-nil
 	// error indicates a backend fault.
 	//
+	// The Subject of the record MUST be sub, byte for byte. A backend that
+	// normalises subjects, or compares them ignoring case or trailing
+	// spaces, returns [ErrNotFound] for a spelling it did not issue. The OP
+	// takes nothing from the record of another subject: it refuses the
+	// request, and where the absence of a user would end a grant or skip an
+	// authentication factor it reports a backend fault instead.
+	//
 	// Returning [ErrNotFound] for a soft-deleted or disabled user is the
 	// supported way to stop it: the token endpoint then refuses a refresh
 	// with invalid_grant and tears down the grant, and [UserPasswordStore]'s
@@ -91,10 +98,10 @@ type UserStore interface {
 //
 // Implementations MUST:
 //
-//   - Apply identical normalisation to both [UserStore.FindBySubject]
-//     and [FindByUsername] so a successful login produces the same
-//     subject regardless of which lookup path enrolled it (e.g.
-//     case-fold the username consistently).
+//   - Return from [FindByUsername] the Subject [UserStore.FindBySubject]
+//     finds the user under, so a successful login produces the same
+//     subject however the username was typed. Normalise usernames as the
+//     directory needs (e.g. case-fold them), never subjects.
 //   - Return [ErrNotFound] when the username does not resolve, never a
 //     placeholder User; the orchestrator distinguishes "unknown user"
 //     from "wrong password" and surfaces a single invalid-credentials

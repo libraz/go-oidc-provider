@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -215,9 +216,9 @@ func (o *Orchestrator) requireActiveSubject(ctx context.Context, st State) error
 	if o.cfg.Users == nil {
 		return nil
 	}
-	user, err := o.cfg.Users.FindBySubject(ctx, st.Subject)
+	_, err := lookup.Exact(ctx, st.Subject, o.cfg.Users.FindBySubject, func(u *store.User) string { return u.Subject })
 	switch {
-	case errors.Is(err, store.ErrNotFound), err == nil && user == nil:
+	case errors.Is(err, store.ErrNotFound):
 		o.logger.Warn("authn: refused a sign-in for a subject the user store does not report",
 			slog.String("subject", st.Subject), slog.String("client_id", st.ClientID))
 		return errSubjectInactive

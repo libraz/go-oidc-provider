@@ -8,6 +8,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -35,10 +36,18 @@ func lookupLiveSubject(ctx context.Context, deps Deps, subject string) (*store.U
 		// a subject the backend cannot produce is treated as absent.
 		err = store.ErrNotFound
 	}
+	if err == nil {
+		// An absent subject ends its grant, which the record of another
+		// one must not do.
+		err = lookup.Verify(user, subject, func(u *store.User) string { return u.Subject })
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, errSubjectDeprovisioned
 	}
-	return user, err
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
 }
 
 // writeSubjectLookupError answers a failed [lookupLiveSubject]: a

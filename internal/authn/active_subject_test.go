@@ -35,6 +35,7 @@ func TestActiveSubject_EveryFactor(t *testing.T) {
 		{"active", directoryFunc(func(sub string) (*store.User, error) { return &store.User{Subject: sub}, nil }), accepted},
 		{"none wired", nil, accepted},
 		{"absent", directoryFunc(func(string) (*store.User, error) { return nil, store.ErrNotFound }), refused},
+		{"another subject", directoryFunc(func(sub string) (*store.User, error) { return &store.User{Subject: sub + " "}, nil }), refused},
 		{"nil record", directoryFunc(func(string) (*store.User, error) { return nil, nil }), refused}, //nolint:nilnil // the contract breach under test.
 		{"fault", directoryFunc(func(string) (*store.User, error) { return nil, fault }), func(err error) bool {
 			return errors.Is(err, fault) && !refused(err)
