@@ -92,22 +92,23 @@ var widenedColumns = map[string][]widenedColumn{
 }
 
 // binaryCollationColumns lists, by WithNaming key, the identifier columns
-// the MySQL DDL pins to a binary collation. [Store.ValidateSchema] rejects
-// any other collation on them, since a case- or accent-folding one lets two
+// the MySQL DDL pins to [pinnedCollation]. [Store.ValidateSchema] rejects any
+// other: one that folds case or accents, or ignores trailing spaces, lets two
 // distinct identifiers resolve to one row.
 //
 //nolint:gochecknoglobals // schema invariant table; read-only.
 var binaryCollationColumns = map[string][]string{
 	"clients":                    {"id"},
-	"authorization_codes":        {"client_id", "subject"},
-	"refresh_tokens":             {"client_id", "subject", "issued_subject"},
-	"access_tokens":              {"client_id", "subject"},
-	"opaque_access_tokens":       {"subject", "issued_subject", "client_id"},
-	"grants":                     {"id", "client_id", "subject"},
+	"authorization_codes":        {"client_id", "grant_id", "subject"},
+	"refresh_tokens":             {"client_id", "grant_id", "subject", "issued_subject"},
+	"access_tokens":              {"client_id", "grant_id", "subject"},
+	"opaque_access_tokens":       {"grant_id", "subject", "issued_subject", "client_id"},
 	"grant_revocations":          {"grant_id"},
+	"revoked_jtis":               {"grant_id"},
+	"grants":                     {"id", "client_id", "subject"},
 	"sessions":                   {"id", "chooser_group_id", "subject"},
 	"par_records":                {"client_id"},
-	"interactions":               {"client_id"},
+	"interactions":               {"id", "client_id"},
 	"users":                      {"subject", "username"},
 	"registration_access_tokens": {"client_id"},
 	"device_codes":               {"client_id", "user_code", "subject"},
@@ -119,21 +120,6 @@ var binaryCollationColumns = map[string][]string{
 	"authn_lockouts":             {"subject"},
 	"ssf_streams":                {"id", "client_id"},
 	"ssf_events":                 {"jti", "stream_id"},
-}
-
-// noPadColumns lists the [binaryCollationColumns] columns pinned to
-// utf8mb4_0900_bin, by WithNaming key. A person, a client or a browser sends
-// the value one is looked up by, and utf8mb4_bin ignores its trailing spaces.
-// [widenRelease] pinned all of them.
-//
-//nolint:gochecknoglobals // schema invariant table; read-only.
-var noPadColumns = map[string][]string{
-	"users":             {"username"},
-	"grants":            {"id"},
-	"grant_revocations": {"grant_id"},
-	"sessions":          {"id", "chooser_group_id"},
-	"ssf_streams":       {"id"},
-	"ssf_events":        {"jti", "stream_id"},
 }
 
 // tableCatalog lists every table in [knownNamingKeys] order.

@@ -19,7 +19,7 @@ import (
 // property v1.sql's comment on oidc_users.username only documents: that
 // MySQL 8.4's own default utf8mb4 collation (utf8mb4_0900_ai_ci) folds
 // accented and unaccented Latin letters onto the same key, and that the
-// schema's explicit utf8mb4_bin pin keeps them apart end to end.
+// schema's explicit utf8mb4_0900_bin pin keeps them apart end to end.
 //
 // Both halves run against the same container so a future engine
 // version changes both readings together instead of one silently
@@ -190,7 +190,7 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 		rows, err := db.QueryContext(ctx, `
 			SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
 			WHERE TABLE_SCHEMA = DATABASE()
-			  AND (COLUMN_NAME IN ('subject', 'client_id')
+			  AND (COLUMN_NAME IN ('subject', 'issued_subject', 'client_id', 'grant_id', 'username')
 			       OR (TABLE_NAME = 'oidc_clients' AND COLUMN_NAME = 'id'))`)
 		if err != nil {
 			t.Fatalf("query information_schema: %v", err)
@@ -203,8 +203,8 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 				t.Fatalf("scan: %v", err)
 			}
 			checked++
-			if collation != "utf8mb4_bin" {
-				t.Errorf("%s.%s collation = %q, want utf8mb4_bin", table, column, collation)
+			if collation != "utf8mb4_0900_bin" {
+				t.Errorf("%s.%s collation = %q, want utf8mb4_0900_bin", table, column, collation)
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -285,7 +285,7 @@ func TestMySQL_IdentifierCollation(t *testing.T) {
 			"ALTER TABLE oidc_sessions MODIFY subject VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL"); err != nil {
 			t.Fatalf("MODIFY oidc_sessions.subject: %v", err)
 		}
-		const want = "column subject of oidc_sessions has collation utf8mb4_general_ci, not utf8mb4_bin; apply migration 000004_v1.3.0"
+		const want = "column subject of oidc_sessions has collation utf8mb4_general_ci, not utf8mb4_0900_bin; apply migration 000007_v1.6.0"
 		if err := s.ValidateSchema(ctx); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("ValidateSchema error = %v, want it to contain %q", err, want)
 		}

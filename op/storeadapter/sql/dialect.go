@@ -25,10 +25,7 @@ type Dialect struct {
 	// leading columns with a per-group MIN by skipping from group to group
 	// (MySQL's skip scan for grouping) rather than reading every row.
 	groupMinScan bool
-	// padSpace marks an engine whose schema pins identifiers to a collation
-	// that ignores trailing spaces (MySQL's utf8mb4_bin).
-	padSpace bool
-	schema   []byte
+	schema       []byte
 }
 
 // Name returns the dialect's stable identifier ("sqlite", "mysql",
@@ -65,7 +62,6 @@ func MySQL() Dialect {
 		upsertConflict: false,
 		greatest:       "GREATEST",
 		groupMinScan:   true,
-		padSpace:       true,
 		schema:         mustSchema("mysql"),
 	}
 }
@@ -140,24 +136,6 @@ func (d Dialect) excludedRef(col string) string {
 // PostgreSQL and MySQL otherwise consider it ambiguous with the incoming row.
 func (d Dialect) existingRef(table, col string) string {
 	return table + "." + col
-}
-
-// exactly returns the condition that column holds one value byte for byte; its
-// placeholders take [Dialect.exactKey]. Values a [Dialect.padSpace] collation
-// takes for equal are the same if they are of one length.
-func (d Dialect) exactly(column string) string {
-	if d.padSpace {
-		return column + " = ? AND CHAR_LENGTH(" + column + ") = CHAR_LENGTH(?)"
-	}
-	return column + " = ?"
-}
-
-// exactKey returns the arguments of [Dialect.exactly].
-func (d Dialect) exactKey(value string) []any {
-	if d.padSpace {
-		return []any{value, value}
-	}
-	return []any{value}
 }
 
 // upsertAlias returns the row alias clause appended after VALUES on

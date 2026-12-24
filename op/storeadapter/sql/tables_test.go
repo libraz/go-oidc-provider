@@ -313,34 +313,15 @@ func TestMigrationHint(t *testing.T) {
 	}
 }
 
-func TestCollationMigration(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ key, column, want string }{
-		{"clients", "id", "000004_v1.3.0"},
-		{"users", "username", "000007_v1.6.0"},
-		{"ssf_streams", "client_id", "000006_v1.5.0"},
-		{"ssf_streams", "id", "000007_v1.6.0"},
-		{"grants", "client_id", "000004_v1.3.0"},
-		{"grants", "id", "000007_v1.6.0"},
-		{"device_codes", "client_id", "000004_v1.3.0"},
-		{"device_codes", "user_code", "000007_v1.6.0"},
-	} {
-		if got := collationMigration(tc.key, tc.column); got != tc.want {
-			t.Errorf("collationMigration(%s, %s) = %q, want %q", tc.key, tc.column, got, tc.want)
-		}
-	}
-}
-
 // TestBinaryCollationColumns_MatchMySQLDDL binds binaryCollationColumns to
 // the columns the MySQL DDL gives a binary collation, so ValidateSchema
-// checks exactly the columns the schema pins.
+// checks exactly the columns the schema pins, all to pinnedCollation.
 func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 	t.Parallel()
 
-	binaryCollation := regexp.MustCompile(`COLLATE utf8mb4(_0900)?_bin\b`)
+	collation := regexp.MustCompile(`COLLATE (\w+)`)
 	names := defaultNames()
-	want, wantNoPad := map[string][]string{}, map[string][]string{}
+	want := map[string][]string{}
 	text := string(MySQL().schema)
 	for _, loc := range createTableRE.FindAllStringSubmatchIndex(text, -1) {
 		table := text[loc[2]:loc[3]]
@@ -359,13 +340,14 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 		}
 		for _, line := range strings.Split(body, "\n") {
 			fields := strings.Fields(line)
-			if len(fields) == 0 || strings.HasPrefix(fields[0], "--") || !binaryCollation.MatchString(line) {
+			pinned := collation.FindStringSubmatch(line)
+			if len(fields) == 0 || strings.HasPrefix(fields[0], "--") || pinned == nil {
 				continue
 			}
-			want[key] = append(want[key], fields[0])
-			if strings.Contains(line, "utf8mb4_0900_bin") {
-				wantNoPad[key] = append(wantNoPad[key], fields[0])
+			if pinned[1] != pinnedCollation {
+				t.Errorf("%s.%s has collation %s, want %s", table, fields[0], pinned[1], pinnedCollation)
 			}
+			want[key] = append(want[key], fields[0])
 		}
 	}
 	if len(want) == 0 {
@@ -373,9 +355,6 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 	}
 	if !reflect.DeepEqual(binaryCollationColumns, want) {
 		t.Fatalf("binaryCollationColumns = %v, want the MySQL DDL's %v", binaryCollationColumns, want)
-	}
-	if !reflect.DeepEqual(noPadColumns, wantNoPad) {
-		t.Fatalf("noPadColumns = %v, want the MySQL DDL's %v", noPadColumns, wantNoPad)
 	}
 }
 

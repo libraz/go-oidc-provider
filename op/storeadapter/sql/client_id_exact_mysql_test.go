@@ -38,7 +38,7 @@ func TestMySQL_ClientOfAnotherIDIsNoClient(t *testing.T) {
 		},
 		"collation changed while the OP runs": {
 			alter:  "ALTER TABLE oidc_clients MODIFY id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL",
-			answer: map[string]string{"rp": "rp", padded: "", "RP": "rp"},
+			answer: map[string]string{"rp": "rp", padded: "rp", "RP": "rp"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

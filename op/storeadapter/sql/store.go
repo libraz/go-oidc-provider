@@ -487,19 +487,19 @@ func (s *Store) checkMySQLColumns(ctx context.Context, r runner, key, table stri
 		return nil, err
 	}
 	var problems []error
+	migration := schemaReleases[releaseIndex(widenRelease)].migration
 	for _, col := range binaryCollationColumns[key] {
 		c, ok := collations[col]
-		want := pinnedCollation(key, col)
-		if !ok || c == want || (c == "utf8mb4_0900_bin" && want == "utf8mb4_bin") {
+		if !ok || c == pinnedCollation {
 			continue
 		}
 		problems = append(problems, fmt.Errorf("oidcsql: column %s of %s has collation %s, not %s; apply migration %s",
-			col, table, c, want, collationMigration(key, col)))
+			col, table, c, pinnedCollation, migration))
 	}
 	for _, col := range widenedColumns[key] {
 		if have, ok := lengths[col.name]; ok && have < col.length {
 			problems = append(problems, fmt.Errorf("oidcsql: column %s of %s holds %d characters, not the %d the OP may write; apply migration %s",
-				col.name, table, have, col.length, schemaReleases[releaseIndex(widenRelease)].migration))
+				col.name, table, have, col.length, migration))
 		}
 	}
 	return problems, nil
@@ -530,37 +530,12 @@ func (s *Store) mysqlColumns(ctx context.Context, r runner, table string) (map[s
 	return collations, lengths, nil
 }
 
-// pinnedCollation returns the collation the MySQL schema pins on a
-// [binaryCollationColumns] column.
-func pinnedCollation(key, column string) string {
-	if slices.Contains(noPadColumns[key], column) {
-		return "utf8mb4_0900_bin"
-	}
-	return "utf8mb4_bin"
-}
-
-// collationPinRelease is the release whose migration pins utf8mb4_bin on the
-// identifier columns of every table that existed before it.
-const collationPinRelease = "v1.3.0"
+// pinnedCollation is the collation of the [binaryCollationColumns].
+const pinnedCollation = "utf8mb4_0900_bin"
 
 // widenRelease is the release whose migration widens [widenedColumns] and
-// pins the collations of user_code and [noPadColumns].
+// gives the [binaryCollationColumns] their [pinnedCollation].
 const widenRelease = "v1.6.0"
-
-// collationMigration names the migration that pins the binary collation on
-// one identifier column: [widenRelease]'s for user_code and [noPadColumns],
-// otherwise the one that created the table, or [collationPinRelease]'s for a table created
-// before it.
-func collationMigration(key, column string) string {
-	if column == "user_code" || slices.Contains(noPadColumns[key], column) {
-		return schemaReleases[releaseIndex(widenRelease)].migration
-	}
-	i := releaseIndex(collationPinRelease)
-	if j := releaseIndex(tableAddedIn(key)); j > i {
-		i = j
-	}
-	return schemaReleases[i].migration
-}
 
 // releaseIndex returns the position of a release in [schemaReleases], or -1.
 func releaseIndex(version string) int {

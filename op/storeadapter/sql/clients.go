@@ -270,7 +270,7 @@ func scanClient(scan func(...any) error) (*store.Client, error) {
 }
 
 func (s *clientStore) GetClient(ctx context.Context, id string) (*store.Client, error) {
-	row := s.runner().QueryRowContext(ctx, s.parent.queries.clientGet, s.parent.dialect.exactKey(id)...)
+	row := s.runner().QueryRowContext(ctx, s.parent.queries.clientGet, id)
 	c, err := scanClient(row.Scan)
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return nil, store.ErrNotFound

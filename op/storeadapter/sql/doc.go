@@ -63,19 +63,15 @@
 //
 // # Collations on MySQL
 //
-// The schema pins the columns that hold a client_id, a subject or a device
-// user_code to utf8mb4_bin, so they match bytes as on the other engines. That
-// collation ignores trailing spaces: a second key that differs from a stored
-// one only in them is refused on insert. The OP makes no such key, and a lookup
-// by one does not return the record another writer stored under the other. The
-// keys a client, a browser or a person sends back are pinned to
-// utf8mb4_0900_bin, which compares those too: oidc_users.username, the IDs of
-// grants, sessions, chooser groups and SSF streams, and the jti of a queued SSF
-// event. Every other text column takes the database default, including the jti
-// of access tokens, the grant_id a token or code records, and the IDs of
-// interactions and initial access tokens. MySQL's own default folds case and
-// accents, which the OP's random values tolerate. Do not write IDs of your own
-// into those columns expecting "Order-a" and "order-A" to stay distinct.
+// Keys chosen outside the OP or sent back to it by a client or a browser, and
+// the columns that refer to one, are pinned to utf8mb4_0900_bin. They match byte
+// for byte, letter case and trailing spaces included, as on the other engines.
+//
+// oidc_users.username is one of them: this adapter stores and compares a username
+// as it is given, so lower-case or trim it on both sides if your users expect it.
+//
+// Digests and the other IDs the OP generates, such as the jti of an access
+// token, keep the database default.
 //
 // Create the database with CHARACTER SET utf8mb4; its collation is free to
 // choose. The schema checks look at the pinned columns only, so a database

@@ -120,7 +120,7 @@ func (s *cibaRequestStore) RecordPoll(ctx context.Context, authReqID string, whe
 func (s *cibaRequestStore) IncrementPollViolation(ctx context.Context, authReqID string) (uint8, error) {
 	return bumpSaturatingCounter(ctx, s.runner(),
 		s.parent.queries.cibaViolationIncr, s.parent.queries.cibaViolationRead,
-		"ciba.IncrementPollViolation", []any{patterns.Digest(authReqID)}, s.now())
+		"ciba.IncrementPollViolation", patterns.Digest(authReqID), s.now())
 }
 
 func (s *cibaRequestStore) Consume(ctx context.Context, authReqID string) (*store.CIBARequest, error) {

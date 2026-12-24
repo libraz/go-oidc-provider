@@ -33,7 +33,7 @@ compatibility](#deployment-order-and-writer-compatibility).
 - [v1.3.0](#v130): apply `000004` (MySQL only); apply the `MODIFY` statements before provisioning identifiers that differ only in case or accents.
 - [v1.4.0](#v140): apply `000005` before starting a binary that uses the new columns; old and new writers may then run side by side.
 - [v1.5.0](#v150): apply `000006`; adds the client previous-secret columns, the SSF tables and a sessions index.
-- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables and one column each to the clients, refresh-token and opaque access-token tables, and on MySQL widens eight columns and pins the collation of nine.
+- [v1.6.0](#v160): apply `000007` before starting a binary that uses the new columns; adds approval-context columns to the device-code and CIBA tables and one column each to the clients, refresh-token and opaque access-token tables, and on MySQL widens eight columns, moves every pinned key column to `utf8mb4_0900_bin` and copies most tables. Plan its run time.
 
 There are two ways to apply them, and a database can move from the first to the
 second without a reset.
@@ -354,38 +354,40 @@ On MySQL the file also changes existing columns. No row changes value:
 - `acr` on the opaque access tokens, grants and sessions grows from 64 to 255
   characters, the length it already has on the authorization codes and refresh
   tokens.
-- `username` on the users table moves to `utf8mb4_0900_bin`. `utf8mb4_bin`
-  ignores trailing spaces when it compares, so `alice` and `alice ` were one
-  username. A login typed with a trailing space matched before and does not
-  after. Once both spellings exist as users, the change cannot be undone.
-- `user_code` on the device codes moves to `utf8mb4_bin`, so it matches bytes
-  as every other identifier does.
-- The keys a client or a browser sends back move to `utf8mb4_0900_bin`: `id` on
-  the grants, `grant_id` on the grant revocations, `id` and `chooser_group_id`
-  on the sessions, `id` on the SSF streams, and `jti` and `stream_id` on the
-  SSF events. A `grant_id` in another case found the grant before, and the
-  request then failed with `server_error`.
-
-`grant_id` on the refresh tokens keeps the database's collation. A query of your
-own that joins the grants to the refresh tokens by grant id therefore no longer
-finds the refresh tokens through their index. The adapter has no such query.
+- Every `client_id`, `subject` and `username`, `id` on the clients and
+  `user_code` on the device codes move to `utf8mb4_0900_bin`. `utf8mb4_bin`,
+  the collation of all but `user_code`, ignores trailing spaces when it
+  compares, so `alice` and `alice ` were one subject: revoking the grants of
+  one revoked those of the other, and storing a user, a TOTP secret or a
+  registration access token under one replaced the other's. A login typed with
+  a trailing space matched before and does not after. Once both spellings exist
+  as keys, the change cannot be undone.
+- The keys a client or a browser sends back move to it too: `id` on the grants
+  and every `grant_id`, `id` and `chooser_group_id` on the sessions, `id` on the
+  interactions and the SSF streams, and `jti` and `stream_id` on the SSF events.
+  A `grant_id` in another case found the grant before, and the request then
+  failed with `server_error`.
 
 These collation changes make more values distinct, never fewer, so no existing
 rows can collide.
 
 On MySQL most statements copy their table: reads continue, and writes to that
 table wait until its copy ends. The time grows with the size of the table and
-its indexes. MySQL 8.0.20 and 8.4 run every statement the same way. Plan by
-these tables:
+its indexes. Plan by these tables:
 
 | Table | Size follows | Expired rows | What waits during the copy |
 |---|---|---|---|
 | `oidc_grants` | users times clients they approved | none, a grant has no expiry | authorizations after a login or a consent, and grant revocation |
 | `oidc_sessions` | sessions of the last session lifetime | can be deleted first | logins, logouts and authorizations in an existing session |
+| `oidc_access_tokens` | access tokens issued in the last token lifetime, filled only under `RevocationStrategyJTIRegistry` | can be deleted first | every token response under that strategy, and access-token revocation |
+| `oidc_opaque_access_tokens` | opaque access tokens issued in the last token lifetime | can be deleted first | every response that issues an opaque access token, and its revocation |
 | `oidc_refresh_tokens` | refresh rotations, until their chains expire | can be deleted first | refreshes, code redemptions that issue a refresh token, and revocation |
 | `oidc_users` | users the adapter stores | none | your own writes to it, and the rehash of a legacy password at login |
-| `oidc_grant_revocations` | revoked grants of the last token lifetime | can be deleted first | revocation of a grant or of its access tokens |
+| `oidc_grant_revocations`, `oidc_revoked_jtis` | grants and tokens revoked in the last token lifetime | can be deleted first | revocation of a grant or of its access tokens |
 | `oidc_authorization_codes` | codes issued since the last sweep | can be deleted first | the end of every authorization, and code redemption |
+| `oidc_interactions`, `oidc_par_records` | logins and pushed requests of the last minutes | can be deleted first | every step of a login; pushing and redeeming a request |
+| `oidc_clients`, `oidc_registration_access_tokens` | registered clients | none | registering, changing and deleting a client |
+| `oidc_passkeys`, `oidc_totp_secrets`, `oidc_recovery_codes`, `oidc_email_otps`, `oidc_authn_lockouts` | enrolled users | none | enrolment, and logins that use the factor or count a failed attempt |
 | `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request | starting, approving and polling such a request |
 | `oidc_ssf_streams`, `oidc_ssf_events` | receivers, and undelivered events | can be deleted first (events) | stream changes, and queueing, delivery and acknowledgement of events |
 
@@ -401,7 +403,8 @@ ORDER BY mib DESC;
 ```
 
 - A copy needs free disk space for a second copy of the table with its indexes.
-  The tables are copied one after the other, so the largest decides.
+  The tables are copied one after the other, so the largest decides the space,
+  and the sum of all copies the time.
 - A replica runs each statement after the primary has finished it, and falls
   behind by about the time the copy took. Take that into account if you read
   from a replica or may fail over to one.
@@ -410,19 +413,18 @@ ORDER BY mib DESC;
   not delete grants to save time: a deleted grant takes the user's consent with
   it.
 
-The statement for the opaque access tokens runs in place and lets writes
-through, and the new columns on the clients, refresh tokens and opaque access
-tokens are added instantly. Run the file in a quiet period, and make sure no
+The new columns on the clients, refresh tokens and opaque access tokens are
+added instantly. Run the file in a quiet period, and make sure no
 long transaction is open. SQLite and PostgreSQL only add columns.
 
 Without the file, `op.New`, `Store.Migrate` and `Store.ValidateSchema` refuse
 the schema. A column that was not changed is reported like this:
-`oidcsql: column id of oidc_grants has collation utf8mb4_0900_ai_ci, not
+`oidcsql: column subject of oidc_grants has collation utf8mb4_bin, not
 utf8mb4_0900_bin; apply migration 000007_v1.6.0`.
 
 If the MySQL file stops part-way, `amr` on `oidc_device_codes` shows that
 statement 1 is done and `amr` on `oidc_ciba_requests` that statement 2 is;
-statements 3 to 8 and 12 to 14 can be run again. Statements 9 to 11 each add
+statements 3 to 8 and 12 to 25 can be run again. Statements 9 to 11 each add
 one column, on the clients, the refresh tokens and the opaque access tokens in
 that order, and the column shows that its statement is done.
 
