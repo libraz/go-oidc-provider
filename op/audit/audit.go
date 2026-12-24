@@ -578,6 +578,13 @@ const (
 
 // Dynamic Client Registration events. Fire from /register and
 // /register/{client_id}.
+//
+// DCRIATInvalid, DCRIATExpired and DCRIATConsumed report a refused initial
+// access token: an unknown one, one past its lifetime, and one with no uses
+// left. The last is info instead of warn when a concurrent registration took
+// the final use. DCRRATInvalid reports a refused registration access token.
+// Its "reason" is client_not_found, non_dynamic_client, rat_missing or
+// hash_mismatch; the response is the same for all four.
 const (
 	DCRIATConsumed           = Event(auditevent.AuditDCRIATConsumed)
 	DCRIATExpired            = Event(auditevent.AuditDCRIATExpired)
