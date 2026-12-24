@@ -169,7 +169,7 @@ func TestInteractionPost_HappyPath_RedirectsWithCode(t *testing.T) {
 	}
 }
 
-func TestInteractionPost_HappyPath_EmitsSessionAndConsentAudit(t *testing.T) {
+func TestInteractionPost_HappyPath_EmitsSessionAudit(t *testing.T) {
 	t.Parallel()
 
 	emitter := &recordingEmitter{}
@@ -202,18 +202,9 @@ func TestInteractionPost_HappyPath_EmitsSessionAndConsentAudit(t *testing.T) {
 	if sessionEv.SessionID == "" {
 		t.Error("session.created SessionID is empty")
 	}
-	consentEv := findRecordedAuditEvent(events, "consent.granted")
-	if consentEv == nil {
-		t.Fatalf("consent.granted not emitted; got=%v", events)
-	}
-	if consentEv.ActorID != "user-1" {
-		t.Errorf("consent.granted ActorID=%q want user-1", consentEv.ActorID)
-	}
-	if consentEv.ClientID != "client-1" {
-		t.Errorf("consent.granted ClientID=%q want client-1", consentEv.ClientID)
-	}
-	if got := consentEv.Extras["grant_id"]; got == "" {
-		t.Errorf("consent.granted extras.grant_id=%v want populated", got)
+	// The chain of this harness has no consent page to approve.
+	if ev := findRecordedAuditEvent(events, "consent.granted"); ev != nil {
+		t.Errorf("consent.granted emitted without a consent page: %+v", ev)
 	}
 }
 
@@ -1032,18 +1023,18 @@ func TestInteractionCompletion_RetriesEveryWriteBoundaryExactlyOnce(t *testing.T
 			if _, err := h.store.Interactions().Find(context.Background(), start.uid); !errors.Is(err, store.ErrNotFound) {
 				t.Fatalf("interaction retry anchor remains after success: %v", err)
 			}
-			var consentEvents, sessionEvents int
+			var codeEvents, sessionEvents int
 			for _, event := range emitter.snapshot() {
 				switch event.Name {
-				case "consent.granted":
-					consentEvents++
+				case "code.issued":
+					codeEvents++
 				case "session.created":
 					sessionEvents++
 				}
 			}
-			if consentEvents != 1 || sessionEvents != 1 {
-				t.Fatalf("audit after retry: consent=%d session=%d want 1/1",
-					consentEvents, sessionEvents)
+			if codeEvents != 1 || sessionEvents != 1 {
+				t.Fatalf("audit after retry: code=%d session=%d want 1/1",
+					codeEvents, sessionEvents)
 			}
 		})
 	}

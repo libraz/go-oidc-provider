@@ -315,6 +315,10 @@ type CompletionIntent struct {
 	// consented. Empty for chains that ran no consent screen.
 	DeclinedScope []string `json:"declined_scope,omitempty"`
 
+	// ConsentAnswered reports that the user answered a consent page, so the
+	// grant rests on an approval given in this interaction.
+	ConsentAnswered bool `json:"consent_answered,omitempty"`
+
 	// ApprovedClaims is the claims the completed ceremony approves by name.
 	ApprovedClaims []string `json:"approved_claims,omitempty"`
 }

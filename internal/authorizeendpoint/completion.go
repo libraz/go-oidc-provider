@@ -79,7 +79,8 @@ func prepareCompletionIntent(
 		// decided on. Recomputing it downstream is not possible: the
 		// orchestrator state is gone by the time the completion is
 		// replayed.
-		DeclinedScope: decision.declined(),
+		DeclinedScope:   decision.declined(),
+		ConsentAnswered: decision.answered,
 		// The page lists these names and is approved as a whole; without a
 		// page, what stood in for it covers them as it covers the scopes.
 		ApprovedClaims: deps.claimsRule().Named(req.Claims, req.Scope),
@@ -233,7 +234,7 @@ func resumeInteractionCompletion(
 	// failed during Session establishment or anchor deletion, and prevents
 	// concurrent resumptions from emitting duplicates.
 	if deleteErr == nil {
-		emitCompletionAudit(r.Context(), deps, intent, req.ClientID, code.GrantID, out, consentAutoGranted(state))
+		emitCompletionAudit(r.Context(), deps, intent, req.ClientID, code.GrantID, out, consentOf(intent, state))
 	}
 	cookie.ClearOn(w, cookie.InteractionProfile)
 	cookie.ClearOn(w, cookie.CSRFProfile)
@@ -489,7 +490,7 @@ func completionCodeBinding(intent *authorize.CompletionIntent, req *authorize.Re
 
 // emitCompletionAudit writes the audit records the interactive exit owes:
 // the session record when the interaction established one, the consent
-// grant, and the authorization code the browser is about to carry away.
+// when one was given in it, and the authorization code the browser is about to carry away.
 //
 // The code.issued record is the counterpart of the one [mintAndRedirect]
 // writes on the silent exit. Both exits emit it so an operator correlating
@@ -506,19 +507,34 @@ func emitCompletionAudit(
 	clientID string,
 	grantID string,
 	out sessions.Outcome,
-	autoGranted bool,
+	consent consentSource,
 ) {
 	if out.Cookie != "" && intent.Session.Mode != string(sessions.EstablishReuse) {
 		emitSessionCreated(ctx, deps, intent.Subject, out.SessionID, out.ChooserGroupID, intent.Session.Mode)
 	}
-	consentEvent, consentMessage := opAuditConsentGranted, "consent grant recorded"
-	if autoGranted {
-		consentEvent, consentMessage = opAuditConsentGrantedFirstParty, "first-party consent auto-granted"
+	if consent != consentNone {
+		emitConsentGranted(ctx, deps, intent, clientID, grantID, consent)
+	}
+	emitCodeIssued(ctx, deps, intent.Subject, clientID, out.SessionID, intent.CodeID, grantID, intent.GrantScope)
+}
+
+// emitConsentGranted records who gave the consent of a completed interaction:
+// the user on a page, or the first-party policy.
+func emitConsentGranted(
+	ctx context.Context,
+	deps resolved,
+	intent *authorize.CompletionIntent,
+	clientID, grantID string,
+	consent consentSource,
+) {
+	event, message := opAuditConsentGranted, "consent grant recorded"
+	if consent == consentFirstParty {
+		event, message = opAuditConsentGrantedFirstParty, "first-party consent auto-granted"
 	}
 	deps.auditEmitter().Emit(ctx, audit.Event{
-		Name:     consentEvent,
+		Name:     event,
 		Level:    audit.LevelInfo,
-		Message:  consentMessage,
+		Message:  message,
 		ActorID:  intent.Subject,
 		ClientID: clientID,
 		Extras: map[string]any{
@@ -530,7 +546,6 @@ func emitCompletionAudit(
 			"completion_id": audit.Fingerprint(intent.CodeID),
 		},
 	})
-	emitCodeIssued(ctx, deps, intent.Subject, clientID, out.SessionID, intent.CodeID, grantID, intent.GrantScope)
 }
 
 // emitCodeIssued records an authorization code handed to the browser. The
@@ -558,13 +573,25 @@ func emitCodeIssued(
 	})
 }
 
-// consentAutoGranted reports whether the completing chain's consent was
-// the first-party auto-grant rather than a ceremony or a cached grant.
-// The chain state was decoded to reach the terminal step, so a record
-// that no longer decodes reports the ordinary consent event.
-func consentAutoGranted(state authorize.RequestState) bool {
-	st, err := decodeAuthnState(state.Authn)
-	return err == nil && st.ConsentAutoGranted
+// consentSource is where the consent of a completed interaction came from.
+type consentSource int
+
+const (
+	// consentNone: an earlier grant covered the request, or no consent screen
+	// is configured. Nobody approved anything in this interaction.
+	consentNone consentSource = iota
+	consentPage
+	consentFirstParty
+)
+
+func consentOf(intent *authorize.CompletionIntent, state authorize.RequestState) consentSource {
+	if st, err := decodeAuthnState(state.Authn); err == nil && st.ConsentAutoGranted {
+		return consentFirstParty
+	}
+	if intent.ConsentAnswered {
+		return consentPage
+	}
+	return consentNone
 }
 
 // emitGrantDrops records that a grant lost its oldest authorization_details
