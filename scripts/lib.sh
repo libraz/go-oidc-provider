@@ -205,7 +205,7 @@ module_tags() {
   while IFS= read -r gomod; do
     [ -z "$gomod" ] || files+=(":(exclude)${gomod%/go.mod}")
   done <<<"$nested"
-  found="$(cd "$1" && { git grep -hE --untracked '^//go:build ' -- "${files[@]}" || [ "$?" -eq 1 ]; } | sed 's,^//go:build ,,' | sort -u)" ||
+  found="$(cd "$1" && { git grep -hE --untracked '^//go:build ' -- "${files[@]}" || [ "$?" -eq 1 ]; } | sed 's,^//go:build ,,' | LC_ALL=C sort -u)" ||
     die "cannot search the files of $1 with git"
   case "$found" in
     *[!A-Za-z0-9_$'\n']*) die "module_tags reads single build tags only, $1 has: $found" ;;

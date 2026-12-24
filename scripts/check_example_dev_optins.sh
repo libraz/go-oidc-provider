@@ -24,7 +24,7 @@ total="$(find examples -maxdepth 1 -type d -name '[0-9]*' | wc -l | tr -d ' ')"
 # users <call> — example directory names calling op.<call>, one per line.
 # The call carries its arguments, e.g. WithAllowInsecureOutboundForDev(op.OutboundBackchannel).
 users() {
-  grep -rlF "op.$1" examples --include='*.go' | cut -d/ -f2 | sort -u
+  grep -rlF "op.$1" examples --include='*.go' | cut -d/ -f2 | LC_ALL=C sort -u
 }
 
 # evidence <dir> <regex> — non-comment lines in the example matching the

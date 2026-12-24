@@ -32,7 +32,7 @@ symbols="$(GOWORK=off go doc -all ./op | awk '
     rest = substr($0, RSTART + RLENGTH)
     if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*/)) print substr(rest, 1, RLENGTH)
   }
-' | sort -u)"
+' | LC_ALL=C sort -u)"
 
 # An empty set would clear every reference at once, so a `go doc` that
 # failed or a package that moved is a broken gate rather than a clean
@@ -52,9 +52,9 @@ fi
 referenced="$(grep -hoE '//.*' "${files[@]}" |
   grep -oE '\bop\.[A-Z][A-Za-z0-9_]*\*?' |
   grep -v '\*$' |
-  sed 's/^op\.//' | sort -u || true)"
+  sed 's/^op\.//' | LC_ALL=C sort -u || true)"
 
-bad="$(comm -23 <(printf '%s\n' "$referenced" | grep -v '^$' || true) <(printf '%s\n' "$symbols"))"
+bad="$(LC_ALL=C comm -23 <(printf '%s\n' "$referenced" | grep -v '^$' || true) <(printf '%s\n' "$symbols"))"
 
 if [ -n "$bad" ]; then
   warn "demo comments name op symbols the package does not export:"

@@ -31,7 +31,7 @@ fi
 # examples. We grep .go files (godoc + log strings) and filter out
 # the allowed paths; any remaining match is a divergence between
 # documented and actual endpoint shape.
-matches="$(grep -RhoIE '/oidc/[a-zA-Z0-9_./-]+' examples/ | sort -u || true)"
+matches="$(grep -RhoIE '/oidc/[a-zA-Z0-9_./-]+' examples/ | LC_ALL=C sort -u || true)"
 
 # A documented path is accepted when it equals an allowed path or
 # extends it at a segment boundary (/oidc/interaction/<id>). Matching

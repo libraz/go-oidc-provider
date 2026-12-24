@@ -17,7 +17,7 @@ cd "$REPO_ROOT"
 # directory is the second path component (examples/<dir>/...).
 pairs="$(grep -RnE 'Secret: *"[^"]+"' examples/ \
   | sed -E 's#^examples/([^/]+)/.*Secret: *"([^"]+)".*#\1\t\2#' \
-  | sort -u)"
+  | LC_ALL=C sort -u)"
 
 if [ -z "$pairs" ]; then
   log "no client secrets registered in examples (nothing to check)"
@@ -26,17 +26,17 @@ fi
 
 # Now group by secret value; any value appearing in two or more
 # distinct example directories is the failure case.
-dups="$(printf '%s\n' "$pairs" | awk -F'\t' '{print $2"\t"$1}' | sort | awk -F'\t' '
+dups="$(printf '%s\n' "$pairs" | awk -F'\t' '{print $2"\t"$1}' | LC_ALL=C sort | awk -F'\t' '
 {
   if ($1 == prev) {
     print prev"\t"prev_dir; print $1"\t"$2
   }
   prev = $1; prev_dir = $2
-}' | sort -u)"
+}' | LC_ALL=C sort -u)"
 
 if [ -n "$dups" ]; then
   warn "client-secret literals shared across distinct examples:"
   printf '%s\n' "$dups" >&2
   die "rename the duplicate literals so each example carries a unique demo secret"
 fi
-log "example secret literals OK ($(printf '%s\n' "$pairs" | awk -F'\t' '{print $2}' | sort -u | wc -l | tr -d ' ') unique across $(printf '%s\n' "$pairs" | awk -F'\t' '{print $1}' | sort -u | wc -l | tr -d ' ') examples)"
+log "example secret literals OK ($(printf '%s\n' "$pairs" | awk -F'\t' '{print $2}' | LC_ALL=C sort -u | wc -l | tr -d ' ') unique across $(printf '%s\n' "$pairs" | awk -F'\t' '{print $1}' | LC_ALL=C sort -u | wc -l | tr -d ' ') examples)"

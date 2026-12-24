@@ -24,7 +24,7 @@ cold="examples/09-redis-volatile/main.go"
 # is not a volatile routing decision.
 volatile_kinds() {
   grep -oE 'composite\.With\(composite\.[A-Za-z0-9_]+, volatile\)' "$1" |
-    sed -E 's/.*composite\.([A-Za-z0-9_]+), volatile\)/\1/' | sort -u
+    sed -E 's/.*composite\.([A-Za-z0-9_]+), volatile\)/\1/' | LC_ALL=C sort -u
 }
 
 hot_kinds="$(volatile_kinds "$hot")"
@@ -38,7 +38,7 @@ if grep -qx 'Sessions' <<< "$hot_kinds"; then
   die "$hot routes Sessions to its volatile backend; its header doc says it keeps Sessions durable"
 fi
 
-expected="$(printf '%s\nSessions\n' "$hot_kinds" | sort -u)"
+expected="$(printf '%s\nSessions\n' "$hot_kinds" | LC_ALL=C sort -u)"
 if [ "$cold_kinds" != "$expected" ]; then
   warn "the hot/cold examples no longer differ by Sessions alone:"
   printf '  %s: %s\n' "$hot" "$(tr '\n' ' ' <<< "$hot_kinds")" >&2

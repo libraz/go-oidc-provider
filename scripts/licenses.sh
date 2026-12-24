@@ -83,7 +83,7 @@ check_report() {
       warn "license not on the allowlist: $mod is classified as ${lic:-<empty>}"
       rejected=1
     fi
-  done < <(third_party_rows "$report" | sort -u)
+  done < <(third_party_rows "$report" | LC_ALL=C sort -u)
   return "$rejected"
 }
 
@@ -179,7 +179,7 @@ INDEX="$REPO_ROOT/THIRD_PARTY.md"
   printf '| Module | License | Source |\n'
   printf '|---|---|---|\n'
   third_party_rows "$MERGED" \
-    | sort -u \
+    | LC_ALL=C sort -u \
     | while IFS=, read -r mod link lic; do
         printf '| `%s` | %s | <%s> |\n' "$mod" "$lic" "$link"
       done
