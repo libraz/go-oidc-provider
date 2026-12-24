@@ -15,7 +15,8 @@ import (
 
 // TestSilentCommit_RefusesAGrantNarrowedSinceTheDecision serves a request that
 // was approved against a grant another request has narrowed since. The code
-// would carry a scope the user no longer grants, so none is stored.
+// would carry a scope the user no longer grants, so none is stored and the
+// request is left to be decided again.
 func TestSilentCommit_RefusesAGrantNarrowedSinceTheDecision(t *testing.T) {
 	t.Parallel()
 
@@ -53,7 +54,7 @@ func TestSilentCommit_RefusesAGrantNarrowedSinceTheDecision(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://op.example.com/authorize", http.NoBody)
-			mintAndRedirect(w, r, deps, req, &store.Client{ID: "client-1"},
+			answered := mintAndRedirect(w, r, deps, req, &store.Client{ID: "client-1"},
 				&sessions.Active{Session: &store.Session{ID: "session-1", Subject: "user-1", ChooserGroupID: "group-1"}},
 				authorizeHint{decision: decisionMint, grant: decided})
 
@@ -61,8 +62,8 @@ func TestSilentCommit_RefusesAGrantNarrowedSinceTheDecision(t *testing.T) {
 			if got := strings.Contains(location, "code="); got != tc.served {
 				t.Errorf("a code was sent = %v, want %v: %d %q", got, tc.served, w.Code, location)
 			}
-			if !tc.served && !strings.Contains(location, "error=") {
-				t.Errorf("answer = %d %q, want an error sent to the client", w.Code, location)
+			if answered != tc.served || (!answered && location != "") {
+				t.Errorf("answered = %v with Location %q, want %v", answered, location, tc.served)
 			}
 		})
 	}

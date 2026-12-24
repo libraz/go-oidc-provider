@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
@@ -285,10 +286,32 @@ func dispatchAuthorize(
 		emitServerError(w, r, deps.failing(auditevent.StageSessionLookup, req.ClientID), req, "could not resolve the requested account", err)
 		return
 	}
+	// Consent that ends between the decision and the mint is as if it had ended
+	// before the request, so the request is decided once more.
+	for range 2 {
+		if answerAuthorize(w, r, deps, req, client, active, now) {
+			return
+		}
+	}
+	emitAuthorizeError(w, r, deps, req, errConsentRequired, "user consent is required")
+}
+
+// answerAuthorize decides the request against the subject's current grant and
+// writes the answer. It reports false, with nothing written, when a code was to
+// be issued and the consent behind it ended meanwhile.
+func answerAuthorize(
+	w http.ResponseWriter,
+	r *http.Request,
+	deps resolved,
+	req *authorize.Request,
+	client *store.Client,
+	active *sessions.Active,
+	now time.Time,
+) (answered bool) {
 	hint, err := computeAuthorizeHint(r.Context(), deps, req, client, active, now)
 	if err != nil {
 		emitServerError(w, r, deps.failing(auditevent.StageGrantLookup, req.ClientID), req, "grant backend unavailable", err)
-		return
+		return true
 	}
 	hint = applyExitOverrides(r, deps, req, client, active, hint)
 	switch hint.decision {
@@ -301,8 +324,9 @@ func dispatchAuthorize(
 	case decisionInteract:
 		startInteraction(w, r, deps, req, client, active, hint)
 	case decisionMint:
-		mintAndRedirect(w, r, deps, req, client, active, hint)
+		return mintAndRedirect(w, r, deps, req, client, active, hint)
 	}
+	return true
 }
 
 // renderClientLookupError answers a failed client lookup. redirect_uri

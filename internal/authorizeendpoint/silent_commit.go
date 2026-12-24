@@ -18,7 +18,8 @@ import (
 )
 
 // mintAndRedirect persists a fresh authorization code bound to the existing
-// grant and redirects the browser to redirect_uri?code=...&state=....
+// grant and redirects the browser to redirect_uri?code=...&state=.... It
+// reports false, with nothing written, when the consent has ended meanwhile.
 func mintAndRedirect(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -27,13 +28,13 @@ func mintAndRedirect(
 	client *store.Client,
 	active *sessions.Active,
 	hint authorizeHint,
-) {
+) (answered bool) {
 	if active == nil || (hint.grant == nil && hint.autoGrant == nil) {
 		// Defensive: the dispatcher only reaches mintAndRedirect when
 		// both are non-nil. Surface a server_error redirect so a
 		// future regression is observable.
 		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationPrepare, req.ClientID), req, "missing session or grant for silent mint", errNoSilentGrant)
-		return
+		return true
 	}
 	reported, err := reportSessionAuthContext(r.Context(), r, deps, req, active.Session.Subject,
 		authn.State{}, sessionAuthContext(active))
@@ -41,20 +42,20 @@ func mintAndRedirect(
 		code, description, _ := terminalRefusal(err)
 		if code == errServerError {
 			emitServerError(w, r, deps.failing(auditevent.StageAuthContextRead, req.ClientID), req, description, err)
-			return
+			return true
 		}
 		emitAuthorizeError(w, r, deps, req, code, description)
-		return
+		return true
 	}
 	projected, err := projectRequestedSubject(r.Context(), deps, req, client, active.Session.Subject)
 	if err != nil {
 		emitServerError(w, r, deps.failing(auditevent.StageSubjectProject, req.ClientID), req, "could not resolve the requested subject", err)
-		return
+		return true
 	}
 	codeID, err := keys.RandomBase64URL(codeByteLength)
 	if err != nil {
 		emitServerError(w, r, deps.failing(auditevent.StageRandomGenerate, req.ClientID), req, "could not allocate code", err)
-		return
+		return true
 	}
 	durableGrant, err := commitSilentAuthorization(
 		r.Context(),
@@ -68,22 +69,7 @@ func mintAndRedirect(
 		codeID,
 	)
 	if err != nil {
-		if code, description, ok := commitRefusal(err); ok {
-			emitAuthorizeError(w, r, deps, req, code, description)
-			return
-		}
-		// A terminal-validation refusal keeps its own wire code: the
-		// silent exit is subject to the same invariants as the
-		// interactive one, so an RP sees the same answer whichever exit
-		// the request happened to take. Anything else is a commit
-		// failure.
-		if code, description, _ := terminalRefusal(err); code != errServerError {
-			emitAuthorizeError(w, r, deps, req, code, description)
-			return
-		}
-		deps.spent = req.PARRequestURI != "" && errors.Is(err, errCommitUnsettled) && !errors.Is(err, store.ErrConflict)
-		emitServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, req.ClientID), req, "could not commit authorization code", err)
-		return
+		return refuseSilentCommit(w, r, deps, req, err)
 	}
 	if hint.autoGrant != nil {
 		deps.auditEmitter().Emit(r.Context(), audit.Event{
@@ -103,6 +89,32 @@ func mintAndRedirect(
 	}
 	emitCodeIssued(r.Context(), deps, active.Session.Subject, client.ID, active.Session.ID, codeID, durableGrant.ID, req.Scope)
 	emitAuthorizeSuccess(w, r, deps, req, codeID)
+	return true
+}
+
+// refuseSilentCommit answers a silent mint that committed nothing because of
+// err. Like [mintAndRedirect] it reports false, with nothing written, when the
+// consent has ended.
+func refuseSilentCommit(w http.ResponseWriter, r *http.Request, deps resolved, req *authorize.Request, err error) (answered bool) {
+	if errors.Is(err, errSilentConsentEnded) {
+		return false
+	}
+	if code, description, ok := commitRefusal(err); ok {
+		emitAuthorizeError(w, r, deps, req, code, description)
+		return true
+	}
+	// A terminal-validation refusal keeps its own wire code: the
+	// silent exit is subject to the same invariants as the
+	// interactive one, so an RP sees the same answer whichever exit
+	// the request happened to take. Anything else is a commit
+	// failure.
+	if code, description, _ := terminalRefusal(err); code != errServerError {
+		emitAuthorizeError(w, r, deps, req, code, description)
+		return true
+	}
+	deps.spent = req.PARRequestURI != "" && errors.Is(err, errCommitUnsettled) && !errors.Is(err, store.ErrConflict)
+	emitServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, req.ClientID), req, "could not commit authorization code", err)
+	return true
 }
 
 // commitSilentAuthorization persists the silent authorization — the grant
@@ -156,6 +168,11 @@ func askedBeforeTransaction(ctx context.Context, deps resolved, req *authorize.R
 // errCommitUnsettled reports a commit that failed without telling whether it
 // took effect, as when the answer of the database was lost.
 var errCommitUnsettled = errors.New("authorizeendpoint: commit silent transaction")
+
+// errSilentConsentEnded reports that the grant the decision matrix approved a
+// silent mint from is gone, or no longer covers the request: the user or the
+// embedder ended the consent in between, which is no fault of the store.
+var errSilentConsentEnded = errors.New("authorizeendpoint: consent ended before the silent mint")
 
 // probeError is the failed read after such a commit. It matches no sentinel
 // the read wrapped: the commit alone decides on a retry and on the answer.
@@ -269,11 +286,17 @@ func resolveSilentGrant(
 		return upsertGrant(ctx, deps, planned)
 	}
 	grant, err := deps.Grants.Find(ctx, hint.grant.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, grantDrops{}, errSilentConsentEnded
+	}
 	if err != nil {
 		return nil, grantDrops{}, fmt.Errorf("authorizeendpoint: reload silent grant: %w", err)
 	}
 	if grant == nil || grant.ID != hint.grant.ID {
 		return nil, grantDrops{}, errors.New("authorizeendpoint: authorization grant unavailable")
+	}
+	if !consentAlreadyCovered(deps, req, grant) {
+		return nil, grantDrops{}, errSilentConsentEnded
 	}
 	// The grant may have been recorded by an older ceremony — or an
 	// earlier request — than the one now being served. Re-stamp both
