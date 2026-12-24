@@ -109,3 +109,77 @@ func TestRefresh_ConflictBeforeCommit(t *testing.T) {
 		t.Errorf("token.refreshed recorded %d times for three rotations", got)
 	}
 }
+
+// retireConflictStore has the database give up a refresh transaction while the
+// chain's earlier opaque access token is being revoked.
+type retireConflictStore struct {
+	store.Store
+	left *atomic.Int32
+}
+
+func (s retireConflictStore) BeginTx(ctx context.Context) (store.Tx, error) {
+	tx, err := s.Store.(store.Transactional).BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return retireConflictTx{tx, s}, nil
+}
+
+type retireConflictTx struct {
+	store.Tx
+	s retireConflictStore
+}
+
+func (t retireConflictTx) OpaqueAccessTokens() store.OpaqueAccessTokenStore {
+	return retireConflictTokens{t.Tx.OpaqueAccessTokens(), t.s}
+}
+
+type retireConflictTokens struct {
+	store.OpaqueAccessTokenStore
+	s retireConflictStore
+}
+
+func (c retireConflictTokens) RevokeByChain(ctx context.Context, grantID, chainID string) (int, error) {
+	if c.s.left.Add(-1) >= 0 {
+		return 0, fmt.Errorf("deadlock: %w", store.ErrConflict)
+	}
+	return c.OpaqueAccessTokenStore.(store.OpaqueAccessTokenChainRevoker).RevokeByChain(ctx, grantID, chainID)
+}
+
+// TestRefresh_ConflictLeavesNoEventOfTheLostAttempt pins that what a lost
+// attempt reported is dropped with it: the attempt that got through did retire
+// the earlier access token.
+func TestRefresh_ConflictLeavesNoEventOfTheLostAttempt(t *testing.T) {
+	t.Parallel()
+
+	const lost = 2
+	clock := fixedClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
+	backing := inmem.New(inmem.WithClock(clock))
+	st := retireConflictStore{Store: backing, left: &atomic.Int32{}}
+	capture := newAuditCapture()
+	prov := testkit.NewProvider(t, testkit.WithClock(clock),
+		testkit.WithOptions(op.WithStore(st), op.WithUserStore(backing.Users()), op.WithAuditLogger(capture.logger()),
+			op.WithAccessTokenFormat(op.AccessTokenFormatOpaque)))
+	prov.Store = backing
+	f := &fixture{prov: prov, endpoint: prov.Server.URL + "/oidc/token", clock: clock}
+	client, secret := f.confidentialClientFixture(t)
+	prior, tip := seedReplayChainWithAccessToken(t, f, client.ID, secret, "rt-retire", "grant-retire")
+
+	st.left.Store(lost)
+	rotateRefresh(t, f, client.ID, secret, tip)
+	if left := st.left.Load(); left >= 0 {
+		t.Fatalf("revocation was never tried again: %d conflicts left", left)
+	}
+	if rec, err := backing.OpaqueAccessTokens().Find(context.Background(), prior); err != nil || !rec.Revoked {
+		t.Errorf("earlier access token = %+v, %v; want it revoked", rec, err)
+	}
+	for name, want := range map[string]int{
+		"refresh.prior_access_token_revoke_failed": 0,
+		"endpoint.server_error":                    0,
+		"token.refreshed":                          2,
+	} {
+		if got := countAuditEvents(t, capture, name); got != want {
+			t.Errorf("%s recorded %d times, want %d", name, got, want)
+		}
+	}
+}
