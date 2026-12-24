@@ -40,7 +40,10 @@ type SigningKey struct {
 	// signer takes a new [Keyset] entry, not a change in the backend.
 	//
 	// The interface has no context, so a signer that calls a remote
-	// service must bound each call itself: the OP waits for it. An error,
+	// service must bound each call itself: the OP waits for it. A refresh
+	// signs inside its store transaction, because the transaction stores what
+	// was signed: a remote signer holds one connection of the database pool
+	// for the length of its call. An error,
 	// or a signature that does not verify, becomes a server_error
 	// response. At the token endpoint it costs the user the authorization
 	// code, which is consumed first; a refresh token can be sent again. The

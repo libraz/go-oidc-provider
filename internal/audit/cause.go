@@ -26,8 +26,13 @@ func LogCause(logger *slog.Logger, next Emitter) Emitter {
 
 // LogOnly writes the Cause of ev to the logger behind e as [LogCause] does and
 // raises no event, whether or not ctx has ended. It is for a failure that no
-// event of its own reports. An emitter that [LogCause] did not return drops it.
+// event of its own reports. An emitter that neither [LogCause] nor [Hold]
+// returned drops it.
 func LogOnly(ctx context.Context, e Emitter, ev Event) {
+	if h, ok := e.(*heldEmitter); ok {
+		h.add(func() { LogOnly(ctx, h.next, ev) })
+		return
+	}
 	if c, ok := e.(causeLogger); ok && ev.Cause != nil && c.logger != nil {
 		ctx, end := timex.Detach(ctx, timex.DetachTimeout)
 		defer end()

@@ -185,14 +185,31 @@ func (r *Resolver) EncryptNested(
 	client *store.Client,
 	alg, enc, signed string,
 ) (string, error) {
-	recipient, err := r.ResolveRecipient(ctx, client, alg, enc)
-	if errors.Is(err, ErrNoEncryptionConfigured) {
+	return r.Recipient(ctx, client, alg, enc).EncryptNested(signed)
+}
+
+// Recipient is the outcome of a key lookup, kept for one or more tokens.
+type Recipient struct {
+	key jose.EncryptionRecipient
+	err error
+}
+
+// Recipient is the lookup of [Resolver.EncryptNested] alone, for a caller that
+// must not wait for the client's host while it encrypts.
+func (r *Resolver) Recipient(ctx context.Context, client *store.Client, alg, enc string) *Recipient {
+	key, err := r.ResolveRecipient(ctx, client, alg, enc)
+	return &Recipient{key, err}
+}
+
+// EncryptNested is [Resolver.EncryptNested] with the key looked up before.
+func (p *Recipient) EncryptNested(signed string) (string, error) {
+	if errors.Is(p.err, ErrNoEncryptionConfigured) {
 		return signed, nil
 	}
-	if err != nil {
-		return "", err
+	if p.err != nil {
+		return "", p.err
 	}
-	out, err := jose.EncryptNestedJWT(signed, recipient)
+	out, err := jose.EncryptNestedJWT(signed, p.key)
 	if err != nil {
 		return "", fmt.Errorf("clientencjwks: encrypt nested jwt: %w", err)
 	}

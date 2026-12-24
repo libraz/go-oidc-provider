@@ -3,6 +3,7 @@ package tokenendpoint
 import (
 	"context"
 
+	"github.com/libraz/go-oidc-provider/internal/clientencjwks"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -37,11 +38,16 @@ func maybeEncryptIDToken(
 	if deps.ClientEncJWKs == nil || client == nil {
 		return signed, nil
 	}
-	return deps.ClientEncJWKs.EncryptNested(
-		ctx,
-		client,
-		client.IDTokenEncryptedResponseAlg,
-		client.IDTokenEncryptedResponseEnc,
-		signed,
-	)
+	key := deps.idTokenKey
+	if key == nil {
+		key = idTokenRecipient(ctx, deps, client)
+	}
+	return key.EncryptNested(signed)
+}
+
+// idTokenRecipient looks up the key client registered for its id_token. The
+// lookup may fetch the client's JWKS. Its failure shows in
+// [clientencjwks.Recipient.EncryptNested].
+func idTokenRecipient(ctx context.Context, deps Deps, client *store.Client) *clientencjwks.Recipient {
+	return deps.ClientEncJWKs.Recipient(ctx, client, client.IDTokenEncryptedResponseAlg, client.IDTokenEncryptedResponseEnc)
 }

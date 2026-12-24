@@ -126,9 +126,30 @@ func commitSilentAuthorization(
 	projected projectedSubject,
 	codeID string,
 ) (*store.Grant, error) {
+	deps.ACRSatisfier = askedBeforeTransaction(ctx, deps, req, active)
 	return retryOnGrantConflict(ctx, func() (*store.Grant, error) {
 		return attemptSilentAuthorization(ctx, deps, req, client, active, hint, reported, projected, codeID)
 	})
+}
+
+// askedBeforeTransaction returns [Deps.ACRSatisfier] with its answers for the
+// session of active given in advance. It is the embedder's, and may read the
+// database: inside the transaction it would wait for a second connection.
+func askedBeforeTransaction(ctx context.Context, deps resolved, req *authorize.Request, active *sessions.Active) ACRSatisfier {
+	if deps.ACRSatisfier == nil {
+		return nil
+	}
+	policy, answers := deps.ACRSatisfier, map[string]bool{}
+	deps.ACRSatisfier = func(ctx context.Context, requested string, entry authn.EntryAuthn) bool {
+		answer, known := answers[requested]
+		if !known {
+			answer = policy(ctx, requested, entry)
+			answers[requested] = answer
+		}
+		return answer
+	}
+	_ = acrUnsatisfiedByRequest(ctx, deps, sessionAuthContext(active).entry(active.Session.Subject), req)
+	return deps.ACRSatisfier
 }
 
 // errCommitUnsettled reports a commit that failed without telling whether it

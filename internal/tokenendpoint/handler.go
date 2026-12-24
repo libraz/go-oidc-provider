@@ -536,6 +536,10 @@ type Deps struct {
 	// outbound id_token encryption.
 	ClientEncJWKs *clientencjwks.Resolver
 
+	// idTokenKey, when set, is the recipient of an encrypted id_token, looked
+	// up before the transaction these deps are bound to.
+	idTokenKey *clientencjwks.Recipient
+
 	// faults follows the request being served; [Handler] sets it.
 	faults *faultSink
 }

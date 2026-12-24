@@ -94,6 +94,7 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 			dpopOut,
 			authorizationDetails,
 			effectiveAuthorizationDetails,
+			presented,
 		)
 		return
 	}
@@ -103,7 +104,7 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 	var cascade replayCascade
 	var rotation rotationOutcome
 	staged := httpx.NewBufferedWriter(http.StatusInternalServerError)
-	completeRefreshToken(ctx, staged, r, deps, client, in, dpopOut, nil, effectiveAuthorizationDetails, false, &cascade, &rotation)
+	completeRefreshToken(ctx, staged, r, deps, client, in, dpopOut, nil, effectiveAuthorizationDetails, nil, &cascade, &rotation)
 	// Each write above landed as it ran, so a recorded rotation is durable.
 	staged = rotation.confirm(ctx, deps, staged)
 	rotation.emit(ctx, deps)
@@ -158,8 +159,9 @@ func (o *rotationOutcome) emit(ctx context.Context, deps Deps) {
 	}
 }
 
-// completeRefreshToken runs the post-Consume checks and issuance. The
-// transactional path also revalidates authorization_details after its Consume.
+// completeRefreshToken runs the post-Consume checks and issuance. reads is set
+// inside a transaction. That path also revalidates authorization_details after
+// its Consume, and gives up when reads are not for the chain it met.
 func completeRefreshToken(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -170,16 +172,20 @@ func completeRefreshToken(
 	dpopOut *dpopOutcome,
 	requestedAuthorizationDetails []map[string]any,
 	authorizationDetails []map[string]any,
-	transactional bool,
+	reads *refreshReads,
 	cascade *replayCascade,
 	rotation *rotationOutcome,
 ) (rollback bool) {
+	transactional := reads != nil
 	if !transactional {
 		deps.faults.spend()
 	}
 	exchanged, ok := exchangeRefresh(ctx, w, deps, client.ID, in, cascade)
 	if !ok {
 		return rollback
+	}
+	if transactional && !reads.covers(exchanged) {
+		return true
 	}
 	if transactional && !revalidateRefreshAuthorizationDetails(
 		ctx,
@@ -195,13 +201,7 @@ func completeRefreshToken(
 		// stale authorization-details decision.
 		return true
 	}
-	if !checkTokenScopeAllowlist(w, deps, client.ID, exchanged.Scope) {
-		return rollback
-	}
-	if !requireRegisteredScopes(w, client, exchanged.Scope) {
-		return rollback
-	}
-	if !enforceStrictOfflineAccess(w, deps, exchanged.BoundScope, exchanged.Origin) {
+	if !requireRefreshableScope(w, deps, client, exchanged) {
 		return rollback
 	}
 	if !enforceDPoPRefreshBinding(w, deps, dpopOut, exchanged.DPoPJKT) {
@@ -217,8 +217,10 @@ func completeRefreshToken(
 	if !enforceRefreshSenderConstraint(w, deps, binding) {
 		return rollback
 	}
-	user, ok := requireLiveRefreshSubject(ctx, w, deps, client.ID, exchanged, cascade)
-	if !ok {
+	if !transactional {
+		reads = readRefreshUser(ctx, deps, exchangedChain(exchanged))
+	}
+	if !requireLiveRefreshSubject(ctx, w, deps, client.ID, reads, cascade) {
 		return rollback
 	}
 	// The preflight misses a grace retry's record, and one its read lagged on.
@@ -229,53 +231,48 @@ func completeRefreshToken(
 		// Nothing issues, so a transactional Consume is undone.
 		return true
 	}
-	issueRefreshResponse(ctx, w, deps, client, exchanged, user, binding, authorizationDetails, transactional, rotation)
+	issueRefreshResponse(ctx, w, deps, client, exchanged, reads.user, binding, authorizationDetails, transactional, rotation)
 	return false
 }
 
-// requireLiveRefreshSubject resolves the chain's subject before anything
-// is minted, grace retries included. A subject the user store no longer
-// holds arms cascade to tear the grant down at the settle point and
-// answers invalid_grant; a store fault answers server_error. A chain a
-// custom grant rooted records a public subject, so its user-store
-// subject comes from the grant it descends from (a token exchange's
-// subject_token grant); with no such grant the handler, not the user
-// store, vouched for the subject and it is not looked up. Returns false
-// when a response has already been written.
+// requireRefreshableScope reports whether the client may still refresh the
+// scope of the chain. Returns false when a response has been written.
+func requireRefreshableScope(w http.ResponseWriter, deps Deps, client *store.Client, exchanged *refresh.Exchanged) bool {
+	return checkTokenScopeAllowlist(w, deps, client.ID, exchanged.Scope) &&
+		requireRegisteredScopes(w, client, exchanged.Scope) &&
+		enforceStrictOfflineAccess(w, deps, exchanged.BoundScope, exchanged.Origin)
+}
+
+// requireLiveRefreshSubject answers for the user in reads before anything is
+// minted, grace retries included. A subject the user store no longer holds
+// arms cascade to tear the grant down at the settle point and answers
+// invalid_grant; a store fault answers server_error. Returns false when a
+// response has already been written.
 func requireLiveRefreshSubject(
 	ctx context.Context,
 	w http.ResponseWriter,
 	deps Deps,
 	clientID string,
-	exchanged *refresh.Exchanged,
+	reads *refreshReads,
 	cascade *replayCascade,
-) (*store.User, bool) {
-	subject := exchanged.Subject
-	if !grantIsOwnConsent(exchanged.Origin) {
-		lineage, err := findGrant(ctx, deps, exchanged.GrantID)
-		if err != nil {
-			failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
-			return nil, false
-		}
-		if lineage == nil {
-			return nil, true
-		}
-		subject = lineage.Subject
+) bool {
+	if reads.userErr == nil {
+		return true
 	}
-	user, err := lookupLiveSubject(ctx, deps, subject)
-	if err != nil {
-		if errors.Is(err, errSubjectDeprovisioned) {
-			cascade.armDeprovisioned(deprovisionedRedemption{
-				ClientID:  clientID,
-				Subject:   subject,
-				GrantType: grantTypeRefreshToken,
-				GrantID:   exchanged.GrantID,
-			})
-		}
-		writeSubjectLookupError(ctx, w, deps, err)
-		return nil, false
+	if reads.userStage != auditevent.StageUserLookup {
+		failToken(ctx, w, deps, reads.userStage, reads.userErr)
+		return false
 	}
-	return user, true
+	if errors.Is(reads.userErr, errSubjectDeprovisioned) {
+		cascade.armDeprovisioned(deprovisionedRedemption{
+			ClientID:  clientID,
+			Subject:   reads.subject,
+			GrantType: grantTypeRefreshToken,
+			GrantID:   reads.chain.GrantID,
+		})
+	}
+	writeSubjectLookupError(ctx, w, deps, reads.userErr)
+	return false
 }
 
 // handleRefreshTokenTransaction stages every post-preflight refresh mutation
@@ -298,7 +295,14 @@ func handleRefreshTokenTransaction(
 	dpopOut *dpopOutcome,
 	requestedAuthorizationDetails []map[string]any,
 	authorizationDetails []map[string]any,
+	presented *store.RefreshToken,
 ) {
+	// A used or unknown token reads nobody: a replay needs no user, and a
+	// grace retry learns of its chain inside the transaction.
+	reads := &refreshReads{}
+	if presented != nil && !presented.Revoked {
+		reads = readBeforeRefreshTransaction(ctx, deps, client, recordedChain(presented), presented.Scope)
+	}
 	var cascade replayCascade
 	run := func() (*httpx.BufferedWriter, error) {
 		deps.faults.hold()
@@ -311,20 +315,22 @@ func handleRefreshTokenTransaction(
 			dpopOut,
 			requestedAuthorizationDetails,
 			authorizationDetails,
+			reads,
 			&cascade,
 		)
 	}
-	staged, err := run()
-	if errors.Is(err, store.ErrConflict) {
-		// A backend that checks consumed_at only at Commit (an optimistic
-		// conditional write) lets two concurrent presentations of one token
-		// both pass Consume; the loser learns of the race here. Its writes
-		// were discarded, so one re-run sees the winner's committed
-		// consumed_at and ends exactly as a serialising backend would:
-		// invalid_grant with the RFC 9700 §2.2.2 cascade armed, or the grace
-		// response.
-		staged, err = run()
-	}
+	reread := false
+	staged, err := runRefreshAttempts(run, func() (bool, error) {
+		if reads.missing == nil {
+			return false, nil
+		}
+		if reread {
+			return false, errChainMoved
+		}
+		reread = true
+		reads = readBeforeRefreshTransaction(ctx, deps, client, *reads.missing, reads.missingScope)
+		return true, nil
+	})
 	// The transaction has settled by the time the helper returns, so the direct
 	// substore handles are free and a replayed chain is retired here — before
 	// the client is told anything, and in both settle directions.
@@ -335,6 +341,41 @@ func handleRefreshTokenTransaction(
 		return
 	}
 	_ = staged.Commit(w)
+}
+
+// runRefreshAttempts runs a refresh transaction, and again for each of two
+// reasons, once each.
+//
+// A backend that checks consumed_at only at Commit (an optimistic conditional
+// write) lets two concurrent presentations of one token both pass Consume; the
+// loser learns of the race here. Its writes were discarded, so the re-run sees
+// the winner's committed consumed_at and ends exactly as a serialising backend
+// would: invalid_grant with the RFC 9700 §2.2.2 cascade armed, or the grace
+// response.
+//
+// An attempt that met a chain nothing was read for rolled back too. reread
+// then reads for that chain, outside any transaction, and reports true; it
+// fails when the attempt after that meets yet another.
+func runRefreshAttempts(
+	run func() (*httpx.BufferedWriter, error), reread func() (bool, error),
+) (*httpx.BufferedWriter, error) {
+	for conflicted := false; ; {
+		staged, err := run()
+		if errors.Is(err, store.ErrConflict) && !conflicted {
+			conflicted = true
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		again, err := reread()
+		if err != nil {
+			return nil, err
+		}
+		if !again {
+			return staged, nil
+		}
+	}
 }
 
 // runRefreshTokenTransaction stages the refresh exchange behind a transaction
@@ -354,33 +395,29 @@ func runRefreshTokenTransaction(
 	dpopOut *dpopOutcome,
 	requestedAuthorizationDetails []map[string]any,
 	authorizationDetails []map[string]any,
+	reads *refreshReads,
 	cascade *replayCascade,
 ) (*httpx.BufferedWriter, error) {
+	held, release := audit.Hold(deps.audit())
+	defer release()
 	tx, err := deps.Transactions.BeginTx(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	txDeps := deps
-	txDeps.Transactions = nil
-	txDeps.RefreshTokens = tx.RefreshTokens()
-	txDeps.Grants = tx.Grants()
-	txDeps.AccessTokens = tx.AccessTokens()
-	txDeps.OpaqueAccessTokens = tx.OpaqueAccessTokens()
-	txDeps.GrantRevocations = tx.GrantRevocations()
 	staged := httpx.NewBufferedWriter(http.StatusInternalServerError)
 	var rotation rotationOutcome
 	rollback := completeRefreshToken(
 		ctx,
 		staged,
 		r,
-		txDeps,
+		reads.bindTo(deps, tx, held),
 		client,
 		in,
 		dpopOut,
 		requestedAuthorizationDetails,
 		authorizationDetails,
-		true,
+		reads,
 		cascade,
 		&rotation,
 	)
@@ -400,11 +437,13 @@ func runRefreshTokenTransaction(
 			// hear about. Reporting the settle fault as server_error would
 			// replace a correct RFC 6749 §5.2 invalid_grant with a 5xx and bury
 			// the finding; the cascade retires the chain either way.
+			release()
 			reportTokenFault(ctx, deps, auditevent.StageRefreshTransaction, err)
 			return staged, nil
 		}
 		return nil, err
 	}
+	release()
 	staged = rotation.confirm(ctx, deps, staged)
 	rotation.emit(ctx, deps)
 	return staged, nil

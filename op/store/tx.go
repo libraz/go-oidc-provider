@@ -25,6 +25,12 @@ type Transactional interface {
 	// [Tx.Commit] or [Tx.Rollback]; backends SHOULD also abort on
 	// context cancellation. BeginTx MUST NOT be nested: each handler
 	// path opens at most one transaction.
+	//
+	// While a transaction is open the OP calls nothing else that can use the
+	// database or the network, so a pool of one connection is enough for a
+	// request. The one exception is the signature of a refreshed token: a
+	// signer that calls a remote service holds the connection meanwhile, and
+	// only its own client can bound that call.
 	BeginTx(ctx context.Context) (Tx, error)
 }
 
