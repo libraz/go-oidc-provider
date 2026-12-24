@@ -28,7 +28,7 @@ const IdleTTLDefault = timex.SessionIdleTTLDefault
 
 // ErrCurrentSessionExpired is returned by [Manager.Resolve] when the cookie
 // successfully decrypts but the referenced session has expired or been
-// deleted. The cookie should be cleared in the response.
+// deleted. The browser counts as signed out.
 var ErrCurrentSessionExpired = errors.New("sessions: current session expired")
 
 // AbsoluteTTLDefault is the default cap on a session's total wall-clock
@@ -183,9 +183,9 @@ type Active struct {
 // store), idle expiry (via Session.ExpiresAt), and chooser-group cross-
 // reference (Session.ChooserGroupID must match the cookie).
 //
-// The error path distinguishes between "cookie invalid" (treat as logged
-// out, do not clear) and "current session expired" (clear cookie). All
-// other failures are wrapped store errors.
+// Both [ErrCookieInvalid] and [ErrCurrentSessionExpired] mean signed out.
+// They differ in that the second may be the answer to an older cookie than
+// the browser holds by now. All other failures are wrapped store errors.
 func (m *Manager) Resolve(ctx context.Context, cookieValue string) (*Active, error) {
 	payload, err := m.codec.Decode(cookieValue)
 	if err != nil {
@@ -266,7 +266,7 @@ func (m *Manager) findSession(ctx context.Context, id string) (*store.Session, e
 
 // findSessionRow reads one session record, live or not, and normalises the
 // lookup outcome the manager's read paths share: a missing row becomes
-// [ErrCurrentSessionExpired] so the caller clears the cookie, and any other
+// [ErrCurrentSessionExpired] so the caller treats the browser as signed out, and any other
 // backend failure is wrapped.
 //
 // A nil record returned alongside a nil error violates the store contract. It
@@ -292,7 +292,7 @@ func (m *Manager) findSessionRow(ctx context.Context, id string) (*store.Session
 //
 // When an absolute TTL is configured and the session's CreatedAt is older
 // than the cap, Touch deletes the record and returns [ErrCurrentSessionExpired]
-// so the caller clears the cookie. The deletion is best-effort: a delete
+// so the caller treats the browser as signed out. The deletion is best-effort: a delete
 // failure is wrapped and returned but the absolute-expiry signal still wins
 // — a backend hiccup must not silently keep an over-aged session alive.
 //
@@ -395,7 +395,7 @@ func (m *Manager) TouchAndReissue(ctx context.Context, active *Active) (TouchOut
 // produces two cookies pointing at the same SessionID.
 //
 // On store.ErrNotFound for the lookup the function returns
-// [ErrCurrentSessionExpired] so the caller clears the cookie. A delete
+// [ErrCurrentSessionExpired] so the caller treats the browser as signed out. A delete
 // failure on the old record after a successful Save is wrapped: the new
 // cookie is already valid, but the operator should investigate the leak.
 func (m *Manager) Rotate(ctx context.Context, oldSessionID string) (Outcome, error) {

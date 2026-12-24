@@ -273,12 +273,10 @@ func dispatchAuthorize(
 		emitServerError(w, r, deps.failing(auditevent.StageSessionLookup, req.ClientID), req, "session backend unavailable", sessErr)
 		return
 	}
-	if errors.Is(sessErr, sessions.ErrCurrentSessionExpired) || errors.Is(sessErr, sessions.ErrCookieInvalid) {
-		// Clear the session cookie on BOTH a decodable-but-expired session
-		// and a tampered/undecodable cookie. Without the ErrCookieInvalid
-		// arm a corrupted cookie is treated as "no session" but left in the
-		// browser, so every subsequent request re-sends the garbage value
-		// and re-fails the decode; expiring it lets the browser start clean.
+	if errors.Is(sessErr, sessions.ErrCookieInvalid) {
+		// Only a cookie that cannot be read is cleared. One that names an ended
+		// session stays: another tab may have signed in again meanwhile, and
+		// clearing would drop the cookie of that sign-in.
 		cookie.ClearOn(w, cookie.SessionProfile)
 	}
 	active, err := resolveRequestedSession(r.Context(), deps, req, client, active)
