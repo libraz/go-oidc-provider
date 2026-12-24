@@ -12,9 +12,6 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// settleTimeout bounds a counter write, which outlives the request.
-const settleTimeout = 5 * time.Second
-
 // Attempt is one credential check admitted by [Counter.Reserve]. It is
 // counted as a failure from the start, so overlapping checks cannot exceed
 // the threshold between them; the verdict then settles it through one of
@@ -85,7 +82,7 @@ func (c *Counter) Reserve(ctx context.Context, subject string) (*Attempt, error)
 
 // swap commits next on a context that outlives the request.
 func (c *Counter) swap(ctx context.Context, expected uint64, next *store.AuthnLockoutRecord) (bool, error) {
-	ctx, end := timex.Detach(ctx, settleTimeout)
+	ctx, end := timex.Detach(ctx, timex.SettleTimeout)
 	defer end()
 	return c.store.CompareAndSwap(ctx, expected, next)
 }
@@ -161,7 +158,7 @@ func (a *Attempt) Cancel(ctx context.Context) {
 		return
 	}
 	a.settled = true
-	ctx, end := timex.Detach(ctx, settleTimeout)
+	ctx, end := timex.Detach(ctx, timex.SettleTimeout)
 	defer end()
 	err := a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, _ int) error {
 		a.refund(rec)

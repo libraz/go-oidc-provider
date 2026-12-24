@@ -781,7 +781,7 @@ type ReplayedChain struct {
 // any future caller could put a raw token through; naming the field
 // after what it actually holds keeps both properties.
 func (e *Exchanger) emitReplayDetected(ctx context.Context, presentedID string) {
-	e.audit.Emit(ctx, audit.Event{
+	audit.EmitDetached(ctx, e.audit, audit.Event{
 		Name:    auditRefreshReplayDetected,
 		Level:   audit.LevelWarn,
 		Message: "refresh-token replay detected",
@@ -938,7 +938,7 @@ func (e *Exchanger) emitChainRevokeFailed(
 		extras = auditevent.FailureExtras(stage, false)
 	}
 	extras["reason"] = reason
-	e.audit.Emit(ctx, audit.Event{
+	audit.EmitDetached(ctx, e.audit, audit.Event{
 		Name:    auditRefreshChainRevokeFailed,
 		Level:   audit.LevelWarn,
 		Message: message,

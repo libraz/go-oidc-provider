@@ -122,8 +122,9 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 //     flight, and on a nil receiver. Call it unconditionally.
 //   - Shutdown does not wait for ordinary requests; the server does. A
 //     handler whose client has left and that has not begun its clean-up
-//     yet is seen by neither. If it begins after the store is closed, the
-//     failed clean-up is logged and audited.
+//     yet is seen by neither. With the store closed, its next read fails: a
+//     replayed credential can then go undetected and its tokens stay valid,
+//     and one endpoint.server_error record is the only trace.
 //   - Shutdown may be called any number of times, from any number of
 //     goroutines. It holds no closed state for requests:
 //     each call waits for whatever is in flight when it runs, and a

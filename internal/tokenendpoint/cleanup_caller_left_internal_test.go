@@ -24,7 +24,9 @@ type cleanupCalls struct {
 	unbounded int
 	// forgotten counts the calls a shutdown would not wait for.
 	forgotten int
-	work      timex.Detached
+	// ends holds the different times the contexts of the calls end at.
+	ends []time.Time
+	work timex.Detached
 	// err answers every call after the first works ones.
 	err   error
 	works int
@@ -34,8 +36,10 @@ func (c *cleanupCalls) call(ctx context.Context, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, ok := ctx.Deadline(); !ok {
+	if end, ok := ctx.Deadline(); !ok {
 		c.unbounded++
+	} else if !slices.Contains(c.ends, end) {
+		c.ends = append(c.ends, end)
 	}
 	now, cancel := context.WithCancel(ctx)
 	cancel()
@@ -128,7 +132,8 @@ func (c *cleanupCalls) deps(log *bytes.Buffer) Deps {
 
 // TestCleanup_OutlivesTheRequest runs every credential clean-up of the endpoint
 // for a caller that has hung up. Each one still reaches its stores, on a
-// context that ends by itself and in a section a shutdown waits for.
+// context that ends by itself and in a section a shutdown waits for. Its steps
+// share one limit, so a request never holds a connection for the sum of them.
 func TestCleanup_OutlivesTheRequest(t *testing.T) {
 	t.Parallel()
 	replayedCode := authCodeInputs{Code: "code-1", ClientID: "client-1"}
@@ -159,6 +164,12 @@ func TestCleanup_OutlivesTheRequest(t *testing.T) {
 		"access token of a failed exchange": {func(ctx context.Context, d Deps) {
 			revokeOrphanedOpaqueAccessToken(ctx, d, "grant-1", "access-1")
 		}, "revoke access token"},
+		"unused poll response": {func(ctx context.Context, d Deps) {
+			(preparedPolledResponse{response: successResponse{RefreshToken: "refresh-1"}, grantID: "grant-1", discardOnClean: true}).cleanup(ctx, d)
+		}, "delete grant"},
+		"failed poll response": {func(ctx context.Context, d Deps) {
+			rollbackPolledResponse(ctx, d, polledIssuance{DiscardGrantOnFailure: true}, "grant-1", "", "refresh-1", store.AccessTokenFormatJWT)
+		}, "delete grant"},
 		"unused grant": {func(ctx context.Context, d Deps) { discardGrant(ctx, d, "grant-1") }, "delete grant"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -173,6 +184,9 @@ func TestCleanup_OutlivesTheRequest(t *testing.T) {
 			}
 			if calls.unbounded != 0 {
 				t.Errorf("%d store calls had no time limit", calls.unbounded)
+			}
+			if len(calls.ends) > 1 {
+				t.Errorf("the store calls end at %v, want one limit for all", calls.ends)
 			}
 			if calls.forgotten != 0 {
 				t.Errorf("a shutdown would not wait for %d store calls", calls.forgotten)

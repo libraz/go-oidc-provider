@@ -183,7 +183,7 @@ func exchangeAuthCode(
 	}
 	// One section from the read that finds a replay to its revocation. The
 	// exchange itself decides what outlives the caller.
-	_, release := timex.Detach(ctx, 2*timex.DetachTimeout)
+	_, release := timex.Linger(ctx, timex.SettleTimeout)
 	defer release()
 	deps.faults.spend()
 	exchanged, err := exchanger.Exchange(ctx, authcode.ExchangeInput{
@@ -279,7 +279,7 @@ func pkceViolationReason(err error) string {
 }
 
 func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, grantID string) {
-	deps.audit().Emit(ctx, audit.Event{
+	audit.EmitDetached(ctx, deps.audit(), audit.Event{
 		Name:     auditCodeReplayDetected,
 		Level:    audit.LevelWarn,
 		Message:  "authorization-code replay detected",
@@ -331,7 +331,7 @@ func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, repla
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			extras := auditevent.FailureExtras(auditevent.StageCodeLookup, false)
 			extras["surface"] = teardownReasonCodeReplay + "_code_lookup"
-			deps.audit().Emit(ctx, audit.Event{
+			audit.EmitDetached(ctx, deps.audit(), audit.Event{
 				Name:     auditTokenRevokeFailed,
 				Level:    audit.LevelWarn,
 				Message:  "the tokens of a replayed authorization code were not revoked: its grant could not be read",

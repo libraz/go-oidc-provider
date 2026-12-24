@@ -46,7 +46,7 @@ func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, even
 		return
 	}
 	if out.UnresolvedGrant {
-		deps.audit().Emit(ctx, audit.Event{
+		audit.EmitDetached(ctx, deps.audit(), audit.Event{
 			Name:    event,
 			Level:   audit.LevelWarn,
 			Message: "credential teardown resolved no grant to revoke",
@@ -62,7 +62,7 @@ func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, even
 		extras := auditevent.FailureExtras(f.Stage(), false)
 		extras["surface"] = surface + "_" + f.Surface
 		extras["grant_id"] = grantID
-		deps.audit().Emit(ctx, audit.Event{
+		audit.EmitDetached(ctx, deps.audit(), audit.Event{
 			Name:    event,
 			Level:   audit.LevelWarn,
 			Message: "credential teardown failed",

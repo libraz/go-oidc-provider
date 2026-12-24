@@ -34,7 +34,7 @@ func LogOnly(ctx context.Context, e Emitter, ev Event) {
 		return
 	}
 	if c, ok := e.(causeLogger); ok && ev.Cause != nil && c.logger != nil {
-		ctx, end := timex.Detach(ctx, timex.DetachTimeout)
+		ctx, end := timex.DetachRecord(ctx)
 		defer end()
 		c.log(ctx, ev)
 	}

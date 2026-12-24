@@ -103,7 +103,7 @@ func retireDeprovisionedGrant(ctx context.Context, deps Deps, in deprovisionedRe
 	if in.GrantID != "" {
 		extras["grant_id"] = in.GrantID
 	}
-	deps.audit().Emit(ctx, audit.Event{
+	audit.EmitDetached(ctx, deps.audit(), audit.Event{
 		Name:     auditTokenRevoked,
 		Level:    audit.LevelWarn,
 		Message:  "redemption refused: grant subject no longer exists",

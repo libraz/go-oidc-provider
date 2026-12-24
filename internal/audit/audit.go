@@ -141,10 +141,10 @@ func OrDiscard(e Emitter) Emitter {
 }
 
 // EmitDetached raises ev on e, or on nothing when e is nil, whether or not ctx
-// has ended: the request behind a record may be gone before it is written. It
-// allows the emitter [timex.DetachTimeout].
+// has ended: the request behind a record may be gone before it is written, and
+// the section it is about may have run out of time. See [timex.DetachRecord].
 func EmitDetached(ctx context.Context, e Emitter, ev Event) {
-	ctx, end := timex.Detach(ctx, timex.DetachTimeout)
+	ctx, end := timex.DetachRecord(ctx)
 	defer end()
 	OrDiscard(e).Emit(ctx, ev)
 }

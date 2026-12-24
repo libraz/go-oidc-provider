@@ -53,10 +53,11 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	// One section from the read that finds a replay to its revocation. A live
-	// token leaves it after the read and stays bound to the caller.
-	detached, release := timex.Detach(ctx, timex.DetachTimeout)
+	// token leaves it after the read and stays bound to the caller. A caller that
+	// leaves before its client is authenticated ends the request above.
+	detached, release := timex.Linger(ctx, timex.SettleTimeout)
 	defer release()
-	presented, ok := preflightRefreshBeforeConsume(ctx, detached, w, r, deps, client, in, dpopOut)
+	presented, ok := findPresentedRefresh(ctx, detached, w, deps, in.Token)
 	if !ok {
 		return
 	}
@@ -64,6 +65,9 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 		ctx = detached
 	} else {
 		release()
+	}
+	if presented != nil && !preflightRefreshBeforeConsume(ctx, w, r, deps, client, in, dpopOut, presented) {
+		return
 	}
 	// Resolve authorization_details before opening the transaction. A SQL
 	// transaction begins a read snapshot on its first lookup; doing this

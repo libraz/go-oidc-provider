@@ -213,7 +213,9 @@ type Exchanged struct {
 // replay whose presentation fails the bindings or Admit on the returned record
 // reports that error instead, so it does not arm that revocation.
 //
-// A caller that hangs up does not stop the detection of a replay. It still
+// A caller that hangs up once its client is authenticated does not stop the
+// detection of a replay, for [timex.SettleTimeout]. Before that the request
+// ends as any abandoned one does and the chain stays alive. Hanging up always
 // stops the redemption of an unspent code, which stays redeemable.
 //
 //nolint:gocognit // Exchange enumerates the code-replay / binding / expiry gates in flat shape; refactor would obscure spec mapping.
@@ -226,7 +228,7 @@ func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged,
 	// code as unspent is missed when its caller hangs up inside Consume: were
 	// that call detached, a client retrying after a slow store would replay its
 	// own code and lose its grant.
-	detached, cancel := timex.Detach(ctx, timex.DetachTimeout)
+	detached, cancel := timex.Linger(ctx, timex.SettleTimeout)
 	defer cancel()
 	unspent, err := e.preflight(detached, in)
 	if err != nil {

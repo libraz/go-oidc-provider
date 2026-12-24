@@ -21,16 +21,15 @@ var ownContexts = map[string]string{
 
 // detachedScan holds what one package does with the context of its caller.
 type detachedScan struct {
-	detaches []string // calls of timex.Detach
-	roots    []string // calls of context.Background and context.TODO that no Track or Untracked takes
+	detaches []string // calls of timex.Detach, DetachRecord and Linger
+	roots    []string // calls of context.Background and context.TODO that no Track takes
 }
 
 // TestDetachedWork_KeepsTheCallersContext fails on a package that calls
-// timex.Detach and also starts a context from nothing. The router puts
+// timex.Detach, or one of its forms, and also starts a context from nothing. The router puts
 // into the request context what Provider.Shutdown waits for, so a section
 // detached from any other context would run without being waited for. A context
-// passed straight to Track of the Provider's timex.Detached is counted, and one
-// passed to timex.Untracked is left out on purpose.
+// passed straight to Track of the Provider's timex.Detached is counted.
 func TestDetachedWork_KeepsTheCallersContext(t *testing.T) {
 	t.Parallel()
 
@@ -79,8 +78,8 @@ func TestDetachedWork_KeepsTheCallersContext(t *testing.T) {
 	}
 }
 
-// TestDetachedScan_SeesBothCalls runs the scan over a file with one of each.
-func TestDetachedScan_SeesBothCalls(t *testing.T) {
+// TestDetachedScan_SeesEveryForm runs the scan over a file with one of each.
+func TestDetachedScan_SeesEveryForm(t *testing.T) {
 	t.Parallel()
 
 	scan := scanDetached(t, "sample.go", `package sample
@@ -95,11 +94,12 @@ func work() {
 	ctx, end := clock.Detach(stdctx.Background(), clock.DetachTimeout)
 	defer end()
 	_, _, _ = ctx, stdctx.TODO(), provider.detached.Track(stdctx.Background())
-	_ = clock.Untracked(stdctx.Background())
+	_, _ = clock.Linger(ctx, clock.SettleTimeout)
+	_, _ = clock.DetachRecord(ctx)
 }
 `)
-	if len(scan.detaches) != 1 || len(scan.roots) != 2 {
-		t.Errorf("scan = %+v, want one Detach and two contexts from nothing", scan)
+	if len(scan.detaches) != 3 || len(scan.roots) != 2 {
+		t.Errorf("scan = %+v, want three sections and two contexts from nothing", scan)
 	}
 }
 
@@ -129,7 +129,7 @@ func scanDetached(t *testing.T, path string, src any) detachedScan {
 		if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 1 {
 			fun, isSel := call.Fun.(*ast.SelectorExpr)
 			arg, isCall := call.Args[0].(*ast.CallExpr)
-			if isSel && isCall && (fun.Sel.Name == "Track" || fun.Sel.Name == "Untracked") {
+			if isSel && isCall && fun.Sel.Name == "Track" {
 				tracked[arg.Fun] = true
 			}
 		}
@@ -143,7 +143,7 @@ func scanDetached(t *testing.T, path string, src any) detachedScan {
 		}
 		at := fset.Position(sel.Pos()).String()
 		switch names[pkg.Name] + "." + sel.Sel.Name {
-		case timexImport + ".Detach":
+		case timexImport + ".Detach", timexImport + ".DetachRecord", timexImport + ".Linger":
 			out.detaches = append(out.detaches, at)
 		case "context.Background", "context.TODO":
 			if !tracked[sel] {

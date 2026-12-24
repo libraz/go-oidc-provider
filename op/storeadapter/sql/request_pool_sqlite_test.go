@@ -44,6 +44,8 @@ type poolNeighbour struct {
 	mu     sync.Mutex
 	asked  map[string]int
 	events []string
+	// onEvent is called with each audit event before the request goes on.
+	onEvent func(name string)
 }
 
 func (n *poolNeighbour) ask(who string) {
@@ -97,13 +99,21 @@ func (h poolAudit) Enabled(context.Context, slog.Level) bool { return true }
 func (h poolAudit) WithAttrs([]slog.Attr) slog.Handler       { return h }
 func (h poolAudit) WithGroup(string) slog.Handler            { return h }
 
-func (h poolAudit) Handle(_ context.Context, r slog.Record) error {
+// Handle loses a record whose context has ended, as a handler that writes to
+// a database does.
+func (h poolAudit) Handle(ctx context.Context, r slog.Record) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	h.ask("audit handler")
 	r.Attrs(func(a slog.Attr) bool {
 		if a.Key == "event" {
 			h.mu.Lock()
 			h.events = append(h.events, a.Value.String())
 			h.mu.Unlock()
+			if h.onEvent != nil {
+				h.onEvent(a.Value.String())
+			}
 		}
 		return true
 	})

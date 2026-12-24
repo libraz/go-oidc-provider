@@ -70,8 +70,12 @@ func TestDetached_CountsASectionPastItsLimit(t *testing.T) {
 	var d timex.Detached
 	ctx, end := timex.Detach(d.Track(t.Context()), time.Nanosecond)
 	<-ctx.Done()
-	if err := waitNow(t, &d); err == nil {
-		t.Error("Wait = nil while the section is open")
+	// What ends with the context may run a little later.
+	for range 20 {
+		if err := waitNow(t, &d); err == nil {
+			t.Fatal("Wait = nil while the section is open")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	end()
 	if err := waitNow(t, &d); err != nil {
@@ -119,15 +123,91 @@ func TestDetached_ConcurrentUse(t *testing.T) {
 	}
 }
 
-func TestUntracked_IsNotWaitedFor(t *testing.T) {
+func TestDetach_InsideASectionKeepsItsLimit(t *testing.T) {
 	t.Parallel()
-	var d timex.Detached
-	ctx, end := timex.Detach(timex.Untracked(d.Track(t.Context())), time.Minute)
+	outer, end := timex.Detach(t.Context(), time.Minute)
 	defer end()
-	if ctx.Err() != nil {
-		t.Errorf("Err = %v, want nil", ctx.Err())
+	inner, endInner := timex.Detach(outer, time.Hour)
+	defer endInner()
+	want, _ := outer.Deadline()
+	if got, _ := inner.Deadline(); !got.Equal(want) {
+		t.Errorf("inner section ends at %v, want %v with the outer one", got, want)
 	}
+	short, endShort := timex.Detach(outer, time.Second)
+	defer endShort()
+	if got, _ := short.Deadline(); !got.Before(want) {
+		t.Errorf("a shorter inner section ends at %v, want before %v", got, want)
+	}
+}
+
+func TestDetachRecord_OutlivesTheSection(t *testing.T) {
+	t.Parallel()
+	expired, end := timex.Detach(t.Context(), 0)
+	defer end()
+	<-expired.Done()
+	record, endRecord := timex.DetachRecord(expired)
+	defer endRecord()
+	if err := record.Err(); err != nil {
+		t.Errorf("Err = %v, want nil", err)
+	}
+	within, endWithin := timex.Detach(record, time.Minute)
+	defer endWithin()
+	if err := within.Err(); err != nil {
+		t.Errorf("Err of work for the record = %v, want nil", err)
+	}
+}
+
+func TestLinger_CountsFromTheCallersEnd(t *testing.T) {
+	t.Parallel()
+	type key struct{}
+	var d timex.Detached
+	const limit = 200 * time.Millisecond
+	request, leave := context.WithCancel(context.WithValue(d.Track(t.Context()), key{}, "request-1"))
+	defer leave()
+	ctx, release := timex.Linger(request, limit)
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	time.Sleep(2 * limit)
+	if err := ctx.Err(); err != nil {
+		t.Fatalf("Err = %v while the caller waits, want nil", err)
+	}
+	if got := ctx.Value(key{}); got != "request-1" {
+		t.Errorf("Value = %v, want the caller's", got)
+	}
+	left := time.Now()
+	leave()
+	if err := ctx.Err(); err != nil {
+		t.Errorf("Err = %v as the caller leaves, want nil", err)
+	}
+	select {
+	case <-child.Done():
+	case <-time.After(30 * time.Second):
+		t.Fatal("the context did not end")
+	}
+	if took := time.Since(left); took < limit {
+		t.Errorf("ended %s after the caller left, want %s", took, limit)
+	}
+	if err := ctx.Err(); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(child.Err(), context.DeadlineExceeded) {
+		t.Errorf("Err = %v, of a child %v, want context.DeadlineExceeded", err, child.Err())
+	}
+	if waitNow(t, &d) == nil {
+		t.Error("the section is not counted until it is released")
+	}
+	release()
+	release()
 	if err := waitNow(t, &d); err != nil {
-		t.Errorf("Wait = %v, want nil", err)
+		t.Errorf("Wait after the release = %v, want nil", err)
+	}
+}
+
+func TestLinger_ReleaseEndsIt(t *testing.T) {
+	t.Parallel()
+	request, leave := context.WithCancel(t.Context())
+	ctx, release := timex.Linger(request, time.Hour)
+	release()
+	leave()
+	<-ctx.Done()
+	if err := ctx.Err(); !errors.Is(err, context.Canceled) {
+		t.Errorf("Err = %v, want context.Canceled", err)
 	}
 }

@@ -40,21 +40,14 @@ func requireRegisteredScopes(w http.ResponseWriter, client *store.Client, scope 
 	return false
 }
 
-// preflightRefreshBeforeConsume applies the refresh token's checks that must
-// not spend it. On success it returns the record read, or nil when the token
-// is unknown or already consumed so the exchanger owns replay and invalid_grant
-// handling. The read runs on detached: it tells a replay from a live token.
-func preflightRefreshBeforeConsume(
-	ctx, detached context.Context,
-	w http.ResponseWriter,
-	r *http.Request,
-	deps Deps,
-	client *store.Client,
-	in refreshInputs,
-	dpopOut *dpopOutcome,
-) (*store.RefreshToken, bool) {
-	clientID := client.ID
-	rec, err := deps.RefreshTokens.Find(detached, in.Token)
+// findPresentedRefresh reads the presented token on detached: the answer tells
+// a replay from a live token. It returns nil when the token is unknown or
+// already consumed, so the exchanger owns replay and invalid_grant handling.
+// ok is false when a response has been written.
+func findPresentedRefresh(
+	ctx, detached context.Context, w http.ResponseWriter, deps Deps, token string,
+) (rec *store.RefreshToken, ok bool) {
+	rec, err := deps.RefreshTokens.Find(detached, token)
 	if err == nil && rec == nil {
 		// A nil record alongside a nil error violates the store contract.
 		// Treat it as a miss: the preflight has nothing to check against and
@@ -71,34 +64,47 @@ func preflightRefreshBeforeConsume(
 	if rec.ConsumedAt != nil {
 		return nil, true
 	}
+	return rec, true
+}
+
+// preflightRefreshBeforeConsume applies the checks of the unconsumed token rec
+// that must not spend it. Returns true when the request may proceed.
+func preflightRefreshBeforeConsume(
+	ctx context.Context,
+	w http.ResponseWriter,
+	r *http.Request,
+	deps Deps,
+	client *store.Client,
+	in refreshInputs,
+	dpopOut *dpopOutcome,
+	rec *store.RefreshToken,
+) bool {
+	clientID := client.ID
 	if rec.ClientID != clientID {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
-		return nil, false
+		return false
 	}
 	if timex.Expired(rec.ExpiresAt, deps.now()) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "refresh token rejected")
-		return nil, false
+		return false
 	}
 	scope, ok := preflightRefreshScope(w, rec.Scope, in.RequestedScope)
 	if !ok {
-		return nil, false
+		return false
 	}
 	if !checkTokenScopeAllowlist(w, deps, clientID, scope) {
-		return nil, false
+		return false
 	}
 	if !requireRegisteredScopes(w, client, scope) {
-		return nil, false
+		return false
 	}
 	if !enforceStrictOfflineAccess(w, deps, rec.Scope, rec.Origin) {
-		return nil, false
+		return false
 	}
 	if !preflightRefreshSenderConstraint(w, r, deps, client, rec, dpopOut) {
-		return nil, false
+		return false
 	}
-	if !requireIssuedSubject(ctx, w, deps, client, rec) {
-		return nil, false
-	}
-	return rec, true
+	return requireIssuedSubject(ctx, w, deps, client, rec)
 }
 
 // preflightRefreshSenderConstraint rejects a missing or mismatched proof

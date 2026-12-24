@@ -18,6 +18,14 @@ import (
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
+// admitRefresh reads the token and runs the checks before its Consume.
+func admitRefresh(
+	ctx context.Context, w http.ResponseWriter, r *http.Request, deps Deps, client *store.Client, in refreshInputs, dpopOut *dpopOutcome,
+) bool {
+	rec, ok := findPresentedRefresh(ctx, ctx, w, deps, in.Token)
+	return ok && (rec == nil || preflightRefreshBeforeConsume(ctx, w, r, deps, client, in, dpopOut, rec))
+}
+
 // TestRefreshPreflight_SenderConstraintRefusalLeavesTokenUnconsumed pins that
 // a refresh request the deployment refuses for lacking a DPoP proof or client
 // certificate is turned away before Consume, so it cannot spend the chain.
@@ -42,7 +50,7 @@ func TestRefreshPreflight_SenderConstraintRefusalLeavesTokenUnconsumed(t *testin
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
 	rec := httptest.NewRecorder()
 
-	_, ok := preflightRefreshBeforeConsume(ctx, ctx, rec, r, deps, client,
+	ok := admitRefresh(ctx, rec, r, deps, client,
 		refreshInputs{Token: tokenID}, &dpopOutcome{})
 	if ok {
 		t.Fatal("preflight admitted a bearer refresh where sender-constrained tokens are required")
@@ -59,7 +67,7 @@ func TestRefreshPreflight_SenderConstraintRefusalLeavesTokenUnconsumed(t *testin
 	}
 
 	rec = httptest.NewRecorder()
-	if _, ok := preflightRefreshBeforeConsume(ctx, ctx, rec, r, deps, client,
+	if ok := admitRefresh(ctx, rec, r, deps, client,
 		refreshInputs{Token: tokenID}, &dpopOutcome{JKT: "jkt-1", Presented: true}); !ok {
 		t.Fatalf("preflight refused a proof-carrying refresh: %s", rec.Body.String())
 	}
@@ -96,7 +104,7 @@ func TestRefreshPreflight_RefusesATokenAtItsExpiryInstant(t *testing.T) {
 			}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
 			rec := httptest.NewRecorder()
-			_, ok := preflightRefreshBeforeConsume(t.Context(), t.Context(), rec, r, deps, client,
+			ok := admitRefresh(t.Context(), rec, r, deps, client,
 				refreshInputs{Token: tokenID}, &dpopOutcome{})
 			if ok != tc.want {
 				t.Fatalf("admitted=%v want %v (body %s)", ok, tc.want, rec.Body.String())
@@ -154,7 +162,7 @@ func TestRefreshPreflight_ZeroExpiryIsExpired(t *testing.T) {
 	}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/token", strings.NewReader(""))
 	rec := httptest.NewRecorder()
-	if _, ok := preflightRefreshBeforeConsume(t.Context(), t.Context(), rec, r, Deps{RefreshTokens: st.RefreshTokens()},
+	if ok := admitRefresh(t.Context(), rec, r, Deps{RefreshTokens: st.RefreshTokens()},
 		&store.Client{ID: "client-1", Scopes: []string{"openid"}}, refreshInputs{Token: tokenID}, &dpopOutcome{}); ok {
 		t.Fatal("a refresh token without an expiry was admitted")
 	}

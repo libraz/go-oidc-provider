@@ -142,3 +142,58 @@ func TestShutdown_WaitsForARevocationTheServerForgot(t *testing.T) {
 		})
 	}
 }
+
+// shutdownProbe is a subject generator that asks for a shutdown while a
+// request it serves is running.
+type shutdownProbe struct {
+	shutdown func(context.Context) error
+	asked    int
+	err      error
+}
+
+func (p *shutdownProbe) Generate(_ context.Context, in op.SubjectGeneratorInput) (op.Subject, error) {
+	if p.shutdown != nil {
+		p.asked++
+		p.err = errors.Join(p.err, shutdownWithin(p.shutdown, 100*time.Millisecond))
+	}
+	return op.Subject("pub-" + in.InternalUserID), nil
+}
+
+// TestShutdown_DoesNotWaitForALiveRefresh refreshes with an unused token. Once
+// the token is known not to be a replay the request is an ordinary one, which
+// the server waits for and the Provider does not.
+func TestShutdown_DoesNotWaitForALiveRefresh(t *testing.T) {
+	t.Parallel()
+	probe := &shutdownProbe{}
+	tk := testkit.NewProvider(t, testkit.WithOptions(op.WithSubjectGenerator(probe)))
+	scenariokit.SeedSubject(t, tk, scenariokit.DefaultSubject)
+	client := tk.RegisterClient(t, testkit.ClientFixture{
+		ID: "live-refresh-rp", PublicClient: true,
+		GrantTypes: []string{"authorization_code", "refresh_token"}, Scopes: []string{"openid", "offline_access"},
+	})
+	redirect := client.RedirectURIs[0]
+	flow := scenariokit.RunCodeFlow(t, tk, scenariokit.DefaultSubject, scenariokit.AuthorizeParams{
+		ClientID: client.ID, RedirectURI: redirect, Scope: "openid offline_access", PKCE: scenariokit.NewPKCEPair(""),
+		Extra: url.Values{"prompt": {"consent"}},
+	})
+	first := scenariokit.ExchangeCode(t, tk, scenariokit.ExchangeCodeRequest{
+		Code: flow.Code, RedirectURI: redirect, Verifier: scenariokit.DefaultPKCEVerifier,
+		Extra: url.Values{"client_id": {client.ID}},
+	})
+	probe.shutdown = tk.OP.Shutdown
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tk.Issuer+"/oidc/token", strings.NewReader(url.Values{
+		"grant_type": {"refresh_token"}, "client_id": {client.ID}, "refresh_token": {first.RefreshToken},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	tk.OP.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh: status %d %s", rec.Code, rec.Body)
+	}
+	if probe.asked == 0 {
+		t.Fatal("the subject generator was not called during the refresh")
+	}
+	if probe.err != nil {
+		t.Errorf("Shutdown during an ordinary refresh = %v, want nil", probe.err)
+	}
+}

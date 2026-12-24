@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/pollinterval"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -249,6 +250,8 @@ func (p preparedPolledResponse) issuedUnder(issuedAt time.Time) issuedUnderGrant
 }
 
 func (p preparedPolledResponse) cleanup(ctx context.Context, deps Deps) {
+	ctx, end := timex.Detach(ctx, timex.DetachTimeout)
+	defer end()
 	cleanupPreparedCredentials(ctx, deps, p.response.AccessToken, p.response.RefreshToken, p.opaque)
 	if p.discardOnClean {
 		discardGrant(ctx, deps, p.grantID)
@@ -440,6 +443,8 @@ func rollbackPolledResponse(
 	grantID, accessToken, refreshToken string,
 	format store.AccessTokenFormat,
 ) {
+	ctx, end := timex.Detach(ctx, timex.DetachTimeout)
+	defer end()
 	cleanupPreparedCredentials(ctx, deps, accessToken, refreshToken, format == store.AccessTokenFormatOpaque)
 	if opt.DiscardGrantOnFailure {
 		discardGrant(ctx, deps, grantID)
