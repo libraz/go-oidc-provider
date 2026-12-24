@@ -222,6 +222,18 @@ jobs:
       - name: Test real SQL and Redis contract backends
         run: scripts/test_contracts.sh
 
+      # The step above runs the default image of the tests, PostgreSQL 16.
+      - name: Test the SQL adapter on the oldest supported PostgreSQL
+        working-directory: op/storeadapter/sql
+        env:
+          CONTRACT_POSTGRES_IMAGE: postgres:14-alpine
+          RELEASE_CONTRACT_REQUIRED: "1"
+        run: |
+          go test -tags=testcontainers \
+            -run 'Postgres|ExternalDialects' \
+            -count=1 -timeout=15m \
+            .
+
       - name: Test example sub-modules (race only)
         run: |
           set -euo pipefail
