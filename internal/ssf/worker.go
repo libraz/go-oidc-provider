@@ -531,6 +531,11 @@ func (w *Worker) retry(ctx context.Context, stream *store.SSFStream, ev *store.S
 		return
 	}
 	if err != nil {
+		// No event reports the push, since no retry is scheduled.
+		audit.LogOnly(ctx, w.audit, audit.Event{
+			Level: audit.LevelWarn, Message: "security event token push failed", ClientID: stream.ClientID,
+			Extras: map[string]any{"failure_stage": string(out.stage)}, Cause: out.cause,
+		})
 		w.logger.ErrorContext(ctx, "ssf: reschedule SET", "stream_id", stream.ID, "jti", ev.JTI, "error", err)
 		return
 	}
