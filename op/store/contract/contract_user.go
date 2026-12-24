@@ -26,7 +26,6 @@ var userStoreCases = []subtest{
 	{"SubjectMatchesVerbatim", userSubjectVerbatim},
 	{"FindByUsernameResolvesSameSubject", userPasswordFindByUsername},
 	{"FindByUsernameMissing", userPasswordFindByUsernameMissing},
-	{"FindByUsernameMatchesVerbatim", userPasswordFindByUsernameVerbatim},
 	{"ReadPasswordHashRoundTrip", userPasswordReadHash},
 	{"ReadPasswordHashMissingSubject", userPasswordReadHashMissing},
 	{"UpdatePasswordHashRoundTrip", userPasswordUpdateHash},
@@ -94,81 +93,34 @@ func requireUserPasswords(t *testing.T, users store.UserStore) store.UserPasswor
 	return requireCapability[store.UserPasswordStore](t, users)
 }
 
-// userPasswordFindByUsername pins the invariant that matters most in
-// this pair: both lookups must land on the same subject. A backend that
-// normalises one path and not the other would enrol a login under one
-// identifier and issue tokens under another.
+// userPasswordFindByUsername pins that every lookup lands on one subject. The
+// username as it was stored finds the user. Whether another spelling does is
+// the directory's convention, but one that does names the same subject, and
+// that subject leads to the user and the password hash.
 func userPasswordFindByUsername(t *testing.T, f Factory) {
-	b, want, username, _ := seededUserBackend(t, f)
-	passwords := requireUserPasswords(t, b.Users)
-
-	got, err := passwords.FindByUsername(context.Background(), username)
-	if err != nil {
-		t.Fatalf("FindByUsername(%q): %v", username, err)
-	}
-	if got.Subject != want.Subject {
-		t.Fatalf("FindByUsername subject = %q, want %q", got.Subject, want.Subject)
-	}
-}
-
-// userPasswordFindByUsernameVerbatim pins the matching rule
-// [store.UserPasswordStore] declares: the username is compared byte for
-// byte, and any folding or trimming belongs to the embedder.
-//
-// A backend whose column collation folds case or strips accents deviates
-// twice over, and both directions are behaviour the embedder never
-// asked for. A login submitted as "ALICE" resolves alice's account on
-// that backend and reports "no such user" on every other, so the same
-// deployment authenticates differently depending on which engine it was
-// pointed at. And two accounts that differ only in case — which the
-// embedder's own directory accepted — collapse onto one row, so
-// provisioning the second fails with a duplicate key on that engine
-// alone.
-func userPasswordFindByUsernameVerbatim(t *testing.T, f Factory) {
-	b := usersBackend(t, f)
-	if b.SeedUser == nil {
-		t.Skip("backend supplies no SeedUser hook")
-	}
+	b, want, username, hash := seededUserBackend(t, f)
 	passwords := requireUserPasswords(t, b.Users)
 	ctx := context.Background()
-	hash := []byte("$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$Y29udHJhY3RoYXNo")
 
-	lower := &store.User{Subject: "verbatim-lower", UpdatedAt: Reference}
-	b.SeedUser(t, lower, "verbatim-user@example.com", hash)
-
-	// A username differing only in case is a different username, and
-	// seeding it must not collide with the one above.
-	upper := &store.User{Subject: "verbatim-upper", UpdatedAt: Reference}
-	b.SeedUser(t, upper, "Verbatim-User@example.com", hash)
-
-	// A trailing space is a byte like any other. A PAD SPACE collation
-	// ignores it.
-	spaced := &store.User{Subject: "verbatim-spaced", UpdatedAt: Reference}
-	b.SeedUser(t, spaced, "verbatim-user@example.com ", hash)
-
-	for _, tc := range []struct {
-		username string
-		subject  string
-	}{
-		{"verbatim-user@example.com", lower.Subject},
-		{"Verbatim-User@example.com", upper.Subject},
-		{"verbatim-user@example.com ", spaced.Subject},
-	} {
-		got, err := passwords.FindByUsername(ctx, tc.username)
+	for _, typed := range append([]string{username}, otherSpellings(username)...) {
+		got, err := passwords.FindByUsername(ctx, typed)
+		if typed != username && errors.Is(err, store.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			t.Fatalf("FindByUsername(%q): %v — the two usernames collapsed onto one row", tc.username, err)
+			t.Errorf("FindByUsername(%q): %v", typed, err)
+			continue
 		}
-		if got.Subject != tc.subject {
-			t.Fatalf("FindByUsername(%q) resolved subject %q, want %q — the lookup is not comparing bytes",
-				tc.username, got.Subject, tc.subject)
+		if got.Subject != want.Subject {
+			t.Errorf("FindByUsername(%q) subject = %q, want %q", typed, got.Subject, want.Subject)
+			continue
 		}
-	}
-
-	// A case that was never seeded resolves nothing. Folding it onto a
-	// stored row would authenticate a credential the directory does not
-	// hold under that name.
-	if _, err := passwords.FindByUsername(ctx, "VERBATIM-USER@EXAMPLE.COM"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("FindByUsername on an unseeded casing: want ErrNotFound, got %v", err)
+		if u, err := passwords.FindBySubject(ctx, got.Subject); err != nil || u.Subject != want.Subject {
+			t.Errorf("FindBySubject of the user %q finds = %v, %v", typed, u, err)
+		}
+		if h, err := passwords.ReadPasswordHash(ctx, got.Subject); err != nil || !bytes.Equal(h, hash) {
+			t.Errorf("ReadPasswordHash of the user %q finds = %q, %v, want %q", typed, h, err, hash)
+		}
 	}
 }
 

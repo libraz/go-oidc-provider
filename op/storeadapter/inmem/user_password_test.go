@@ -74,3 +74,27 @@ func TestPutUserWithPassword_ReplacesTheOldCredential(t *testing.T) {
 		t.Errorf("ReadPasswordHash after clearing it = %v, want store.ErrNotFound", err)
 	}
 }
+
+// TestFindByUsername_ComparesBytes pins this directory's convention: usernames
+// that differ in letter case or in a trailing space name different users.
+func TestFindByUsername_ComparesBytes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := inmem.New()
+	users := []struct{ username, sub string }{
+		{"user@example.com", "sub-lower"},
+		{"User@example.com", "sub-upper"},
+		{"user@example.com ", "sub-spaced"},
+	}
+	for _, u := range users {
+		st.PutUserWithPassword(ctx, &store.User{Subject: u.sub}, u.username, []byte("h"))
+	}
+	for _, u := range users {
+		if got, err := st.UserPasswords().FindByUsername(ctx, u.username); err != nil || got.Subject != u.sub {
+			t.Errorf("FindByUsername(%q) = %v, %v, want %s", u.username, got, err, u.sub)
+		}
+	}
+	if _, err := st.UserPasswords().FindByUsername(ctx, "USER@EXAMPLE.COM"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("FindByUsername of a spelling never stored = %v, want store.ErrNotFound", err)
+	}
+}
