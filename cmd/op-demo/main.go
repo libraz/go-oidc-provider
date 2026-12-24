@@ -79,11 +79,10 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// shutdownGrace is the deadline for in-flight requests to drain after
-// the demo receives SIGINT or SIGTERM. The value is short on purpose:
-// op-demo is a development binary, not a production OP, so a long
-// grace period would only mask hung handlers during conformance runs.
-const shutdownGrace = 5 * time.Second
+// shutdownTimeout bounds each shutdown call. It is the time the documentation
+// of op.Provider.Shutdown asks for; a call with nothing in flight returns at
+// once.
+const shutdownTimeout = 90 * time.Second
 
 // cookieKeyLen is the AES-256 key length op.WithCookieKeys expects.
 const cookieKeyLen = 32
@@ -234,6 +233,7 @@ func mainErr() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop) // a second signal ends the process at once
 
 	pool, err := loadCABundles(*extraCABundle)
 	if err != nil {
@@ -279,13 +279,8 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer closeBackend()
 
 	servers := demoServers(cfg, demoHandler(cfg, provider))
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	drained := drainWhenDone(ctx, servers, provider, logger)
-
 	logger.Info("op-demo: listening",
 		"addr", cfg.listen,
 		"issuer", cfg.issuer,
@@ -296,11 +291,31 @@ func run(ctx context.Context, cfg runConfig, logger *slog.Logger) error {
 		"mtls_addr", cfg.mtlsListen,
 	)
 
-	if err := serveAll(cfg, servers, stop); err != nil {
-		return err
+	return serveAndDrain(ctx, cfg, servers, provider.Shutdown, closeBackend, logger)
+}
+
+// serveAndDrain serves until ctx ends or a listener fails, then shuts down and
+// closes the backend last. After a shutdown error work may still be using the
+// backend, so it stays open for the process exit to release.
+//
+// The examples share this order through examples/internal/serve. op-demo cannot
+// import that package, and it serves TLS on two listeners.
+func serveAndDrain(ctx context.Context, cfg runConfig, servers []*http.Server, drain func(context.Context) error, closeBackend func(), logger *slog.Logger) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	drained := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		logger.Info("op-demo: shutting down")
+		drained <- shutdownAll(shutdownTimeout, servers, drain, logger)
+	}()
+
+	listenErr := serveAll(cfg, servers, stop)
+	err := <-drained
+	if err == nil {
+		closeBackend()
 	}
-	<-drained
-	return nil
+	return errors.Join(listenErr, err)
 }
 
 // demoHandler serves the bare provider, the minimal shape an embedder would
@@ -345,31 +360,28 @@ func demoServers(cfg runConfig, handler http.Handler) []*http.Server {
 	return servers
 }
 
-// drainWhenDone shuts the servers and then the provider down once ctx ends.
-// The returned channel closes when that is finished.
-func drainWhenDone(ctx context.Context, servers []*http.Server, provider *op.Provider, logger *slog.Logger) <-chan struct{} {
-	drained := make(chan struct{})
-	// Shutdown deliberately uses a fresh background context: by the
-	// time this goroutine wakes, the parent ctx is already done, so
-	// reusing it would deny the server its drain window. The 5-second
-	// grace is a server drain budget, not a request-scoped deadline.
-	//nolint:gosec // G118: deliberate background ctx — see comment above.
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		logger.Info("op-demo: shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-		defer cancel()
-		for _, s := range servers {
-			if err := s.Shutdown(shutdownCtx); err != nil {
-				logger.Error("op-demo: shutdown", "err", err)
-			}
+// shutdownAll stops the servers and then runs drain, each with a budget of
+// limit, and reports every one that did not finish.
+func shutdownAll(limit time.Duration, servers []*http.Server, drain func(context.Context) error, logger *slog.Logger) error {
+	var failed error
+	for _, s := range servers {
+		if err := within(limit, s.Shutdown); err != nil {
+			logger.Error("op-demo: shutdown", "addr", s.Addr, "err", err)
+			failed = errors.Join(failed, fmt.Errorf("shutdown %s: %w", s.Addr, err))
 		}
-		if err := provider.Shutdown(shutdownCtx); err != nil {
-			logger.Error("op-demo: drain", "err", err)
-		}
-	}()
-	return drained
+	}
+	if err := within(limit, drain); err != nil {
+		logger.Error("op-demo: drain", "err", err)
+		failed = errors.Join(failed, fmt.Errorf("drain: %w", err))
+	}
+	return failed
+}
+
+// within calls shutdown with a deadline of its own.
+func within(limit time.Duration, shutdown func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	return shutdown(ctx)
 }
 
 // serveAll serves until every server has stopped and reports the ones that
