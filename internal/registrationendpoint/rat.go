@@ -71,16 +71,17 @@ func verifyRAT(
 	return client, stored, true
 }
 
-// rejectRAT logs and audits a failed management authentication, then
+// rejectRAT audits a failed management authentication, then
 // writes the same invalid_token response for every reason so the wire
 // reveals nothing about which check failed.
 func rejectRAT(ctx context.Context, w http.ResponseWriter, deps Deps, clientID, reason, message string) {
-	deps.logger().Warn("dcr.rat.invalid", "reason", reason, "client_id", clientID)
 	deps.audit().Emit(ctx, audit.Event{
 		Name:     auditDCRRATInvalid,
 		Level:    audit.LevelWarn,
 		Message:  message,
 		ClientID: clientID,
+		Extras:   map[string]any{"reason": reason},
+		Cause:    errRegistrationTokenRefused,
 	})
 	writeInvalidToken(w, deps.Issuer, "registration access token is invalid")
 }

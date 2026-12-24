@@ -3,6 +3,7 @@ package registrationendpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -65,11 +66,11 @@ func verifyIAT(
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			deps.logger().Warn("dcr.iat.invalid", "reason", "not_found")
 			deps.audit().Emit(ctx, audit.Event{
 				Name:    auditDCRIATInvalid,
 				Level:   audit.LevelInfo,
 				Message: "Initial Access Token not found",
+				Cause:   err,
 			})
 			writeInvalidToken(w, deps.Issuer, "Initial Access Token is invalid")
 			return iatVerification{}, false
@@ -83,6 +84,7 @@ func verifyIAT(
 			Level:   audit.LevelInfo,
 			Message: "Initial Access Token expired",
 			Tag:     rec.Tag,
+			Cause:   refusedInitialToken(rec, "is expired"),
 		})
 		writeInvalidToken(w, deps.Issuer, "Initial Access Token has expired")
 		return iatVerification{}, false
@@ -94,19 +96,23 @@ func verifyIAT(
 	if rec.Uses >= ceiling {
 		// Pre-flight check before IncrementUses; the atomic ceiling
 		// enforcement still happens in IncrementUses to defend against
-		// the read-modify-write race. We surface the WARN here so the
-		// audit trail flags repeated reuse attempts.
-		deps.logger().Warn("dcr.iat.consumed", "tag", rec.Tag)
+		// the read-modify-write race.
 		deps.audit().Emit(ctx, audit.Event{
 			Name:    auditDCRIATConsumed,
 			Level:   audit.LevelWarn,
 			Message: "Initial Access Token already consumed",
 			Tag:     rec.Tag,
+			Cause:   refusedInitialToken(rec, "has no use left"),
 		})
 		writeInvalidToken(w, deps.Issuer, "Initial Access Token has been consumed")
 		return iatVerification{}, false
 	}
 	return iatVerification{Token: rec}, true
+}
+
+// refusedInitialToken says why rec was refused, naming it by its tag.
+func refusedInitialToken(rec *store.InitialAccessToken, why string) error {
+	return fmt.Errorf("the initial access token with the tag %q %s", rec.Tag, why)
 }
 
 // consumeIAT atomically increments the IAT's Uses counter. It is
@@ -128,12 +134,12 @@ func consumeIAT(ctx context.Context, w http.ResponseWriter, deps Deps, ver iatVe
 	if _, err := deps.InitialAccessTokens.IncrementUses(ctx, ver.Token.ID); err != nil {
 		switch {
 		case errors.Is(err, store.ErrConflict):
-			deps.logger().Warn("dcr.iat.consumed", "tag", ver.Token.Tag, "reason", "race")
 			deps.audit().Emit(ctx, audit.Event{
 				Name:    auditDCRIATConsumed,
 				Level:   audit.LevelInfo,
 				Message: "Initial Access Token race lost",
 				Tag:     ver.Token.Tag,
+				Cause:   refusedInitialToken(ver.Token, "lost its last use to a concurrent registration"),
 			})
 			writeInvalidToken(w, deps.Issuer, "Initial Access Token race")
 		case errors.Is(err, store.ErrNotFound):
