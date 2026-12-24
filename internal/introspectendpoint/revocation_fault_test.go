@@ -147,6 +147,9 @@ func TestAudit_IntrospectionRevocationFault_EmitsEventAndStaysInactive(t *testin
 	if extras == nil {
 		t.Fatalf("extras missing on introspection.error: %v", rec)
 	}
+	if extras["failure_stage"] != "access_token_check" || extras["retryable"] != true {
+		t.Errorf("extras=%v want failure_stage access_token_check and retryable", extras)
+	}
 	if got := extras["reason"]; got != "store_unavailable" {
 		t.Errorf("extras.reason=%v want store_unavailable", got)
 	}

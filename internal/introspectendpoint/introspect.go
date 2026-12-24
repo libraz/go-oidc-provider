@@ -539,12 +539,14 @@ func emitLookupFault(ctx context.Context, deps Deps, what string, stage auditeve
 	if errors.Is(err, store.ErrNotFound) || endpointsupport.CallerLeft(ctx, err) {
 		return
 	}
+	extras := auditevent.FailureExtras(stage, true)
+	extras["reason"] = "store_unavailable"
 	deps.auditEmitter().Emit(ctx, audit.Event{
 		Name:     auditIntrospectionError,
 		Level:    audit.LevelError,
 		Message:  "introspection " + what + " lookup failed; the response is inactive but the token was not judged",
 		ClientID: clientID,
-		Extras:   map[string]any{"reason": "store_unavailable"},
+		Extras:   extras,
 		Cause:    err,
 	})
 }

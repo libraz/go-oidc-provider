@@ -32,6 +32,7 @@ func TestServerErrorEvent_LogoutClientLookup(t *testing.T) {
 			}
 			requireServerErrorEvent(t, f.events, "end_session", "client_lookup", "", true)
 			requireOwnEvent(t, f.events, audit.LogoutClientLookupFailed, "store_unavailable")
+			requireOwnEvent(t, f.events, audit.LogoutClientLookupFailed, "client_lookup")
 
 			f.faults.arm("", nil)
 			again := f.authorize(t, browser, url.Values{"prompt": {"none"}})

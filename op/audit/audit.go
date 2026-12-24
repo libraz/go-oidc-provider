@@ -274,7 +274,8 @@ const (
 //
 // The failure events carry "failure_stage" and "retryable" and no error
 // text. SessionDestroyFailed names session_lookup or session_destroy,
-// LogoutTokenRevokeFailed token_revoke, LogoutBackChannelResolveFailed
+// LogoutClientLookupFailed client_lookup, LogoutTokenRevokeFailed
+// token_revoke, LogoutBackChannelResolveFailed
 // grant_lookup or target_resolution. LogoutBackChannelFailed names one of:
 //
 //   - client_lookup, subject_projection: the relying party could not be
@@ -544,8 +545,10 @@ const (
 // credentials raises it at warn, so the embedder can spot probing for a
 // known client_id even though RFC 7662 §2.3 mandates the wire response
 // stays at the generic "invalid_client" code. A token lookup that a store
-// could not answer raises it at error with "reason" store_unavailable: the
-// response says inactive, but the token was not judged.
+// could not answer raises it at error with "reason" store_unavailable,
+// "failure_stage" (access_token_check, grant_lookup or
+// refresh_token_lookup) and "retryable": the response says inactive, but the
+// token was not judged.
 const (
 	IntrospectionError = Event(auditevent.AuditIntrospectionError)
 )
@@ -610,7 +613,8 @@ const (
 	// the subjects holding its grants could not be listed before, so its
 	// Back-Channel Logout was not sent or the hook that receives the
 	// subjects was not called. A client with neither raises nothing. The
-	// credentials are revoked all the same.
+	// credentials are revoked all the same. Extras carry "failure_stage"
+	// (grant_lookup) and "retryable".
 	//
 	// Stable since v1.6.
 	DCRCascadeSubjectSnapshotFailed = Event(auditevent.AuditDCRCascadeSubjectSnapshotFailed)

@@ -470,6 +470,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 			Level:    audit.LevelError,
 			Message:  "dynamic client deletion skipped its back-channel logout and snapshot hook",
 			ClientID: clientID,
+			Extras:   auditevent.FailureExtras(auditevent.StageGrantLookup, false),
 			Cause:    snapshotErr,
 		})
 	}

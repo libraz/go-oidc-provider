@@ -117,6 +117,9 @@ func TestHandler_GrantLookupFault_EmitsEventAndStaysInactive(t *testing.T) {
 				t.Fatalf("got %d introspection.error events, want exactly 1; capture=%s", len(events), capture.buf.String())
 			}
 			extras, _ := events[0]["extras"].(map[string]any)
+			if extras["failure_stage"] != "grant_lookup" || extras["retryable"] != true {
+				t.Errorf("extras=%v want failure_stage grant_lookup and retryable", extras)
+			}
 			if got := extras["reason"]; got != "store_unavailable" {
 				t.Errorf("extras.reason=%v want store_unavailable", got)
 			}

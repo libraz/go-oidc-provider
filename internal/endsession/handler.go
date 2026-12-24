@@ -591,12 +591,14 @@ func resolveByClientID(
 	}
 	if err != nil {
 		if !endpointsupport.CallerLeft(ctx, err) {
+			extras := auditevent.FailureExtras(auditevent.StageClientLookup, true)
+			extras["reason"] = "store_unavailable"
 			deps.audit().Emit(ctx, audit.Event{
 				Name:     string(auditevent.AuditLogoutClientLookupFailed),
 				Level:    audit.LevelError,
 				Message:  "client registry lookup failed; the request is refused but the client was not judged",
 				ClientID: id,
-				Extras:   map[string]any{"reason": "store_unavailable"},
+				Extras:   extras,
 				Cause:    err,
 			})
 		}
