@@ -55,10 +55,10 @@ func (s faultyOpaqueAccessTokenStore) RevokeByGrant(context.Context, string) (in
 
 func (s faultyOpaqueAccessTokenStore) GC(context.Context, time.Time) (int, error) { return 0, nil }
 
-// findWarn returns the first warn-level event named name, or nil.
-func findWarn(events []audit.Event, name string) *audit.Event {
+// findEvent returns the first event of that name and level, or nil.
+func findEvent(events []audit.Event, name string, level audit.Level) *audit.Event {
 	for i := range events {
-		if events[i].Name == name && events[i].Level == audit.LevelWarn {
+		if events[i].Name == name && events[i].Level == level {
 			return &events[i]
 		}
 	}
@@ -89,7 +89,7 @@ func TestReplayCascade_UnresolvedGrantIsReported(t *testing.T) {
 
 	cascade.run(context.Background(), deps)
 
-	ev := findWarn(capture.events, auditRefreshGrantRevokeFailed)
+	ev := findEvent(capture.events, auditRefreshGrantRevokeFailed, audit.LevelWarn)
 	if ev == nil {
 		t.Fatalf("no warn-level %s event; capture=%+v", auditRefreshGrantRevokeFailed, capture.events)
 	}
@@ -122,9 +122,9 @@ func TestReplayCascade_SubstoreFaultIsReported(t *testing.T) {
 
 	cascade.run(context.Background(), deps)
 
-	ev := findWarn(capture.events, auditRefreshGrantRevokeFailed)
+	ev := findEvent(capture.events, auditRefreshGrantRevokeFailed, audit.LevelError)
 	if ev == nil {
-		t.Fatalf("no warn-level %s event; capture=%+v", auditRefreshGrantRevokeFailed, capture.events)
+		t.Fatalf("no error-level %s event; capture=%+v", auditRefreshGrantRevokeFailed, capture.events)
 	}
 	if got := ev.Extras["surface"]; got != teardownReasonRefreshReplay+"_opaque_access_tokens" {
 		t.Errorf("extras.surface=%v want %q", got, teardownReasonRefreshReplay+"_opaque_access_tokens")

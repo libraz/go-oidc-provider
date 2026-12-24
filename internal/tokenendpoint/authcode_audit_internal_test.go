@@ -64,8 +64,8 @@ func TestRevokeChainForCode_JWTStoreFault_EmitsAudit(t *testing.T) {
 	if ev.Name != auditTokenRevokeFailed {
 		t.Fatalf("event=%q want %q", ev.Name, auditTokenRevokeFailed)
 	}
-	if ev.Level != audit.LevelWarn {
-		t.Fatalf("level=%v want %v", ev.Level, audit.LevelWarn)
+	if ev.Level != audit.LevelError {
+		t.Fatalf("level=%v want %v", ev.Level, audit.LevelError)
 	}
 	if got := ev.Extras["surface"]; got != "code_replay_jwt_access_tokens" {
 		t.Fatalf("extras.surface=%v want code_replay_jwt_access_tokens", got)

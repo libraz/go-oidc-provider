@@ -220,20 +220,24 @@ const (
 // raises this event so SOC tooling can detect the silent-failure
 // class (GHSA-7mqr-2v3q-v2wm). /token raises it when it cannot revoke the
 // tokens of a replayed authorization code, with a "surface" that starts with
-// code_replay_.
+// code_replay_, and when it cannot retire a grant or approval whose user no
+// longer exists, with one that starts with subject_deprovisioned. TokenRevoked
+// is not raised then.
 //
 // TokenRevokeFailed, RefreshChainRevokeFailed and RefreshGrantRevokeFailed
-// name the fault by "failure_stage" (access_token_check, code_lookup,
-// grant_revoke, refresh_token_lookup or token_revoke) and "retryable", as
-// described at [EndpointServerError]. Neither is set when no store failed: "reason", or
-// "err" with the value grant_unresolved, then says what was missing.
+// name the fault by "failure_stage" (access_token_check, ciba_request_redeem,
+// code_lookup, device_code_redeem, grant_revoke, refresh_token_lookup or
+// token_revoke) and "retryable", as described at [EndpointServerError], and
+// are error-level. When no store failed they are warn-level and carry
+// neither: "reason", or "err" with the value grant_unresolved, then says what
+// was missing.
 //
 // RefreshChainRevokeFailed and RefreshGrantRevokeFailed fire
 // when a refresh-token replay detection successfully observes the
 // replay (the wire response is invalid_grant) but the cascade side-
-// effects encounter a transport fault. The events are warn-level and
-// surface so SOC tooling can distinguish "chain successfully revoked"
-// from "chain revoke silently failed" — the latter leaves the
+// effects encounter a transport fault. They surface so SOC tooling can
+// distinguish "chain successfully revoked" from "chain revoke silently
+// failed" — the latter leaves the
 // rotation chain intact even though the wire response indicated
 // rejection, which is the audit gap these events close.
 const (

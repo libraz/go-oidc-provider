@@ -305,19 +305,17 @@ func cibaAuthError(err error) (code string, status int, description string) {
 // retireDeprovisionedCIBARequest spends an approval whose subject no
 // longer exists and records the refusal. The grant is allocated only at
 // redemption, so no credential exists yet to tear down. A Consume fault
-// is logged: until its TTL the approval is redeemable again if the subject
+// is reported: until its TTL the approval is redeemable again if the subject
 // comes back.
 func retireDeprovisionedCIBARequest(ctx context.Context, deps Deps, clientID, subject, authReqID string) {
 	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	_, err := deps.CIBARequests.Consume(ctx, authReqID)
-	logUnretiredApproval(ctx, deps, clientID, auditevent.StageCIBARequestRedeem, err)
 	emitCIBAReject(ctx, deps, clientID, errInvalidGrant)
-	retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{
-		ClientID:  clientID,
-		Subject:   subject,
-		GrantType: grantTypeCIBA,
-	})
+	in := deprovisionedRedemption{ClientID: clientID, Subject: subject, GrantType: grantTypeCIBA}
+	if !approvalLeftOpen(ctx, deps, in, auditevent.StageCIBARequestRedeem, err) {
+		retireDeprovisionedGrant(ctx, deps, in)
+	}
 }
 
 // consumeCIBARequest atomically transitions the record from

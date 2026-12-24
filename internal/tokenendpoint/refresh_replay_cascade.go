@@ -58,7 +58,7 @@ func (c *replayCascade) armed() bool {
 // run retires every credential still redeemable under the replayed or
 // deprovisioned grant, through non-transactional substores. It is a
 // no-op unless the exchange armed it and it never reports failure: a
-// transport fault raises a warn-level audit event and the client keeps
+// transport fault raises an error-level audit event and the client keeps
 // the invalid_grant answer it has already been given.
 //
 // A deprovisioned grant is torn down whole through [revocation.Revoker].

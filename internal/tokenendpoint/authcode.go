@@ -333,7 +333,7 @@ func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, repla
 			extras["surface"] = teardownReasonCodeReplay + "_code_lookup"
 			audit.EmitDetached(ctx, deps.audit(), audit.Event{
 				Name:     auditTokenRevokeFailed,
-				Level:    audit.LevelWarn,
+				Level:    audit.LevelError,
 				Message:  "the tokens of a replayed authorization code were not revoked: its grant could not be read",
 				ClientID: in.ClientID,
 				Extras:   extras,

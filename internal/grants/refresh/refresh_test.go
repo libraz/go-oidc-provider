@@ -1138,13 +1138,13 @@ func TestExchange_ChainRevokeFailure_EmitsAuditEvent(t *testing.T) {
 	events := em.snapshot()
 	var found bool
 	for _, ev := range events {
-		if ev.Name == "refresh.chain_revoke_failed" && ev.Level == audit.LevelWarn {
+		if ev.Name == "refresh.chain_revoke_failed" && ev.Level == audit.LevelError {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Errorf("expected refresh.chain_revoke_failed warn event, got %+v", events)
+		t.Errorf("expected refresh.chain_revoke_failed error event, got %+v", events)
 	}
 }
 
@@ -1265,6 +1265,9 @@ func TestExchange_ReplayReportsTheFaultThatHidTheRecord(t *testing.T) {
 	}
 	for _, ev := range em.snapshot() {
 		if ev.Name == "refresh.chain_revoke_failed" && ev.Extras["reason"] == "chain_root_lookup_failed" {
+			if ev.Level != audit.LevelError {
+				t.Errorf("level = %v for a store fault, want %v", ev.Level, audit.LevelError)
+			}
 			if ev.Extras["failure_stage"] != "refresh_token_lookup" || ev.Extras["retryable"] != false {
 				t.Errorf("extras = %v, want the refresh_token_lookup stage, not retryable", ev.Extras)
 			}

@@ -79,10 +79,10 @@ func TestCodeReplay_ReportsALookupThatHidesTheGrant(t *testing.T) {
 				return
 			}
 			want := map[string]any{"failure_stage": "code_lookup", "retryable": false, "surface": "code_replay_code_lookup"}
-			if ev := failed[0]; ev.ClientID != "client-1" || ev.Level != audit.LevelWarn || !maps.Equal(ev.Extras, want) {
+			if ev := failed[0]; ev.ClientID != "client-1" || ev.Level != audit.LevelError || !maps.Equal(ev.Extras, want) {
 				t.Errorf("event = %+v, want a warning for client-1 with %v", ev, want)
 			}
-			for _, want := range []string{"level=WARN", "not revoked", "client_id=client-1", "failure_stage=code_lookup", cause} {
+			for _, want := range []string{"level=ERROR", "not revoked", "client_id=client-1", "failure_stage=code_lookup", cause} {
 				if !strings.Contains(wrote, want) {
 					t.Errorf("log = %q, want %q in it", wrote, want)
 				}

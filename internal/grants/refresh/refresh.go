@@ -320,7 +320,7 @@ type ExchangerConfig struct {
 	// the first exchange).
 	GraceTTL time.Duration
 
-	// Audit, when non-nil, receives warn-level events when the chain
+	// Audit, when non-nil, receives an event when the chain
 	// revoke side-effects of a replay detection encounter a transport
 	// fault. The replay sentinel ([ErrTokenReplayed]) still surfaces
 	// to the caller — the audit signal exists so SOC tooling can
@@ -731,7 +731,7 @@ func (e *Exchanger) onReplayDetected(ctx context.Context, presentedID string) {
 // the round trip from Exchange to here.
 //
 // The call is best effort in exactly the sense the inline cascade is: a
-// transport fault raises a warn-level audit event and returns normally, so
+// transport fault raises an error-level audit event and returns normally, so
 // a caller that has already settled on invalid_grant never has to convert
 // a storage failure into a server error. It is safe to call after the
 // surrounding transaction has committed or rolled back — the presented
@@ -861,7 +861,7 @@ func (e *Exchanger) withinGraceWindow(rec *store.RefreshToken) bool {
 // The "best effort" qualifier covers the one state neither rung can act on:
 // the presented record no longer resolves at all (already garbage-collected,
 // store hiccup), leaving neither a chain root nor a grant to key on. That, and
-// transport faults on either rung, are surfaced as warn-level audit events
+// transport faults on either rung, are surfaced as audit events
 // (auditRefreshChainRevokeFailed / auditRefreshGrantRevokeFailed) so SOC
 // tooling can spot a silent failure even though the wire response stays at the
 // user-visible invalid_grant contract via [ErrTokenReplayed].
@@ -891,7 +891,7 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 	return out
 }
 
-// reportRetirement raises one warn-level event per rung of the cascade that
+// reportRetirement raises one event per rung of the cascade that
 // did not run. An unresolved grant is reported rather than ignored: it is the
 // only state in which the OP has confirmed a replay and retired nothing. An
 // unreadable ancestor is a log line, because the chain was retired below it.
@@ -926,7 +926,7 @@ func (e *Exchanger) reportRetirement(ctx context.Context, clientID string, r rev
 	}
 }
 
-// emitChainRevokeFailed raises the warn-level signal that one rung of the
+// emitChainRevokeFailed raises the signal that one rung of the
 // post-replay cascade did not run. reason names the rung; stage and cause are
 // set only when the store failed it, so an operator can tell an unreachable backend from
 // an unresolvable chain.
@@ -938,9 +938,13 @@ func (e *Exchanger) emitChainRevokeFailed(
 		extras = auditevent.FailureExtras(stage, false)
 	}
 	extras["reason"] = reason
+	level := audit.LevelWarn
+	if cause != nil {
+		level = audit.LevelError
+	}
 	audit.EmitDetached(ctx, e.audit, audit.Event{
 		Name:    auditRefreshChainRevokeFailed,
-		Level:   audit.LevelWarn,
+		Level:   level,
 		Message: message,
 		Extras:  extras,
 		Cause:   cause,

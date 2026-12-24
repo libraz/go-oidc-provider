@@ -32,8 +32,8 @@ func grantTeardown(deps Deps, reason string) revocation.Revoker {
 	)
 }
 
-// reportTeardown raises the warn-level audit signal for a teardown that
-// did not fully run. event is the catalogued name the cascade reports
+// reportTeardown raises the audit signal for a teardown that did not fully
+// run, at error level for a store that failed. event is the catalogued name the cascade reports
 // under and surface names the cascade itself, so an operator can tell a
 // code replay from a refresh replay without correlating timestamps.
 //
@@ -64,7 +64,7 @@ func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, even
 		extras["grant_id"] = grantID
 		audit.EmitDetached(ctx, deps.audit(), audit.Event{
 			Name:    event,
-			Level:   audit.LevelWarn,
+			Level:   audit.LevelError,
 			Message: "credential teardown failed",
 			Extras:  extras,
 			Cause:   f.Err,

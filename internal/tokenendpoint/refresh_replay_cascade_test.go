@@ -283,7 +283,7 @@ func TestRefresh_ReplayCascadeRetiresChainAfterRollback(t *testing.T) {
 // TestRefresh_ReplayCascadeTransportFaultKeepsInvalidGrant pins the
 // best-effort contract. When the cascade's own write fails, the client still
 // receives the invalid_grant its replay earned rather than a 5xx, and the
-// silent failure surfaces as a warn-level audit event so SOC tooling can tell
+// silent failure surfaces as an error-level audit event so SOC tooling can tell
 // "chain retired" from "chain revoke failed".
 func TestRefresh_ReplayCascadeTransportFaultKeepsInvalidGrant(t *testing.T) {
 	t.Parallel()
@@ -305,7 +305,7 @@ func TestRefresh_ReplayCascadeTransportFaultKeepsInvalidGrant(t *testing.T) {
 	if rec == nil {
 		t.Fatalf("refresh.chain_revoke_failed not emitted; capture=%s", f.audit.buf.String())
 	}
-	if got := rec["level"]; got != "WARN" {
-		t.Errorf("level=%v want WARN", got)
+	if got := rec["level"]; got != "ERROR" {
+		t.Errorf("level=%v want ERROR", got)
 	}
 }

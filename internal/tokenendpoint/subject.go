@@ -73,28 +73,43 @@ type deprovisionedRedemption struct {
 	GrantID string
 }
 
-// logUnretiredApproval writes the fault that kept the approval of an absent
-// subject from being used up. An approval that is gone or used raises nothing.
-func logUnretiredApproval(ctx context.Context, deps Deps, clientID string, stage auditevent.FailureStage, err error) {
+// approvalLeftOpen reports whether err, the answer to using up the approval of
+// in, left it redeemable, and raises the failure if so. An approval that is
+// gone or used raises nothing.
+func approvalLeftOpen(ctx context.Context, deps Deps, in deprovisionedRedemption, stage auditevent.FailureStage, err error) bool {
 	if err == nil || errors.Is(err, store.ErrNotFound) ||
 		errors.Is(err, store.ErrAlreadyConsumed) || errors.Is(err, store.ErrConflict) {
-		return
+		return false
 	}
-	endpointsupport.LogFault(ctx, deps.audit(), "the approval of a subject that no longer exists was not used up",
-		endpointsupport.ServerFault{Endpoint: auditevent.EndpointToken, Stage: stage, ClientID: clientID, Err: err})
+	extras := auditevent.FailureExtras(stage, false)
+	extras["surface"] = teardownReasonSubjectDeprovisioned + "_approval"
+	extras["grant_type"] = in.GrantType
+	audit.EmitDetached(ctx, deps.audit(), audit.Event{
+		Name:     auditTokenRevokeFailed,
+		Level:    audit.LevelError,
+		Message:  "the approval of a subject that no longer exists was not used up",
+		ActorID:  in.Subject,
+		ClientID: in.ClientID,
+		Extras:   extras,
+		Cause:    err,
+	})
+	return true
 }
 
 // retireDeprovisionedGrant tears the refused redemption's grant down
 // through the shared [revocation.Revoker] and records the refusal. The
-// teardown is best-effort: the client is owed invalid_grant either way,
-// and a rung that did not run raises the same warn-level event every
-// other teardown on this endpoint does.
+// teardown is best-effort: the client is owed invalid_grant either way.
+// token.revoked is raised only when every rung ran; one that did not
+// raises the event every other teardown on this endpoint does.
 func retireDeprovisionedGrant(ctx context.Context, deps Deps, in deprovisionedRedemption) {
 	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if in.GrantID != "" {
 		out := grantTeardown(deps, teardownReasonSubjectDeprovisioned).Run(ctx, revocation.WholeGrant(in.GrantID))
 		reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonSubjectDeprovisioned, in.GrantID)
+		if !out.Complete() {
+			return
+		}
 	}
 	extras := map[string]any{
 		"surface":    teardownReasonSubjectDeprovisioned,
