@@ -1,10 +1,14 @@
-// Package panicsafe contains a panic on a goroutine the OP starts itself. The
-// embedder cannot recover there, so an unrecovered one ends the process. A
-// request goroutine does not need it: net/http, or the embedder's middleware,
-// recovers that one.
+// Package panicsafe is how the OP reports a panic it recovered, and contains
+// one on a goroutine it starts itself. The embedder cannot recover there, so an
+// unrecovered panic ends the process. A request goroutine does not need [Do]:
+// net/http, or the embedder's middleware, recovers that one.
 //
 // The unit to contain is the smallest one whose failure the caller already
 // handles, for example the delivery of one event, so that the rest goes on.
+//
+// A report gives a fixed reason, the Go type of the panic value and the place.
+// It never gives the text of the value, which may quote a secret or a person's
+// data in a form no redaction recognises.
 package panicsafe
 
 import (
@@ -18,42 +22,57 @@ import (
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 )
 
-// ErrPanic is the error [Do] returns for a panic.
+// ErrPanic is the error a recovered panic is reported as.
 var ErrPanic = errors.New("panicked")
 
-// Do calls fn and returns its error. A panic of fn becomes an error that wraps
-// [ErrPanic], and one line on logger with unit, a fixed name of the work, and
-// the function, file and line that panicked. The error and the line give the Go
-// type of the panic value and never its text, which may quote a secret. A nil
-// logger writes nothing, and one that panics in turn is contained too.
+// Do calls fn and returns its error. It reports a panic of fn as [Log] does,
+// with unit, a fixed name of the work.
 func Do(ctx context.Context, logger *slog.Logger, unit string, fn func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			kind := fmt.Sprintf("%T", r)
-			err = fmt.Errorf("%s: %w with a value of type %s", unit, ErrPanic, kind)
-			function, source := origin()
-			Logger(logger).ErrorContext(ctx, "background work panicked",
-				"unit", unit, "panic_type", kind, "function", function, "source", source)
+			err = Log(ctx, logger, unit, r)
 		}
 	}()
 	return fn()
 }
 
-// origin names the innermost function that panicked, and its file:line. The
-// deferred function of [Do] calls it, while the stack of the panic still stands.
+// Log writes one line about the recovered panic r of unit to logger, with
+// attrs, and returns the error of [Recovered] under the name of unit. Only the
+// deferred function that recovered r may call it. A nil logger writes nothing,
+// and one that panics in turn is contained.
+func Log(ctx context.Context, logger *slog.Logger, unit string, r any, attrs ...any) error {
+	function, source := origin()
+	Logger(logger).ErrorContext(ctx, "recovered a panic", append([]any{
+		"unit", unit, "panic_type", fmt.Sprintf("%T", r), "function", function, "source", source,
+	}, attrs...)...)
+	return fmt.Errorf("%s: %w", unit, Recovered(r))
+}
+
+// Recovered returns an error that wraps [ErrPanic] and names the Go type of the
+// recovered panic r and its place, for a caller whose error is logged elsewhere.
+// Only the deferred function that recovered r may call it.
+func Recovered(r any) error {
+	function, source := origin()
+	return fmt.Errorf("%w with a value of type %T in %s (%s)", ErrPanic, r, function, source)
+}
+
+// origin names the innermost function that panicked, and its file:line. It
+// reads the stack of the panic, which stands until the deferred function
+// returns: the frame that called into the runtime's panic.
 func origin() (function, source string) {
-	const self = "github.com/libraz/go-oidc-provider/internal/panicsafe."
-	pcs := make([]uintptr, 32)
+	pcs := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
-	for {
-		frame, more := frames.Next()
-		if !strings.HasPrefix(frame.Function, "runtime.") && !strings.HasPrefix(frame.Function, self) {
+	for panicking, more := false, true; more; {
+		var frame runtime.Frame
+		frame, more = frames.Next()
+		switch {
+		case frame.Function == "runtime.gopanic":
+			panicking = true
+		case panicking && !strings.HasPrefix(frame.Function, "runtime."):
 			return frame.Function, fmt.Sprintf("%s:%d", frame.File, frame.Line)
 		}
-		if !more {
-			return "", ""
-		}
 	}
+	return "", ""
 }
 
 // Logger returns a logger that writes to l and drops a line on which the

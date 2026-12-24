@@ -92,6 +92,33 @@ func TestDo_LogsWhereItPanicked(t *testing.T) {
 	}
 }
 
+// TestLog_FromADeferredFunctionOfTheCaller: the place is that of the panic, not
+// of the function that recovered it.
+func TestLog_FromADeferredFunctionOfTheCaller(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	var logged, returned error
+	for _, recovered := range []func(any){
+		func(r any) {
+			logged = panicsafe.Log(t.Context(), slog.New(slog.NewTextHandler(&out, nil)), "work", r, "event", "x.y")
+		},
+		func(r any) { returned = panicsafe.Recovered(r) },
+	} {
+		func() {
+			defer func() { recovered(recover()) }()
+			_ = panicsByCall()
+		}()
+	}
+	for name, text := range map[string]string{"line": out.String(), "error of Log": logged.Error(), "error of Recovered": returned.Error()} {
+		if !strings.Contains(text, "panicsByCall") || !strings.Contains(text, "string") || strings.Contains(text, secret) {
+			t.Errorf("%s = %q, want the type and the place without the value", name, text)
+		}
+	}
+	if !strings.Contains(out.String(), "event=x.y") || !errors.Is(logged, panicsafe.ErrPanic) || !errors.Is(returned, panicsafe.ErrPanic) {
+		t.Errorf("line = %q, errors = %v, %v", out.String(), logged, returned)
+	}
+}
+
 // brokenHandler panics in the one method named by in.
 type brokenHandler struct {
 	slog.Handler

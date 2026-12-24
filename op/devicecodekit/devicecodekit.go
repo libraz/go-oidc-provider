@@ -483,7 +483,8 @@ func (d *Deps) auditEmitter() audit.Emitter {
 	if d.AuditLogger == nil {
 		return audit.Discard()
 	}
-	return audit.SlogClock(slog.New(redact.WrapHandler(d.AuditLogger.Handler())), timex.ClockFunc(d.now))
+	logger := slog.New(redact.WrapHandler(d.AuditLogger.Handler()))
+	return audit.SlogClock(logger, timex.ClockFunc(d.now), logger)
 }
 
 //nolint:ireturn // The configured limiter is an extension point; the fallback shares its interface.

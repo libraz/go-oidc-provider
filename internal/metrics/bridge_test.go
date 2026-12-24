@@ -1,7 +1,10 @@
 package metrics_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -102,7 +105,7 @@ func TestBridge_TokenIssued_StaticClientLabelEmitted(t *testing.T) {
 		StaticClientIDs: map[string]struct{}{"client-1": {}},
 	})
 	rec := &recordingEmitter{}
-	b := metrics.NewBridge(c, rec)
+	b := metrics.NewBridge(c, rec, nil)
 
 	b.Emit(context.Background(), audit.Event{
 		Name:     "token.issued",
@@ -139,7 +142,7 @@ func TestBridge_TokenIssued_DynamicClientCollapsesToEmpty(t *testing.T) {
 	c, reg := newTestCollector(t, metrics.Options{
 		StaticClientIDs: map[string]struct{}{"client-1": {}},
 	})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 
 	b.Emit(context.Background(), audit.Event{
 		Name:     "token.issued",
@@ -193,7 +196,7 @@ func TestBridge_TokenIssued_GrantTypeFollowsChainOrigin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			metrics.NewBridge(c, nil).Emit(context.Background(), audit.Event{
+			metrics.NewBridge(c, nil, nil).Emit(context.Background(), audit.Event{
 				Name:   "token.issued",
 				Extras: map[string]any{auditevent.ExtraRefreshOrigin: tc.origin},
 			})
@@ -231,7 +234,7 @@ func TestBridge_TokenIssued_UntypedOriginCannotForgeGrantType(t *testing.T) {
 	t.Parallel()
 
 	c, reg := newTestCollector(t, metrics.Options{})
-	metrics.NewBridge(c, nil).Emit(context.Background(), audit.Event{
+	metrics.NewBridge(c, nil, nil).Emit(context.Background(), audit.Event{
 		Name: "token.issued",
 		Extras: map[string]any{
 			"grant_type":                  "refresh_token",
@@ -298,7 +301,7 @@ func TestBridge_LoginAttempts_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			b.Emit(context.Background(), tc.event)
 
 			families, _ := reg.Gather()
@@ -317,7 +320,7 @@ func TestBridge_MFAAttemptsUseSameLoginCounter(t *testing.T) {
 	t.Parallel()
 
 	c, reg := newTestCollector(t, metrics.Options{})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 	b.Emit(context.Background(), audit.Event{
 		Name:   string(auditevent.AuditMFASuccess),
 		Extras: map[string]any{"factor": "totp"},
@@ -345,7 +348,7 @@ func TestBridge_ReplayCounters(t *testing.T) {
 	t.Parallel()
 
 	c, reg := newTestCollector(t, metrics.Options{})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 
 	b.Emit(context.Background(), audit.Event{Name: "refresh.replay_detected"})
 	b.Emit(context.Background(), audit.Event{Name: "code.replay_detected"})
@@ -367,7 +370,7 @@ func TestBridge_UnrelatedEvent_ForwardedWithoutMetric(t *testing.T) {
 
 	c, reg := newTestCollector(t, metrics.Options{})
 	rec := &recordingEmitter{}
-	b := metrics.NewBridge(c, rec)
+	b := metrics.NewBridge(c, rec, nil)
 
 	b.Emit(context.Background(), audit.Event{Name: "account.created"})
 
@@ -391,7 +394,7 @@ func TestBridge_NilNext_AcceptsAndDoesNotPanic(t *testing.T) {
 	t.Parallel()
 
 	c, _ := newTestCollector(t, metrics.Options{})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 
 	b.Emit(context.Background(), audit.Event{Name: "refresh.replay_detected"})
 	// reaching here without panic is the assertion; the discard
@@ -404,7 +407,7 @@ func TestBridge_TokenRefreshed_StaticClientLabelEmitted(t *testing.T) {
 	c, reg := newTestCollector(t, metrics.Options{
 		StaticClientIDs: map[string]struct{}{"client-1": {}},
 	})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 
 	b.Emit(context.Background(), audit.Event{
 		Name:     "token.refreshed",
@@ -462,7 +465,7 @@ func TestBridge_ClientAuthnFailure_LabelsFromExtras(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			b.Emit(context.Background(), audit.Event{
 				Name:   "client_authn.failure",
 				Extras: tc.extras,
@@ -534,7 +537,7 @@ func TestBridge_PrefixDispatch_TableDriven(t *testing.T) {
 		t.Run(tc.eventName, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			b.Emit(context.Background(), audit.Event{Name: tc.eventName})
 			families, _ := reg.Gather()
 			got := counterValue(t, families, tc.metricName, map[string]string{"event": tc.wantEvent})
@@ -571,7 +574,7 @@ func TestBridge_UnknownNamesAreForwardOnly(t *testing.T) {
 		t.Run(tc.eventName, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			for range 100 {
 				b.Emit(context.Background(), audit.Event{Name: tc.eventName})
 			}
@@ -594,7 +597,7 @@ func TestBridge_CatalogMetricProjectionIsUnique(t *testing.T) {
 		t.Run(string(definition.Name), func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			bridge := metrics.NewBridge(c, nil)
+			bridge := metrics.NewBridge(c, nil, nil)
 			bridge.Emit(context.Background(), audit.Event{
 				Name: string(definition.Name),
 				Extras: map[string]any{
@@ -669,7 +672,7 @@ func TestBridge_BackChannelLogout_NoSessions_RoutesToResultLabel(t *testing.T) {
 	t.Parallel()
 
 	c, reg := newTestCollector(t, metrics.Options{})
-	b := metrics.NewBridge(c, nil)
+	b := metrics.NewBridge(c, nil, nil)
 
 	b.Emit(context.Background(), audit.Event{Name: "bcl.no_sessions_for_subject"})
 
@@ -697,7 +700,7 @@ func TestBridge_TokenRevokeFailures_KindLabel(t *testing.T) {
 		t.Run(tc.eventName, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			b.Emit(context.Background(), audit.Event{Name: tc.eventName})
 			families, _ := reg.Gather()
 			got := counterValue(t, families, "oidc_token_revoke_failures_total", map[string]string{
@@ -725,7 +728,7 @@ func TestBridge_ScalarCounters(t *testing.T) {
 		t.Run(tc.eventName, func(t *testing.T) {
 			t.Parallel()
 			c, reg := newTestCollector(t, metrics.Options{})
-			b := metrics.NewBridge(c, nil)
+			b := metrics.NewBridge(c, nil, nil)
 			b.Emit(context.Background(), audit.Event{Name: tc.eventName})
 			families, _ := reg.Gather()
 			got := counterValue(t, families, tc.metricName, map[string]string{})
@@ -733,5 +736,27 @@ func TestBridge_ScalarCounters(t *testing.T) {
 				t.Fatalf("counter = %v, want 1", got)
 			}
 		})
+	}
+}
+
+// TestBridge_ReportsAPanicOfTheCounters: the operational log names the event
+// and the place, and the record has gone on already.
+func TestBridge_ReportsAPanicOfTheCounters(t *testing.T) {
+	t.Parallel()
+
+	var operational bytes.Buffer
+	rec := &recordingEmitter{}
+	// A collector without its counters fails on the first update.
+	b := metrics.NewBridge(&metrics.Collector{}, rec, slog.New(slog.NewTextHandler(&operational, nil)))
+	b.Emit(context.Background(), audit.Event{Name: "token.refreshed"})
+
+	line := operational.String()
+	for _, want := range []string{"event=token.refreshed", "panic_type=runtime.errorString", "source="} {
+		if !strings.Contains(line, want) {
+			t.Errorf("operational log = %q, want %q in it", line, want)
+		}
+	}
+	if len(rec.snapshot()) != 1 {
+		t.Errorf("%d events forwarded, want 1", len(rec.snapshot()))
 	}
 }

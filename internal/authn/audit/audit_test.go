@@ -132,31 +132,24 @@ func TestFanOutPanicIsLogged(t *testing.T) {
 	audit.FanOut(context.Background(), logger, []audit.Observer{&panickingObserver{}}, audit.Event{Factor: "totp"})
 
 	got := buf.String()
-	if !strings.Contains(got, "login-attempt observer panicked") {
+	if !strings.Contains(got, "login attempt observer") {
 		t.Fatalf("log output = %q, want the observer-panic record", got)
 	}
-	if !strings.Contains(got, "observer blew up") {
-		t.Errorf("log output = %q, want the recovered panic value", got)
+	if strings.Contains(got, "observer blew up") || !strings.Contains(got, "panic_type=string") || !strings.Contains(got, "Observe") {
+		t.Errorf("log output = %q, want the type and place of the panic, not its value", got)
 	}
 	if !strings.Contains(got, "factor=totp") {
 		t.Errorf("log output = %q, want the factor attribute", got)
 	}
 }
 
-// TestFanOutPanicNilLoggerFallsBackToDefault pins the nil-logger
-// contract: a caller that has not wired a logger still gets the report
-// instead of silence.
-//
-//nolint:paralleltest // serial by design — swaps the process-wide default logger.
-func TestFanOutPanicNilLoggerFallsBackToDefault(t *testing.T) {
-	var buf bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+// TestFanOutPanicWithoutALogger: the next observer is fed all the same.
+func TestFanOutPanicWithoutALogger(t *testing.T) {
+	t.Parallel()
 
-	audit.FanOut(context.Background(), nil, []audit.Observer{&panickingObserver{}}, audit.Event{Factor: "totp"})
-
-	if got := buf.String(); !strings.Contains(got, "login-attempt observer panicked") {
-		t.Fatalf("log output = %q, want the observer-panic record on the default logger", got)
+	next := &panickingObserver{}
+	audit.FanOut(context.Background(), nil, []audit.Observer{&panickingObserver{}, next}, audit.Event{Factor: "totp"})
+	if next.calls != 1 {
+		t.Errorf("the next observer was called %d times, want 1", next.calls)
 	}
 }

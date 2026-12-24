@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 )
@@ -526,13 +527,10 @@ func indexFactor(byFactor map[FactorType]compiledStep, step compiledStep) {
 // treated as a match: a rule that could not be evaluated still demands
 // its step, so a faulty predicate never authenticates with fewer
 // factors than the declared policy.
-func recoverPredicate(logger *slog.Logger, idx int, pred func(LoginFlowContext) bool, lc LoginFlowContext) (matched bool) {
+func recoverPredicate(ctx context.Context, logger *slog.Logger, idx int, pred func(LoginFlowContext) bool, lc LoginFlowContext) (matched bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("authn: rule predicate panicked",
-				slog.Int("rule_index", idx),
-				slog.Any("recovered", r),
-			)
+			_ = panicsafe.Log(ctx, logger, "login flow: rule predicate", r, "rule_index", idx)
 			matched = true
 		}
 	}()
@@ -547,9 +545,7 @@ func recoverPredicate(logger *slog.Logger, idx int, pred func(LoginFlowContext) 
 func recoverDecider(ctx context.Context, logger *slog.Logger, decider LoginFlowDecider, lc LoginFlowContext) (decision LoginFlowDecision) { //nolint:ireturn,nolintlint // sealed-sum LoginFlowDecision is the contract; concrete dispatch happens at the call site.
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error("authn: decider panicked",
-				slog.Any("recovered", r),
-			)
+			_ = panicsafe.Log(ctx, logger, "login flow: decider", r)
 			decision = LoginFlowDeny{Reason: "decider panicked"}
 		}
 	}()
@@ -807,8 +803,8 @@ func (o *Orchestrator) evalLoginFlowCaptchaRules(ctx context.Context, st State, 
 // [handleLoginFlowSubmission] does not re-emit a factor's verify prompt
 // when a challenge is due. When it returns true the caller falls through
 // to the dispatcher, which emits the captcha.
-func (o *Orchestrator) loginFlowCaptchaPending(st State, flow *CompiledLoginFlow) bool {
-	_, due := o.dueRule(st, flow, o.loginFlowContext(st), true)
+func (o *Orchestrator) loginFlowCaptchaPending(ctx context.Context, st State, flow *CompiledLoginFlow) bool {
+	_, due := o.dueRule(ctx, st, flow, o.loginFlowContext(st), true)
 	return due
 }
 
@@ -837,7 +833,7 @@ func (o *Orchestrator) LoginFlowRequiresStep(ctx context.Context, st State) bool
 		if r.then.isCaptcha || stepSettled(st, lc, r.then) {
 			continue
 		}
-		if !recoverPredicate(o.logger, i, r.when, lc) {
+		if !recoverPredicate(ctx, o.logger, i, r.when, lc) {
 			continue
 		}
 		if skipsUnenrolled(ctx, st.Subject, r.then) {
@@ -924,7 +920,7 @@ func (o *Orchestrator) evalLoginFlowRules(ctx context.Context, st State, flow *C
 // evalLoginFlowRuleGroup runs the step [Orchestrator.dueRule] picks from
 // the captcha or the factor rules, if any.
 func (o *Orchestrator) evalLoginFlowRuleGroup(ctx context.Context, st State, flow *CompiledLoginFlow, lc LoginFlowContext, now time.Time, captcha bool) (bool, State, interaction.Step, error) {
-	due, ok := o.dueRule(st, flow, lc, captcha)
+	due, ok := o.dueRule(ctx, st, flow, lc, captcha)
 	if !ok {
 		return false, st, interaction.Step{}, nil
 	}
@@ -936,7 +932,7 @@ func (o *Orchestrator) evalLoginFlowRuleGroup(ctx context.Context, st State, flo
 // whose Then is (captcha) or is not (!captcha) a captcha step, in
 // declaration order. Captcha rules see the failures since the last solved
 // captcha as FailedAttempts; factor rules see the attempt's whole count.
-func (o *Orchestrator) dueRule(st State, flow *CompiledLoginFlow, lc LoginFlowContext, captcha bool) (compiledStep, bool) {
+func (o *Orchestrator) dueRule(ctx context.Context, st State, flow *CompiledLoginFlow, lc LoginFlowContext, captcha bool) (compiledStep, bool) {
 	if captcha {
 		lc.FailedAttempts = st.FailuresSinceCaptcha
 	}
@@ -944,7 +940,7 @@ func (o *Orchestrator) dueRule(st State, flow *CompiledLoginFlow, lc LoginFlowCo
 		if r.then.isCaptcha != captcha || stepSettled(st, lc, r.then) {
 			continue
 		}
-		if recoverPredicate(o.logger, i, r.when, lc) {
+		if recoverPredicate(ctx, o.logger, i, r.when, lc) {
 			return r.then, true
 		}
 	}
@@ -1391,7 +1387,7 @@ func (o *Orchestrator) handleLoginFlowSubmission(ctx context.Context, st State, 
 			// and burn the resend budget). This shortcut is taken only when
 			// no captcha needs to interpose; otherwise we fall through to
 			// the dispatcher so the challenge runs first.
-			if cont.Prompt != nil && !step.isCaptcha && !o.loginFlowCaptchaPending(st, flow) {
+			if cont.Prompt != nil && !step.isCaptcha && !o.loginFlowCaptchaPending(ctx, st, flow) {
 				st.FactorScratch = cont.Scratch
 				next, emitted, perr := o.emitLoginFlowPrompt(st, kind, *cont.Prompt, in.Now)
 				if perr != nil {

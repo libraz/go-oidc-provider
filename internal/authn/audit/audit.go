@@ -16,6 +16,8 @@ import (
 	"log/slog"
 	"net/netip"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 )
 
 // Outcome enumerates the terminal states for an [Event]. Mirrors the
@@ -75,8 +77,7 @@ func FanOut(ctx context.Context, logger *slog.Logger, observers []Observer, evt 
 // safeObserve dispatches one event to one observer under a recover().
 // The panic is reported on the OP's configured logger, the same sink
 // the other embedder-callback seams in this subsystem use for the same
-// class of fault; a nil logger falls back to slog.Default so a caller
-// that has not wired one still gets the report.
+// class of fault; a nil logger reports nothing.
 //
 // The record deliberately carries only the non-identifying part of the
 // event (the factor); Subject / RemoteIP / UserAgent stay out so a
@@ -84,17 +85,9 @@ func FanOut(ctx context.Context, logger *slog.Logger, observers []Observer, evt 
 // surface.
 func safeObserve(ctx context.Context, logger *slog.Logger, obs Observer, evt Event) {
 	defer func() {
-		r := recover()
-		if r == nil {
-			return
+		if r := recover(); r != nil {
+			_ = panicsafe.Log(ctx, logger, "login attempt observer", r, "factor", evt.Factor)
 		}
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.Error("authn audit: login-attempt observer panicked",
-			slog.String("factor", evt.Factor),
-			slog.Any("panic", r),
-		)
 	}()
 	obs.Observe(ctx, evt)
 }

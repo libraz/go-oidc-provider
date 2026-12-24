@@ -52,7 +52,7 @@ func TestCollector_TokenRevokeFailuresHelpCoversAllStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	metrics.NewBridge(c, nil).Emit(context.Background(), audit.Event{
+	metrics.NewBridge(c, nil, nil).Emit(context.Background(), audit.Event{
 		Name: "refresh.prior_access_token_revoke_failed",
 	})
 	families, err := reg.Gather()
@@ -204,7 +204,7 @@ func TestCollector_New_IssuerConstLabelEmitted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	metrics.NewBridge(c, nil).Emit(context.Background(), audit.Event{Name: "refresh.replay_detected"})
+	metrics.NewBridge(c, nil, nil).Emit(context.Background(), audit.Event{Name: "refresh.replay_detected"})
 
 	families, err := reg.Gather()
 	if err != nil {

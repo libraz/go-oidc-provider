@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,19 +40,40 @@ func TestSlog_NilLoggerCollapsesToDiscard(t *testing.T) {
 	em.Emit(context.Background(), audit.Event{Name: "ignored"})
 }
 
-func TestSlog_DownstreamPanicIsRecovered(t *testing.T) {
+// TestSlogClock_ReportsAPanicOfItsHandler: the operational log names the event
+// and says where the handler panicked, without the text, which quotes data in a
+// form no redaction recognises.
+func TestSlogClock_ReportsAPanicOfItsHandler(t *testing.T) {
 	t.Parallel()
 
-	em := audit.Slog(slog.New(panickingHandler{}))
+	var operational bytes.Buffer
+	em := audit.SlogClock(slog.New(panickingHandler{}), nil, slog.New(slog.NewTextHandler(&operational, nil)))
 	em.Emit(context.Background(), audit.Event{Name: "code.issued"})
+	assertPanicLine(t, operational.String(), "code.issued")
+
+	audit.SlogClock(slog.New(panickingHandler{}), nil, nil).Emit(context.Background(), audit.Event{Name: "code.issued"})
 }
+
+func assertPanicLine(t *testing.T, line, event string) {
+	t.Helper()
+	for _, want := range []string{"event=" + event, "panic_type=string", "panickingHandler.Handle", "audit_test.go:"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("operational log = %q, want %q in it", line, want)
+		}
+	}
+	if strings.Contains(line, panicData) {
+		t.Errorf("operational log = %q, want nothing of the panic value", line)
+	}
+}
+
+const panicData = "+81-90-1234"
 
 type panickingHandler struct{}
 
 func (panickingHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 func (panickingHandler) Handle(context.Context, slog.Record) error {
-	panic("audit sink exploded")
+	panic("phone " + panicData)
 }
 
 func (panickingHandler) WithAttrs([]slog.Attr) slog.Handler { return panickingHandler{} }
@@ -289,7 +311,7 @@ func TestSlogClock_StampsTheRecordFromTheInjectedClock(t *testing.T) {
 	fixed := time.Date(2020, time.March, 14, 1, 59, 26, 0, time.UTC)
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	em := audit.SlogClock(logger, timex.ClockFunc(func() time.Time { return fixed }))
+	em := audit.SlogClock(logger, timex.ClockFunc(func() time.Time { return fixed }), nil)
 
 	em.Emit(context.Background(), audit.Event{Name: "token.issued", Message: "token issued"})
 
@@ -318,7 +340,7 @@ func TestSlogClock_NilClockFallsBackToTheSystemClock(t *testing.T) {
 	t.Parallel()
 
 	var buf bytes.Buffer
-	em := audit.SlogClock(slog.New(slog.NewJSONHandler(&buf, nil)), nil)
+	em := audit.SlogClock(slog.New(slog.NewJSONHandler(&buf, nil)), nil, nil)
 	before := time.Now()
 	em.Emit(context.Background(), audit.Event{Name: "token.issued"})
 

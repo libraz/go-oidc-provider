@@ -46,7 +46,7 @@ func TestCardinality_LabelAllowlist(t *testing.T) {
 	// sample for Gather to surface. The synthetic high-cardinality
 	// values below would slip into labels if a future change forgot
 	// to gate them through the static / known maps.
-	bridge := metrics.NewBridge(c, nil)
+	bridge := metrics.NewBridge(c, nil, nil)
 	for _, ev := range []audit.Event{
 		{
 			Name:     "token.issued",
@@ -156,7 +156,7 @@ func TestCardinality_LabelValueOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	bridge := metrics.NewBridge(c, nil)
+	bridge := metrics.NewBridge(c, nil, nil)
 	bridge.Emit(context.Background(), audit.Event{
 		Name:     "login.success",
 		ClientID: "dynamic-deadbeef-1234",

@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
 	"maps"
 	"runtime"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 )
@@ -160,7 +160,7 @@ func (discardEmitter) Emit(_ context.Context, _ Event) {}
 // describes cannot be laid alongside them, which is the one thing a
 // forensic reconstruction needs the trail for.
 func Slog(logger *slog.Logger) Emitter {
-	return SlogClock(logger, timex.SystemClock)
+	return SlogClock(logger, timex.SystemClock, nil)
 }
 
 // SlogClock is [Slog] with the record timestamp sourced from clock.
@@ -176,19 +176,23 @@ func Slog(logger *slog.Logger) Emitter {
 // A nil clock falls back to the system clock rather than panicking:
 // the audit path is not where a construction mistake should take down
 // an HTTP handler.
-func SlogClock(logger *slog.Logger, clock timex.Clock) Emitter {
+//
+// A panic of logger's handler loses the record and is reported to
+// operational; a nil one reports nothing.
+func SlogClock(logger *slog.Logger, clock timex.Clock, operational *slog.Logger) Emitter {
 	if logger == nil {
 		return Discard()
 	}
-	return &slogEmitter{logger: logger, clock: timex.OrSystem(clock)}
+	return &slogEmitter{logger: logger, clock: timex.OrSystem(clock), operational: operational}
 }
 
 // slogEmitter is the production [Emitter]. The struct is intentionally
 // minimal — the heavy lifting is in attrsFor — so the wire layout is
 // easy to inspect when adding a new canonical field.
 type slogEmitter struct {
-	logger *slog.Logger
-	clock  timex.Clock
+	logger      *slog.Logger
+	clock       timex.Clock
+	operational *slog.Logger
 }
 
 // Emit implements [Emitter] by routing the event to the underlying
@@ -212,10 +216,7 @@ type slogEmitter struct {
 func (e *slogEmitter) Emit(ctx context.Context, ev Event) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Default().Warn("audit emitter: downstream logger panicked",
-				slog.String("event", ev.Name),
-				slog.String("panic", redact.Mask(fmt.Sprint(r))),
-			)
+			_ = panicsafe.Log(ctx, e.operational, "audit record", r, "event", ev.Name)
 		}
 	}()
 	level := ev.Level.slogLevel()

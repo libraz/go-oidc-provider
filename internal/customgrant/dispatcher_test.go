@@ -9,6 +9,7 @@ package customgrant
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -225,7 +226,7 @@ func TestDispatch_PanicRecovered(t *testing.T) {
 	disp, em := newDispatcher(t, stubHandler{
 		name: grant,
 		handle: func(_ context.Context, _ Request) (Response, error) {
-			panic("boom")
+			panic("phone +81-90-1234")
 		},
 	})
 	_, err := disp.Dispatch(context.Background(), DispatchInput{
@@ -244,8 +245,11 @@ func TestDispatch_PanicRecovered(t *testing.T) {
 	if failed.Level != audit.LevelError {
 		t.Errorf("panic failure level=%v want %v", failed.Level, audit.LevelError)
 	}
-	if _, ok := failed.Extras["panic_value"]; ok || failed.Cause == nil || !strings.HasSuffix(failed.Cause.Error(), ": boom") {
-		t.Errorf("extras=%v cause=%v, want the panic value in the cause only", failed.Extras, failed.Cause)
+	if failed.Cause == nil || !strings.Contains(failed.Cause.Error(), "type string") || !strings.Contains(failed.Cause.Error(), "dispatcher_test.go:") {
+		t.Errorf("cause = %v, want the type and the place of the panic", failed.Cause)
+	}
+	if text := fmt.Sprint(failed.Extras, failed.Cause); strings.Contains(text, "+81-90-1234") {
+		t.Errorf("the record or its cause quotes the panic value: %s", text)
 	}
 	if got, _ := failed.Extras["stack"].(string); got == "" {
 		t.Error("extras.stack is empty; the panic record must carry the trace")

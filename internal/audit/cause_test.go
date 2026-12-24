@@ -71,6 +71,32 @@ func TestLogCause_ContainsALoggerPanic(t *testing.T) {
 	}
 }
 
+// refusesOnce panics on the first record and hands the next ones on.
+type refusesOnce struct {
+	slog.Handler
+
+	refused *bool
+}
+
+func (h refusesOnce) Handle(ctx context.Context, r slog.Record) error {
+	if !*h.refused {
+		*h.refused = true
+		return panickingHandler{}.Handle(ctx, r)
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// TestLogCause_ReportsAPanicToTheSameLogger: there is no other log to use, and
+// a handler that fails on one line may take the next.
+func TestLogCause_ReportsAPanicToTheSameLogger(t *testing.T) {
+	t.Parallel()
+
+	var operational bytes.Buffer
+	em := audit.LogCause(slog.New(refusesOnce{slog.NewTextHandler(&operational, nil), new(bool)}), nil)
+	em.Emit(context.Background(), audit.Event{Name: "token.revoke_failed", Cause: errors.New("boom")})
+	assertPanicLine(t, operational.String(), "token.revoke_failed")
+}
+
 // clientFacing is an error that keeps quiet about what it wraps.
 type clientFacing struct{ cause error }
 

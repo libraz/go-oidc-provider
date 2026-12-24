@@ -88,7 +88,7 @@ func gatheredFamilyNames(t *testing.T) []string {
 	t.Helper()
 
 	c, reg := newTestCollector(t, metrics.Options{})
-	bridge := metrics.NewBridge(c, nil)
+	bridge := metrics.NewBridge(c, nil, nil)
 	seen := make(map[auditevent.Metric]struct{})
 	for _, definition := range auditevent.Catalog() {
 		if definition.Metric == auditevent.MetricNone {

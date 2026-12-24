@@ -3,12 +3,11 @@ package audit
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 
-	"github.com/libraz/go-oidc-provider/internal/redact"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 )
 
 // LogCause returns an [Emitter] that writes the [Event.Cause] of each event
@@ -59,8 +58,8 @@ func (c causeLogger) Emit(ctx context.Context, ev Event) {
 func (c causeLogger) log(ctx context.Context, ev Event) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Default().Warn("audit emitter: operational logger panicked",
-				slog.String("event", ev.Name), slog.String("panic", redact.Mask(fmt.Sprint(r))))
+			// The handler may take this line where it failed on the other.
+			_ = panicsafe.Log(ctx, c.logger, "cause of an event", r, "event", ev.Name)
 		}
 	}()
 	level := ev.Level.slogLevel()

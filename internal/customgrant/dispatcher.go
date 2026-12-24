@@ -17,6 +17,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -396,7 +397,8 @@ func (d *Dispatcher) lookup(grantType string) Handler {
 // invokeHandler runs the handler with panic recovery. A recovered panic
 // is converted into [ErrPanic] and described through the returned
 // [failure], which carries the stack trace onto the caller's single audit
-// emission and the panic value, as its cause, to the operational log. The
+// emission and the type and place of the panic, as its cause, to the
+// operational log. The
 // recover block emits nothing itself, because the non-nil error it returns
 // already earns a record from [Dispatch] and a panic would otherwise be
 // counted twice.
@@ -409,7 +411,7 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 			fail = failure{
 				reason: "panic",
 				extras: map[string]any{"stack": string(debug.Stack())},
-				cause:  fmt.Errorf("%w: %v", ErrPanic, rec),
+				cause:  fmt.Errorf("%w: %w", ErrPanic, panicsafe.Recovered(rec)),
 			}
 			err = ErrPanic
 		}

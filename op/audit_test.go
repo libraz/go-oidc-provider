@@ -2,7 +2,9 @@ package op_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -473,6 +475,33 @@ func TestWithClock_StampsAuditRecords(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no %s record on the audit stream: %s", audit.StartupProfile, buf.String())
+	}
+}
+
+type failingAuditSink struct{ slog.Handler }
+
+func (failingAuditSink) Handle(context.Context, slog.Record) error { panic("phone +81-90-1234") }
+
+// TestWithAuditLogger_ItsPanicReachesTheOperationalLog: a handler that panics
+// costs the record, and the logger of [op.WithLogger] says where.
+func TestWithAuditLogger_ItsPanicReachesTheOperationalLog(t *testing.T) {
+	t.Parallel()
+
+	var operational bytes.Buffer
+	if _, err := op.New(append(validBaseOpts(t),
+		op.WithLogger(slog.New(slog.NewTextHandler(&operational, nil))),
+		op.WithAuditLogger(slog.New(failingAuditSink{slog.NewTextHandler(io.Discard, nil)})),
+	)...); err != nil {
+		t.Fatalf("op.New: %v", err)
+	}
+	log := operational.String()
+	for _, want := range []string{"event=" + string(audit.StartupProfile), "panic_type=string", "failingAuditSink.Handle"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("operational log = %q, want %q in it", log, want)
+		}
+	}
+	if strings.Contains(log, "+81-90-1234") {
+		t.Errorf("operational log = %q, want nothing of the panic value", log)
 	}
 }
 

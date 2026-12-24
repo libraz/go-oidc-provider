@@ -2,12 +2,11 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
-	"github.com/libraz/go-oidc-provider/internal/redact"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -40,16 +39,18 @@ var refreshOriginLabels = map[store.RefreshTokenOrigin]string{
 // only want metrics can pass the [Bridge] in without first wrapping
 // a discard sink.
 type Bridge struct {
-	c    *Collector
-	next audit.Emitter
+	c           *Collector
+	next        audit.Emitter
+	operational *slog.Logger
 }
 
 // NewBridge wires next behind c. A nil next is replaced with
 // [audit.Discard] so [Bridge.Emit] can forward unconditionally without
-// a per-call nil guard.
-func NewBridge(c *Collector, next audit.Emitter) *Bridge {
+// a per-call nil guard. A panic while a counter is updated is reported to
+// operational; a nil one reports nothing.
+func NewBridge(c *Collector, next audit.Emitter, operational *slog.Logger) *Bridge {
 	next = audit.OrDiscard(next)
-	return &Bridge{c: c, next: next}
+	return &Bridge{c: c, next: next, operational: operational}
 }
 
 // Emit increments the counter matching ev.Name (when one exists) and
@@ -58,24 +59,16 @@ func NewBridge(c *Collector, next audit.Emitter) *Bridge {
 func (b *Bridge) Emit(ctx context.Context, ev audit.Event) {
 	b.next.Emit(ctx, ev)
 	if b.c != nil {
-		b.safeUpdate(ev)
+		b.safeUpdate(ctx, ev)
 	}
 }
 
-func (b *Bridge) safeUpdate(ev audit.Event) {
+// safeUpdate keeps a fault in the counters from taking the request down with it.
+func (b *Bridge) safeUpdate(ctx context.Context, ev audit.Event) {
 	defer func() {
-		r := recover()
-		if r == nil {
-			return
+		if r := recover(); r != nil {
+			_ = panicsafe.Log(ctx, b.operational, "metrics update", r, "event", ev.Name)
 		}
-		// A panic in collector update would otherwise vanish silently and
-		// hide a real metric-side bug. Log via slog.Default so the trace
-		// reaches whichever sink the embedder installed, without taking
-		// the audit forwarding path down with it.
-		slog.Default().Warn("metrics bridge: collector update panicked",
-			slog.String("event", ev.Name),
-			slog.String("panic", redact.Mask(fmt.Sprint(r))),
-		)
 	}()
 	b.update(ev)
 }

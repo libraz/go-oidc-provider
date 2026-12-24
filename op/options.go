@@ -1162,11 +1162,11 @@ func (c *config) baseAuditEmitter() audit.Emitter {
 // Every chain puts [audit.LogCause] in front of it, so no sink sees the
 // cause of a failure.
 func (c *config) auditSinks() audit.Emitter {
-	base := audit.SlogClock(c.effectiveAuditLogger(), c.clock)
+	base := audit.SlogClock(c.effectiveAuditLogger(), c.clock, c.logger)
 	if c.metricsCollector == nil {
 		return base
 	}
-	return metrics.NewBridge(c.metricsCollector, base)
+	return metrics.NewBridge(c.metricsCollector, base, c.logger)
 }
 
 // WithPrometheus registers a curated counter set on registry. The OP

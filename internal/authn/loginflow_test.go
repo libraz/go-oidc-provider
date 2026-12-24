@@ -304,7 +304,7 @@ func TestLoginFlowRulePanicRecovery(t *testing.T) {
 		Primary: authn.LoginFlowStep{Kind: "myorg.password", Authenticator: pw},
 		Rules: []authn.LoginFlowRule{
 			{
-				When: func(authn.LoginFlowContext) bool { panic("oops") },
+				When: func(authn.LoginFlowContext) bool { panic("phone +81-90-1234") },
 				Then: authn.LoginFlowStep{Kind: "myorg.totp", Authenticator: totp},
 			},
 		},
@@ -328,13 +328,25 @@ func TestLoginFlowRulePanicRecovery(t *testing.T) {
 	if step.Prompt == nil || step.Prompt.Type != "auth.totp" {
 		t.Fatalf("expected the rule's auth.totp prompt after panic recovery, got %+v", step)
 	}
-	if !strings.Contains(logBuf.String(), "rule predicate panicked") {
-		t.Errorf("expected predicate-panic log, got %q", logBuf.String())
-	}
+	assertPanicLine(t, logBuf.String(), "rule predicate")
 	reuse := initialState()
 	reuse.Subject = "user-1"
 	if !o.LoginFlowRequiresStep(context.Background(), reuse) {
 		t.Error("LoginFlowRequiresStep = false after a predicate panic, want true")
+	}
+}
+
+// assertPanicLine requires a line that names the callback, the type of the
+// panic value and its place, and quotes nothing of the value.
+func assertPanicLine(t *testing.T, line, callback string) {
+	t.Helper()
+	for _, want := range []string{callback, "panic_type=string", "loginflow_test.go:"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log = %q, want %q in it", line, want)
+		}
+	}
+	if strings.Contains(line, "+81-90-1234") {
+		t.Errorf("log = %q, want nothing of the panic value", line)
 	}
 }
 
@@ -346,7 +358,7 @@ func TestLoginFlowDeciderPanicRecovery(t *testing.T) {
 	pw := successAuth(op.FactorPassword, op.AAL1, "pwd", "user-1")
 	decider := &stubLoginFlowDecider{
 		decide: func(_ context.Context, _ authn.LoginFlowContext) authn.LoginFlowDecision {
-			panic("decider exploded")
+			panic("phone +81-90-1234")
 		},
 	}
 	flow, _ := authn.CompileLoginFlow(authn.LoginFlowSpec{
@@ -369,9 +381,7 @@ func TestLoginFlowDeciderPanicRecovery(t *testing.T) {
 	if !errors.Is(err, authn.ErrRiskDenied) {
 		t.Fatalf("primary continue err = %v, want ErrRiskDenied after a decider panic", err)
 	}
-	if !strings.Contains(logBuf.String(), "decider panicked") {
-		t.Errorf("expected decider-panic log, got %q", logBuf.String())
-	}
+	assertPanicLine(t, logBuf.String(), "decider")
 	reuse := initialState()
 	reuse.Subject = "user-1"
 	if !o.LoginFlowRequiresStep(context.Background(), reuse) {
