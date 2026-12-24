@@ -192,6 +192,45 @@ func TestReplay_FoundWhenTheCallerLeaves(t *testing.T) {
 	}
 }
 
+// lostRace has another request use up the token between the read and the use of
+// this one, whose caller hangs up as the store answers.
+type lostRace struct {
+	store.RefreshTokenStore
+
+	leave context.CancelFunc
+}
+
+func (s lostRace) Consume(ctx context.Context, id string) (*store.RefreshToken, error) {
+	if _, err := s.RefreshTokenStore.Consume(ctx, id); err != nil {
+		return nil, err
+	}
+	defer s.leave()
+	return s.RefreshTokenStore.Consume(ctx, id)
+}
+
+// TestReplay_LostRaceIsOnRecord presents a token that was unspent when it was
+// read, so the exchange is bound to its caller. The replay is on record though
+// the caller has left.
+func TestReplay_LostRaceIsOnRecord(t *testing.T) {
+	t.Parallel()
+	h, form := hangUpFixture(t, "refresh_token")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var events writtenEvents
+	h.deps.Audit = &events
+	h.deps.RefreshTokens = lostRace{h.store.RefreshTokens(), cancel}
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/token", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(scopeClaimsClientID, scopeClaimsSecret)
+	tokenendpoint.Handler(h.deps).ServeHTTP(httptest.NewRecorder(), req)
+	if ctx.Err() == nil {
+		t.Fatal("the request did not lose the race")
+	}
+	if !slices.Contains(events, "refresh.replay_detected") {
+		t.Errorf("events = %v, want refresh.replay_detected among them", events)
+	}
+}
+
 // TestFirstUse_CallerLeaves hangs up before an unspent credential is consumed.
 // It stays redeemable.
 func TestFirstUse_CallerLeaves(t *testing.T) {
