@@ -12,17 +12,25 @@ import (
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
-// foldingSessions answers every lookup in another case with the record of id.
+// foldingSessions finds and deletes the record of id under its ID in any case.
 type foldingSessions struct {
 	store.SessionStore
 	id *string
 }
 
 func (s foldingSessions) Find(ctx context.Context, id string) (*store.Session, error) {
+	return s.SessionStore.Find(ctx, s.fold(id))
+}
+
+func (s foldingSessions) Delete(ctx context.Context, id string) error {
+	return s.SessionStore.Delete(ctx, s.fold(id))
+}
+
+func (s foldingSessions) fold(id string) string {
 	if strings.EqualFold(id, *s.id) {
-		id = *s.id
+		return *s.id
 	}
-	return s.SessionStore.Find(ctx, id)
+	return id
 }
 
 // TestManager_SessionIDInAnotherCaseIsNotFound picks a session of the group by
@@ -46,6 +54,9 @@ func TestManager_SessionIDInAnotherCaseIsNotFound(t *testing.T) {
 	}
 	if _, err := mgr.AuthContext(t.Context(), out.ChooserGroupID, variant); !errors.Is(err, sessions.ErrCurrentSessionExpired) {
 		t.Errorf("AuthContext(variant) = %v, want ErrCurrentSessionExpired", err)
+	}
+	if _, err := mgr.Remove(t.Context(), out.ChooserGroupID, variant, variant); err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Remove(variant) = %v, want a store fault", err)
 	}
 	if _, err := mgr.Switch(t.Context(), out.ChooserGroupID, out.SessionID); err != nil {
 		t.Errorf("Switch = %v", err)

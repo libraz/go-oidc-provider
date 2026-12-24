@@ -604,12 +604,8 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 	if chooserGroupID == "" || removeID == "" {
 		return Removal{}, errors.New("sessions: Remove requires ChooserGroupID and removeID")
 	}
-	target, err := m.store.Find(ctx, removeID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return Removal{}, fmt.Errorf("sessions: find remove target: %w", err)
-	}
-	if err == nil && target != nil && target.ChooserGroupID != chooserGroupID {
-		return Removal{}, ErrCookieInvalid
+	if err := m.checkRemovable(ctx, chooserGroupID, removeID); err != nil {
+		return Removal{}, err
 	}
 	if err := m.store.Delete(ctx, removeID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return Removal{}, fmt.Errorf("sessions: delete: %w", err)
@@ -635,6 +631,25 @@ func (m *Manager) Remove(ctx context.Context, chooserGroupID, currentSessionID, 
 	out.CurrentSessionID = next.ID
 	out.ExpiresAt = next.ExpiresAt
 	return out, nil
+}
+
+// checkRemovable refuses the removal of a session of another chooser group. A
+// record under another ID is a fault: the delete would end that session. An
+// absent one is removable.
+func (m *Manager) checkRemovable(ctx context.Context, chooserGroupID, id string) error {
+	target, err := m.store.Find(ctx, id)
+	if err == nil {
+		err = lookup.Verify(target, id, func(s *store.Session) string { return s.ID })
+	}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("sessions: find remove target: %w", err)
+	case target != nil && target.ChooserGroupID != chooserGroupID:
+		return ErrCookieInvalid
+	}
+	return nil
 }
 
 // SnapshotGroup returns a defensive copy of every session row the store
