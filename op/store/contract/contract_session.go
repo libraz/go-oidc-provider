@@ -33,6 +33,7 @@ var sessionCases = []subtest{
 	{"DeleteExpired", sessionDeleteExpired},
 	{"Expired", sessionExpired},
 	{"ListByChooserGroup", sessionListByChooserGroup},
+	{"ListByChooserGroupMatchesVerbatim", sessionChooserGroupVerbatim},
 	{"ListByChooserGroupSkipsExpired", sessionListByChooserGroupSkipsExpired},
 	{"ListByChooserGroupFollowsTheRecord", sessionListByChooserGroupFollowsTheRecord},
 	{"ConcurrentRotate", sessionConcurrentRotate},
@@ -858,6 +859,7 @@ func parConsumeSurvivesUnrelatedPushes(t *testing.T, f Factory) {
 //nolint:gochecknoglobals // sub-test table; declared once so [Run] can iterate.
 var interactionCases = []subtest{
 	{"SaveFind", interactionSaveFind},
+	{"IDMatchesVerbatim", interactionIDVerbatim},
 	{"SaveReplacesPastDatedRecord", interactionSaveReplacesWithPastDated},
 	{"CompareAndSwap", interactionCompareAndSwap},
 	{"CompareAndSwapToIdenticalState", interactionCompareAndSwapIdentical},

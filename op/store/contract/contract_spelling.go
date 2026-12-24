@@ -140,6 +140,47 @@ func sessionDeleteBySubjectVerbatim(t *testing.T, f Factory) {
 	}
 }
 
+// sessionChooserGroupVerbatim matters because the group ID comes from a cookie,
+// and the OP offers every session it lists for sign-in.
+func sessionChooserGroupVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	sessions := b.Store.Sessions()
+	saveSubjectSession(t, sessions, b.Now(), "s-spelling", "sub-1", "cg-spelling")
+	for _, other := range otherSpellings("cg-spelling") {
+		got, err := sessions.ListByChooserGroup(context.Background(), other)
+		if err != nil || len(got) != 0 {
+			t.Errorf("ListByChooserGroup(%q) with only %q stored = %d sessions, %v; want none", other, "cg-spelling", len(got), err)
+		}
+	}
+}
+
+func interactionIDVerbatim(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	interactions := b.Store.Interactions()
+	if err := interactions.Save(ctx, newInteraction(b.Now(), "i-spelling")); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	assertOtherSpellingsMissing(t, "Find", "i-spelling", func(id string) error {
+		_, err := interactions.Find(ctx, id)
+		return err
+	})
+	assertOtherSpellingsMissing(t, "Delete", "i-spelling", func(id string) error {
+		return interactions.Delete(ctx, id)
+	})
+	if cas, ok := interactions.(store.InteractionStoreCAS); ok {
+		assertOtherSpellingsMissing(t, "CompareAndSwap", "i-spelling", func(id string) error {
+			return cas.CompareAndSwap(ctx, newInteraction(b.Now(), id), newInteraction(b.Now(), id))
+		})
+		assertOtherSpellingsMissing(t, "DeleteIfUnchanged", "i-spelling", func(id string) error {
+			return cas.DeleteIfUnchanged(ctx, newInteraction(b.Now(), id))
+		})
+	}
+	if _, err := interactions.Find(ctx, "i-spelling"); err != nil {
+		t.Errorf("Find after the calls under other spellings: %v", err)
+	}
+}
+
 func clientCascadeVerbatim(t *testing.T, f Factory) {
 	b := f(t)
 	ctx := context.Background()
