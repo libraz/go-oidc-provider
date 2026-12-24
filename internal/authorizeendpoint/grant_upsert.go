@@ -94,6 +94,11 @@ type grantUpsert struct {
 	ACR      string
 	AMR      []string
 
+	// MustCover is the request the stored grant has to cover already, set when
+	// that grant is the only consent there is. The ordinary upsert then returns
+	// [errTerminalConsentUncovered] instead of recording a consent nobody gave.
+	MustCover *authorize.Request
+
 	// DeclinedScope is the set a consent ceremony presented and the
 	// user refused. The ordinary upsert removes these names from the
 	// reused grant, which is the only thing that makes a withdrawal
@@ -216,11 +221,19 @@ func reuseOrCreateGrant(ctx context.Context, deps resolved, in grantUpsert) (*st
 	now := in.Now.UTC()
 	existing, err := findGrantOf(ctx, deps.Grants, in.Subject, in.ClientID)
 	if errors.Is(err, store.ErrNotFound) {
+		if in.MustCover != nil {
+			return nil, grantDrops{}, errTerminalConsentUncovered
+		}
 		g, err := createGrant(ctx, deps, in)
 		return g, grantDrops{}, err
 	}
 	if err != nil {
 		return nil, grantDrops{}, err
+	}
+	// Judged on the read the write below amends: a second read could answer
+	// differently on a store that locks nothing it reads.
+	if in.MustCover != nil && !consentAlreadyCovered(deps, in.MustCover, existing) {
+		return nil, grantDrops{}, errTerminalConsentUncovered
 	}
 	if len(in.DeclinedScope) > 0 {
 		existing.Scope = removeScopes(existing.Scope, in.DeclinedScope)

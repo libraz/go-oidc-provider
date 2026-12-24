@@ -388,16 +388,13 @@ func attemptDurableCompletion(
 	txDeps := transactionalDeps(deps, tx)
 	txDeps.Transactions = nil
 	issuedAt := codeIssuedAt(deps)
-	// The consent may have ended since the terminal gate read it, and the
-	// upsert below would record it anew without having asked the user.
-	if err := validateTerminalConsent(ctx, txDeps, req, terminalAuthorization{
-		Subject:                intent.Subject,
-		ConsentAnswered:        intent.ConsentAnswered,
-		ConsentFromCachedGrant: intent.ConsentFromGrant,
-	}); err != nil {
-		return recoverCompletionAfterTxError(ctx, tx, deps, req, intent, err)
+	// The consent may have ended since the terminal gate read it.
+	var mustCover *authorize.Request
+	if intent.ConsentFromGrant && !intent.ConsentAnswered {
+		mustCover = req
 	}
 	grant, drops, err := upsertGrant(ctx, txDeps, grantUpsert{
+		MustCover:     mustCover,
 		Subject:       intent.Subject,
 		ClientID:      req.ClientID,
 		Scope:         intent.GrantScope,
