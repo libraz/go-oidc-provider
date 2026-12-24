@@ -1,7 +1,9 @@
 # Places that lose the error of a storage read, where that is the correct
 # state.
 #
-# Format: <file>:<line> TAB <reason>, one row per entry.
+# Format: <file>:<function>:<call> TAB <reason>, one row per entry. A method
+# is "Type.Name". A row excuses one call; the second of the same name in the
+# same function needs a row of its own, whose key ends in "#2".
 #
 # The gate reports the error of a storage read when nothing returns, wraps,
 # classifies or logs it, and a branch on `err != nil` answers for it, a boolean
@@ -21,12 +23,11 @@
 # response has to look the same" is an argument about the wire, not
 # about the branch, and a row that says it is an audit emission instead.
 #
-# Line numbers move. A row whose line no longer holds the shape simply
-# stops matching, and the gate reports the branch at its new line — so a
-# stale row is visible as a new finding rather than as silent coverage.
+# The gate prints the key of what it reports, and fails on a row that no
+# longer matches anything.
 
-internal/authn/orchestrator.go:265	StateRefSigner.Verify checks a signature and has no storage behind it; it shares its name and shape with jar.Verify, which has.
-internal/rpjwks/fetcher.go:614	forced is a cache in the memory of the process, whose Get cannot fail for a backend; it shares its name with the reads of op/store.
-internal/ssf/mgmt.go:290	The transmitter audits every store fault of an enqueue as ssf.enqueue_failed; the stream exists, so its creation still succeeds.
-internal/ssf/transmitter.go:174	Publish audits every store fault as ssf.enqueue_failed, and what the event reports has happened either way.
-op/subject_revocation.go:77	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the revocation proceeds regardless.
+internal/authn/orchestrator.go:Orchestrator.consumeSubmission:StateRefSigner.Verify	StateRefSigner.Verify checks a signature and has no storage behind it; it shares its name and shape with jar.Verify, which has.
+internal/rpjwks/fetcher.go:Fetcher.tryForced:forced.Get	forced is a cache in the memory of the process, whose Get cannot fail for a backend; it shares its name with the reads of op/store.
+internal/ssf/mgmt.go:Handlers.createStream:tx.EnqueueControl	The transmitter audits every store fault of an enqueue as ssf.enqueue_failed; the stream exists, so its creation still succeeds.
+internal/ssf/transmitter.go:Transmitter.PublishDetached:t.Publish	Publish audits every store fault as ssf.enqueue_failed, and what the event reports has happened either way.
+op/subject_revocation.go:Provider.RevokeSubject:ssfTransmitter.Publish	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the revocation proceeds regardless.

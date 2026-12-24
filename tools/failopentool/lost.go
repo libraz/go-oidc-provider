@@ -10,6 +10,8 @@ import (
 type analysis struct {
 	src   source
 	known *reads
+	// in names the declaration at hand.
+	in string
 	// result is the named error result of the function at hand.
 	result string
 	out    []Finding
@@ -184,7 +186,7 @@ func (a *analysis) dropped(at ast.Stmt, call *ast.CallExpr, results int) {
 }
 
 func (a *analysis) report(at ast.Node, callee, detail string) {
-	a.out = append(a.out, Finding{File: a.src.rel, Line: a.src.fset.Position(at.Pos()).Line, Callee: callee, Detail: detail})
+	a.out = append(a.out, Finding{File: a.src.rel, Line: a.src.fset.Position(at.Pos()).Line, Func: a.in, Callee: callee, Detail: detail})
 }
 
 func calledName(call *ast.CallExpr) string {

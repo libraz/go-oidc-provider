@@ -264,7 +264,7 @@ func TestLoadAllowlist_RejectsARowWithoutAReason(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := dir + "/failopen.txt"
-	if err := writeFile(path, "internal/x/x.go:12\n"); err != nil {
+	if err := writeFile(path, "internal/x/x.go:has:Sessions.Find\n"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	if _, err := loadAllowlist(path); err == nil {
@@ -277,14 +277,14 @@ func TestLoadAllowlist_AcceptsAJustifiedRow(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := dir + "/failopen.txt"
-	if err := writeFile(path, "# comment\n\ninternal/x/x.go:12\tThe caller cannot act on the difference.\n"); err != nil {
+	if err := writeFile(path, "# comment\n\ninternal/x/x.go:has:Sessions.Find\tThe caller cannot act on the difference.\n"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	got, err := loadAllowlist(path)
 	if err != nil {
 		t.Fatalf("loadAllowlist: %v", err)
 	}
-	if !got.Allows("internal/x/x.go:12") {
+	if !got.Allows("internal/x/x.go:has:Sessions.Find") {
 		t.Errorf("allowlist = %v, want the justified row", got.Rows)
 	}
 }
@@ -296,7 +296,7 @@ func TestAllowlist_StaleRowIsReported(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := dir + "/failopen.txt"
-	if err := writeFile(path, "internal/x/x.go:99\tThe branch was fixed; the line no longer matches.\n"); err != nil {
+	if err := writeFile(path, "internal/x/x.go:gone:Sessions.Find\tThe branch was fixed; nothing matches the row.\n"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	allowed, err := loadAllowlist(path)
@@ -306,8 +306,8 @@ func TestAllowlist_StaleRowIsReported(t *testing.T) {
 	if got := keep(nil, allowed); len(got) != 0 {
 		t.Fatalf("keep() = %v, want none", got)
 	}
-	if got := allowed.Unused(); len(got) != 1 || got[0] != "internal/x/x.go:99" {
-		t.Fatalf("Unused() = %v, want [internal/x/x.go:99]", got)
+	if got := allowed.Unused(); len(got) != 1 || got[0] != "internal/x/x.go:gone:Sessions.Find" {
+		t.Fatalf("Unused() = %v, want [internal/x/x.go:gone:Sessions.Find]", got)
 	}
 }
 
@@ -317,19 +317,45 @@ func TestAllowlist_ConsultedRowIsNotStale(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := dir + "/failopen.txt"
-	if err := writeFile(path, "internal/x/x.go:12\tThe caller cannot act on the difference.\n"); err != nil {
+	if err := writeFile(path, "internal/x/x.go:has:Sessions.Find\tThe caller cannot act on the difference.\n"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	allowed, err := loadAllowlist(path)
 	if err != nil {
 		t.Fatalf("loadAllowlist: %v", err)
 	}
-	findings := []Finding{{File: "internal/x/x.go", Line: 12, Callee: "Sessions.Find"}}
+	findings := []Finding{{File: "internal/x/x.go", Line: 12, Func: "has", Callee: "Sessions.Find"}}
 	if got := keep(findings, allowed); len(got) != 0 {
 		t.Fatalf("keep() = %v, want the allowlisted finding dropped", got)
 	}
 	if got := allowed.Unused(); len(got) != 0 {
 		t.Fatalf("Unused() = %v, want none", got)
+	}
+}
+
+// TestAllowlist_ARowExcusesOneFinding keeps a second loss of the same error in
+// the same function from hiding behind the row of the first.
+func TestAllowlist_ARowExcusesOneFinding(t *testing.T) {
+	t.Parallel()
+	const key = "internal/x/x.go:Store.has:Rows.Find"
+	path := t.TempDir() + "/failopen.txt"
+	if err := writeFile(path, key+"\tThe caller cannot act on the difference.\n"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	allowed, err := loadAllowlist(path)
+	if err != nil {
+		t.Fatalf("loadAllowlist: %v", err)
+	}
+	got := keep(analyze(t, `package x
+
+func (s *Store) has(d D, a, b string) bool {
+	_, _ = d.Rows.Find(ctx, a)
+	func() { _, _ = d.Rows.Find(ctx, b) }()
+	return true
+}
+`), allowed)
+	if len(got) != 1 || got[0].Line != 5 || !strings.Contains(got[0].Detail, key+"#2") {
+		t.Fatalf("keep() = %v, want the second call only, with its own key", got)
 	}
 }
 

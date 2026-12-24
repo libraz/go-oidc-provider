@@ -40,6 +40,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -47,7 +48,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/tools/internal/gatekit"
@@ -153,29 +154,33 @@ func parseLibrary(root string) ([]source, error) {
 }
 
 // keep drops the allowlisted findings and orders the rest so a failure
-// names the same site first on every run.
+// names the same site first on every run. A row excuses one finding: the
+// second with its key asks for a row that ends in "#2".
 func keep(findings []Finding, allowed *gatekit.Allowlist[string]) []Finding {
+	findings = slices.Clone(findings)
+	slices.SortFunc(findings, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
+	})
+	seen := map[string]int{}
 	kept := make([]Finding, 0, len(findings))
 	for _, f := range findings {
-		if allowed.Allows(fmt.Sprintf("%s:%d", f.File, f.Line)) {
-			continue
+		key := f.Key()
+		seen[key]++
+		if n := seen[key]; n > 1 {
+			key = fmt.Sprintf("%s#%d", key, n)
 		}
-		kept = append(kept, f)
+		if !allowed.Allows(key) {
+			f.Detail += " (allowlist key " + key + ")"
+			kept = append(kept, f)
+		}
 	}
-	sort.Slice(kept, func(i, j int) bool {
-		if kept[i].File != kept[j].File {
-			return kept[i].File < kept[j].File
-		}
-		return kept[i].Line < kept[j].Line
-	})
 	return kept
 }
 
-// loadAllowlist reads the deliberate exceptions, one row per branch's
-// file:line, each carrying a reason. Each row is
-// `<file>:<line> TAB <reason>`; a row without a reason is rejected,
-// because an exception nobody had to justify is how this class survives
-// a review.
+// loadAllowlist reads the deliberate exceptions, one row per place, each
+// carrying a reason. Each row is `<file>:<function>:<call> TAB <reason>`; a row
+// without a reason is rejected, because an exception nobody had to justify is
+// how this class survives a review.
 //
 // A row [keep] never consulted is reported as stale rather than left to
 // accumulate silently; see [gatekit.Allowlist].
@@ -183,7 +188,7 @@ func loadAllowlist(path string) (*gatekit.Allowlist[string], error) {
 	al, err := gatekit.LoadAllowlist(path, func(text string) (string, string, error) {
 		parts := strings.SplitN(strings.TrimRight(text, " \t"), "\t", 2)
 		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
-			return "", "", errors.New("row needs '<file>:<line> TAB <reason>'")
+			return "", "", errors.New("row needs '<file>:<function>:<call> TAB <reason>'")
 		}
 		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), nil
 	})

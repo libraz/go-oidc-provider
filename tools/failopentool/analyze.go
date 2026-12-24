@@ -9,11 +9,17 @@ import (
 
 // Finding is one branch that turns a storage failure into an answer.
 type Finding struct {
-	File   string
-	Line   int
+	File string
+	Line int
+	// Func is the declaration the place is in, a method as "Type.Name".
+	Func   string
 	Callee string
 	Detail string
 }
+
+// Key names the finding in the allowlist. It holds no line, so that an edit
+// elsewhere in the file leaves the row alone.
+func (f Finding) Key() string { return f.File + ":" + f.Func + ":" + f.Callee }
 
 func (f Finding) String() string {
 	return fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Callee, f.Detail)
@@ -43,17 +49,34 @@ func (f Finding) String() string {
 func Analyze(src source, known *reads) []Finding {
 	a := &analysis{src: src, known: known}
 	for _, d := range src.syntax.Decls {
+		a.in = "package"
 		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
+			a.in = declaredName(fn)
 			a.function(fn.Type, fn.Body)
 		}
+		ast.Inspect(d, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.FuncLit); ok {
+				a.function(lit.Type, lit.Body)
+			}
+			return true
+		})
 	}
-	ast.Inspect(src.syntax, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.FuncLit); ok {
-			a.function(lit.Type, lit.Body)
-		}
-		return true
-	})
 	return a.out
+}
+
+// declaredName returns the name of a function, or "Type.Name" of a method.
+func declaredName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+	recv := fn.Recv.List[0].Type
+	if star, ok := recv.(*ast.StarExpr); ok {
+		recv = star.X
+	}
+	if id, ok := uninstantiated(recv).(*ast.Ident); ok {
+		return id.Name + "." + fn.Name.Name
+	}
+	return fn.Name.Name
 }
 
 // looksLikeError reports whether an identifier names an error value.
