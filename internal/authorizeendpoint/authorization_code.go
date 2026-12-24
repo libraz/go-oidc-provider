@@ -21,6 +21,11 @@ type codeBinding struct {
 	AMR      []string
 }
 
+// codeIssuedAt returns the issue time of a code. It is taken before the grant is
+// read: a revocation closes the grant again after deleting its record, so a code
+// from a record that was still there is never newer than that closure.
+func codeIssuedAt(deps resolved) time.Time { return deps.now().UTC() }
+
 // newAuthorizationCode builds the code both terminal exits persist: b
 // supplies the exit-specific fields, req the request-bound ones.
 func newAuthorizationCode(

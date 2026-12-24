@@ -181,6 +181,7 @@ func attemptSilentAuthorization(
 	}
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
+	issuedAt := codeIssuedAt(deps)
 	durableGrant, drops, err := resolveSilentGrant(ctx, txDeps, req, hint, reported)
 	if err != nil {
 		return nil, err
@@ -206,7 +207,6 @@ func attemptSilentAuthorization(
 	}); err != nil {
 		return nil, err
 	}
-	now := deps.now().UTC()
 	binding := codeBinding{
 		ID:       codeID,
 		ClientID: client.ID,
@@ -221,7 +221,7 @@ func attemptSilentAuthorization(
 	consented := *req
 	consented.Claims = deps.claimsRule().Held(req.Claims, durableGrant)
 	req = &consented
-	code := newAuthorizationCode(req, binding, durableGrant, now, deps.AuthCodeTTL)
+	code := newAuthorizationCode(req, binding, durableGrant, issuedAt, deps.AuthCodeTTL)
 	if err := consumePARIfNeeded(ctx, txDeps, req); err != nil {
 		return nil, err
 	}

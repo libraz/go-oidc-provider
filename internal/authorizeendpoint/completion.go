@@ -386,6 +386,7 @@ func attemptDurableCompletion(
 	defer func() { _ = tx.Rollback() }()
 	txDeps := transactionalDeps(deps, tx)
 	txDeps.Transactions = nil
+	issuedAt := codeIssuedAt(deps)
 	grant, drops, err := upsertGrant(ctx, txDeps, grantUpsert{
 		Subject:       intent.Subject,
 		ClientID:      req.ClientID,
@@ -413,8 +414,7 @@ func attemptDurableCompletion(
 	if err := consumePARIfNeeded(ctx, txDeps, req); err != nil {
 		return recoverCompletionAfterTxError(ctx, tx, deps, req, intent, err)
 	}
-	now := deps.now().UTC()
-	code := newAuthorizationCode(req, completionCodeBinding(intent, req, grant.ID), grant, now, deps.AuthCodeTTL)
+	code := newAuthorizationCode(req, completionCodeBinding(intent, req, grant.ID), grant, issuedAt, deps.AuthCodeTTL)
 	if err := txDeps.Codes.Save(ctx, code); err != nil {
 		return recoverCompletionAfterTxError(
 			ctx,
