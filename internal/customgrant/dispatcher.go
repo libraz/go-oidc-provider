@@ -425,23 +425,22 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 		return resp, failure{
 			reason: "handler_error",
 			cause:  unansweredCause(ctx, err),
-			fault:  AnswersServerError(err) && !endpointsupport.CallerLeft(ctx, err),
+			fault:  answersServerError(err) && !endpointsupport.CallerLeft(ctx, err),
 		}, err
 	}
 	return resp, failure{}, nil
 }
 
-// AnswersServerError reports whether err writes its own answer and that is a
-// server error, or a refusal that hides one.
-func AnswersServerError(err error) bool {
+// answersServerError reports whether err writes its own answer and that is a
+// server error.
+func answersServerError(err error) bool {
 	var answer interface{ WriteOAuthError(w http.ResponseWriter) }
 	if !errors.As(err, &answer) {
 		return false
 	}
 	staged := httpx.NewBufferedWriter(http.StatusOK)
 	answer.WriteOAuthError(staged)
-	var faulty interface{ InternalFault() error }
-	return staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil
+	return staged.Status() >= http.StatusInternalServerError
 }
 
 // unansweredCause returns err unless the answer to the client says all of it:
