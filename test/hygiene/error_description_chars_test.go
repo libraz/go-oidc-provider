@@ -673,9 +673,20 @@ func (w *descriptionWalk) link(slot, from string) {
 	})
 }
 
-// loadDescriptionWalk type-checks every package under internal/ and op/ of
-// the main module from source, with the compiler's export data for imports.
 func loadDescriptionWalk(tb testing.TB, replaced map[string]string) *descriptionWalk {
+	tb.Helper()
+	w := &descriptionWalk{
+		fset: token.NewFileSet(), sources: map[string][]source{}, heldBy: map[string][]string{},
+		params: map[types.Object]string{}, done: map[string]bool{}, excused: map[string]bool{},
+	}
+	eachCheckedPackage(tb, w.fset, replaced, func(_ string, files []*ast.File, info *types.Info) { w.index(files, info) })
+	return w
+}
+
+// eachCheckedPackage type-checks every package under internal/ and op/ of the
+// main module from source, with the compiler's export data for imports, and
+// hands each to visit. replaced holds the text of files to read as changed.
+func eachCheckedPackage(tb testing.TB, fset *token.FileSet, replaced map[string]string, visit func(pkg string, files []*ast.File, info *types.Info)) {
 	tb.Helper()
 	cmd := exec.CommandContext(tb.Context(), "go", "list", "-export", "-deps", "-json=ImportPath,Dir,GoFiles,Export", "./internal/...", "./op/...")
 	cmd.Dir = repoRoot(tb)
@@ -702,11 +713,7 @@ func loadDescriptionWalk(tb testing.TB, replaced map[string]string) *description
 			own = append(own, p)
 		}
 	}
-	w := &descriptionWalk{
-		fset: token.NewFileSet(), sources: map[string][]source{}, heldBy: map[string][]string{},
-		params: map[types.Object]string{}, done: map[string]bool{}, excused: map[string]bool{},
-	}
-	conf := types.Config{Importer: importer.ForCompiler(w.fset, "gc", func(path string) (io.ReadCloser, error) {
+	conf := types.Config{Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
 		return os.Open(exports[path])
 	})}
 	for _, p := range own {
@@ -717,7 +724,7 @@ func loadDescriptionWalk(tb testing.TB, replaced map[string]string) *description
 			if text, ok := replaced[path]; ok {
 				src = text
 			}
-			f, err := parser.ParseFile(w.fset, path, src, parser.SkipObjectResolution)
+			f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 			if err != nil {
 				tb.Fatalf("parse: %v", err)
 			}
@@ -727,10 +734,9 @@ func loadDescriptionWalk(tb testing.TB, replaced map[string]string) *description
 			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 			Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 		}
-		if _, err := conf.Check(p.ImportPath, w.fset, files, info); err != nil {
+		if _, err := conf.Check(p.ImportPath, fset, files, info); err != nil {
 			tb.Fatalf("type-check %s: %v", p.ImportPath, err)
 		}
-		w.index(files, info)
+		visit(strings.TrimPrefix(p.ImportPath, modulePath), files, info)
 	}
-	return w
 }
