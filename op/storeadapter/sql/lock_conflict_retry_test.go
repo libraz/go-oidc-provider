@@ -32,9 +32,9 @@ var errFirstWrite = sqlite.RegisterScalarFunction("first_write", 1,
 	})
 
 // abortFirstWriteTrigger refuses the first {event} on {table} with the
-// message SQLite gives a transaction that lost a lock.
+// message of SQLite for an outdated snapshot, which comes without a wait.
 const abortFirstWriteTrigger = "CREATE TRIGGER abort_first BEFORE {event} ON {table} " +
-	"WHEN first_write('{case}') = 1 BEGIN SELECT RAISE(ROLLBACK, 'database is locked'); END"
+	"WHEN first_write('{case}') = 1 BEGIN SELECT RAISE(ROLLBACK, 'database is locked (517)'); END"
 
 // TestSQLite_InternalTransactionsRerunAfterALockConflict pins that an
 // operation spanning several statements survives being the engine's victim:

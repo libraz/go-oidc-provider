@@ -78,6 +78,9 @@ const (
 	pgDeadlockDetected     = "40P01"
 )
 
+// sqliteBusySnapshot is how modernc.org/sqlite prints SQLITE_BUSY_SNAPSHOT.
+const sqliteBusySnapshot = "(517)"
+
 // isLockConflict reports whether err describes a write the engine
 // refused because a concurrent transaction had already changed, or was
 // holding, what this one read.
@@ -158,13 +161,18 @@ func hideLockConflict(err error) error {
 }
 
 // isRerunnable reports whether a transaction that failed with err is worth
-// running again at once. A MySQL lock-wait timeout is a lock conflict but
-// has already waited innodb_lock_wait_timeout, 50 s by default, and a
-// re-run would wait that long again.
+// running again at once. A failure that comes after the engine's whole wait
+// is not, since a re-run would wait that long again: a MySQL lock-wait timeout
+// (innodb_lock_wait_timeout, 50 s by default) and SQLite's "database is
+// locked" (busy_timeout). SQLite refuses an outdated snapshot in the same
+// words but at once; only a driver that prints the code tells the two apart.
 func isRerunnable(err error) bool {
-	return isLockConflict(err) &&
-		!hasMySQLErrorNumber(strings.ToLower(rootError(err).Error()), mysqlLockWaitTimeout) &&
-		!strings.Contains(strings.ToLower(err.Error()), "lock wait timeout exceeded")
+	if !isLockConflict(err) || hasMySQLErrorNumber(strings.ToLower(rootError(err).Error()), mysqlLockWaitTimeout) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return !strings.Contains(msg, "lock wait timeout exceeded") &&
+		(!strings.Contains(msg, "database is locked") || strings.Contains(msg, sqliteBusySnapshot))
 }
 
 // hasMySQLErrorNumber reports whether msg opens with go-sql-driver's
