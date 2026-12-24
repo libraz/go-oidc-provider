@@ -8,14 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // TestQueriesIsSoleSQLBuilder is Layer 5 of the SQL-injection
 // defence: it walks every .go source file in the package and asserts
-// that no file other than queries.go uses string concatenation against
-// a [nameMap] field, or against a field that holds one table's name.
+// that no file other than queries.go joins or formats a [nameMap] field,
+// or a field that holds one table's name, into a string.
 //
 // The check is structural — it parses the AST rather than grepping —
 // so renaming a substore or reordering operands cannot bypass it. A
@@ -71,7 +72,7 @@ func TestQueriesIsSoleSQLBuilder(t *testing.T) {
 		}
 		for _, pos := range concatenatedNames(file, fields) {
 			at := fset.Position(pos)
-			t.Errorf("%s:%d: SQL string concatenation against a table name — move to queries.go", at.Filename, at.Line)
+			t.Errorf("%s:%d: a table name built into a string — move to queries.go", at.Filename, at.Line)
 		}
 	}
 }
@@ -88,13 +89,19 @@ func tableNameFields(t *testing.T) map[string]bool {
 	return fields
 }
 
-// concatenatedNames returns where file concatenates one of fields.
+// concatenatedNames returns where file concatenates or formats one of fields.
+// The name in an error's text is no statement, so fmt.Errorf may take one.
 func concatenatedNames(file *ast.File, fields map[string]bool) []token.Pos {
 	var found []token.Pos
 	ast.Inspect(file, func(n ast.Node) bool {
 		bin, ok := n.(*ast.BinaryExpr)
 		if ok && bin.Op == token.ADD && (forbiddenSelector(bin.X, fields) || forbiddenSelector(bin.Y, fields)) {
 			found = append(found, bin.Pos())
+		}
+		if callsMethod(n, "Sprintf") || callsMethod(n, "Fprintf") || callsMethod(n, "Appendf") {
+			if slices.ContainsFunc(n.(*ast.CallExpr).Args, func(arg ast.Expr) bool { return forbiddenSelector(arg, fields) }) {
+				found = append(found, n.Pos())
+			}
 		}
 		return true
 	})
@@ -311,6 +318,22 @@ func f(m M) string {
     return "DELETE FROM " + m.table
 }`,
 			mustCatch: true,
+		},
+		{
+			name: "name formatted into a statement",
+			src: `package x
+func f(m M) string {
+    return fmt.Sprintf("DELETE FROM %s", m.table)
+}`,
+			mustCatch: true,
+		},
+		{
+			name: "name in an error's text",
+			src: `package x
+func f(m M) error {
+    return fmt.Errorf("read %s", m.table)
+}`,
+			mustCatch: false,
 		},
 		{
 			// The aggressive detector flags this too — that is by
