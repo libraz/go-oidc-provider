@@ -100,11 +100,17 @@ func New(ctx context.Context, opts Options) (*CodeFlow, error) {
 		scopes = append([]string{oidc.ScopeOpenID}, scopes...)
 	}
 
+	endpoint := provider.Endpoint()
+	if opts.ClientSecret == "" {
+		// A public client has nothing to authenticate with. Left open, oauth2
+		// tries HTTP Basic first and the OP records a failed authentication.
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
 	cfg := oauth2.Config{
 		ClientID:     opts.ClientID,
 		ClientSecret: opts.ClientSecret,
 		RedirectURL:  opts.RedirectURL,
-		Endpoint:     provider.Endpoint(),
+		Endpoint:     endpoint,
 		Scopes:       scopes,
 	}
 

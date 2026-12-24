@@ -121,11 +121,15 @@ func newRelyingParty(ctx context.Context, cfg config) (*relyingParty, error) {
 	if err != nil {
 		return nil, fmt.Errorf("redirect URI: %w", err)
 	}
+	endpoint := provider.Endpoint()
+	// A public client has nothing to authenticate with. Left open, oauth2 tries
+	// HTTP Basic first and the provider records a failed authentication.
+	endpoint.AuthStyle = oauth2.AuthStyleInParams
 	return &relyingParty{
 		redirect: redirect,
 		oauth: oauth2.Config{
 			ClientID:    cfg.ClientID,
-			Endpoint:    provider.Endpoint(),
+			Endpoint:    endpoint,
 			RedirectURL: cfg.RedirectURI,
 			Scopes:      []string{oidc.ScopeOpenID, "profile", "email"},
 		},
