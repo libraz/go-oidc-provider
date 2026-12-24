@@ -49,7 +49,7 @@ func loginProvider(t *testing.T, st store.Store, s *oidcsql.Store) *testkit.Prov
 // grant writes, each time just before the write.
 type rivalStore struct {
 	*oidcsql.Store
-	rival     func(ctx context.Context, n int32) (settle func())
+	rival     func(ctx context.Context, n int32)
 	writes    atomic.Int32
 	conflicts atomic.Int32
 }
@@ -76,8 +76,7 @@ type rivalGrants struct {
 
 func (g rivalGrants) Save(ctx context.Context, rec *store.Grant) error {
 	if n := g.s.writes.Add(1); n <= rivalWrites {
-		settle := g.s.rival(ctx, n)
-		defer settle()
+		g.s.rival(ctx, n)
 	}
 	err := g.GrantStore.Save(ctx, rec)
 	if errors.Is(err, store.ErrConflict) {
@@ -89,12 +88,16 @@ func (g rivalGrants) Save(ctx context.Context, rec *store.Grant) error {
 // lockRival looks for a grant that is not there and then writes it, as the
 // login it meets does. Where such a look locks the gap, each of the two then
 // waits for the other, and the engine ends the one that has written less.
-func lockRival(t *testing.T, s *oidcsql.Store) func(context.Context, int32) func() {
-	return func(ctx context.Context, n int32) func() {
+//
+// It ends as soon as it has written, as a login does. Kept open until the
+// login has written, it would hold the gap below its grant for as long as the
+// login waits for that gap.
+func lockRival(t *testing.T, s *oidcsql.Store) func(context.Context, int32) {
+	return func(ctx context.Context, n int32) {
 		tx, err := s.BeginTx(ctx)
 		if err != nil {
 			t.Errorf("rival: %v", err)
-			return func() {}
+			return
 		}
 		id := fmt.Sprintf("rival-%d", n)
 		for i := range 10 {
@@ -109,19 +112,18 @@ func lockRival(t *testing.T, s *oidcsql.Store) func(context.Context, int32) func
 		}
 		var wg sync.WaitGroup
 		wg.Go(func() {
+			defer func() { _ = tx.Rollback() }()
 			_ = tx.Grants().Save(ctx, &store.Grant{ID: id, Subject: id, ClientID: "rp", Scope: []string{"openid"}})
 		})
-		return func() {
-			wg.Wait()
-			_ = tx.Rollback()
-		}
+		// The login does not wait for the rival, which may need its commit.
+		t.Cleanup(wg.Wait)
 	}
 }
 
 // writeRival commits a write on a connection of its own, so the transaction it
 // meets holds an outdated snapshot. It does not wait long for the write lock,
 // which that transaction may hold already.
-func writeRival(t *testing.T, db *databasesql.DB) func(context.Context, int32) func() {
+func writeRival(t *testing.T, db *databasesql.DB) func(context.Context, int32) {
 	t.Helper()
 	var file string
 	if err := db.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil {
@@ -135,16 +137,15 @@ func writeRival(t *testing.T, db *databasesql.DB) func(context.Context, int32) f
 	if _, err := other.ExecContext(t.Context(), "CREATE TABLE rival (n INTEGER)"); err != nil {
 		t.Fatalf("rival: %v", err)
 	}
-	return func(ctx context.Context, n int32) func() {
+	return func(ctx context.Context, n int32) {
 		_, _ = other.ExecContext(ctx, "INSERT INTO rival (n) VALUES (?)", n)
-		return func() {}
 	}
 }
 
 // runCollidingLogin signs a user in while the transaction of another one is in
 // the way of the grant write. The write succeeds the first time: only logins of
 // the same user may make each other start over.
-func runCollidingLogin(t *testing.T, s *oidcsql.Store, rival func(context.Context, int32) func()) {
+func runCollidingLogin(t *testing.T, s *oidcsql.Store, rival func(context.Context, int32)) {
 	t.Helper()
 	st := &rivalStore{Store: s, rival: rival}
 	prov := loginProvider(t, st, s)
