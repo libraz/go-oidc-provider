@@ -405,7 +405,7 @@ func entersOnError(e ast.Expr, name string, negated bool) bool {
 }
 
 // expr reads an expression, or a statement that holds no block.
-func (m *mentions) expr(at ast.Node, e ast.Node) {
+func (m *mentions) expr(at, e ast.Node) {
 	ast.Inspect(e, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.BinaryExpr:
