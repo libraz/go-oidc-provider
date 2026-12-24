@@ -199,10 +199,11 @@
 // Every method that returns a (*Record, error) pair MUST return either a
 // non-nil record and a nil error, or a nil record and a non-nil error. A
 // (nil, nil) return is a contract violation, not a spelling of "absent":
-// absent is [ErrNotFound]. The library guards against it defensively and
-// treats it exactly as [ErrNotFound] — a violating backend does not crash
-// the OP, but it silently loses records it does in fact hold, so the
-// symptom is a user whose session, code or refresh token intermittently
+// absent is [ErrNotFound]. The library guards against it defensively:
+// it treats it as [ErrNotFound], or as a store fault where taking the
+// record as absent would let the request go on. A violating backend does
+// not crash the OP, but it silently loses records it does in fact hold, so
+// the symptom is a user whose session, code or refresh token intermittently
 // stops existing rather than an error anyone can trace back to the store.
 // The same rule applies to the record a Consume-style method returns
 // alongside [ErrAlreadyConsumed] when it returns one.
