@@ -1,9 +1,10 @@
-// Package lookup reads a stored record by an identifier a client or a browser
-// chose.
+// Package lookup holds what a store returned to the identifier the OP asked
+// for.
 package lookup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
@@ -34,4 +35,34 @@ func Exact[T any](ctx context.Context, id string, find func(context.Context, str
 		return nil, ErrOtherRecord
 	}
 	return rec, nil
+}
+
+// errForeign is the fault [Verify] reports. It does not wrap
+// [store.ErrNotFound], so no caller takes it for an absence.
+var errForeign = errors.New("lookup: the store returned the record of another key")
+
+// Verify is for a caller whose "not found" permits something: a factor is
+// skipped, a grant torn down, a user erased. There the record of another key,
+// read with keyOf, is a store fault and nothing is done. A nil rec passes, it
+// is no record.
+func Verify[T any](rec *T, key string, keyOf func(*T) string) error {
+	if rec != nil && keyOf(rec) != key {
+		return errForeign
+	}
+	return nil
+}
+
+// Filter is [Exact] for a list a store returned for key: the records whose own
+// key, read with keyOf, is key. The others, nil ones included, are not part of
+// the result.
+//
+// Where an empty list permits something, use [Verify] on each record.
+func Filter[T any](recs []*T, key string, keyOf func(*T) string) []*T {
+	out := make([]*T, 0, len(recs))
+	for _, rec := range recs {
+		if rec != nil && keyOf(rec) == key {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
