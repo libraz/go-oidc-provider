@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -110,6 +111,7 @@ type resolverConfig struct {
 	negativeTTL        time.Duration
 	cacheMaxEntries    int
 	loads              remotecache.LoadGate
+	logger             *slog.Logger
 	allowPrivate       bool
 	optIn              string
 	resolverLookupHook func(ctx context.Context, host string) ([]net.IPAddr, error)
@@ -185,6 +187,12 @@ func WithCacheMaxEntries(n int) Option {
 			cfg.cacheMaxEntries = n
 		}
 	}
+}
+
+// WithLogger sets the logger that receives one line per fetch that panics.
+// The default discards it.
+func WithLogger(l *slog.Logger) Option {
+	return func(cfg *resolverConfig) { cfg.logger = l }
 }
 
 // WithLoadGate sets the budget fetches draw on. The default is the
@@ -265,6 +273,7 @@ func New(opts ...Option) *Resolver {
 			TTL:         cfg.ttl,
 			NegativeTTL: cfg.negativeTTL,
 			MaxEntries:  cfg.cacheMaxEntries,
+			Logger:      cfg.logger,
 			ShouldCacheError: func(err error) bool {
 				return !errors.Is(err, ErrSectorContentChanged) && !errors.Is(err, remotecache.ErrOverloaded)
 			},

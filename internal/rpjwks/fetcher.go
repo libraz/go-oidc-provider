@@ -273,6 +273,7 @@ func New(cfg Config) *Fetcher {
 			TTL:         cfg.TTL,
 			NegativeTTL: cfg.NegativeTTL,
 			MaxEntries:  cfg.MaxEntries,
+			Logger:      cfg.Logger,
 			ShouldCacheError: func(err error) bool {
 				// Capacity pressure is a local transient, not an upstream
 				// document failure. Never let one saturated request suppress
@@ -284,6 +285,7 @@ func New(cfg Config) *Fetcher {
 			Clock:      cfg.Clock,
 			TTL:        ForcedRefreshInterval,
 			MaxEntries: cfg.MaxEntries,
+			Logger:     cfg.Logger,
 		}),
 		timeout:       cfg.Timeout,
 		ttl:           cfg.TTL,

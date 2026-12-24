@@ -3,6 +3,7 @@ package authorizeendpoint
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -269,9 +270,10 @@ func loadJARRequestURI(ctx context.Context, deps resolved, clientID, uri string)
 // A request object is read fresh on every use, so only failures are kept:
 // a failing URI is not re-fetched on every inbound request for
 // [remotecache.DefaultNegativeTTL]. Capacity refusals are never cached.
-func newJARRequestURICache(clock Clock) *remotecache.Cache[string] {
+func newJARRequestURICache(clock Clock, logger *slog.Logger) *remotecache.Cache[string] {
 	return remotecache.New[string](remotecache.Config{
 		Clock:        clock,
+		Logger:       logger,
 		NegativeOnly: true,
 		ShouldCacheError: func(err error) bool {
 			return !errors.Is(err, remotecache.ErrOverloaded)

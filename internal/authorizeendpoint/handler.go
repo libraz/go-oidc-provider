@@ -518,7 +518,7 @@ func resolveDeps(d Deps) resolved {
 	return resolved{
 		Deps:           d,
 		jarFetch:       securefetch.NewClient(jarRequestURIPolicy(d.AllowPrivateNetworkJAR)),
-		jarRequestURIs: newJARRequestURICache(d.Clock),
+		jarRequestURIs: newJARRequestURICache(d.Clock, d.Logger),
 		jarLoads:       remotecache.SharedLoadGate(remotecache.DefaultMaxInflight),
 		pkceHintLogged: &sync.Map{},
 	}

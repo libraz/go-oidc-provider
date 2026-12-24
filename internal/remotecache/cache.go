@@ -3,19 +3,22 @@
 // validation stay at the call site; this package owns only TTL/LRU accounting,
 // expired-entry removal, per-key singleflight, short negative caching, and the
 // forced-refresh entry point a protocol layer needs when the cached value is
-// fresh but demonstrably out of date. A loader that panics ends the process:
-// singleflight re-raises it on a goroutine no caller can recover.
+// fresh but demonstrably out of date. A loader that panics fails its load like
+// one that returns an error: singleflight would re-raise the panic on a
+// goroutine no caller can recover, and end the process.
 package remotecache
 
 import (
 	"container/list"
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 )
 
@@ -57,6 +60,9 @@ type Config struct {
 	// for documents that must be read fresh on every use yet whose failing
 	// URL must not be re-fetched on every inbound request.
 	NegativeOnly bool
+
+	// Logger receives one line per loader that panics. nil discards it.
+	Logger *slog.Logger
 }
 
 // Loader fetches a value for key. When an expired positive entry existed,
@@ -85,6 +91,7 @@ type Cache[V any] struct {
 	maxEntries       int
 	shouldCacheError func(error) bool
 	negativeOnly     bool
+	logger           *slog.Logger
 	flight           singleflight.Group
 
 	// stores counts the values stored, to order them against load starts.
@@ -140,6 +147,7 @@ func New[V any](cfg Config) *Cache[V] {
 		maxEntries:       cfg.MaxEntries,
 		shouldCacheError: cfg.ShouldCacheError,
 		negativeOnly:     cfg.NegativeOnly,
+		logger:           cfg.Logger,
 	}
 }
 
@@ -174,24 +182,24 @@ func (c *Cache[V]) loadTTL(ctx context.Context, key, flight string, loader TTLLo
 	}
 
 	loadCtx := detach(ctx)
-	return c.await(ctx, c.flight.DoChan(flight, func() (any, error) {
+	return c.await(ctx, c.fly(loadCtx, flight, func() loadResult[V] {
 		// Re-check inside the singleflight so a concurrent winner that
 		// completed between the probe above and the call here does not force a
 		// redundant load.
 		if cached := c.getFresh(key); cached.ok {
-			return loadResult[V]{value: cached.value, err: cached.err}, nil
+			return loadResult[V]{value: cached.value, err: cached.err}
 		}
 		stale := c.removeExpired(key)
 		began := c.storeMark()
-		value, ttl, err := loader(loadCtx, stale.value, stale.ok)
+		value, ttl, err := c.run(loadCtx, loader, stale)
 		if err != nil {
 			if c.cacheableError(err) {
 				c.putNegative(key, err, stale.value, stale.ok, began)
 			}
-			return loadResult[V]{err: err}, nil
+			return loadResult[V]{err: err}
 		}
 		c.putPositive(key, value, ttl, began)
-		return loadResult[V]{value: value}, nil
+		return loadResult[V]{value: value}
 	}))
 }
 
@@ -240,20 +248,42 @@ func gated[V any](gate LoadGate, loader TTLLoader[V]) TTLLoader[V] {
 
 func (c *Cache[V]) refreshTTL(ctx context.Context, key, flight string, loader TTLLoader[V]) (V, error) {
 	loadCtx := detach(ctx)
-	return c.await(ctx, c.flight.DoChan(flight+refreshFlightSuffix, func() (any, error) {
+	return c.await(ctx, c.fly(loadCtx, flight+refreshFlightSuffix, func() loadResult[V] {
 		current := c.peek(key)
 		began := c.storeMark()
-		value, ttl, err := loader(loadCtx, current.value, current.ok)
+		value, ttl, err := c.run(loadCtx, loader, current)
 		if err != nil {
 			if !current.ok && c.cacheableError(err) {
 				var zero V
 				c.putNegative(key, err, zero, false, began)
 			}
-			return loadResult[V]{err: err}, nil
+			return loadResult[V]{err: err}
 		}
 		c.putPositive(key, value, ttl, began)
-		return loadResult[V]{value: value}, nil
+		return loadResult[V]{value: value}
 	}))
+}
+
+// fly starts load as the flight of key, or joins the one under way. The whole
+// flight is contained, since the clock is the embedder's too.
+func (c *Cache[V]) fly(ctx context.Context, key string, load func() loadResult[V]) <-chan singleflight.Result {
+	return c.flight.DoChan(key, func() (any, error) {
+		var result loadResult[V]
+		err := panicsafe.Do(ctx, c.logger, "remote document: load", func() error {
+			result = load()
+			return nil
+		})
+		return result, err
+	})
+}
+
+// run calls loader and gives its panic as an error, which is cached like one.
+func (c *Cache[V]) run(ctx context.Context, loader TTLLoader[V], stale staleResult[V]) (value V, ttl time.Duration, err error) {
+	err = panicsafe.Do(ctx, c.logger, "remote document: fetch", func() (err error) {
+		value, ttl, err = loader(ctx, stale.value, stale.ok)
+		return err
+	})
+	return value, ttl, err
 }
 
 // detach severs a loader's context from the caller that happened to win the

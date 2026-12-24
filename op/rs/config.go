@@ -261,6 +261,7 @@ func New(cfg Config) (*Verifier, error) {
 		Timeout:             timeout,
 		AllowPrivateNetwork: cfg.AllowPrivateNetwork,
 		OptIn:               optInAllowPrivateNetwork,
+		Logger:              cfg.Logger,
 		BaseTransport:       transport,
 	})
 	policy := securefetch.Policy{

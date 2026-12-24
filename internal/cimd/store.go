@@ -106,6 +106,7 @@ func New(cfg Config) *Store {
 			TTL:         maxDocumentTTL,
 			NegativeTTL: remotecache.DefaultNegativeTTL,
 			MaxEntries:  cacheMaxEntries,
+			Logger:      cfg.Logger,
 			ShouldCacheError: func(err error) bool {
 				return !errors.Is(err, remotecache.ErrOverloaded)
 			},

@@ -933,7 +933,7 @@ func mountBackchannelAuthenticationEndpoint(
 // document budget, so the fetch it nests stays inside the slots left to
 // unregistered callers.
 func buildSectorResolver(cfg *config, extra ...sector.Option) *sector.Resolver {
-	opts := []sector.Option{sector.WithClock(cfg.clock), sector.WithOptIn(optInSector)}
+	opts := []sector.Option{sector.WithClock(cfg.clock), sector.WithLogger(cfg.logger), sector.WithOptIn(optInSector)}
 	if cfg.allowPrivateNetworkSector {
 		opts = append(opts, sector.AllowPrivateNetwork())
 	}
