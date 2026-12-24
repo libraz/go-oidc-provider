@@ -33,6 +33,21 @@ func (s *faultSink) spend() {
 	}
 }
 
+// keep records that the presented credential was left unused after all.
+func (s *faultSink) keep() {
+	if s != nil {
+		s.spent = false
+	}
+}
+
+// client names the authenticated client, or nothing before identify.
+func (s *faultSink) client() string {
+	if s == nil {
+		return ""
+	}
+	return s.clientID
+}
+
 // take ends the hold and returns the failure held back, if any.
 func (s *faultSink) take() *endpointsupport.ServerFault {
 	if s == nil {

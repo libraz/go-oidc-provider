@@ -85,8 +85,9 @@ func handleAuthorizationCode(w http.ResponseWriter, r *http.Request, deps Deps) 
 
 // admitAuthorizationDetails refuses a requested authorization_details entry
 // the code's grant does not carry, before the code is consumed. A grant
-// that cannot be read is left to issueAuthCodeResponse, which fails the
-// request after the exchange as it always did.
+// that cannot be read fails the request and leaves the code unspent. On a
+// consumed code the gate lets the exchange go on: a refusal here would hide a
+// replay, and a redemption reads the grant again before it issues.
 func admitAuthorizationDetails(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -99,8 +100,17 @@ func admitAuthorizationDetails(
 		return true
 	}
 	authCtx, err := codeAuthContext(ctx, deps, client, x)
-	if err != nil {
+	if err != nil && !x.ConsumedAt.IsZero() {
+		endpointsupport.LogFault(ctx, deps.audit(), "authorization_details were not checked on a used authorization code: its grant could not be read",
+			endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageGrantLookup, ClientID: client.ID, Err: err,
+			})
 		return true
+	}
+	if err != nil {
+		deps.faults.keep()
+		failToken(ctx, w, deps, auditevent.StageGrantLookup, err)
+		return false
 	}
 	_, ok := reduceAuthorizationDetails(w, requested, authCtx.AuthorizationDetails)
 	return ok
