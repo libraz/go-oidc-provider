@@ -274,7 +274,7 @@ func (s *refreshStore) liveGrantRoots(found item) []string {
 // the link that makes it reachable, commit together with everything else
 // the caller staged.
 func (s *refreshStore) saveStaged(ctx context.Context, t *store.RefreshToken, entry item) error {
-	if err := s.tx.putIfAbsent(s.parent.names.refreshes, entry); err != nil {
+	if err := s.tx.putIfAbsent(ctx, s.parent.names.refreshes, entry); err != nil {
 		return err
 	}
 	if t.ParentID == nil {

@@ -154,13 +154,19 @@ func (b *txBuffer) put(table, pk string, i item) error {
 	return b.record(&txOp{kind: txPut, table: table, pk: pk, item: i})
 }
 
-func (b *txBuffer) putIfAbsent(table string, i item) error {
-	return b.record(&txOp{
-		kind:  txPutIfAbsent,
-		table: table,
-		pk:    readS(i, attrPK),
-		item:  i,
-	})
+// putIfAbsent stages an insert, and reports [store.ErrAlreadyExists] for a
+// key that is taken already. The commit asserts the key again and can only
+// answer a refusal with [store.ErrConflict]; the look here is what lets the
+// caller's next attempt learn that running it again cannot help.
+func (b *txBuffer) putIfAbsent(ctx context.Context, table string, i item) error {
+	pk := readS(i, attrPK)
+	switch _, err := b.get(ctx, table, pk); {
+	case err == nil:
+		return store.ErrAlreadyExists
+	case !errors.Is(err, store.ErrNotFound):
+		return wrapErr("tx.putIfAbsent", err)
+	}
+	return b.record(&txOp{kind: txPutIfAbsent, table: table, pk: pk, item: i})
 }
 
 func (b *txBuffer) delete(table, pk string) error {

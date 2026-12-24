@@ -30,10 +30,10 @@ func (s *opaqueAccessTokenStore) Save(ctx context.Context, tok *store.OpaqueAcce
 	}
 	links := linkItems(s.parent.names.opaqueAccessTokens, entry, attrGrantID, attrClientID)
 	if s.tx != nil {
-		if err := s.tx.stageLinks(links); err != nil {
+		if err := s.tx.putIfAbsent(ctx, s.parent.names.opaqueAccessTokens, entry); err != nil {
 			return err
 		}
-		return s.tx.putIfAbsent(s.parent.names.opaqueAccessTokens, entry)
+		return s.tx.stageLinks(links)
 	}
 	if err := s.parent.putLinks(ctx, links); err != nil {
 		return wrapErr("opaqueAccessTokens.Save", err)

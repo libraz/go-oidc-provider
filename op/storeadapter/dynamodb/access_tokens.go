@@ -31,10 +31,10 @@ func (s *accessTokenStore) Register(ctx context.Context, rec store.AccessTokenRe
 	}
 	links := linkItems(s.parent.names.accessTokens, entry, attrGrantID, attrClientID)
 	if s.tx != nil {
-		if err := s.tx.stageLinks(links); err != nil {
+		if err := s.tx.putIfAbsent(ctx, s.parent.names.accessTokens, entry); err != nil {
 			return err
 		}
-		return s.tx.putIfAbsent(s.parent.names.accessTokens, entry)
+		return s.tx.stageLinks(links)
 	}
 	if err := s.parent.putLinks(ctx, links); err != nil {
 		return wrapErr("accessTokens.Register", err)

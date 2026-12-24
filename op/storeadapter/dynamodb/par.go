@@ -29,7 +29,7 @@ func (s *parStore) Save(ctx context.Context, par *store.PushedAuthRequest) error
 		return err
 	}
 	if s.tx != nil {
-		return s.tx.putIfAbsent(s.parent.names.pars, entry)
+		return s.tx.putIfAbsent(ctx, s.parent.names.pars, entry)
 	}
 	placed, err := s.parent.putIfAbsent(ctx, s.parent.names.pars, entry)
 	if err != nil {

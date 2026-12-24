@@ -30,7 +30,7 @@ func (s *authCodeStore) Save(ctx context.Context, code *store.AuthorizationCode)
 		return err
 	}
 	if s.tx != nil {
-		return s.tx.putIfAbsent(s.parent.names.authCodes, entry)
+		return s.tx.putIfAbsent(ctx, s.parent.names.authCodes, entry)
 	}
 	placed, err := s.parent.putIfAbsent(ctx, s.parent.names.authCodes, entry)
 	if err != nil {

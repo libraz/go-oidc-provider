@@ -3,6 +3,7 @@
 package oidcdynamo_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -309,4 +310,56 @@ func newWrappedStore(
 	}
 	disableEmulatorTTL(t, client, s)
 	return s, client
+}
+
+// TestTx_SaveRefusesATakenID: a save in a transaction names a taken ID as a
+// save outside one does. As [store.ErrConflict] it would be run again in vain.
+func TestTx_SaveRefusesATakenID(t *testing.T) {
+	t.Parallel()
+
+	s := newIsolatedStore(t, "txtaken_")
+	expires := contract.Reference.Add(time.Hour)
+	for name, save := range map[string]func(ctx context.Context, tx store.Tx) error{
+		"authorization code": func(ctx context.Context, tx store.Tx) error {
+			return tx.AuthorizationCodes().Save(ctx, &store.AuthorizationCode{ID: "taken", ClientID: "c", ExpiresAt: expires})
+		},
+		"pushed request": func(ctx context.Context, tx store.Tx) error {
+			return tx.PushedAuthRequests().Save(ctx, &store.PushedAuthRequest{URI: "taken", ClientID: "c", ExpiresAt: expires})
+		},
+		"refresh token": func(ctx context.Context, tx store.Tx) error {
+			return tx.RefreshTokens().Save(ctx, &store.RefreshToken{ID: "taken", ClientID: "c", ExpiresAt: expires})
+		},
+		"access token": func(ctx context.Context, tx store.Tx) error {
+			return tx.AccessTokens().Register(ctx, store.AccessTokenRecord{JTI: "taken", GrantID: "g", ExpiresAt: expires})
+		},
+		"opaque access token": func(ctx context.Context, tx store.Tx) error {
+			return tx.OpaqueAccessTokens().Save(ctx, &store.OpaqueAccessToken{ID: "taken", GrantID: "g", ExpiresAt: expires})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			first, err := s.BeginTx(ctx)
+			if err != nil {
+				t.Fatalf("BeginTx: %v", err)
+			}
+			if err := save(ctx, first); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+			if err := save(ctx, first); !errors.Is(err, store.ErrAlreadyExists) {
+				t.Errorf("second Save in one transaction: want ErrAlreadyExists, got %v", err)
+			}
+			if err := first.Commit(); err != nil {
+				t.Fatalf("Commit: %v", err)
+			}
+			second, err := s.BeginTx(ctx)
+			if err != nil {
+				t.Fatalf("BeginTx: %v", err)
+			}
+			defer func() { _ = second.Rollback() }()
+			if err := save(ctx, second); !errors.Is(err, store.ErrAlreadyExists) {
+				t.Errorf("Save of a committed ID: want ErrAlreadyExists, got %v", err)
+			}
+		})
+	}
 }
