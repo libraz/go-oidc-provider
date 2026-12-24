@@ -16,8 +16,7 @@ func TestMySQL_AddedColumnsAreInstant(t *testing.T) {
 	onSupportedMySQL(t, testAddedColumnsAreInstant)
 }
 
-func testAddedColumnsAreInstant(t *testing.T, image string) {
-	t.Helper()
+func testAddedColumnsAreInstant(t *testing.T, image string) { //nolint:thelper // a test body: a failure names its own line.
 	e := mysqlServerEngine(t, image)
 	db := e.openDB(t)
 	s := e.newStore(t, db)

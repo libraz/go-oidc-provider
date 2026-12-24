@@ -17,8 +17,7 @@ func TestMySQL_SchemaCheckSeesUnappliedColumnChanges(t *testing.T) {
 	onSupportedMySQL(t, testSchemaCheckSeesUnappliedColumnChanges)
 }
 
-func testSchemaCheckSeesUnappliedColumnChanges(t *testing.T, image string) {
-	t.Helper()
+func testSchemaCheckSeesUnappliedColumnChanges(t *testing.T, image string) { //nolint:thelper // a test body: a failure names its own line.
 	e := mysqlServerEngine(t, image)
 
 	t.Run("substores of the previous level", func(t *testing.T) {

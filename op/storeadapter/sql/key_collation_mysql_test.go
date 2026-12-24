@@ -21,8 +21,7 @@ func TestMySQL_KeyVariantIsNotFound(t *testing.T) {
 	onSupportedMySQL(t, testKeyVariantIsNotFound)
 }
 
-func testKeyVariantIsNotFound(t *testing.T, image string) {
-	t.Helper()
+func testKeyVariantIsNotFound(t *testing.T, image string) { //nolint:thelper // a test body: a failure names its own line.
 	const key = "Key-a"
 	ctx := t.Context()
 	s, err := oidcsql.New(newMySQLServerDBFactory(t, image, false)(t), oidcsql.MySQL(), oidcsql.WithClock(&fixedClock{now: contract.Reference}))
