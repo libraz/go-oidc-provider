@@ -868,6 +868,9 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 	// The record is read before anything is revoked: either rung rewrites
 	// the records it would otherwise have to be read back from.
 	rec, err := e.store.Find(ctx, presentedID)
+	if err == nil && rec == nil {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		r := revocation.Retire(ctx, e.store, presentedID, "")
 		// The walk retries the read; when it only misses, the fault that
