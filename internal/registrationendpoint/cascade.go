@@ -105,7 +105,7 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable 
 		})
 		return audit.Logged(err, audit.LevelError)
 	}
-	deps.audit().Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, deps.audit(), audit.Event{
 		Name:     string(auditevent.AuditSSFStreamDeleted),
 		Level:    audit.LevelInfo,
 		Message:  "shared signals stream deleted with its client",

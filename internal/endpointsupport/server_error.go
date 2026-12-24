@@ -59,7 +59,7 @@ func ReportServerError(ctx context.Context, emitter audit.Emitter, fault ServerF
 	}
 	extras := auditevent.FailureExtras(fault.Stage, !fault.Spent)
 	extras["endpoint"] = string(fault.Endpoint)
-	audit.OrDiscard(emitter).Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, emitter, audit.Event{
 		Name:     string(auditevent.AuditEndpointServerError),
 		Level:    audit.LevelError,
 		Message:  "a request failed for a reason inside the OP",
@@ -77,7 +77,7 @@ func LogFault(ctx context.Context, emitter audit.Emitter, message string, fault 
 	if CallerLeft(ctx, fault.Err) {
 		return
 	}
-	audit.LogOnly(context.WithoutCancel(ctx), emitter, audit.Event{
+	audit.LogOnly(ctx, emitter, audit.Event{
 		Level:    audit.LevelError,
 		Message:  message,
 		ClientID: fault.ClientID,

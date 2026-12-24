@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 )
 
 // LogCause returns an [Emitter] that writes the [Event.Cause] of each event
@@ -24,10 +25,12 @@ func LogCause(logger *slog.Logger, next Emitter) Emitter {
 }
 
 // LogOnly writes the Cause of ev to the logger behind e as [LogCause] does and
-// raises no event. It is for a failure that no event of its own reports. An
-// emitter that [LogCause] did not return drops it.
+// raises no event, whether or not ctx has ended. It is for a failure that no
+// event of its own reports. An emitter that [LogCause] did not return drops it.
 func LogOnly(ctx context.Context, e Emitter, ev Event) {
 	if c, ok := e.(causeLogger); ok && ev.Cause != nil && c.logger != nil {
+		ctx, end := timex.Detach(ctx, timex.DetachTimeout)
+		defer end()
 		c.log(ctx, ev)
 	}
 }

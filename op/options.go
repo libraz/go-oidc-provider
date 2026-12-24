@@ -1255,8 +1255,10 @@ func WithJWKSRotationActive(predicate func() bool) Option {
 // ELK index, …) — which embedders SHOULD do, so audit lines outlive
 // the operational stream — belongs behind that asynchronous hop, not
 // on the emission path: a slow or stalled sink otherwise adds its
-// latency to every token, authorize and logout request. Handlers MUST
-// also be safe for concurrent use by multiple goroutines.
+// latency to every token, authorize and logout request. The context a handler
+// is given can end as soon as the handler returns, so the asynchronous write
+// needs a context of its own. Handlers MUST also be safe for concurrent use by
+// multiple goroutines.
 //
 // The OP does not retry, and it recovers from a panicking handler
 // rather than failing the request; a dropped record is the failure
