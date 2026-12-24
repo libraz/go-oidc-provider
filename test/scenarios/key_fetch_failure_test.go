@@ -195,6 +195,36 @@ func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 	}
 }
 
+// TestKeyFetchFailure_OfAnEncryptedIDTokenIsAnError pins the known exception to
+// the rule that the outage of a client's host is a warning. The ID token cannot
+// be sent unencrypted, so /token answers 500, and a 500 has an error line. A
+// dynamically registered client can cause that line at will; a warning here
+// would need another answer at /token first.
+func TestKeyFetchFailure_OfAnEncryptedIDTokenIsAnError(t *testing.T) {
+	t.Parallel()
+
+	f := newServerErrorFixture(t,
+		op.WithEncryptionKeyset(op.EncryptionKeyset{scenariokit.NewOPEncryptionKey(t, "enc-1")}),
+		op.WithJWKSHTTPTransport(failingTransport{}))
+	client := f.client.Clone()
+	client.JWKsURI = keyFetchURL
+	client.IDTokenEncryptedResponseAlg, client.IDTokenEncryptedResponseEnc = "RSA-OAEP-256", "A256GCM"
+	if err := f.tk.Store.UpdateClient(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	path := keyFetchPaths()["encrypted id_token"]
+	resp := path.send(t, f)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", resp.StatusCode)
+	}
+	requireCauseLines(t, f, path, "ERROR", keyFetchFaultText, 1)
+	if n := strings.Count(f.operational.String(), "level=ERROR"); n != 1 {
+		t.Errorf("%d error lines, want 1: %s", n, f.operational.String())
+	}
+	requireServerErrorEvent(t, f.events, "token", "id_token_encrypt", client.ID, false)
+}
+
 // signedRequest is a request that names a key at the end of a URL.
 type signedRequest struct {
 	method, path, endpoint, stage string
