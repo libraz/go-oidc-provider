@@ -281,7 +281,7 @@ backend, or take one of the shipped adapters:
 | Adapter | Module | Purpose |
 |---|---|---|
 | `inmem` | main module | Reference store for development and tests. |
-| `sql` | sub-module | `database/sql` for SQLite, MySQL 8.0.20+, PostgreSQL 14+, with reference DDL embedded per engine and per-release migration files from `Store.Migrations()` or `op-schema export`. |
+| `sql` | sub-module | `database/sql` for SQLite, MySQL 8.0.20+, PostgreSQL 14+, with reference DDL embedded per engine and per-release migration files from `Store.Migrations()` or `op-schema export`. The PostgreSQL tests pass on 14, 15 and 16, and CI runs them on 14 and 16. |
 | `redis` | sub-module | Volatile substores only; refuses to start without TLS and AUTH. |
 | `dynamodb` | sub-module | One table per substore, transactional. |
 | `composite` | main module | Hot/cold splitter: durable substores to one backend, volatile to another. |
