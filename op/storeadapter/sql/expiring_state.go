@@ -19,7 +19,8 @@ import (
 // runs reclaim, which deletes the expired holder of those keys, and tries once
 // more; a duplicate that is left is genuine. A failed reclaim is returned as it
 // is, since nobody knows then which of the two it was. The raw insert error is
-// returned for the caller to map.
+// returned for the caller to map. Inserts that wait for the same expired row can
+// deadlock on MySQL once it is gone, so insert goes through [execRerun].
 func insertReclaimingExpired(ctx context.Context, reclaim func(context.Context) error, insert func() error) error {
 	err := insert()
 	if !isDuplicate(err) {

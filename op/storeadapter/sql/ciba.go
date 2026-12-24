@@ -44,7 +44,7 @@ func (s *cibaRequestStore) Save(ctx context.Context, req *store.CIBARequest) err
 		return err
 	}
 	err := insertReclaimingExpired(ctx, reclaim, func() error {
-		_, err := s.runner().ExecContext(ctx, s.parent.queries.cibaSave,
+		_, err := execRerun(ctx, s.runner(), "insert", s.parent.queries.cibaSave,
 			idDigest, req.ClientID, req.Subject,
 			encodeStrings(req.Scope), encodeStrings(req.Resource), encodeStrings(req.ACRValues), req.ACR,
 			req.BindingMessage, req.UserCode, req.DPoPJKT, req.MTLSCertS256,

@@ -30,15 +30,15 @@ func (s *jtiStore) runner() runner { return pickRunner(s.parent, s.tx) }
 func (s *jtiStore) Mark(ctx context.Context, jti string, expiresAt time.Time) error {
 	digest := patterns.Digest(jti)
 	now := s.parent.clock.Now()
-	if _, err := s.runner().ExecContext(ctx, s.parent.queries.jtiDeleteExpired, digest, timeToInt64(now)); err != nil {
-		return wrapErr("jtis.Mark.deleteExpired", err)
+	if _, err := execRerun(ctx, s.runner(), "jtis.Mark.deleteExpired", s.parent.queries.jtiDeleteExpired, digest, timeToInt64(now)); err != nil {
+		return err
 	}
-	_, err := s.runner().ExecContext(ctx, s.parent.queries.jtiMark, digest, timeToInt64(expiresAt))
+	_, err := execRerun(ctx, s.runner(), "jtis.Mark", s.parent.queries.jtiMark, digest, timeToInt64(expiresAt))
 	if err != nil {
 		if isDuplicate(err) {
 			return store.ErrAlreadyConsumed
 		}
-		return wrapErr("jtis.Mark", err)
+		return err
 	}
 	return nil
 }

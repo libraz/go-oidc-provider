@@ -52,7 +52,7 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 		return err
 	}
 	err := insertReclaimingExpired(ctx, reclaim, func() error {
-		_, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeSave,
+		_, err := execRerun(ctx, s.runner(), "insert", s.parent.queries.deviceCodeSave,
 			idDigest, code.ClientID, code.UserCode, code.Subject,
 			encodeStrings(code.Scope), encodeStrings(code.Resource),
 			code.DPoPJKT, code.MTLSCertS256, int64(code.Interval), int64(status),

@@ -29,11 +29,11 @@ func TestDeleteInBatches_ReturnsWhatItDeletedWithTheError(t *testing.T) {
 	}
 }
 
-// deadlockedConn is a connection whose every write MySQL gives up as a
-// deadlock victim. It counts them.
+// deadlockedConn is a connection whose writes MySQL gives up as a deadlock
+// victim: every one, or the one numbered only if that is set. It counts them.
 type deadlockedConn struct {
 	driver.Conn
-	execs int
+	execs, only int
 }
 
 func (c *deadlockedConn) Connect(context.Context) (driver.Conn, error) { return c, nil }
@@ -45,6 +45,9 @@ func (c *deadlockedConn) Close() error                                 { return 
 
 func (c *deadlockedConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
 	c.execs++
+	if c.only != 0 && c.execs != c.only {
+		return driver.RowsAffected(1), nil
+	}
 	return nil, &mysql.MySQLError{Number: 1213, Message: "Deadlock found when trying to get lock"}
 }
 
