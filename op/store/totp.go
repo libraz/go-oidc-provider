@@ -94,6 +94,10 @@ type TOTPStore interface {
 	// Get returns the enrolment for subject. It MUST return
 	// [ErrNotFound] when no enrolment exists; any other non-nil error
 	// indicates a backend fault.
+	//
+	// While a store answers with the record of another subject, the OP
+	// reports a fault and refuses this factor for subject, and any choice
+	// of factors that offers it.
 	Get(ctx context.Context, subject string) (*TOTPRecord, error)
 
 	// Put creates or replaces the enrolment for r.Subject. Backends

@@ -98,6 +98,10 @@ type AuthnLockoutStore interface {
 	// [ErrNotFound] when no record exists; any other non-nil error
 	// indicates a backend fault. A first-time-ever subject has no
 	// record, which is the normal "no failures yet" state.
+	//
+	// While a store answers with the record of another subject, the OP
+	// reports a fault and refuses every factor of subject the counter
+	// guards.
 	Get(ctx context.Context, subject string) (*AuthnLockoutRecord, error)
 
 	// CompareAndSwap replaces the complete record only when its current

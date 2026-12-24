@@ -156,6 +156,10 @@ type PasskeyStore interface {
 	// errors. The library calls ListBySubject during registration
 	// (to populate excludeCredentials) and during assertion (to
 	// populate allowCredentials).
+	//
+	// While a store lists the record of another subject, the OP reports a
+	// fault and refuses this factor for subject, and any choice of factors
+	// that offers it.
 	ListBySubject(ctx context.Context, subject string) ([]*PasskeyRecord, error)
 
 	// Put creates or replaces the record identified by

@@ -144,6 +144,9 @@ type EmailOTPStore interface {
 	// counters on the record must survive the code so the caller re-reads
 	// them (the code itself is separately rejected by Verify / Consume).
 	// Any other non-nil error indicates a backend fault.
+	//
+	// While a store answers with the record of another subject, the OP
+	// reports a fault and refuses this factor for subject.
 	Get(ctx context.Context, subject string) (*EmailOTPRecord, error)
 
 	// Put creates or replaces the pending challenge for r.Subject.

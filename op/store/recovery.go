@@ -68,6 +68,10 @@ type RecoveryStore interface {
 	// Get returns the batch for subject. It MUST return [ErrNotFound]
 	// when no batch has ever been generated; any other non-nil error
 	// indicates a backend fault.
+	//
+	// While a store answers with the record of another subject, the OP
+	// reports a fault and refuses this factor for subject, and any choice
+	// of factors that offers it.
 	Get(ctx context.Context, subject string) (*RecoveryBatch, error)
 
 	// Put creates or replaces the batch for b.Subject. Backends
