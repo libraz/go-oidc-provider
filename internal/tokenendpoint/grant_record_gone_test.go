@@ -1,12 +1,16 @@
 package tokenendpoint_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -131,6 +135,8 @@ func TestToken_GrantRecordGone(t *testing.T) {
 
 			var down bool
 			var issued string
+			var log bytes.Buffer
+			f.deps.Audit = audit.LogCause(slog.New(slog.NewTextHandler(&log, nil)), audit.Discard())
 			f.deps.RevocationStrategy = store.RevocationStrategyNone
 			f.deps.Grants = switchedGrants{f.store.Grants(), &down}
 			if tc.noStore {
@@ -152,6 +158,9 @@ func TestToken_GrantRecordGone(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("answer = %v, want %v; body=%s", got, tc.want, rec.Body.String())
+			}
+			if logged := strings.Contains(log.String(), "failure_stage=grant_lookup"); logged != (tc.want == fault) {
+				t.Errorf("failure of the grant lookup logged = %t with answer %v: %s", logged, got, log.String())
 			}
 			if issued == "" {
 				if tc.want == issues {
