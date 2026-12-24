@@ -91,14 +91,30 @@ func formReads(t *testing.T) (single, multi []string) {
 
 // fileFormReads returns the form parameters file reads, in order.
 func fileFormReads(file *ast.File) (single, multi []string) {
+	held := map[string]bool{"form": true}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if assign, ok := n.(*ast.AssignStmt); ok && len(assign.Lhs) == len(assign.Rhs) {
+			for i, value := range assign.Rhs {
+				if name, ok := assign.Lhs[i].(*ast.Ident); ok && isForm(value, held) {
+					held[name.Name] = true
+				}
+			}
+		}
+		return true
+	})
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
-			if name, ok := formGetArg(node); ok {
+			// A count of the values asks whether one is present and reads none.
+			if fn, ok := node.Fun.(*ast.Ident); ok && fn.Name == "len" && len(node.Args) == 1 {
+				_, counted := node.Args[0].(*ast.IndexExpr)
+				return !counted
+			}
+			if name, ok := formGetArg(node, held); ok {
 				single = append(single, name)
 			}
 		case *ast.IndexExpr:
-			if name, ok := formIndex(node); ok {
+			if name, ok := formIndex(node, held); ok {
 				multi = append(multi, name)
 			}
 		}
@@ -117,16 +133,22 @@ func f() {
 	r.PostForm.Get("a")
 	in.Form.Get("b")
 	form.Get("c")
+	v := r.PostForm
+	v.Get("h")
+	r.PostFormValue("i")
+	r.FormValue("j")
 	r.Header.Get("D")
 	_ = r.PostForm["e"]
 	_ = form["f"]
 	_ = other["g"]
+	_ = len(form["k"]) > 0
+	_ = len(form.Get("l")) > 0
 }`, 0)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	single, multi := fileFormReads(file)
-	if want := []string{"a", "b", "c"}; !slices.Equal(single, want) {
+	if want := []string{"a", "b", "c", "h", "i", "j", "l"}; !slices.Equal(single, want) {
 		t.Errorf("single-valued reads = %v, want %v", single, want)
 	}
 	if want := []string{"e", "f"}; !slices.Equal(multi, want) {
@@ -135,13 +157,19 @@ func f() {
 }
 
 // formGetArg reports the string literal passed to a `<form>.Get("name")`
-// call.
-func formGetArg(call *ast.CallExpr) (string, bool) {
+// call, or to one of the request's own shorthands for it.
+func formGetArg(call *ast.CallExpr, held map[string]bool) (string, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Get" || len(call.Args) != 1 {
+	if !ok || len(call.Args) != 1 {
 		return "", false
 	}
-	if !isForm(sel.X) {
+	switch sel.Sel.Name {
+	case "PostFormValue", "FormValue":
+	case "Get":
+		if !isForm(sel.X, held) {
+			return "", false
+		}
+	default:
 		return "", false
 	}
 	return stringLit(call.Args[0])
@@ -149,21 +177,21 @@ func formGetArg(call *ast.CallExpr) (string, bool) {
 
 // formIndex reports the string literal used in a `<form>["name"]` index
 // expression.
-func formIndex(idx *ast.IndexExpr) (string, bool) {
-	if !isForm(idx.X) {
+func formIndex(idx *ast.IndexExpr, held map[string]bool) (string, bool) {
+	if !isForm(idx.X, held) {
 		return "", false
 	}
 	return stringLit(idx.Index)
 }
 
 // isForm reports whether expr is a request form: a PostForm or Form field, or
-// a variable named form.
-func isForm(expr ast.Expr) bool {
+// a variable in held.
+func isForm(expr ast.Expr, held map[string]bool) bool {
 	switch expr := expr.(type) {
 	case *ast.SelectorExpr:
 		return expr.Sel.Name == "PostForm" || expr.Sel.Name == "Form"
 	case *ast.Ident:
-		return expr.Name == "form"
+		return held[expr.Name]
 	default:
 		return false
 	}
