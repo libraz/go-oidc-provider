@@ -49,6 +49,8 @@ services:
     build:
       context: ..
       dockerfile: sample/Dockerfile
+    # Covers two shutdown calls of 90 s each, the server and then the OP.
+    stop_grace_period: 3m10s
     environment:
       ISSUER: http://127.0.0.1:8080
       RP_BASE: http://127.0.0.1:9090

@@ -128,6 +128,11 @@ factor during an outage.
 **The relying party verifies.** `rp.go` uses state, nonce, and PKCE, and
 verifies the ID token against the OP's JWKS rather than decoding it.
 
+**The process cleans up after itself.** An hourly `Store.RunGC` deletes expired
+OP rows, which nothing else does. On a signal the listeners stop first, the
+provider finishes its logout deliveries and owed revocations second, and MySQL
+and Redis close last, and only when both steps ended without an error.
+
 ## Configuration
 
 Every variable has a default that works for the loopback stack.

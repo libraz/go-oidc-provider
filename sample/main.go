@@ -81,13 +81,21 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop) // a second signal ends the process at once
 
 	backend, closeBackend, err := openBackend(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
-	defer closeBackend()
+	// On a shutdown error a handler may still be using the backend.
+	drained := true
+	defer func() {
+		if drained {
+			closeBackend()
+		}
+	}()
 	members, totps, storage := backend.members, backend.totps, backend.storage
 
 	// --- Login flow ---------------------------------------------------
@@ -170,42 +178,33 @@ func run(logger *slog.Logger) error {
 
 	opErr := make(chan error, 1)
 	go func() {
+		defer stop() // the relying party is of no use without the OP
 		logger.Info("op listening", "addr", cfg.OPAddr, "issuer", cfg.Issuer)
-		opErr <- listen(cfg.OPAddr, mux, provider)
+		opErr <- listen(ctx, cfg.OPAddr, mux, provider)
 	}()
+	rpErr := runRelyingParty(ctx, cfg, logger)
+	stop()
+	err = <-opErr
+	drained = err == nil
+	return errors.Join(rpErr, err)
+}
 
+// runRelyingParty waits for the OP and serves the relying party until ctx ends.
+func runRelyingParty(ctx context.Context, cfg config, logger *slog.Logger) error {
 	if err := waitForIssuer(ctx, cfg.Issuer, cfg.StartupTimeout); err != nil {
 		return err
 	}
-
-	rp, err := newRelyingParty(ctx, cfg)
+	// The verifier keeps this context for its key fetches, and a sign-in in
+	// flight still needs one after the signal.
+	rp, err := newRelyingParty(context.Background(), cfg)
 	if err != nil {
 		return fmt.Errorf("relying party: %w", err)
 	}
-	rpMux := http.NewServeMux()
-	rp.routes(rpMux)
-
-	rpErr := make(chan error, 1)
-	go func() {
-		logger.Info("relying party listening", "addr", cfg.RPAddr, "url", cfg.RPBase)
-		rpErr <- listen(cfg.RPAddr, rpMux, nil)
-	}()
-
+	mux := http.NewServeMux()
+	rp.routes(mux)
+	logger.Info("relying party listening", "addr", cfg.RPAddr, "url", cfg.RPBase)
 	logger.Info("ready", "open", "http://"+cfg.OPAddr+"/")
-	// A signal stops both listeners; wait for the other one so the
-	// provider's drain is not cut short by the process exiting.
-	select {
-	case err := <-opErr:
-		if err != nil {
-			return err
-		}
-		return <-rpErr
-	case err := <-rpErr:
-		if err != nil {
-			return err
-		}
-		return <-opErr
-	}
+	return listen(ctx, cfg.RPAddr, mux, nil)
 }
 
 // backend bundles the stores the application wires into the provider.
@@ -261,7 +260,9 @@ func openBackend(ctx context.Context, cfg config, logger *slog.Logger) (backend,
 		closeDB()
 		return backend{}, nil, fmt.Errorf("connect redis: %w", err)
 	}
+	stopGC := sweepExpiredRows(ctx, durable, logger)
 	closeAll := func() {
+		stopGC()
 		_ = volatile.Close()
 		closeDB()
 	}
@@ -278,6 +279,28 @@ func openBackend(ctx context.Context, cfg config, logger *slog.Logger) (backend,
 		return backend{}, nil, fmt.Errorf("composite.New: %w", err)
 	}
 	return backend{members: members, totps: totps, storage: storage}, closeAll, nil
+}
+
+// sweepExpiredRows deletes expired OP rows at start and once an hour, until the
+// returned function is called; that function returns once the sweep has ended.
+func sweepExpiredRows(ctx context.Context, durable *oidcsql.Store, logger *slog.Logger) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := durable.RunGC(ctx, time.Hour, func(stats oidcsql.GCStats, err error) {
+			if err != nil {
+				logger.Error("sweep of expired rows failed", "deleted", stats.Total(), "err", err)
+			}
+		})
+		if err != nil {
+			logger.Error("sweep of expired rows not scheduled", "err", err)
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // hasTOTPEnrolment reports whether a subject has a confirmed enrolment.
@@ -304,20 +327,21 @@ func hasTOTPEnrolment(totps opstore.TOTPStore, logger *slog.Logger) func(op.Logi
 	}
 }
 
+// shutdownTimeout is the time op.Provider.Shutdown asks for. The supervisor's
+// own limit has to cover it twice: stop_grace_period in compose.yaml.
+const shutdownTimeout = 90 * time.Second
+
 // listen serves h with timeouts set, so a stalled client cannot hold a
-// connection open indefinitely. On SIGINT / SIGTERM it stops accepting
-// requests and then drains provider (when non-nil), so back-channel
+// connection open indefinitely, until ctx ends or the listener fails. Then it
+// stops accepting requests and drains provider (when non-nil), so back-channel
 // Logout Tokens already queued are delivered before the process exits.
-func listen(addr string, h http.Handler, provider *op.Provider) error {
+func listen(ctx context.Context, addr string, h http.Handler, provider *op.Provider) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-
 	errCh := make(chan error, 1)
 	go func() {
 		err := srv.ListenAndServe()
@@ -327,26 +351,26 @@ func listen(addr string, h http.Handler, provider *op.Provider) error {
 		errCh <- err
 	}()
 
-	var err error
+	var listenErr error
 	select {
-	case <-stop.Done():
-		ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
-		defer done()
-		err = srv.Shutdown(ctx)
-		if provider != nil {
-			if drainErr := provider.Shutdown(ctx); err == nil {
-				err = drainErr
-			}
-		}
-		if serveErr := <-errCh; err == nil {
-			err = serveErr
-		}
-	case err = <-errCh:
-		if provider != nil {
-			_ = provider.Shutdown(context.Background())
-		}
+	case <-ctx.Done():
+	case listenErr = <-errCh:
 	}
-	return err
+	// The relying party can hold a connection it never used, and
+	// http.Server.Shutdown waits about five seconds for its first request.
+	http.DefaultClient.CloseIdleConnections()
+	err := within(shutdownTimeout, srv.Shutdown)
+	if provider != nil {
+		err = errors.Join(err, within(shutdownTimeout, provider.Shutdown))
+	}
+	return errors.Join(listenErr, err)
+}
+
+// within calls shutdown with a deadline of its own.
+func within(limit time.Duration, shutdown func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	return shutdown(ctx)
 }
 
 // waitForDB blocks until MySQL answers, so the process survives being

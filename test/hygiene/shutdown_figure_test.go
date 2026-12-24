@@ -26,6 +26,7 @@ var shutdownFigures = map[string][]string{
 	"cmd/op-demo/main.go":                {`const shutdownTimeout = (\d+) \* time\.Second`},
 	"examples/internal/serve/serve.go":   {`const shutdownTimeout = (\d+) \* time\.Second`},
 	"examples/53-production-sql/main.go": {`const shutdownTimeout = (\d+) \* time\.Second`},
+	"sample/main.go":                     {`const shutdownTimeout = (\d+) \* time\.Second`},
 }
 
 // TestShutdownFigure_FollowsTheLimits fails when a limit of detached work
