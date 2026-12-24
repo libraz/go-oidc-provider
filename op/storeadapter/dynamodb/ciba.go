@@ -148,7 +148,7 @@ func (s *cibaRequestStore) Consume(ctx context.Context, authReqID string) (*stor
 		func() error {
 			return s.transition(ctx, pk, func(current *store.CIBARequest) error {
 				if current.Status != store.CIBARequestStatusApproved {
-					return store.ErrAlreadyConsumed
+					return store.ErrConflict // consumeApproved looks which one it is
 				}
 				current.Status = store.CIBARequestStatusConsumed
 				return nil

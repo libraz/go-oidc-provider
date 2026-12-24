@@ -337,7 +337,7 @@ func (s *deviceCodeStore) Consume(ctx context.Context, deviceCode string) (*stor
 		func() error {
 			return s.transition(ctx, pk, func(current *store.DeviceCode) error {
 				if current.Status != store.DeviceCodeStatusApproved {
-					return store.ErrAlreadyConsumed
+					return store.ErrConflict // consumeApproved looks which one it is
 				}
 				current.Status = store.DeviceCodeStatusConsumed
 				return nil
