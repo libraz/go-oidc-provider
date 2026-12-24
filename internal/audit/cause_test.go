@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/redact"
 )
 
@@ -173,11 +174,17 @@ func TestLogCause_WritesALoggedErrorOnce(t *testing.T) {
 
 	refused, other := errors.New("dial db-7: refused"), errors.New("disk full")
 	logged := audit.Logged(refused, audit.LevelWarn)
+	panicked := func(l *slog.Logger) error {
+		return fmt.Errorf("client rp-1: %w", panicsafe.Do(context.Background(), l, "lookup", func() error { panic("x") }))
+	}
 	for name, tc := range map[string]struct {
 		cause error
 		level slog.Level
 		lines int
 	}{
+		"a panic with its line":           {panicked(slog.New(slog.DiscardHandler)), slog.LevelInfo, 0},
+		"a panic without a line":          {panicked(nil), slog.LevelInfo, 1},
+		"a panic beside another failure":  {errors.Join(panicked(slog.New(slog.DiscardHandler)), other), slog.LevelInfo, 1},
 		"logged":                          {logged, slog.LevelInfo, 0},
 		"logged and wrapped":              {clientFacing{fmt.Errorf("lookup: %w", logged)}, slog.LevelInfo, 0},
 		"both logged":                     {errors.Join(logged, audit.Logged(other, audit.LevelError)), slog.LevelInfo, 0},

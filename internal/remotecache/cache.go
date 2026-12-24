@@ -431,7 +431,7 @@ func (c *Cache[V]) putPositive(key string, value V, ttl time.Duration, began uin
 }
 
 func (c *Cache[V]) putNegative(key string, err error, stale V, hasStale bool, began uint64) {
-	c.put(key, stale, err, true, hasStale, c.negativeTTL, began)
+	c.put(key, stale, panicsafe.Unlogged(err), true, hasStale, c.negativeTTL, began)
 }
 
 // storeMark returns the mark a load takes before it starts; see [Cache.put].

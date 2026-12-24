@@ -42,10 +42,34 @@ func Do(ctx context.Context, logger *slog.Logger, unit string, fn func() error) 
 // and one that panics in turn is contained.
 func Log(ctx context.Context, logger *slog.Logger, unit string, r any, attrs ...any) error {
 	function, source := origin()
+	if logger == nil {
+		return fmt.Errorf("%s: %w", unit, Recovered(r))
+	}
 	Logger(logger).ErrorContext(ctx, "recovered a panic", append([]any{
 		"unit", unit, "panic_type", fmt.Sprintf("%T", r), "function", function, "source", source,
 	}, attrs...)...)
-	return fmt.Errorf("%s: %w", unit, Recovered(r))
+	return &loggedPanic{fmt.Errorf("%s: %w", unit, Recovered(r))}
+}
+
+// loggedPanic is the error of a panic that has its line in the log.
+type loggedPanic struct{ error }
+
+func (e *loggedPanic) Unwrap() error { return e.error }
+
+// Logged reports whether err itself, not one it wraps, is the error [Do] or
+// [Log] returned for a panic they wrote a line about.
+func Logged(err error) bool {
+	_, ok := err.(*loggedPanic) //nolint:errorlint // the caller walks the chain
+	return ok
+}
+
+// Unlogged returns err without the mark [Logged] looks for. A failure kept for
+// later callers needs it: each of them reports the failure for itself.
+func Unlogged(err error) error {
+	if logged, ok := err.(*loggedPanic); ok { //nolint:errorlint // only the mark itself comes off
+		return logged.error
+	}
+	return err
 }
 
 // Recovered returns an error that wraps [ErrPanic] and names the Go type of the

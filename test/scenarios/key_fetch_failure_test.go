@@ -145,7 +145,8 @@ func doKeyFetchRequest(t *testing.T, f *serverErrorFixture, req *http.Request) *
 // jwks_uri on every path that needs the keys. The client is refused when its
 // own host fails and told to retry when the embedder's transport panics. Each
 // request, the one served from the cache included, leaves one line that names
-// the endpoint, the step and the cause, and no event quotes the error. The
+// the endpoint, the step and the cause, and no event quotes the error. Only the
+// request whose fetch panicked has the line of the panic instead. The
 // outage of the host is a warning unless the answer is a server error.
 func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 	t.Parallel()
@@ -189,7 +190,11 @@ func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 						t.Errorf("the answer quotes the transport: %s", body)
 					}
 				}
-				requireCauseLines(t, f, path, level, cause, requests)
+				panicked := strings.Count(f.operational.String(), `msg="recovered a panic"`)
+				if panics != (panicked == 1) || panicked > 1 {
+					t.Errorf("%d lines of a panic: %s", panicked, f.operational.String())
+				}
+				requireCauseLines(t, f, path, level, cause, requests-panicked)
 			})
 		}
 	}

@@ -18,7 +18,8 @@ import (
 //
 // The line carries the event's level and message and, when set, its
 // client_id, endpoint, failure_stage and reason, which tie it to the audit
-// record. A cause that [Logged] marks gets no second line. Masking the
+// record. A cause that [Logged] marks gets no second line, nor does a panic
+// [panicsafe.Log] wrote about. Masking the
 // secrets in the text is the logger's, see [redact.WrapHandler].
 func LogCause(logger *slog.Logger, next Emitter) Emitter {
 	return causeLogger{logger: logger, next: OrDiscard(next)}
@@ -97,6 +98,9 @@ func (c causeLogger) log(ctx context.Context, ev Event) {
 // written reports whether an earlier line names err. One the logger dropped
 // for its level does not count, nor does one that names a part of err only.
 func (c causeLogger) written(ctx context.Context, err error) bool {
+	if panicsafe.Logged(err) {
+		return c.logger.Enabled(ctx, slog.LevelError)
+	}
 	switch e := err.(type) { //nolint:errorlint // walks the chain itself
 	case *loggedError:
 		return c.logger.Enabled(ctx, e.level.slogLevel())

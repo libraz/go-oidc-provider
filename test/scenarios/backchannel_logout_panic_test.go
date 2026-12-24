@@ -80,6 +80,9 @@ func TestBackchannelLogout_PanickingGeneratorCostsOneClient(t *testing.T) {
 			if out := log.String(); !strings.Contains(out, `unit="back-channel logout: subject projection" panic_type=string`) || strings.Contains(out, "4711") {
 				t.Errorf("log = %q, want the line of the panic without its text", out)
 			}
+			if n := strings.Count(log.String(), "level=ERROR"); !auditPanics && n != 1 {
+				t.Errorf("%d ERROR lines for one panic, want 1: %s", n, log.String())
+			}
 		})
 	}
 }
