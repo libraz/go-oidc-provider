@@ -20,8 +20,9 @@ import (
 // large due backlog ahead of two other streams' due events and counts,
 // from the session's handler statistics, the index and row reads a claim
 // taking one event per stream makes: the same number for a backlog three times
-// as long. The number is a fixed cost of the server's plan, 22 on 8.4 and 38 on
-// 8.0.20, so the test compares the two backlogs instead of setting a limit.
+// as long. The number depends on the server, 22 on 8.4 and 38 on 8.0.20, which
+// groups the streams in a temporary table and reads more in the first statement
+// after ANALYZE, so the test compares the two backlogs.
 func TestMySQL_SSFClaimDueReadsNoBacklogPastAStreamsShare(t *testing.T) {
 	t.Parallel()
 	onSupportedMySQL(t, testClaimDueReadsNoBacklog)
