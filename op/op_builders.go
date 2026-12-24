@@ -1231,7 +1231,9 @@ var errGeneratedSubject = &Error{
 // catalog (see bridgeSubjectError), so a sector that cannot be resolved
 // reaches the issuance path as [ErrPairwiseSectorUnresolved] rather
 // than as an op/subject sentinel no catalog entry names. A generated value
-// that is not a usable sub fails with errGeneratedSubject.
+// that is not a usable sub fails with errGeneratedSubject. A store error a
+// generator hands on stops matching the op/store sentinels here (see
+// hideStoreSentinels); every other error keeps its identity.
 func buildSubjectProjector(cfg *config) func(ctx context.Context, raw string, client *store.Client) (string, error) {
 	// pick selects the generator for one client. With built-in pairwise
 	// wiring it dispatches on the per-client subject_type: the pairwise
@@ -1256,7 +1258,7 @@ func buildSubjectProjector(cfg *config) func(ctx context.Context, raw string, cl
 			Client:         client,
 		})
 		if err != nil {
-			return "", bridgeSubjectError(err)
+			return "", hideStoreSentinels(bridgeSubjectError(err))
 		}
 		if !identifier.Acceptable(string(sub)) {
 			return "", errGeneratedSubject

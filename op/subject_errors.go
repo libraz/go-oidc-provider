@@ -3,8 +3,10 @@ package op
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
+	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/subject"
 )
 
@@ -101,3 +103,39 @@ func (c *config) catalogSubjectGenerator() SubjectGenerator { //nolint:ireturn,n
 	}
 	return bridgedSubjectGenerator{inner: gen}
 }
+
+// storeSentinels lists the error values op/store declares.
+//
+//nolint:gochecknoglobals // closed list, never written.
+var storeSentinels = []error{
+	store.ErrNotFound,
+	store.ErrAlreadyExists,
+	store.ErrAlreadyConsumed,
+	store.ErrConflict,
+	store.ErrTxRequired,
+	store.ErrPasswordHashUpdateUnsupported,
+}
+
+// hideStoreSentinels keeps err from matching a store sentinel. A caller of the
+// projector reads one as the state of the record it holds, so a generator that
+// hands on the error of its own store would turn a fault into "no such record".
+func hideStoreSentinels(err error) error {
+	for _, sentinel := range storeSentinels {
+		if errors.Is(err, sentinel) {
+			return generatorError{err: err}
+		}
+	}
+	return err
+}
+
+// generatorError matches what err matches except the store sentinels. It has
+// no Unwrap method, which would make them reachable again.
+type generatorError struct{ err error }
+
+func (e generatorError) Error() string { return e.err.Error() }
+
+func (e generatorError) Is(target error) bool {
+	return !slices.Contains(storeSentinels, target) && errors.Is(e.err, target)
+}
+
+func (e generatorError) As(target any) bool { return errors.As(e.err, target) }
