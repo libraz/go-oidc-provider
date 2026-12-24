@@ -34,8 +34,4 @@ while IFS=$'\t' read -r mod workspace tags; do
   fi
 done <<<"$modules"
 
-while IFS=$'\t' read -r mod _; do
-  vet_module "$mod" off
-done < <(tool_modules)
-
 [ "${#failed[@]}" -eq 0 ] || die "go vet failed in ${#failed[@]} module(s): ${failed[*]}"

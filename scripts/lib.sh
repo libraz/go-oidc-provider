@@ -86,34 +86,27 @@ tool() {
 #               module and the storage adapters, "example" for the
 #               examples and the reference application
 #
+# An entry is printed whether or not the module exists, so a script stops on a
+# listed module that is gone instead of passing over it.
+#
 # The same path may appear more than once with a different pattern and
 # tag set; nothing downstream assumes one line per directory. The tag
 # field is last because a tab is IFS whitespace, so `read` collapses a
 # run of tabs: an empty field is only representable at end of line.
 public_modules() {
   printf '%s\t./...\t\n' "$REPO_ROOT"
-  if [ -f "$REPO_ROOT/op/storeadapter/sql/go.mod" ]; then
-    printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/sql"
-  fi
-  if [ -f "$REPO_ROOT/op/storeadapter/redis/go.mod" ]; then
-    printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/redis"
-  fi
-  if [ -f "$REPO_ROOT/op/storeadapter/dynamodb/go.mod" ]; then
-    printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/dynamodb"
-  fi
+  printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/sql"
+  printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/redis"
+  printf '%s\t./...\t\n' "$REPO_ROOT/op/storeadapter/dynamodb"
   # op-demo is its own module so the storage drivers it links for
   # -store=composite stay out of the library's dependency list. It carries
   # no build tag: the conformance harness builds it unconditionally.
-  if [ -f "$REPO_ROOT/cmd/op-demo/go.mod" ]; then
-    printf '%s\t./...\t\n' "$REPO_ROOT/cmd/op-demo"
-  fi
+  printf '%s\t./...\t\n' "$REPO_ROOT/cmd/op-demo"
   example_modules
   # The reference application is its own module and carries the same build
   # tag as the examples. It builds against the working tree, so a change
   # that breaks an embedder-facing seam breaks it in the same commit.
-  if [ -f "$REPO_ROOT/sample/go.mod" ]; then
-    printf '%s\t./...\t%s\n' "$REPO_ROOT/sample" "example"
-  fi
+  printf '%s\t./...\t%s\n' "$REPO_ROOT/sample" "example"
   verify_harness_modules
 }
 
@@ -146,9 +139,7 @@ example_modules() {
   # as tutorials, but a regression in either fans out to many examples, so the
   # normal vet/lint/build/test inventory must exercise them with the same tag.
   for d in "$REPO_ROOT/examples/internal/rpkit" "$REPO_ROOT/examples/internal/seedkit"; do
-    if [ -f "$d/go.mod" ]; then
-      printf '%s\t./...\t%s\n' "$d" "example"
-    fi
+    printf '%s\t./...\t%s\n' "$d" "example"
   done
 }
 
@@ -166,12 +157,8 @@ example_modules() {
 # The build tag also keeps them out of the go.work member list, which
 # scripts/workspace.sh derives from the untagged entries of this inventory.
 verify_harness_modules() {
-  if [ -f "$REPO_ROOT/examples/internal/apiverify/go.mod" ]; then
-    printf '%s\t./...\t%s\n' "$REPO_ROOT/examples/internal/apiverify" "apiverify"
-  fi
-  if [ -f "$REPO_ROOT/examples/internal/browserverify/go.mod" ]; then
-    printf '%s\t./...\t%s\n' "$REPO_ROOT/examples/internal/browserverify" "browserverify"
-  fi
+  printf '%s\t./...\t%s\n' "$REPO_ROOT/examples/internal/apiverify" "apiverify"
+  printf '%s\t./...\t%s\n' "$REPO_ROOT/examples/internal/browserverify" "browserverify"
 }
 
 # The build tools that back the repository's own gates: the
@@ -187,26 +174,27 @@ verify_harness_modules() {
 # The inventory is a function rather than a literal list at each call site
 # so a tool added later is picked up by every consumer at once.
 #
-# Output format matches public_modules, minus the tag field: these modules
-# have no build-tagged files. Callers must run `go`/golangci-lint with
-# GOWORK=off — go.work lists neither module, and a workspace that does not
-# contain the directory makes golangci-lint report no findings at all
-# rather than fail, which is how these two went unlinted.
+# Output format matches public_modules, minus the tag field; analysed_modules
+# reads the tags of these modules off the tree. Callers must run
+# `go`/golangci-lint with GOWORK=off: go.work lists none of these modules, and
+# in a workspace that does not contain the directory golangci-lint reports no
+# findings at all rather than fail.
 tool_modules() {
   local d
   for d in reachtool scenariotool stabilitytool gatetool failopentool internal/gatekit; do
-    if [ -f "$REPO_ROOT/tools/$d/go.mod" ]; then
-      printf '%s\t./...\n' "$REPO_ROOT/tools/$d"
-    fi
+    printf '%s\t./...\n' "$REPO_ROOT/tools/$d"
   done
 }
 
 # module_tags prints the comma-separated build tags the Go files of the module
 # in directory $1 carry, leaving out the modules nested below it.
 module_tags() {
-  local gomod nested found
+  local gomod nested found top
   local -a files=('*.go')
-  # Without git the list is empty, and tagged files would go unread unnoticed.
+  # Without git, or inside a repository that ignores this tree, the list is
+  # empty, and tagged files would go unread unnoticed.
+  top="$(git -C "$REPO_ROOT" rev-parse --show-toplevel)" || die "cannot read $REPO_ROOT with git"
+  [ "$top" -ef "$REPO_ROOT" ] || die "$REPO_ROOT is not the top level of a git repository, $top is"
   nested="$(cd "$1" && git ls-files '*/go.mod')" || die "cannot list the files of $1 with git"
   while IFS= read -r gomod; do
     [ -z "$gomod" ] || files+=(":(exclude)${gomod%/go.mod}")
@@ -219,9 +207,10 @@ module_tags() {
   printf '%s' "$found" | tr '\n' ','
 }
 
-# analysed_modules lists each public module once, as "<path>\t<workspace>\t<tags>",
-# for the static analysers. The tags are read off the tree, because an analyser
-# passes over a file whose tag it is not given and says nothing about it.
+# analysed_modules lists each public and tool module once, as
+# "<path>\t<workspace>\t<tags>", for the static analysers and the fuzz run. The
+# tags are read off the tree, because the go command passes over a file whose
+# tag it is not given and says nothing about it.
 # <workspace> is "off" for a module go.work does not list and "auto" otherwise.
 analysed_modules() {
   local mod declared workspace tags seen=$'\n'
@@ -233,6 +222,10 @@ analysed_modules() {
     tags="$(module_tags "$mod")" || exit 1
     printf '%s\t%s\t%s\n' "$mod" "$workspace" "$tags"
   done < <(public_modules)
+  while IFS=$'\t' read -r mod _; do
+    tags="$(module_tags "$mod")" || exit 1
+    printf '%s\toff\t%s\n' "$mod" "$tags"
+  done < <(tool_modules)
 }
 
 # is_verify_harness_module reports whether a module directory is one of the

@@ -4,7 +4,8 @@
 # Every module in the shipping inventory is scanned, not just the root: the
 # storage adapters are separate modules, so a root-level `go list ./...` never
 # sees them and their fuzz targets — the identifier validator that guards
-# embedder-supplied table and schema names, for one — would never run.
+# embedder-supplied table and schema names, for one — would never run. The build
+# tags come from the tree, so a tagged fuzz target runs too.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -17,20 +18,18 @@ test_parallel="$(go_test_parallelism)"
 go_max_procs="${GOMAXPROCS:-$test_parallel}"
 log "fuzz parallelism: workers=$test_parallel, GOMAXPROCS=$go_max_procs (override GO_TEST_PARALLEL or GOMAXPROCS)"
 
-# mod_go runs a go subcommand inside a module of the inventory, applying that
-# module's build tags. Tagged modules (examples, harnesses, sample) resolve the
-# root through their own development `replace` and so run with the workspace
-# off; untagged ones run in workspace mode, exactly as verify.sh and test.sh do
-# — a release commit pins the adapters to a tag that does not exist yet, and
-# only the workspace makes them resolve against this checkout.
+# mod_go runs a go subcommand inside a module, with every build tag its files
+# carry and with the workspace setting analysed_modules gives it.
 mod_go() {
-  local mod="$1" tags="$2" sub="$3"
-  shift 3
-  if [ -n "$tags" ]; then
-    (cd "$mod" && GOWORK=off GOMAXPROCS="$go_max_procs" go "$sub" "-tags=$tags" "$@")
-  else
-    (cd "$mod" && GOMAXPROCS="$go_max_procs" go "$sub" "$@")
-  fi
+  local mod="$1" workspace="$2" tags="$3" sub="$4"
+  shift 4
+  local -a args=()
+  [ -z "$tags" ] || args=( "-tags=$tags" )
+  (
+    cd "$mod" || exit 1
+    [ "$workspace" = auto ] || export GOWORK="$workspace"
+    GOMAXPROCS="$go_max_procs" go "$sub" "${args[@]}" "$@"
+  )
 }
 
 # fuzz_targets emits "<package>\t<FuzzName>" for every fuzz target in a module.
@@ -41,11 +40,13 @@ mod_go() {
 # pipeline, which silently reads as "this package has no fuzz targets". A
 # package that does not list or build fails the scan for the same reason.
 fuzz_targets() {
-  local mod="$1" pkgs="$2" tags="$3" packages pkg listing fn
-  packages="$(mod_go "$mod" "$tags" list "$pkgs")" || return 1
+  local mod="$1" workspace="$2" tags="$3" packages pkg listing fn
+  packages="$(mod_go "$mod" "$workspace" "$tags" list ./...)" || return 1
+  # `go list` only warns when the pattern matches nothing.
+  [ -n "$packages" ] || { warn "no package in $mod"; return 1; }
   while read -r pkg; do
     [ -n "$pkg" ] || continue
-    listing="$(mod_go "$mod" "$tags" test -list 'Fuzz.*' "$pkg" </dev/null)" || { printf '%s\n' "$listing" >&2; return 1; }
+    listing="$(mod_go "$mod" "$workspace" "$tags" test -list 'Fuzz.*' "$pkg" </dev/null)" || { printf '%s\n' "$listing" >&2; return 1; }
     while read -r fn; do
       case "$fn" in
         Fuzz*) printf '%s\t%s\n' "$pkg" "$fn" ;;
@@ -57,15 +58,17 @@ fuzz_targets() {
 total=0
 failed=()
 
-while IFS=$'\t' read -r mod pkgs tags; do
-  targets="$(fuzz_targets "$mod" "$pkgs" "$tags")" || { failed+=("${mod#"$REPO_ROOT"/} (targets not listed)"); continue; }
+# Read before fuzzing: a failure inside a process substitution goes unseen.
+modules="$(analysed_modules)"
+while IFS=$'\t' read -r mod workspace tags; do
+  targets="$(fuzz_targets "$mod" "$workspace" "$tags")" || { failed+=("${mod#"$REPO_ROOT"/} (targets not listed)"); continue; }
   [ -n "$targets" ] || continue
   while IFS=$'\t' read -r pkg fn; do
     log "fuzz $pkg.$fn for $duration"
-    mod_go "$mod" "$tags" test -p "$test_parallel" "-parallel=$test_parallel" -run='^$' -fuzz="^${fn}\$" -fuzztime="$duration" "$pkg" </dev/null || failed+=("$pkg.$fn")
+    mod_go "$mod" "$workspace" "$tags" test -p "$test_parallel" "-parallel=$test_parallel" -run='^$' -fuzz="^${fn}\$" -fuzztime="$duration" "$pkg" </dev/null || failed+=("$pkg.$fn")
     total=$((total + 1))
   done <<<"$targets"
-done < <(public_modules)
+done <<<"$modules"
 
 [ "${#failed[@]}" -eq 0 ] || die "fuzz failed for ${#failed[@]} target(s) or module(s): ${failed[*]}"
 

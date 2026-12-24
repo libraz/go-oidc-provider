@@ -23,15 +23,15 @@ type lintRun struct {
 	tags []string
 }
 
-// runLintScript runs scripts/lint.sh against a stand-in linter that records
+// runLintScript runs the scripts/lint.sh of the tree at root against a stand-in linter that records
 // where and with which build tags it is started, and reports a finding in the
 // directories whose base name is in failIn. Another linter always holds the
 // machine-wide lock, so the stand-in gives up unless it is told to wait. It
 // returns the runs, the output and whether the script exited zero.
-func runLintScript(tb testing.TB, failIn ...string) (runs []lintRun, out string, ok bool) {
+func runLintScript(tb testing.TB, root string, failIn ...string) (runs []lintRun, out string, ok bool) {
 	tb.Helper()
 
-	root, bin := repoRoot(tb), tb.TempDir()
+	bin := tb.TempDir()
 	gomod, err := os.ReadFile(filepath.Join(root, "tools", "go.mod")) //nolint:gosec // fixed path under the repository.
 	if err != nil {
 		tb.Fatalf("read the tool pins: %v", err)
@@ -144,7 +144,7 @@ func moduleTags(tb testing.TB, root string) map[string][]string {
 func TestLintCoversEveryTaggedFile(t *testing.T) {
 	t.Parallel()
 
-	runs, out, ok := runLintScript(t)
+	runs, out, ok := runLintScript(t, repoRoot(t))
 	if !ok {
 		t.Fatalf("the script failed although the linter reported nothing:\n%s", out)
 	}
@@ -173,8 +173,8 @@ func TestLintCoversEveryTaggedFile(t *testing.T) {
 func TestLintReportsEveryFailingModule(t *testing.T) {
 	t.Parallel()
 
-	clean, _, _ := runLintScript(t)
-	runs, out, ok := runLintScript(t, "sql", "reachtool")
+	clean, _, _ := runLintScript(t, repoRoot(t))
+	runs, out, ok := runLintScript(t, repoRoot(t), "sql", "reachtool")
 	if ok {
 		t.Error("the script passed with findings in two modules")
 	}

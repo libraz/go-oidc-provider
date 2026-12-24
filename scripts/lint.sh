@@ -45,11 +45,4 @@ while IFS=$'\t' read -r mod workspace tags; do
   fi
 done <<<"$modules"
 
-# The build tools behind the repository's own gates. --config is explicit
-# because golangci-lint resolves a relative config against the directory
-# it runs in, and these modules sit two levels below the one that holds it.
-while IFS=$'\t' read -r mod _; do
-  lint_module "$mod" off --config "$REPO_ROOT/.golangci.yml"
-done < <(tool_modules)
-
 [ "${#failed[@]}" -eq 0 ] || die "golangci-lint failed in ${#failed[@]} module(s): ${failed[*]}"
