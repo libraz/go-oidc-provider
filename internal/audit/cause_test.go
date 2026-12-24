@@ -112,6 +112,26 @@ func TestLogCause_ContainsALoggerPanic(t *testing.T) {
 	}
 }
 
+// belowError takes every record but errors, as one half of a split log does.
+type belowError struct{ slog.Handler }
+
+func (belowError) Enabled(_ context.Context, level slog.Level) bool { return level < slog.LevelError }
+
+// TestLogCause_NamesAPanicWhoseLineTheLoggerDrops: the panic counts as logged,
+// but this logger takes no errors, so the event's line has to name it.
+func TestLogCause_NamesAPanicWhoseLineTheLoggerDrops(t *testing.T) {
+	t.Parallel()
+
+	var operational bytes.Buffer
+	logger := slog.New(belowError{slog.NewTextHandler(&operational, nil)})
+	cause := panicsafe.Do(context.Background(), logger, "lookup", func() error { panic("x") })
+	audit.LogCause(logger, nil).
+		Emit(context.Background(), audit.Event{Name: "client.lookup_failed", Level: audit.LevelWarn, Cause: cause})
+	if got := operational.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "client.lookup_failed") {
+		t.Errorf("log = %q, want the line of the event alone", got)
+	}
+}
+
 // refusesOnce panics on the first record and hands the next ones on.
 type refusesOnce struct {
 	slog.Handler
