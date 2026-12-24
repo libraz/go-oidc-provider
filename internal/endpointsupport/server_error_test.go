@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
+	"github.com/libraz/go-oidc-provider/internal/remotecache"
 )
 
 type faultEmitter struct{ events []audit.Event }
@@ -50,6 +54,34 @@ func TestReportServerError_AbandonedRequest(t *testing.T) {
 			})
 			if len(rec.events) != tc.want {
 				t.Fatalf("%d events, want %d", len(rec.events), tc.want)
+			}
+		})
+	}
+}
+
+// TestLogFetchFailure_LevelNamesTheSide: a foreign host's outage is a warning,
+// a fetch the OP itself could not make is an error.
+func TestLogFetchFailure_LevelNamesTheSide(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, level string
+		err         error
+	}{
+		{"the host is down", "WARN", errors.New("connection refused")},
+		{"no slot was free", "ERROR", fmt.Errorf("fetch: %w", remotecache.ErrOverloaded)},
+		{"the transport panicked", "ERROR", fmt.Errorf("fetch: %w", panicsafe.ErrPanic)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var log strings.Builder
+			emitter := audit.LogCause(slog.New(slog.NewTextHandler(&log, nil)), nil)
+			endpointsupport.LogFetchFailure(t.Context(), emitter, "a document could not be fetched", endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageConfiguration, Err: tc.err,
+			})
+			if strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "level="+tc.level+" ") {
+				t.Errorf("log = %q, want one line at %s", log.String(), tc.level)
 			}
 		})
 	}

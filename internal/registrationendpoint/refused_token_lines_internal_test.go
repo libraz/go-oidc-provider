@@ -14,6 +14,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
 // operatorLog collects the lines of the operational logger and the names of
@@ -121,6 +122,49 @@ func TestRefusedToken_WritesOneLine(t *testing.T) {
 			requireLine(t, lines[0], map[string]any{"event": tc.event, "level": tc.level})
 			if text := log.String(); !strings.Contains(text, tc.quote) || strings.Contains(text, "presented-secret") {
 				t.Errorf("line = %s, want %q and not the token", text, tc.quote)
+			}
+		})
+	}
+}
+
+// TestRefusedManagementToken_NamesTheReason: the four causes share one answer,
+// so the audit event is where an operator tells them apart.
+func TestRefusedManagementToken_NamesTheReason(t *testing.T) {
+	t.Parallel()
+
+	for reason, prepare := range map[string]func(ctx context.Context, st *inmem.Store) error{
+		"client_not_found": func(ctx context.Context, st *inmem.Store) error { return st.DeleteClient(ctx, hangupClientID) },
+		"non_dynamic_client": func(ctx context.Context, st *inmem.Store) error {
+			client, err := st.GetClient(ctx, hangupClientID)
+			if err != nil {
+				return err
+			}
+			client.Source = store.ClientSourceStatic
+			return st.UpdateClient(ctx, client)
+		},
+		"rat_missing": func(ctx context.Context, st *inmem.Store) error {
+			return st.RegistrationAccessTokens().Delete(ctx, hangupClientID)
+		},
+		"hash_mismatch": func(context.Context, *inmem.Store) error { return nil },
+	} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			_, st := newHangupStore(t)
+			if err := prepare(t.Context(), st); err != nil {
+				t.Fatal(err)
+			}
+			var rec auditRecorder
+			w := httptest.NewRecorder()
+			Handler(Deps{
+				Issuer: hangupIssuer, RegisterPath: "/register", Clients: st, Audit: &rec,
+				RegistrationAccessTokens: st.RegistrationAccessTokens(),
+			}).ServeHTTP(w, bearerRequest(http.MethodGet, "/register/"+hangupClientID, ""))
+
+			if w.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want 401: %s", w.Code, w.Body)
+			}
+			if len(rec.events) != 1 || rec.events[0].Name != auditDCRRATInvalid || rec.events[0].Extras["reason"] != reason {
+				t.Errorf("events = %+v, want one %s with reason %q", rec.events, auditDCRRATInvalid, reason)
 			}
 		})
 	}

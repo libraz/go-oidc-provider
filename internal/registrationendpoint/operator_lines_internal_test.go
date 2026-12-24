@@ -3,6 +3,7 @@ package registrationendpoint
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"runtime/debug"
@@ -62,6 +63,32 @@ func TestSectorFetchFailure_LevelNamesTheSide(t *testing.T) {
 		t.Fatalf("lines = %v, want one without the panic text", lines)
 	}
 	requireLine(t, lines[0], map[string]any{"level": "ERROR", "endpoint": "registration", "failure_stage": "sector_identifier_fetch"})
+}
+
+// TestSectorFetchFailure_OfAMetadataDocumentNamesTheClient: the document's URL
+// is the client, and no registration request says whose fetch failed.
+func TestSectorFetchFailure_OfAMetadataDocumentNamesTheClient(t *testing.T) {
+	t.Parallel()
+
+	down := newTLSSectorServer(t, http.StatusBadGateway, "")
+	var log operatorLog
+	_, err := ValidateClientMetadataDocument(
+		documentJSON(t, map[string]any{"subject_type": "pairwise", "sector_identifier_uri": down.URL}), testDocumentURL,
+		MetadataDocumentOptions{
+			PairwiseEnabled: true, SectorResolver: newSectorTestResolver(down),
+			Logger: slog.New(slog.NewJSONHandler(&log.Buffer, nil)),
+		},
+	)
+	if err == nil {
+		t.Error("a document whose sector document is not served was accepted")
+	}
+	lines := log.lines(t)
+	if len(lines) != 1 {
+		t.Fatalf("lines = %v, want one", lines)
+	}
+	requireLine(t, lines[0], map[string]any{
+		"level": "WARN", "client_id": testDocumentURL, "failure_stage": "sector_identifier_fetch",
+	})
 }
 
 // TestSectorFetchFailure_OfACallerThatLeftIsSilent ends the registration while
@@ -133,12 +160,14 @@ func TestCleanupFailure_NamesClientEndpointAndStage(t *testing.T) {
 		Handler(Deps{
 			Issuer: hangupIssuer, RegisterPath: "/register", Clients: st, Audit: log.emitter(),
 			RegistrationAccessTokens: failingTokenDelete{st.RegistrationAccessTokens()},
+			GrantSubjects:            st.Grants().(store.GrantSubjectLister),
+			OnClientDeletedSnapshot:  func(context.Context, *store.Client, []string) error { return errStoreDown },
 			OnClientDeleted:          func(context.Context, string) error { return errStoreDown },
 		}).ServeHTTP(w, r)
 		if w.Code != http.StatusNoContent {
 			t.Errorf("status = %d, want 204: %s", w.Code, w.Body)
 		}
-		requireFaultLines(t, &log, 2)
+		requireFaultLines(t, &log, 3)
 	})
 	t.Run("rollback of a registration", func(t *testing.T) {
 		t.Parallel()
