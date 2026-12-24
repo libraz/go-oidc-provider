@@ -3,10 +3,12 @@
 package oidcsql_test
 
 import (
+	"cmp"
 	"context"
 	databasesql "database/sql"
 	"fmt"
 	"net/url"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,10 +23,11 @@ import (
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
 
-// postgresImage pins the engine version the contract harness validates
-// against. 16-alpine is the smallest current major; bumping it must
-// coincide with re-running the full contract suite.
-const postgresImage = "postgres:16-alpine"
+// postgresImage is the server every PostgreSQL test boots. Bumping the default
+// must coincide with re-running the full contract suite.
+// CONTRACT_POSTGRES_IMAGE replaces it; CI sets it to the oldest version the
+// adapter supports.
+var postgresImage = cmp.Or(os.Getenv("CONTRACT_POSTGRES_IMAGE"), "postgres:16-alpine")
 
 // newPostgresFactory boots a single PostgreSQL container, opens an
 // admin connection, and returns a [contract.Factory] that creates a
