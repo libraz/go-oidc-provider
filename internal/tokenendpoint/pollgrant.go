@@ -167,13 +167,19 @@ type pollAbusePolicy struct {
 }
 
 // recordPollViolation counts a slow_down strike against the record and
-// denies it, with an audit event, once the threshold is reached.
+// denies it, with an audit event, once the threshold is reached. A store
+// fault leaves the lockout undone, which the slow_down answer cannot show.
 func recordPollViolation(ctx context.Context, deps Deps, clientID string, policy pollAbusePolicy) {
 	strikes, err := policy.increment(ctx)
-	if err != nil || strikes < policy.threshold {
+	if err != nil {
+		logPollViolationFault(ctx, deps, clientID, "a poll violation could not be counted", err)
+		return
+	}
+	if strikes < policy.threshold {
 		return
 	}
 	if err := policy.deny(ctx); err != nil {
+		logPollViolationFault(ctx, deps, clientID, "a poll-abuse lockout could not be stored", err)
 		return
 	}
 	deps.audit().Emit(ctx, audit.Event{
@@ -185,6 +191,17 @@ func recordPollViolation(ctx context.Context, deps Deps, clientID string, policy
 			"strikes":     int(strikes),
 			"max_strikes": int(policy.threshold),
 		},
+	})
+}
+
+// logPollViolationFault logs a store fault of [recordPollViolation]. A record
+// that is gone or was decided meanwhile has nothing left to lock.
+func logPollViolationFault(ctx context.Context, deps Deps, clientID, message string, err error) {
+	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	endpointsupport.LogFault(ctx, deps.audit(), message, endpointsupport.ServerFault{
+		Endpoint: auditevent.EndpointToken, Stage: auditevent.StagePollEvaluate, ClientID: clientID, Err: err,
 	})
 }
 
