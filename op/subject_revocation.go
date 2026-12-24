@@ -18,7 +18,8 @@ import (
 // [store.GrantStore.ListBySubject] has its access tokens and refresh
 // tokens retired through the same teardown Grant Management revoke,
 // /end_session and /revoke use, and its grant record is then deleted.
-// A record that is already gone counts as deleted.
+// A record that is already gone counts as deleted. The teardown runs once
+// more after the deletion, for a code /authorize issued meanwhile.
 //
 // The call is idempotent: a subject that holds no grants returns nil.
 // A subject that is empty, has leading or trailing white space, or has a
@@ -30,7 +31,9 @@ import (
 //
 // Store failures are wrapped in a server_error [*Error]; every grant is
 // attempted and their failures are joined, so one unreachable grant does
-// not leave the others live, and the call can be retried.
+// not leave the others live, and the call can be retried. Each failure is
+// also logged with its grant ID: a retry does not find a grant whose record
+// was deleted before the store failed.
 //
 // The device_code and CIBA grants record a grant at redemption, and a
 // token exchange issues under the grant of its subject_token, so their
@@ -91,7 +94,9 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 		if g.ID == "" {
 			continue
 		}
-		if err := revoker.RevokeGrant(ctx, grants, g.ID); err != nil {
+		if err := revoker.RevokeGrant(ctx, grants, g.ID, p.cfg.clock); err != nil {
+			// A retry finds only the grants whose record is still there.
+			p.cfg.logger.ErrorContext(ctx, "op: RevokeSubject did not revoke a grant completely", "grant_id", g.ID, "error", err)
 			errs = append(errs, fmt.Errorf("grant %s: %w", g.ID, err))
 		}
 	}

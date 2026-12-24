@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -347,18 +348,35 @@ func (r Revoker) Run(ctx context.Context, s Scope) Outcome {
 	}
 }
 
-// RevokeGrant retires every credential issued under grantID and then
-// deletes the grant record. The record is deleted only when every rung
-// completed, so a partial teardown leaves the grant live for a retry; a
-// record that is already gone counts as deleted.
-func (r Revoker) RevokeGrant(ctx context.Context, grants store.GrantStore, grantID string) error {
+// RevokeGrant retires every credential issued under grantID, deletes the
+// grant record, and retires once more at the time clock then tells: until the
+// record is gone /authorize issues codes under the grant, and those are newer
+// than the first tombstone.
+//
+// The record is deleted only when the first teardown completed, so a partial
+// one leaves the grant live for a retry; a record that is already gone counts
+// as deleted. A fault of the second teardown is returned too, but a retry no
+// longer finds the record.
+func (r Revoker) RevokeGrant(ctx context.Context, grants store.GrantStore, grantID string, clock timex.Clock) error {
 	if err := r.Run(ctx, WholeGrant(grantID)).Err(); err != nil {
 		return err
 	}
-	if err := grants.Delete(ctx, grantID); err != nil && !errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("delete grant: %w", err)
+	// A caller that leaves now must not part the deletion from what follows it.
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
+	defer cancel()
+	err := grants.Delete(ctx, grantID)
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
 	}
-	return nil
+	if err != nil {
+		err = fmt.Errorf("delete grant: %w", err)
+	}
+	// A failed deletion may have taken effect, so it does not end the work.
+	r.Now = timex.OrSystem(clock).Now().UTC()
+	if again := r.Run(ctx, WholeGrant(grantID)).Err(); again != nil {
+		err = errors.Join(err, fmt.Errorf("teardown after the grant was deleted: %w", again))
+	}
+	return err
 }
 
 // runGrant retires every credential of the classes in scope under

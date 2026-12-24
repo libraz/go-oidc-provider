@@ -250,9 +250,8 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 		return
 	}
 	if err := revokeGrantCascade(r.Context(), deps, g.ID); err != nil {
-		// The cascade deletes the grant record last, so a failure leaves it
-		// live and queryable. Reporting 204 would be a false success; surface
-		// a server_error and let the client retry the cascade.
+		// Reporting 204 would be a false success. A failure before the grant
+		// record was deleted leaves it live, and the client can retry.
 		deps.audit().Emit(r.Context(), audit.Event{
 			Name:     auditGrantManagementRevokeFailed,
 			Level:    audit.LevelError,
@@ -284,10 +283,10 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 
 // revokeGrantCascade tears one grant down through [revocation.Revoker] —
 // the same JWT / opaque / refresh rungs and tombstone-retention formula
-// /revoke and /end_session use — then deletes the grant record so a
+// /revoke and /end_session use — and deletes the grant record so a
 // subsequent query reports it gone. Every rung is attempted independently
 // (a JWT-cascade fault does not skip the opaque or refresh rungs); the
-// grant record is deleted only when every rung completed, so a partial
+// grant record is deleted only when every rung completed once, so a partial
 // teardown leaves the grant live and queryable for the caller to retry.
 //
 // Every store call is keyed by grantID, so the request's blast radius is
@@ -299,7 +298,7 @@ func revokeGrantCascade(ctx context.Context, deps Deps, grantID string) error {
 	err := revocation.NewRevoker(
 		deps.RefreshTokens, deps.OpaqueAccessTokens, deps.AccessTokens, deps.GrantRevocations,
 		deps.RevocationStrategy, deps.AccessTokenTTL, deps.now(), "grant_management_revoke",
-	).RevokeGrant(ctx, deps.Grants, grantID)
+	).RevokeGrant(ctx, deps.Grants, grantID, deps.Clock)
 	if err != nil {
 		// DELETE is an idempotent security operation: RevokeGrant already
 		// reads a concurrently removed record as the desired absent state.
