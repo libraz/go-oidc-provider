@@ -125,6 +125,10 @@ func run(logger *slog.Logger) error {
 
 	opts := []op.Option{
 		op.WithIssuer(cfg.Issuer),
+		// Without it the OP discards its request-time logs, the cause of a 500
+		// among them. The audit records come here too, marked audit=true;
+		// op.WithAuditLogger sends them to a stream of their own.
+		op.WithLogger(logger),
 		op.WithStore(storage),
 		// Names the members table the password step above signs into as the
 		// source of /userinfo and ID-token claims.
