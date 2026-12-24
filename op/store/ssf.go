@@ -144,8 +144,9 @@ type SSFStreamStore interface {
 	Create(ctx context.Context, s *SSFStream) error
 
 	// Get returns the stream with the given ID, or [ErrNotFound]. IDs match
-	// byte for byte: the OP treats a record whose ID differs from id as not
-	// found.
+	// byte for byte. The OP answers a receiver's request that finds a record
+	// with another ID as not found. Where a missing stream would drop the
+	// SETs queued for it, such a record is a store fault and they stay queued.
 	Get(ctx context.Context, id string) (*SSFStream, error)
 
 	// GetByClient returns the stream owned by clientID, or [ErrNotFound].
@@ -331,6 +332,10 @@ type SSFEventStore interface {
 	// replicas from pushing the same SET twice. An event whose lease ran
 	// out without an Ack or Reschedule (its claimer died) is due again.
 	//
+	// Every returned event carries its StreamID, by which the OP picks the
+	// endpoint it is pushed to. Stream IDs that differ in letter case or in a
+	// trailing space are two streams.
+	//
 	// A backend SHOULD keep the cost of a claim independent of the poll
 	// and held events queued.
 	ClaimDue(ctx context.Context, now time.Time, n, perStream int, lease time.Duration) ([]*SSFEvent, error)
@@ -352,6 +357,11 @@ type SSFEventStore interface {
 	// lease or modify the events: they stay pending until acknowledged.
 	// Every such event committed before the call is visible to it. n MUST
 	// be positive.
+	//
+	// Every returned event carries its StreamID, and stream IDs match byte
+	// for byte. The OP leaves out an event with another StreamID, or none,
+	// and answers the receiver with a server error when that leaves nothing
+	// of a page.
 	//
 	// The poll endpoint calls it repeatedly during a long poll, so a
 	// backend SHOULD keep its cost bounded by n, independent of the

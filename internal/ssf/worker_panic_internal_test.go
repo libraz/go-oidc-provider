@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -33,6 +34,7 @@ type faultyQueue struct {
 
 	claim, sweep func()
 	nils         bool
+	onlyNils     bool  // a full claim without a single event
 	attempts     int   // added to what a claimed event says
 	ackErr       error // what the first Ack returns
 }
@@ -48,6 +50,9 @@ func (q *faultyQueue) Ack(ctx context.Context, streamID string, jtis []string) e
 func (q *faultyQueue) ClaimDue(ctx context.Context, now time.Time, n, perStream int, lease time.Duration) ([]*store.SSFEvent, error) {
 	if q.claim != nil {
 		q.claim()
+	}
+	if q.onlyNils {
+		return make([]*store.SSFEvent, n), nil
 	}
 	evs, err := q.SSFEventStore.ClaimDue(ctx, now, n, perStream, lease)
 	for _, ev := range evs {
@@ -93,6 +98,84 @@ func TestWorkerSkipsNilRecords(t *testing.T) {
 	}
 	if left := e.claimAt(t, testNow.Add(workerLease)); len(left) != 0 {
 		t.Errorf("still queued: %+v", left)
+	}
+}
+
+// TestWorkerAsksForNoRoundAfterNilEvents: a claim full of nil would have the
+// loop call the store again without a pause.
+func TestWorkerAsksForNoRoundAfterNilEvents(t *testing.T) {
+	t.Parallel()
+	e := newWorkerEnv(t)
+	e.w.events = &faultyQueue{SSFEventStore: e.w.events, onlyNils: true}
+	n, more, err := e.w.RunOnce(t.Context(), testNow)
+	if err != nil || n != 0 || more {
+		t.Errorf("RunOnce = %d more=%v, %v, want 0 more=false", n, more, err)
+	}
+}
+
+// panickingGet panics when the stream id is read.
+type panickingGet struct {
+	store.SSFStreamStore
+
+	id string
+}
+
+func (s *panickingGet) Get(ctx context.Context, id string) (*store.SSFStream, error) {
+	if id == s.id {
+		panic("stream store")
+	}
+	return s.SSFStreamStore.Get(ctx, id)
+}
+
+// TestWorkerLeavesASETWhoseStreamReadPanics: like a read error, it costs the
+// SET its lease and no attempt, and the next stream is served.
+func TestWorkerLeavesASETWhoseStreamReadPanics(t *testing.T) {
+	t.Parallel()
+	e := newWorkerEnv(t)
+	url, taken := acceptingReceiver(t)
+	bad, good := e.pushStream(t, "rp-1", url, ""), e.pushStream(t, "rp-2", url, "")
+	e.enqueue(t, bad.ID, bad.ClientID, "jti-1", 0, testNow)
+	e.enqueue(t, good.ID, good.ClientID, "jti-2", 0, testNow)
+	e.w.streams = &panickingGet{SSFStreamStore: e.w.streams, id: bad.ID}
+
+	e.runOnce(t, testNow)
+	if n := taken.Load(); n != 1 {
+		t.Errorf("%d SETs delivered beside the panic, want 1", n)
+	}
+	left := e.claimAt(t, testNow.Add(workerLease))
+	if len(left) != 1 || left[0].JTI != "jti-1" || left[0].Attempts != 0 {
+		t.Errorf("due after the lease = %+v, want jti-1 with no attempt spent", left)
+	}
+}
+
+// TestWorkerSweepsOnceAnHour: a sweep that panics is not repeated on the next
+// tick, ahead of the claims, but an hour later.
+func TestWorkerSweepsOnceAnHour(t *testing.T) {
+	t.Parallel()
+	e := newWorkerEnv(t)
+	var sweeps, claims, hours atomic.Int64
+	e.w.events = &faultyQueue{
+		SSFEventStore: e.w.events,
+		sweep:         func() { sweeps.Add(1); panic("sweep") },
+		claim:         func() { claims.Add(1) },
+	}
+	e.w.clock = timex.ClockFunc(func() time.Time { return testNow.Add(time.Duration(hours.Load()) * workerExpiryInterval) })
+	e.w.interval = 5 * time.Millisecond
+	e.w.Start(t.Context())
+	t.Cleanup(e.w.Stop)
+	for want := int64(1); want <= 2; want++ {
+		seen := claims.Load()
+		for deadline := time.After(10 * time.Second); claims.Load() < seen+5; {
+			select {
+			case <-deadline:
+				t.Fatal("the loop stopped claiming")
+			case <-time.After(time.Millisecond):
+			}
+		}
+		if n := sweeps.Load(); n != want {
+			t.Errorf("%d sweeps in hour %d, want %d", n, want, want)
+		}
+		hours.Add(1)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,7 @@ var ssfCases = []factorCase[SSFBackend]{
 	{"RescheduleMovesNextAttempt", ssfReschedule},
 	{"AckIsScopedToStream", ssfAck},
 	{"PendingReportsMore", ssfPending},
+	{"EventsMatchStreamVerbatim", ssfEventsMatchStreamVerbatim},
 	{"UpdateHoldsOnlyOrdinaryEvents", ssfUpdateHeld},
 	{"UpdateMovesDelivery", ssfUpdateDelivery},
 	{"UpdateDisabledDropsOnlyOrdinaryEvents", ssfUpdateDisabled},
@@ -185,14 +187,12 @@ func ssfStreamListActive(t *testing.T, b SSFBackend) {
 	if err != nil {
 		t.Fatalf("ListActive: %v", err)
 	}
-	ids := make([]string, 0, len(got))
-	for _, s := range got {
-		ids = append(ids, s.ID)
+	slices.SortFunc(got, func(a, b *store.SSFStream) int { return strings.Compare(a.ID, b.ID) })
+	if len(got) != 2 {
+		t.Fatalf("ListActive = %d streams, want the enabled and the paused one", len(got))
 	}
-	slices.Sort(ids)
-	if want := []string{"stream-enabled", "stream-paused"}; !slices.Equal(ids, want) {
-		t.Fatalf("ListActive = %v, want %v", ids, want)
-	}
+	assertSSFStreamEqual(t, got[0], ssfStream("stream-enabled", "client-enabled", store.SSFStreamEnabled))
+	assertSSFStreamEqual(t, got[1], ssfStream("stream-paused", "client-paused", store.SSFStreamPaused))
 }
 
 func ssfStreamUpdate(t *testing.T, b SSFBackend) {
@@ -679,6 +679,7 @@ func ssfPending(t *testing.T, b SSFBackend) {
 		if err != nil {
 			t.Fatalf("Pending(n=%d): %v", tc.n, err)
 		}
+		assertStreamIDs(t, got, "stream-1")
 		jtis := ssfJTIs(got)
 		if len(jtis) != tc.wantLen || more != tc.wantMore {
 			t.Fatalf("Pending(n=%d) = %v more=%v, want %d events more=%v", tc.n, jtis, more, tc.wantLen, tc.wantMore)
@@ -692,6 +693,61 @@ func ssfPending(t *testing.T, b SSFBackend) {
 	// Pending does not consume: the events are still there.
 	assertPending(t, b, "stream-1", []string{"p-1", "p-2", "p-3"})
 	assertPending(t, b, "stream-empty", nil)
+}
+
+// ssfEventsMatchStreamVerbatim queues events for streams whose IDs differ in
+// letter case or in a trailing space only. Every operation on one stream
+// leaves the queues of the others alone.
+func ssfEventsMatchStreamVerbatim(t *testing.T, b SSFBackend) {
+	t.Helper()
+	ctx := context.Background()
+	polls := append([]string{"poll-1"}, otherSpellings("poll-1")...)
+	pushes := append([]string{"push-1"}, otherSpellings("push-1")...)
+	for i := range polls {
+		enqueueSSF(t, b,
+			ssfEvent(fmt.Sprintf("event-%d", i), polls[i], store.SSFEventKindEvent, store.SSFDeliveryPoll),
+			ssfEvent(fmt.Sprintf("verify-%d", i), polls[i], store.SSFEventKindVerification, store.SSFDeliveryPoll),
+			ssfEvent(fmt.Sprintf("push-%d", i), pushes[i], store.SSFEventKindEvent, store.SSFDeliveryPush),
+		)
+	}
+	assertOthersPending := func() {
+		t.Helper()
+		for i := 1; i < len(polls); i++ {
+			assertPending(t, b, polls[i], []string{fmt.Sprintf("event-%d", i), fmt.Sprintf("verify-%d", i)})
+		}
+	}
+	assertPending(t, b, polls[0], []string{"event-0", "verify-0"})
+	assertOthersPending()
+
+	// One event of each: the cap per stream does not count them together.
+	claimed, err := b.Events.ClaimDue(ctx, Reference, 10, 1, ssfLease)
+	if err != nil {
+		t.Fatalf("ClaimDue: %v", err)
+	}
+	if jtis := ssfJTIs(claimed); !slices.Equal(jtis, []string{"push-0", "push-1", "push-2"}) {
+		t.Fatalf("ClaimDue(n=10, perStream=1) = %v, want one event of each of %q", jtis, pushes)
+	}
+	for i, jti := range []string{"push-0", "push-1", "push-2"} {
+		at := slices.IndexFunc(claimed, func(ev *store.SSFEvent) bool { return ev.JTI == jti })
+		assertStreamIDs(t, claimed[at:at+1], pushes[i])
+	}
+
+	s := ssfStream(polls[0], "client-1", store.SSFStreamEnabled)
+	s.Delivery = store.SSFDelivery{Method: store.SSFDeliveryPoll}
+	if err := b.Streams.Create(ctx, s); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	s.Status = store.SSFStreamDisabled
+	if err := b.Streams.Update(ctx, s, nil); err != nil {
+		t.Fatalf("Update disabled: %v", err)
+	}
+	assertPending(t, b, polls[0], []string{"verify-0"})
+	assertOthersPending()
+	if err := b.Streams.Delete(ctx, s.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	assertPending(t, b, polls[0], nil)
+	assertOthersPending()
 }
 
 // ssfUpdateHeld pins the pause rules: pausing a stream holds its ordinary
@@ -967,7 +1023,19 @@ func assertPending(t *testing.T, b SSFBackend, streamID string, want []string) [
 	if jtis := ssfJTIs(got); !slices.Equal(jtis, want) {
 		t.Fatalf("Pending(%s) = %v, want %v", streamID, jtis, want)
 	}
+	assertStreamIDs(t, got, streamID)
 	return got
+}
+
+// assertStreamIDs fails unless every event names streamID: the OP signs none
+// for the receiver of a stream the event does not name.
+func assertStreamIDs(t *testing.T, events []*store.SSFEvent, streamID string) {
+	t.Helper()
+	for _, ev := range events {
+		if ev.StreamID != streamID {
+			t.Fatalf("event %s of stream %q came back with StreamID %q", ev.JTI, streamID, ev.StreamID)
+		}
+	}
 }
 
 func assertSSFStreamEqual(t *testing.T, got, want *store.SSFStream) {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -166,8 +167,8 @@ func workerFetchClient(allowPrivate bool, optIn string, insecureDev bool, timeou
 
 // Start runs the delivery loop on a background goroutine: every interval
 // it claims rounds of due SETs until the backlog is drained, and it runs
-// DeleteExpired once an hour. Calls after the first are
-// no-ops. ctx bounds the loop as [Worker.Stop] does.
+// DeleteExpired once an hour, whether or not the last one succeeded. Calls
+// after the first are no-ops. ctx bounds the loop as [Worker.Stop] does.
 func (w *Worker) Start(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -220,7 +221,8 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 			return
 		case <-ticker.C:
 		}
-		// Do has logged a panic; the next tick tries again.
+		// A failed sweep waits for the next hour as well: it runs ahead of the
+		// claims, which a slow one would hold up on every tick.
 		_ = panicsafe.Do(ctx, w.logger, "ssf: delete expired SETs", func() error {
 			now := w.clock.Now()
 			if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
@@ -268,6 +270,9 @@ func (w *Worker) RunOnce(ctx context.Context, now time.Time) (int, bool, error) 
 	if err != nil {
 		return 0, false, fmt.Errorf("ssf: claim due SETs: %w", err)
 	}
+	// A nil event is no claim: a full batch of them would ask for the next
+	// round forever.
+	due = slices.DeleteFunc(due, func(ev *store.SSFEvent) bool { return ev == nil })
 	var drained atomic.Bool
 	backchannel.EachBounded(workerConcurrency, perStreamShares(due), func(share []*store.SSFEvent) {
 		if w.deliverShare(ctx, share, now) && len(share) == workerStreamShare {
@@ -283,9 +288,6 @@ func perStreamShares(due []*store.SSFEvent) [][]*store.SSFEvent {
 	index := make(map[string]int)
 	var out [][]*store.SSFEvent
 	for _, ev := range due {
-		if ev == nil {
-			continue
-		}
 		i, ok := index[ev.StreamID]
 		if !ok {
 			i = len(out)
