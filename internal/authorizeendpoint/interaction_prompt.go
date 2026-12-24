@@ -2,6 +2,7 @@ package authorizeendpoint
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,8 +13,10 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/displaytext"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/i18n"
 	"github.com/libraz/go-oidc-provider/op/interaction"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // renderPrompt hands the prompt to the configured [interaction.Driver]
@@ -191,13 +194,28 @@ func lockedUsername(ctx context.Context, deps resolved, req *authorize.Request) 
 	}
 	user, err := deps.UserByUsername(ctx, req.LoginHint)
 	if err != nil || user == nil {
+		logUnlockedUsername(ctx, deps, req, auditevent.StageUserLookup, err)
 		return ""
 	}
 	projected, err := projectRequestedSubject(ctx, deps, req, nil, user.Subject)
-	if err != nil || !req.AdmitsSubject(projected.Sub) {
+	if err != nil {
+		logUnlockedUsername(ctx, deps, req, auditevent.StageSubjectProject, err)
+		return ""
+	}
+	if !req.AdmitsSubject(projected.Sub) {
 		return ""
 	}
 	return req.LoginHint
+}
+
+// logUnlockedUsername logs a fault that keeps the username off the prompt. An
+// unknown username or a client removed meanwhile is an answer, not a fault.
+func logUnlockedUsername(ctx context.Context, deps resolved, req *authorize.Request, stage auditevent.FailureStage, err error) {
+	if err == nil || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	endpointsupport.LogFault(ctx, deps.auditEmitter(), "a sign-in page goes on without the hinted username",
+		endpointsupport.ServerFault{Endpoint: deps.endpoint, Stage: stage, ClientID: req.ClientID, Err: err})
 }
 
 // stampPromptLocale walks the locale priority chain through the
