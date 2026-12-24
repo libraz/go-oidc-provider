@@ -38,7 +38,7 @@ behaviour and not in Go symbols. An embedder on `op.New` compiles unchanged,
 but `op.New` refuses configurations it used to accept, registrations and
 requests are checked more strictly, the SQL adapter needs its migration
 applied before the new binary starts, and a bring-your-own store has to pass
-new cases of `op/store/contract`. Its 77 entries marked **BREAKING**, in the
+new cases of `op/store/contract`. Its 78 entries marked **BREAKING**, in the
 `Security` and `Changed` sections, name each one, and the upgrade list at the
 top of the release leads to them in the order to act.
 
@@ -65,7 +65,7 @@ login system.
 This minor release breaks the stable surface again, in behaviour and not in Go
 symbols: no exported symbol is removed or changes type, so an embedder
 compiles unchanged, but configurations, requests, stored records and custom
-stores that v1.5.0 accepted can now be refused. The 77 entries marked
+stores that v1.5.0 accepted can now be refused. The 78 entries marked
 **BREAKING** name each case and what to do.
 
 ### Upgrading from v1.5.0
@@ -171,6 +171,8 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
 - Counts of `consent.granted` drop: a login without a consent page records
   none. (`consent.granted` is recorded)
 - Match some failure log lines by `event`, not by message. (the log lines)
+- Check filters on message text: some texts changed. (the text of these log
+  lines)
 - Filters on level: some info and warn lines are errors now. (the level of a
   log line)
 - Failed revocations of a deleted user: count `token.revoke_failed` too. (when
@@ -1719,11 +1721,28 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
   `token_exchange.policy_error` when a policy returns a decision that cannot
   be used.
 
-- Three groups of log and error texts have a new beginning, so that the
-  masking leaves them readable: `password: ` is `password factor: `, `totp:
-  open secret: ` is `totp: open sealed key: `, and `authn: read client secret:
-  ` is `authn: read random bytes for a client secret failed: `. Change log
-  filters that match the old text.
+- **BREAKING:** the text of these log lines and audit messages changed, so a
+  filter that matches the old text no longer finds them:
+  - `password: ` at the beginning is `password factor: `, `totp: open secret:
+    ` is `totp: open sealed key: `, and `authn: read client secret: ` is
+    `authn: read random bytes for a client secret failed: `. The masking left
+    the old forms unreadable. The rest of the line about a store that cannot
+    take a new hash now ends in `stored hashes are kept`.
+  - `audit emitter: downstream logger panicked` and `metrics bridge: collector
+    update panicked`, both warn, are now one error line, `recovered a panic`.
+    Match `unit`, which is `audit record` or `metrics update`. `panic_type`,
+    `function` and `source` replace the value under `panic`.
+  - `redirect_uri.mismatch` from `/authorize` reads `redirect URI is not
+    registered for this client`, where it said `redirect_uri`. In
+    `token_exchange.subject_token_registry_error`, `registry observation
+    failed` is `could not be judged`. In `ciba.authorization.rejected`,
+    `resolver returned empty subject` is `resolver returned an unusable
+    subject`. Match the event name.
+  - `reload: the outgoing provider did not finish its back-channel logout
+    deliveries` ends in `its logout deliveries and clean-ups`. Two startup
+    warnings are worded anew: the one about a missing `op.WithLogger`, and the
+    one that begins `subject-mode immutability gate skipped`, whose beginning
+    is unchanged.
 
 - **BREAKING:** the log lines `authorize endpoint server error` and these 11
   are replaced by one line, `a request failed for a reason inside the OP`,
