@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,9 @@ const (
 	sampleOPBase = "http://127.0.0.1:8080"
 	sampleRPBase = "http://127.0.0.1:9090"
 
+	// sampleClientID is the application's default CLIENT_ID.
+	sampleClientID = "sample-rp"
+
 	// samplePassword clears the application's 8-character floor.
 	samplePassword = "reference-app-password"
 
@@ -41,7 +46,8 @@ const (
 )
 
 // TestSampleReferenceApp drives signup → enrolment → login → consent →
-// relying party against the real MySQL/Redis stack.
+// relying party against the real MySQL/Redis stack, then opens the consent
+// page of a request for single claims.
 func TestSampleReferenceApp(t *testing.T) {
 	chrome := requireChrome(t)
 	compose := requireCompose(t)
@@ -149,7 +155,44 @@ func driveSampleArc(chrome, email string) (string, error) {
 	if !strings.Contains(body, subject) {
 		return "", fmt.Errorf("relying party rendered a subject other than the account page's %q; got:\n%s", subject, body)
 	}
+	if err := checkClaimsConsent(ctx); err != nil {
+		return "", err
+	}
 	return body, nil
+}
+
+// checkClaimsConsent asks again, on the session just established, for claims
+// no requested scope carries, and checks that the consent page names each of
+// them: approving the page grants them. It stops at the page.
+func checkClaimsConsent(ctx context.Context) error {
+	query := url.Values{
+		"client_id":             {sampleClientID},
+		"redirect_uri":          {sampleRPBase + "/callback"},
+		"response_type":         {"code"},
+		"scope":                 {"openid profile"},
+		"prompt":                {"consent"},
+		"state":                 {"browserverify-state"},
+		"code_challenge":        {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"},
+		"code_challenge_method": {"S256"},
+		"claims":                {`{"userinfo":{"email":null},"id_token":{"email_verified":{"essential":true}}}`},
+	}
+	if err := chromedp.Do(ctx,
+		chromedp.Navigate(sampleOPBase+"/oidc/auth?"+query.Encode()),
+		chromedp.WaitVisible(chromedp.CSS(`input[name="scope"]`)),
+	); err != nil {
+		href, body := spaDump(ctx)
+		return fmt.Errorf("open the consent page for a request with claims: %w; at %q with body:\n%s", err, href, body)
+	}
+	named, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](
+		`Array.from(document.querySelectorAll('form ul:not(.grants) > li'), li => li.textContent).sort()`,
+	))
+	if err != nil {
+		return fmt.Errorf("read the claims on the consent page: %w", err)
+	}
+	if want := []string{"email", "email_verified"}; !slices.Equal(named, want) {
+		return fmt.Errorf("the consent page names the claims %q, want %q", named, want)
+	}
+	return nil
 }
 
 // signUp creates the account and returns the opaque subject the application
