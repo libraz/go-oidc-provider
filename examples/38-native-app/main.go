@@ -134,25 +134,19 @@ func run() error {
 		return err
 	}
 
-	opMux := http.NewServeMux()
-	opMux.Handle("/", provider)
-	go func() {
-		log.Printf("OP listening on %s (issuer %s)", opAddr, issuer)
-		if err := serve.Listen(opAddr, opMux, provider); err != nil {
-			log.Fatalf("listen: %v", err)
+	log.Printf("OP listening on %s (issuer %s)", opAddr, issuer)
+	return serve.During(opAddr, provider, func(ctx context.Context) error {
+		waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := serve.WaitForIssuer(waitCtx, issuer); err != nil {
+			return err
 		}
-	}()
+		log.Printf("demo user: username=%q password=%q", demoUsername, demoPassword)
 
-	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := serve.WaitForIssuer(waitCtx, issuer); err != nil {
-		return err
-	}
-	log.Printf("demo user: username=%q password=%q", demoUsername, demoPassword)
-
-	ctx, stop := context.WithTimeout(context.Background(), loginTimeout)
-	defer stop()
-	return nativeLogin(ctx)
+		ctx, stop := context.WithTimeout(ctx, loginTimeout)
+		defer stop()
+		return nativeLogin(ctx)
+	}, provider)
 }
 
 // nativeLogin is the client half: everything a shipped CLI would contain.
@@ -227,11 +221,13 @@ func nativeLogin(ctx context.Context) error {
 	select {
 	case result = <-done:
 	case <-ctx.Done():
-		result = errors.New("timed out waiting for the browser to return to the loopback redirect")
+		result = fmt.Errorf("waiting for the browser to return to the loopback redirect: %w", ctx.Err())
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// Shutdown lets the in-flight callback response reach the browser.
+	// Shutdown lets the in-flight callback response reach the browser. This is
+	// the client's own listener, not an OP: it has no store and nothing to
+	// drain, so it does not use serve.Shutdown.
 	return errors.Join(result, srv.Shutdown(shutdownCtx))
 }
 

@@ -40,14 +40,9 @@ import (
 //     setting them at this layer would cap legitimate slow consumers
 //     of /jwks or /.well-known and produce noisy 408s in the demo.
 //
-// On signal, Listen shuts the server down, then calls Shutdown on each
-// drain value (typically the *op.Provider, so queued back-channel Logout
-// Tokens and owed revocations finish after the listener stops), each with
-// the 90 s op.Provider.Shutdown asks for. Both return at once when
-// nothing is in flight, and a second signal ends the process. The errors
-// are logged and returned: after a non-nil one the store may still be in
-// use. A listener failure drains the same way.
-// Every Listen that runs on a signal waits for the drains of the
+// On signal, Listen runs [Shutdown] with the drain values (typically the
+// *op.Provider), and a second signal ends the process. A listener failure
+// drains the same way. Every Listen that runs on a signal waits for the drains of the
 // others to finish, so a main that returns when the first listener
 // does cannot cut a drain short.
 func Listen(addr string, h http.Handler, drain ...Drainer) error {
@@ -57,7 +52,12 @@ func Listen(addr string, h http.Handler, drain ...Drainer) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	return Run(srv, srv.ListenAndServe, drain...)
+}
 
+// Run is [Listen] for a server the caller configured. start accepts on it,
+// for example with ListenAndServeTLS.
+func Run(srv *http.Server, start func() error, drain ...Drainer) error {
 	if len(drain) > 0 {
 		draining.Add(1)
 	}
@@ -66,33 +66,79 @@ func Listen(addr string, h http.Handler, drain ...Drainer) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		err := srv.ListenAndServe()
+		err := start()
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil
 		}
 		errCh <- err
 	}()
 
+	var listenErr error
 	select {
 	case <-stop:
-		signal.Stop(stop)
-		shutErr := within(shutdownTimeout, srv.Shutdown)
-		if shutErr != nil {
-			log.Printf("%s: server shutdown: %v", addr, shutErr)
-		}
-		drainErr := runDrains(addr, drain)
-		draining.Wait()
-		if err := errors.Join(shutErr, drainErr); err != nil {
-			return err
-		}
-		return <-errCh
-	case err := <-errCh:
-		return errors.Join(err, runDrains(addr, drain))
+	case listenErr = <-errCh:
 	}
+	signal.Stop(stop)
+	err := Shutdown(srv, drain...)
+	if len(drain) > 0 {
+		draining.Done()
+	}
+	if listenErr != nil {
+		return errors.Join(listenErr, err)
+	}
+	draining.Wait()
+	return err
 }
 
-// shutdownTimeout bounds each shutdown call.
+// During serves h on addr while flow runs, then runs [Shutdown]. It is for an
+// example whose client half ends by itself. A signal or a listener failure
+// ends the context of flow; a second signal ends the process.
+func During(addr string, h http.Handler, flow func(ctx context.Context) error, drain ...Drainer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	errCh := make(chan error, 1)
+	go func() {
+		err := srv.ListenAndServe()
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		cancel()
+		errCh <- err
+	}()
+
+	err := flow(ctx)
+	stop()
+	shutErr := Shutdown(srv, drain...)
+	return errors.Join(err, <-errCh, shutErr)
+}
+
+// shutdownTimeout bounds each shutdown call. It is the time the documentation
+// of op.Provider.Shutdown asks for.
 const shutdownTimeout = 90 * time.Second
+
+// Shutdown stops srv, then calls Shutdown on each drain value, so queued
+// back-channel Logout Tokens and owed revocations finish after the listener
+// stops. Each call has a budget of its own and returns at once when nothing is
+// in flight. The errors are logged, since main may return on another Listen,
+// and returned: after a non-nil one the store may still be in use, so close it
+// only on nil.
+func Shutdown(srv *http.Server, drain ...Drainer) error {
+	err := within(shutdownTimeout, srv.Shutdown)
+	if err != nil {
+		log.Printf("%s: server shutdown: %v", srv.Addr, err)
+	}
+	for _, d := range drain {
+		if drainErr := within(shutdownTimeout, d.Shutdown); drainErr != nil {
+			log.Printf("%s: drain: %v", srv.Addr, drainErr)
+			err = errors.Join(err, drainErr)
+		}
+	}
+	return err
+}
 
 // within calls shutdown with a deadline of its own.
 func within(limit time.Duration, shutdown func(context.Context) error) error {
@@ -101,34 +147,16 @@ func within(limit time.Duration, shutdown func(context.Context) error) error {
 	return shutdown(ctx)
 }
 
-// Drainer is the lifecycle seam Listen calls after the listener has
+// Drainer is the lifecycle seam [Shutdown] calls after the listener has
 // stopped accepting; *op.Provider satisfies it through its Shutdown
 // method.
 type Drainer interface {
 	Shutdown(ctx context.Context) error
 }
 
-// draining counts the Listen calls that own a drain and have not
+// draining counts the Run calls that own a drain and have not
 // finished it.
 var draining sync.WaitGroup
-
-// runDrains calls Shutdown on each drain value and releases the
-// drain-owning Listen's slot in [draining]. It logs each error, since
-// main may return on another Listen, and returns them joined.
-func runDrains(addr string, drain []Drainer) error {
-	if len(drain) == 0 {
-		return nil
-	}
-	defer draining.Done()
-	var errs error
-	for _, d := range drain {
-		if err := within(shutdownTimeout, d.Shutdown); err != nil {
-			log.Printf("%s: drain: %v", addr, err)
-			errs = errors.Join(errs, err)
-		}
-	}
-	return errs
-}
 
 // Demo logs a uniform "<name> listening on <addr> (issuer <issuer>)"
 // banner followed by any operator-facing curl probes the example

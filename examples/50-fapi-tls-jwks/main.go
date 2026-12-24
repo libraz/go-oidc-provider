@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
+	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/profile"
@@ -127,8 +128,8 @@ func main() {
 		log.Fatal("FAPI_CERT and FAPI_KEY are required; TLS must be exercised by this example")
 	}
 	log.Printf("FAPI TLS example listening on %s (issuer %s; TLS 1.3, or TLS 1.2 with the RSA-keyed AEAD allowlist)", srv.Addr, issuer)
-	// TLS listener; serve.Listen does not handle TLS termination.
-	if err := srv.ListenAndServeTLS(cert, key); err != nil {
+	start := func() error { return srv.ListenAndServeTLS(cert, key) }
+	if err := serve.Run(srv, start, provider); err != nil {
 		log.Fatalf("listen: %v", err)
 	}
 }

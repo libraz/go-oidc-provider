@@ -16,7 +16,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -50,38 +49,24 @@ type tokenResponse struct {
 	Scope       string `json:"scope"`
 }
 
-// runCLIFlow boots the OP on :8089, simulates the user's browser
-// approval in a goroutine, and runs the CLI ceremony in the
-// foreground. The function returns once the polling loop observes
-// the access_token, the id_token has been decoded, and both have
-// been printed.
+// runCLIFlow boots the OP on :8089 and runs the CLI ceremony against it.
 func runCLIFlow(logger *slog.Logger) error {
 	handler, provider, _, err := buildServer(logger)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{
-		Addr:              opAddr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	listenErr := make(chan error, 1)
-	go func() {
-		fmt.Printf("[op] listening on %s (issuer %s)\n", opAddr, issuer)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			listenErr <- err
-			return
-		}
-		listenErr <- nil
-	}()
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
-		_ = provider.Shutdown(shutdownCtx)
-	}()
+	fmt.Printf("[op] listening on %s (issuer %s)\n", opAddr, issuer)
+	return serve.During(opAddr, handler, func(ctx context.Context) error {
+		return cliCeremony(ctx, logger)
+	}, provider)
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), demoPollTimeout)
+// cliCeremony simulates the user's browser approval in a goroutine and
+// runs the CLI in the foreground. It returns once the polling loop has
+// observed the access_token, the id_token has been decoded, and both have
+// been printed.
+func cliCeremony(ctx context.Context, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, demoPollTimeout)
 	defer cancel()
 	if err := serve.WaitForIssuer(ctx, issuer); err != nil {
 		return fmt.Errorf("wait for issuer: %w", err)
@@ -112,14 +97,6 @@ func runCLIFlow(logger *slog.Logger) error {
 			return fmt.Errorf("decode id_token: %w", err)
 		}
 		fmt.Printf("[cli] id_token sub=%s aud=%s acr=%s amr=%v\n", claims.Sub, claims.Aud, claims.ACR, claims.AMR)
-	}
-
-	select {
-	case err := <-listenErr:
-		if err != nil {
-			return fmt.Errorf("op listener: %w", err)
-		}
-	default:
 	}
 	return nil
 }

@@ -67,14 +67,13 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/serve"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
 const (
@@ -112,28 +111,16 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("ciba example: %w", err)
 	}
 
-	srv := &http.Server{
-		Addr:              opAddr,
-		Handler:           provider,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	listenErr := make(chan error, 1)
-	go func() {
-		logger.Info("op listening", slog.String("addr", opAddr), slog.String("issuer", issuer))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			listenErr <- err
-			return
-		}
-		listenErr <- nil
-	}()
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
-		_ = provider.Shutdown(shutdownCtx)
-	}()
+	logger.Info("op listening", slog.String("addr", opAddr), slog.String("issuer", issuer))
+	return serve.During(opAddr, provider, func(ctx context.Context) error {
+		return posCeremony(ctx, logger, st)
+	}, provider)
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), pollTimeout)
+// posCeremony runs the RP half: the backchannel request, the approval on the
+// simulated device, and the poll for the tokens.
+func posCeremony(ctx context.Context, logger *slog.Logger, st *inmem.Store) error {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	if err := serve.WaitForIssuer(ctx, issuer); err != nil {
 		return fmt.Errorf("ciba example: wait for issuer: %w", err)
@@ -159,13 +146,5 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("ciba example: decode id_token: %w", err)
 	}
 	logger.Info("id_token decoded", slog.String("sub", sub), slog.String("aud", aud))
-
-	select {
-	case err := <-listenErr:
-		if err != nil {
-			return fmt.Errorf("ciba example: op listener: %w", err)
-		}
-	default:
-	}
 	return nil
 }

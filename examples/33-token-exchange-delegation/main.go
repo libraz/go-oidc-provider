@@ -84,12 +84,14 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"os"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 )
 
 const (
@@ -164,12 +166,12 @@ func main() {
 // unlike a listener left open for ad-hoc curling, which would expose
 // [testkit.SubjectAuthenticator]'s SPA-trusts-any-subject bypass to
 // the network for as long as the process keeps running.
-func run(logger *slog.Logger) error {
+func run(logger *slog.Logger) (err error) {
 	probeIssuer, probeShutdown, err := startProbeOP(logger)
 	if err != nil {
 		return err
 	}
-	defer probeShutdown()
+	defer func() { err = errors.Join(err, probeShutdown()) }()
 
 	if err := selfVerify(logger, probeIssuer); err != nil {
 		fmt.Println("✗ self-verify: " + err.Error())
@@ -188,7 +190,7 @@ func run(logger *slog.Logger) error {
 // document (and the iss claim on every issued token) match the
 // listener the probe actually drives. Embedders running a real
 // listener pass the public issuer to [buildProvider].
-func startProbeOP(logger *slog.Logger) (issuer string, shutdown func(), err error) {
+func startProbeOP(logger *slog.Logger) (issuer string, shutdown func() error, err error) {
 	// httptest.NewUnstartedServer reserves a port without serving so
 	// we can read the listener address before constructing the OP.
 	// op.WithIssuer rejects mismatched issuers at request time, so the
@@ -203,10 +205,8 @@ func startProbeOP(logger *slog.Logger) (issuer string, shutdown func(), err erro
 	srv.Config.Handler = provider
 	srv.Start()
 	logger.Info("probe OP listening", slog.String("issuer", srv.URL))
-	return srv.URL, func() {
-		srv.Close()
-		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = provider.Shutdown(drainCtx)
+	return srv.URL, func() error {
+		srv.Close() // waits for the requests in flight, so only the OP is left to drain
+		return serve.Shutdown(srv.Config, provider)
 	}, nil
 }

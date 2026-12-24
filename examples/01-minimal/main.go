@@ -17,8 +17,9 @@
 //   - :9090 — the RP, built from examples/internal/rpkit. It exposes
 //     /, /login, /callback, /me.
 //
-// Graceful shutdown on SIGINT / SIGTERM is written out inline in run(),
-// with the server timeouts and drain order an embedder should copy.
+// serve.Listen holds the server timeouts and the shutdown on SIGINT /
+// SIGTERM. An embedder writes that part for its own server and copies it
+// from examples/53-production-sql.
 //
 // Manual verification:
 //
@@ -47,13 +48,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"errors"
 	"log"
 	"log/slog"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/rpkit"
@@ -122,25 +119,13 @@ func run() error {
 		return err
 	}
 
-	// SIGINT or SIGTERM cancels ctx and starts the shutdown at the end of run.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	opMux := http.NewServeMux()
 	opMux.Handle("/", provider)
-	opSrv := &http.Server{
-		Addr:              opAddr,
-		Handler:           opMux,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
 
-	errCh := make(chan error, 2)
+	opErrCh := make(chan error, 1)
 	go func() {
 		log.Printf("OP listening on %s (issuer %s)", opAddr, issuer)
-		if err := opSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
+		opErrCh <- serve.Listen(opAddr, opMux, provider)
 	}()
 
 	// rpkit runs OIDC discovery synchronously, so wait until the OP
@@ -163,38 +148,19 @@ func run() error {
 
 	rpMux := http.NewServeMux()
 	rpMux.Handle("/", rp.Handler())
-	rpSrv := &http.Server{
-		Addr:              rpAddr,
-		Handler:           rpMux,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
 
 	log.Printf("RP listening on %s — open %s/", rpAddr, rpBase)
 	log.Printf("demo user: username=%q password=%q", demoUsername, demoPassword)
 
-	go func() {
-		if err := rpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-	}()
+	rpErrCh := make(chan error, 1)
+	go func() { rpErrCh <- serve.Listen(rpAddr, rpMux) }()
 
-	// Block until a signal or a listener failure, then drain.
-	var runErr error
 	select {
-	case <-ctx.Done():
-	case runErr = <-errCh:
+	case err := <-opErrCh:
+		return err
+	case err := <-rpErrCh:
+		return err
 	}
-
-	// Stop accepting first, then let the provider finish queued back-channel work.
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutCancel()
-	return errors.Join(
-		runErr,
-		opSrv.Shutdown(shutCtx),
-		rpSrv.Shutdown(shutCtx),
-		provider.Shutdown(shutCtx),
-	)
 }
 
 func seedUser(st *inmem.Store) error {
