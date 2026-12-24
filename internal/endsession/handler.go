@@ -475,6 +475,7 @@ func scopeTouchesOnlySubject(ctx context.Context, deps Deps, f flow) bool {
 	}
 	group, err := deps.Sessions.SnapshotGroup(ctx, sess.chooserGroupID)
 	if err != nil {
+		logUnprovenHint(ctx, deps, auditevent.StageSessionLookup, f.client, err)
 		return false
 	}
 	for _, row := range group {
@@ -488,9 +489,9 @@ func scopeTouchesOnlySubject(ctx context.Context, deps Deps, f flow) bool {
 // projectSessionSubject maps the OP-internal session subject onto the
 // subject space of client. A nil [Deps.SubjectProjector] means the OP
 // runs without a subject generator, so the two spaces coincide. The
-// bool reports whether a usable value was produced; a projector error
-// or an empty result yields false, which the caller reads as "cannot
-// prove a match".
+// bool reports whether a usable value was produced; a projector error,
+// which is logged, or an empty result yields false, which the caller
+// reads as "cannot prove a match".
 func projectSessionSubject(
 	ctx context.Context,
 	deps Deps,
@@ -501,10 +502,22 @@ func projectSessionSubject(
 		return raw, true
 	}
 	projected, err := deps.SubjectProjector(ctx, raw, client)
-	if err != nil || projected == "" {
+	if err != nil {
+		logUnprovenHint(ctx, deps, auditevent.StageSubjectProject, client, err)
 		return "", false
 	}
-	return projected, true
+	return projected, projected != ""
+}
+
+// logUnprovenHint names in the operational log the failure that kept an
+// id_token_hint from standing in for the user's confirmation. The page asks
+// for the confirmation either way.
+func logUnprovenHint(ctx context.Context, deps Deps, stage auditevent.FailureStage, client *store.Client, err error) {
+	fault := endpointsupport.ServerFault{Endpoint: auditevent.EndpointEndSession, Stage: stage, Err: err}
+	if client != nil {
+		fault.ClientID = client.ID
+	}
+	endpointsupport.LogFault(ctx, deps.audit(), "an id_token_hint could not be compared with the session", fault)
 }
 
 // verifyHint validates id_token_hint when the request carries one and
