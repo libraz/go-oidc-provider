@@ -19,15 +19,16 @@ import (
 // lives outside the database because the abort rolls the database back.
 var firstWrites sync.Map
 
-var registerFirstWrite = sync.OnceValue(func() error {
-	return sqlite.RegisterScalarFunction("first_write", 1,
-		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-			if _, seen := firstWrites.LoadOrStore(args[0], true); seen {
-				return int64(0), nil
-			}
-			return int64(1), nil
-		})
-})
+// errFirstWrite is the result of registering first_write. Opening a connection
+// reads the driver's function map without its lock, so this happens before any
+// test runs.
+var errFirstWrite = sqlite.RegisterScalarFunction("first_write", 1,
+	func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if _, seen := firstWrites.LoadOrStore(args[0], true); seen {
+			return int64(0), nil
+		}
+		return int64(1), nil
+	})
 
 // abortFirstWriteTrigger refuses the first {event} on {table} with the
 // message SQLite gives a transaction that lost a lock.
@@ -39,8 +40,8 @@ const abortFirstWriteTrigger = "CREATE TRIGGER abort_first BEFORE {event} ON {ta
 // its caller never sees the abort and the whole operation takes effect.
 func TestSQLite_InternalTransactionsRerunAfterALockConflict(t *testing.T) {
 	t.Parallel()
-	if err := registerFirstWrite(); err != nil {
-		t.Fatalf("register first_write: %v", err)
+	if errFirstWrite != nil {
+		t.Fatalf("register first_write: %v", errFirstWrite)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	stream := &store.SSFStream{
