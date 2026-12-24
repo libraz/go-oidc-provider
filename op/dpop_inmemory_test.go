@@ -235,7 +235,7 @@ func (r *flakyReader) Read(p []byte) (int, error) {
 // TestNewInMemoryDPoPNonceSource_LogsAndCountsRotationFailures pins the
 // contract that when the configured entropy source fails on a rotation
 // tick, the helper increments [InMemoryDPoPNonceSource.RotationFailures]
-// and emits a WARN line through the logger threaded in via
+// and emits an ERROR line through the logger threaded in via
 // [WithInMemoryDPoPNonceLogger]. The previous nonce stays serviceable
 // so the wire posture documents in the godoc holds.
 func TestNewInMemoryDPoPNonceSource_LogsAndCountsRotationFailures(t *testing.T) {
@@ -272,14 +272,14 @@ func TestNewInMemoryDPoPNonceSource_LogsAndCountsRotationFailures(t *testing.T) 
 	}
 	cancel()
 
-	// The WARN line MUST mention the rotation_failures counter so an
+	// The ERROR line MUST mention the rotation_failures counter so an
 	// operator scraping logs sees the running count alongside each
 	// emission.
 	out := buf.String()
 	if !strings.Contains(out, "rotation_failures") {
 		t.Errorf("log output missing rotation_failures attribute: %q", out)
 	}
-	// Confirm the line is a structured WARN record, not a casual
+	// Confirm the line is a structured ERROR record, not a casual
 	// fmt.Println — JSON envelopes are the contract for embedders
 	// piping the OP's logger into ELK / Loki / BigQuery.
 	dec := json.NewDecoder(strings.NewReader(out))
@@ -288,8 +288,8 @@ func TestNewInMemoryDPoPNonceSource_LogsAndCountsRotationFailures(t *testing.T) 
 		if err := dec.Decode(&rec); err != nil {
 			t.Fatalf("decode log line: %v", err)
 		}
-		if rec["level"] != "WARN" {
-			t.Errorf("log level=%v, want WARN", rec["level"])
+		if rec["level"] != "ERROR" {
+			t.Errorf("log level=%v, want ERROR", rec["level"])
 		}
 	}
 	// Validation must still accept the seeded nonce; the helper's

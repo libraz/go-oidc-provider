@@ -134,7 +134,7 @@ func (i *Interaction) Begin(ctx context.Context, in authn.BeginInput) (interacti
 		})
 	}
 	if fault != nil && !endpointsupport.CallerLeft(ctx, fault) {
-		i.logger.WarnContext(ctx, "chooser: user could not be read; the account is shown by its subject", slog.Any("error", fault))
+		i.logger.ErrorContext(ctx, "chooser: user could not be read; the account is shown by its subject", slog.Any("error", fault))
 	}
 	return interaction.Step{
 		Prompt: &interaction.Prompt{

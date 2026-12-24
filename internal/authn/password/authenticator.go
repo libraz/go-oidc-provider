@@ -358,7 +358,7 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 		})
 		return
 	}
-	a.logger.WarnContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",
+	a.logger.ErrorContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",
 		slog.String("subject", subject), slog.Any("error", err))
 }
 

@@ -266,8 +266,8 @@ func TestRehash_UpdaterErrorStillSucceeds(t *testing.T) {
 	if f.storedHash(t) != "legacy:"+testPassword {
 		t.Error("hash changed despite updater error")
 	}
-	if !strings.Contains(f.logs.String(), "level=WARN") {
-		t.Errorf("expected WARN log, got %q", f.logs.String())
+	if !strings.Contains(f.logs.String(), "level=ERROR") {
+		t.Errorf("expected an ERROR line, got %q", f.logs.String())
 	}
 }
 

@@ -74,7 +74,7 @@ func TestAttempt_CancelLogsAStoreFault(t *testing.T) {
 			if got := strings.Count(out, "\n"); got != tc.lines {
 				t.Errorf("%d log lines, want %d: %s", got, tc.lines, out)
 			}
-			for _, want := range []string{"level=WARN", "subject=alice", "connection refused"} {
+			for _, want := range []string{"level=ERROR", "subject=alice", "connection refused"} {
 				if tc.lines > 0 && !strings.Contains(out, want) {
 					t.Errorf("log = %q, want %q in it", out, want)
 				}

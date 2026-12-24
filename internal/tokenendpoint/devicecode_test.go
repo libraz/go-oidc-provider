@@ -235,7 +235,7 @@ func (s recordPollFailingDeviceCodeStore) Consume(ctx context.Context, deviceCod
 }
 
 // deviceCodeRecordingEmitter captures every emitted [audit.Event] in
-// order so tests can assert on the warn-level audit record produced
+// order so tests can assert on the error-level audit record produced
 // by a failing RecordPoll.
 type deviceCodeRecordingEmitter struct {
 	events []audit.Event
@@ -245,17 +245,17 @@ func (e *deviceCodeRecordingEmitter) Emit(_ context.Context, ev audit.Event) {
 	e.events = append(e.events, ev)
 }
 
-// TestHandleDeviceCode_RecordPollFault_EmitsWarn pins the symmetry
+// TestHandleDeviceCode_RecordPollFault_EmitsError pins the symmetry
 // invariant with the CIBA grant's applyCIBAPollDecision: a transient
-// substore fault on RecordPoll MUST surface as a warn-level audit
+// substore fault on RecordPoll MUST surface as an error-level audit
 // event without short-circuiting the poll decision. The fixture wraps
 // the production DeviceCodeStore in a stub that forces RecordPoll to
 // fail; the wire response is unchanged (authorization_pending against
 // a Pending record) and the audit stream carries a
-// [devicecode.AuditPollObservationFailed] record stamped at warn
+// [devicecode.AuditPollObservationFailed] record stamped at error
 // level so SOC tooling can spot a quiet outage that defeats the
 // slow_down ladder.
-func TestHandleDeviceCode_RecordPollFault_EmitsWarn(t *testing.T) {
+func TestHandleDeviceCode_RecordPollFault_EmitsError(t *testing.T) {
 	t.Parallel()
 	f := newDeviceCodeFixture(t)
 	f.seedDeviceCode(t, &store.DeviceCode{
@@ -283,7 +283,7 @@ func TestHandleDeviceCode_RecordPollFault_EmitsWarn(t *testing.T) {
 		t.Fatalf("error = %q, want authorization_pending", got)
 	}
 
-	// (b) a warn-level audit entry was emitted naming the failed
+	// (b) an error-level audit entry was emitted naming the failed
 	// observation. Search rather than indexing because the handler
 	// also emits AuditTokenRejected for the wire response.
 	var found *audit.Event
@@ -301,8 +301,8 @@ func TestHandleDeviceCode_RecordPollFault_EmitsWarn(t *testing.T) {
 		}
 		t.Fatalf("expected audit event %q; got %v", devicecode.AuditPollObservationFailed, names)
 	}
-	if found.Level != audit.LevelWarn {
-		t.Errorf("event level = %v, want LevelWarn", found.Level)
+	if found.Level != audit.LevelError {
+		t.Errorf("event level = %v, want LevelError", found.Level)
 	}
 	if found.ClientID != f.client.ID {
 		t.Errorf("event client_id = %q, want %q", found.ClientID, f.client.ID)

@@ -52,14 +52,14 @@ func renderPrompt(w http.ResponseWriter, r *http.Request, deps resolved, clientI
 	extras["prompt_type"] = prompt.Type
 	deps.auditEmitter().Emit(r.Context(), audit.Event{
 		Name:     opAuditInteractionRenderFailed,
-		Level:    audit.LevelWarn,
+		Level:    audit.LevelError,
 		Message:  "interaction driver could not render the prompt",
 		ClientID: clientID,
 		Extras:   extras,
 		Cause:    err,
 	})
 	const description = "could not render interaction prompt"
-	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, audit.Logged(err, audit.LevelWarn))
+	renderServerError(w, r, deps.failing(auditevent.StagePageRender, clientID), description, audit.Logged(err, audit.LevelError))
 }
 
 // committingResponseWriter records whether the wrapped writer was

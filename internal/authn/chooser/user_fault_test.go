@@ -74,8 +74,8 @@ func TestInteractionBegin_LogsAUserStoreFault(t *testing.T) {
 			if got := strings.Count(out, "\n"); got != tc.lines {
 				t.Errorf("%d log lines, want %d: %s", got, tc.lines, out)
 			}
-			if tc.lines > 0 && (!strings.Contains(out, "level=WARN") || !strings.Contains(out, "connection refused")) {
-				t.Errorf("log = %q, want a warning with the error", out)
+			if tc.lines > 0 && (!strings.Contains(out, "level=ERROR") || !strings.Contains(out, "connection refused")) {
+				t.Errorf("log = %q, want an ERROR line with the cause", out)
 			}
 		})
 	}

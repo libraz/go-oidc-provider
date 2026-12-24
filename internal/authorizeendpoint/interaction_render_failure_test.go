@@ -163,6 +163,11 @@ func TestEndToEnd_InteractionRenderFailureIsNotAnEmptyOK(t *testing.T) {
 	if len(failures) != 1 {
 		t.Fatalf("%s emitted %d times, want exactly 1", audit.InteractionRenderFailed, len(failures))
 	}
+	for _, record := range auditRecords(t, sink.String()) {
+		if record["event"] == string(audit.InteractionRenderFailed) && record["level"] != "ERROR" {
+			t.Errorf("level=%v, want ERROR", record["level"])
+		}
+	}
 	faults := auditExtrasFor(t, sink.String(), string(audit.EndpointServerError))
 	if len(faults) != 1 || faults[0]["failure_stage"] != "page_render" || faults[0]["retryable"] != true {
 		t.Errorf("%s = %v, want one retryable page_render failure", audit.EndpointServerError, faults)

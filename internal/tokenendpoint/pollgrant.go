@@ -75,7 +75,7 @@ func (p pollIntervals) auditExtras() map[string]any {
 // pollSpec parameterises [applyPollOutcome] for one polling grant.
 type pollSpec struct {
 	// observationFailedEvent and observationFailedMessage describe the
-	// warn-level audit event emitted when persisting the poll observation fails.
+	// error-level audit event emitted when persisting the poll observation fails.
 	observationFailedEvent   string
 	observationFailedMessage string
 	// observationStage names the write in that event.
@@ -108,7 +108,7 @@ func applyPollOutcome(
 ) bool {
 	// A store fault while stamping the observation is non-fatal: the next poll
 	// merely reads stale state, which fails open for a transient outage. The
-	// warn event lets operators see an outage that quietly defeats slow_down.
+	// event lets operators see an outage that quietly defeats slow_down.
 	nextInterval := currentInterval
 	if decision.Decision == pollinterval.OutcomeSlowDown {
 		nextInterval = decision.NextInterval
@@ -116,7 +116,7 @@ func applyPollOutcome(
 	if err := spec.recordPoll(ctx, now, nextInterval); err != nil {
 		deps.audit().Emit(ctx, audit.Event{
 			Name:     spec.observationFailedEvent,
-			Level:    audit.LevelWarn,
+			Level:    audit.LevelError,
 			Message:  spec.observationFailedMessage,
 			ClientID: clientID,
 			Extras:   auditevent.FailureExtras(spec.observationStage, true),

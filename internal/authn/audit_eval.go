@@ -117,11 +117,16 @@ func (o *Orchestrator) recordFactorFailure(
 	case credentialLocked:
 		o.observeLocked(ctx, st, now, factor)
 	case credentialUnevaluated:
-		o.logger.Warn("authn: factor could not evaluate the submitted credential",
+		// An abort refuses the submission with a 4xx; anything else is a fault.
+		slogLevel, level := slog.LevelError, opaudit.LevelError
+		if errors.Is(err, ErrFactorAbort) {
+			slogLevel, level = slog.LevelWarn, opaudit.LevelWarn
+		}
+		o.logger.Log(ctx, slogLevel, "authn: factor could not evaluate the submitted credential",
 			slog.String("authenticator_type", string(factor)),
 			slog.Any("error", err),
 		)
-		return opaudit.Logged(err, opaudit.LevelWarn)
+		return opaudit.Logged(err, level)
 	}
 	return err
 }

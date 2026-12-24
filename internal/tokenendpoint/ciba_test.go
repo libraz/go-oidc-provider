@@ -546,16 +546,16 @@ func (e *recordingEmitter) Emit(_ context.Context, ev audit.Event) {
 	e.events = append(e.events, ev)
 }
 
-// TestHandleCIBA_RecordPollFault_EmitsWarn pins the M3 invariant: a
-// transient substore fault on RecordPoll MUST surface as a warn-
+// TestHandleCIBA_RecordPollFault_EmitsError pins one invariant: a
+// transient substore fault on RecordPoll MUST surface as an error-
 // level audit event without short-circuiting the poll decision.
 // The fixture wraps the production CIBARequestStore in a stub that
 // forces RecordPoll to fail; the wire response is unchanged
 // (authorization_pending against a Pending record) and the audit
 // stream carries a [ciba.AuditPollObservationFailed] record stamped
-// at warn level so SOC tooling can spot a quiet outage that defeats
+// at error level so SOC tooling can spot a quiet outage that defeats
 // the slow_down ladder.
-func TestHandleCIBA_RecordPollFault_EmitsWarn(t *testing.T) {
+func TestHandleCIBA_RecordPollFault_EmitsError(t *testing.T) {
 	t.Parallel()
 	f := newCIBAFixture(t)
 	f.seedCIBARequest(t, &store.CIBARequest{
@@ -582,7 +582,7 @@ func TestHandleCIBA_RecordPollFault_EmitsWarn(t *testing.T) {
 		t.Fatalf("error = %q, want authorization_pending", got)
 	}
 
-	// (b) a warn-level audit entry was emitted naming the failed
+	// (b) an error-level audit entry was emitted naming the failed
 	// observation. Search rather than indexing because the handler
 	// also emits AuditTokenRejected for the wire response.
 	var found *audit.Event
@@ -596,8 +596,8 @@ func TestHandleCIBA_RecordPollFault_EmitsWarn(t *testing.T) {
 	if found == nil {
 		t.Fatalf("expected audit event %q; got %v", ciba.AuditPollObservationFailed, eventNames(emitter.events))
 	}
-	if found.Level != audit.LevelWarn {
-		t.Errorf("event level = %v, want LevelWarn", found.Level)
+	if found.Level != audit.LevelError {
+		t.Errorf("event level = %v, want LevelError", found.Level)
 	}
 	if found.ClientID != f.client.ID {
 		t.Errorf("event client_id = %q, want %q", found.ClientID, f.client.ID)

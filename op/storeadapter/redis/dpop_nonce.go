@@ -61,7 +61,7 @@ return {cur, prev}
 // DPoPNonceOption configures a [DPoPNonceSource].
 type DPoPNonceOption func(*DPoPNonceSource)
 
-// WithDPoPNonceLogger sends a WARN line to logger each time the shared state
+// WithDPoPNonceLogger sends an ERROR line to logger each time the shared state
 // cannot be read or advanced. A nil logger disables the line; the failures
 // are counted either way, see [DPoPNonceSource.Failures].
 func WithDPoPNonceLogger(logger *slog.Logger) DPoPNonceOption {
@@ -165,7 +165,7 @@ func (s *DPoPNonceSource) sync() (cur, prev string, err error) {
 	if err != nil {
 		s.failures.Add(1)
 		if s.logger != nil {
-			s.logger.Warn("oidcredis: DPoP nonce state unavailable", slog.Uint64("failures", s.failures.Load()), slog.Any("error", err))
+			s.logger.Error("oidcredis: DPoP nonce state unavailable", slog.Uint64("failures", s.failures.Load()), slog.Any("error", err))
 		}
 	}
 	return cur, prev, err

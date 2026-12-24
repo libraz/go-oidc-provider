@@ -165,7 +165,7 @@ func (a *Attempt) Cancel(ctx context.Context) {
 		return nil
 	})
 	if err != nil {
-		a.counter.logger.WarnContext(ctx, "lockout: an attempt without a verdict could not be returned; it stays counted as a failure",
+		a.counter.logger.ErrorContext(ctx, "lockout: an attempt without a verdict could not be returned; it stays counted as a failure",
 			slog.String("subject", a.subject), slog.Any("error", err))
 	}
 }

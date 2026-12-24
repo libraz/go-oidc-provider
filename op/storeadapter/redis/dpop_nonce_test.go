@@ -210,8 +210,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 		if src.Failures() == 0 {
 			t.Error("failures not counted")
 		}
-		if out := log.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, redis.ErrClosed.Error()) {
-			t.Errorf("log = %q, want a warning that names the cause", out)
+		if out := log.String(); !strings.Contains(out, "level=ERROR") || !strings.Contains(out, redis.ErrClosed.Error()) {
+			t.Errorf("log = %q, want an ERROR line that names the cause", out)
 		}
 	})
 }

@@ -737,7 +737,7 @@ func (a *Authenticator) retryVerifyStep(ctx context.Context, subject string, exp
 	user, err := a.findUser(ctx, subject)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) && !endpointsupport.CallerLeft(ctx, err) {
-			a.logger.WarnContext(ctx, "email OTP factor: user could not be read after a wrong code; the factor starts over",
+			a.logger.ErrorContext(ctx, "email OTP factor: user could not be read after a wrong code; the factor starts over",
 				slog.String("subject", subject), slog.Any("error", err))
 		}
 		return interaction.Step{}

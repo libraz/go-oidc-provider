@@ -79,7 +79,7 @@ type InMemoryDPoPNonceOption func(*InMemoryDPoPNonceSource)
 
 // WithInMemoryDPoPNonceLogger wires the supplied [*slog.Logger] to the
 // nonce source so a [crypto/rand.Reader] failure during the rotation
-// goroutine emits a WARN line tagged with the rotation-failure counter.
+// goroutine emits an ERROR line tagged with the rotation-failure counter.
 // The library deliberately does NOT introduce a separate top-level
 // option for this seam — the embedder's existing root logger configured
 // through [WithLogger] is the right home for the diagnostic, and the
@@ -143,7 +143,7 @@ type InMemoryDPoPNonceSource struct {
 	// option, so a rotation happens exactly when the test says it does.
 	ticks <-chan time.Time
 
-	// logger receives WARN lines when the rotation goroutine cannot
+	// logger receives ERROR lines when the rotation goroutine cannot
 	// mint a fresh value. Nil means "no logging"; the field is
 	// populated by [WithInMemoryDPoPNonceLogger] so embedders can
 	// thread their root logger through without a separate top-level
@@ -222,7 +222,7 @@ func (s *InMemoryDPoPNonceSource) RotationFailures() uint64 {
 //
 //   - [InMemoryDPoPNonceSource.RotationFailures] increments by one,
 //   - the configured logger (when [WithInMemoryDPoPNonceLogger] was
-//     supplied) emits a WARN line tagged with the running counter,
+//     supplied) emits an ERROR line tagged with the running counter,
 //   - the rotation goroutine continues to tick so a subsequent
 //     successful read still rotates the value.
 //
@@ -259,7 +259,7 @@ func (s *InMemoryDPoPNonceSource) rotate(ctx context.Context) {
 		// Logged before the counter moves, so whoever sees the counter
 		// finds the line written.
 		count := s.rotationFailures.Load() + 1
-		s.logger.Warn(
+		s.logger.Error(
 			"op: InMemoryDPoPNonceSource rotation failed; serving the previous nonce",
 			"error", err,
 			"rotation_failures", count,

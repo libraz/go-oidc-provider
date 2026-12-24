@@ -268,7 +268,7 @@ func TestLoginFlowRequiresStep_SkipUnenrolled(t *testing.T) {
 			if got := strings.Count(log.String(), "\n"); got != 1 {
 				t.Errorf("%d log lines, want 1: %s", got, log.String())
 			}
-			for _, want := range []string{"level=WARN", "subject=user-1", "client_id=client-test", tc.probeErr.Error()} {
+			for _, want := range []string{"level=ERROR", "subject=user-1", "client_id=client-test", tc.probeErr.Error()} {
 				if !strings.Contains(log.String(), want) {
 					t.Errorf("log = %q, want %q in it", log.String(), want)
 				}
