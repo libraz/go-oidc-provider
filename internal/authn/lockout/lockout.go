@@ -19,10 +19,12 @@ package lockout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -68,9 +70,8 @@ var (
 // read path fails closed on it instead of dereferencing nil or trusting
 // the row.
 var (
-	errNilRecord       = errors.New("lockout: store returned nil record without error")
-	errSubjectMismatch = errors.New("lockout: store returned record for a different subject")
-	errZeroVersion     = errors.New("lockout: persisted record has zero version")
+	errNilRecord   = errors.New("lockout: store returned nil record without error")
+	errZeroVersion = errors.New("lockout: persisted record has zero version")
 )
 
 // checkRecord validates a record the store returned alongside a nil
@@ -80,8 +81,8 @@ func checkRecord(rec *store.AuthnLockoutRecord, subject string, version bool) er
 	if rec == nil {
 		return errNilRecord
 	}
-	if rec.Subject != subject {
-		return errSubjectMismatch
+	if err := lookup.Verify(rec, subject, func(r *store.AuthnLockoutRecord) string { return r.Subject }); err != nil {
+		return fmt.Errorf("lockout: load record: %w", err)
 	}
 	if version && rec.Version == 0 {
 		return errZeroVersion

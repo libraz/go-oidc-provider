@@ -8,6 +8,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -184,10 +185,6 @@ func (a *Authenticator) Enrolled(ctx context.Context, subject string) (bool, err
 	return slices.ContainsFunc(batch.Codes, func(c store.RecoveryCode) bool { return c.ConsumedAt.IsZero() }), nil
 }
 
-// errSubjectMismatch reports a store that answered Get with another
-// subject's batch. It is a store fault, not a judgement on the code.
-var errSubjectMismatch = errors.New("recovery: store returned batch for a different subject")
-
 // loadBatch reads subject's batch. It returns nil without an error when
 // there is none, and fails closed on a batch that belongs to another
 // subject: the slot hashes are not bound to one.
@@ -199,8 +196,8 @@ func (a *Authenticator) loadBatch(ctx context.Context, subject string) (*store.R
 		}
 		return nil, fmt.Errorf("recovery: load batch: %w", err)
 	}
-	if batch != nil && batch.Subject != subject {
-		return nil, errSubjectMismatch
+	if err := lookup.Verify(batch, subject, func(b *store.RecoveryBatch) string { return b.Subject }); err != nil {
+		return nil, fmt.Errorf("recovery: load batch: %w", err)
 	}
 	return batch, nil
 }

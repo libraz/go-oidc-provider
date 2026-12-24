@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -77,10 +78,6 @@ func verifyOnce(ctx context.Context, st store.TOTPStore, v *Verifier, subject, c
 	return pass{res: res, verdict: verdict, lost: lost}, err
 }
 
-// errSubjectMismatch reports a store that answered Get with another
-// subject's record. It is a store fault, not a judgement on the code.
-var errSubjectMismatch = errors.New("totp: store returned record for a different subject")
-
 // loadRecord reads subject's record from st. It returns nil without an
 // error when there is none, and fails closed on a record that belongs to
 // another subject: its secret opens under its own Subject as AAD.
@@ -92,8 +89,8 @@ func loadRecord(ctx context.Context, st store.TOTPStore, subject string) (*store
 		}
 		return nil, fmt.Errorf("totp: load record: %w", err)
 	}
-	if rec != nil && rec.Subject != subject {
-		return nil, errSubjectMismatch
+	if err := lookup.Verify(rec, subject, func(r *store.TOTPRecord) string { return r.Subject }); err != nil {
+		return nil, fmt.Errorf("totp: load record: %w", err)
 	}
 	return rec, nil
 }
