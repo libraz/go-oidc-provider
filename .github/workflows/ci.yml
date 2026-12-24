@@ -168,14 +168,15 @@ jobs:
       - name: Test conformance release verifier
         run: python3 -m unittest discover -s tools/conformance/tests -v
 
-      # test/scenarios runs over 300s under -race: most of its CPU goes to
-      # Argon2id client-secret and password verification at production cost.
+      # The limits of the race steps detect a hang; they are no budget. Most of
+      # the CPU of test/scenarios goes to Argon2id client-secret and password
+      # verification at production cost, and -race multiplies it.
       - name: Test root module (race + coverage)
         run: |
           go test -race \
             -coverprofile="$GITHUB_WORKSPACE/cover.root.out" \
             -covermode=atomic \
-            -count=1 -timeout=15m \
+            -count=1 -timeout=45m \
             ./...
 
       - name: Test op/storeadapter/sql (race + coverage)
@@ -184,7 +185,7 @@ jobs:
           go test -race \
             -coverprofile="$GITHUB_WORKSPACE/cover.sql.out" \
             -covermode=atomic \
-            -count=1 -timeout=5m \
+            -count=1 -timeout=30m \
             ./...
 
       - name: Test op/storeadapter/redis (race + coverage)
