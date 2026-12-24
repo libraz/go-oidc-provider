@@ -490,7 +490,7 @@ func (s *refreshStore) revokeChainBFS(ctx context.Context, rootID string) error 
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
-			return wrapErr("refreshes.RevokeChain.iter", err)
+			return wrapErr("refreshes.RevokeChain.iter", asLockConflict(err))
 		}
 		if err := rows.Close(); err != nil {
 			return wrapErr("refreshes.RevokeChain.close", err)

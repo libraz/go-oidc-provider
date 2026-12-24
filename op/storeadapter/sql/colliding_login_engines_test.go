@@ -26,9 +26,8 @@ import (
 const (
 	loginsRedirect = "https://rp.testkit.invalid/callback"
 
-	// lostWrites is how often the grant of a login loses to another
-	// transaction in a row before it is left alone.
-	lostWrites = 5
+	// rivalWrites is how many grant writes in a row meet a rival transaction.
+	rivalWrites = 5
 )
 
 // loginProvider serves the client "rp" from st, with the users of s.
@@ -46,7 +45,7 @@ func loginProvider(t *testing.T, st store.Store, s *oidcsql.Store) *testkit.Prov
 	))
 }
 
-// rivalStore has a rival transaction get in the way of the first lostWrites
+// rivalStore has a rival transaction get in the way of the first rivalWrites
 // grant writes, each time just before the write.
 type rivalStore struct {
 	*oidcsql.Store
@@ -76,7 +75,7 @@ type rivalGrants struct {
 }
 
 func (g rivalGrants) Save(ctx context.Context, rec *store.Grant) error {
-	if n := g.s.writes.Add(1); n <= lostWrites {
+	if n := g.s.writes.Add(1); n <= rivalWrites {
 		settle := g.s.rival(ctx, n)
 		defer settle()
 	}
@@ -142,17 +141,20 @@ func writeRival(t *testing.T, db *databasesql.DB) func(context.Context, int32) f
 	}
 }
 
-// runCollidingLogin signs a user in whose grant write keeps losing to other
-// transactions. The user gets a code nevertheless.
+// runCollidingLogin signs a user in while the transaction of another one is in
+// the way of the grant write. The write succeeds the first time: only logins of
+// the same user may make each other start over.
 func runCollidingLogin(t *testing.T, s *oidcsql.Store, rival func(context.Context, int32) func()) {
 	t.Helper()
 	st := &rivalStore{Store: s, rival: rival}
 	prov := loginProvider(t, st, s)
 	seedContractUser(s)(t, &store.User{Subject: "alice", Claims: map[string]any{}}, "alice", []byte("x"))
-	if got := firstLogin(t, prov, "alice", func() {}); got != "code" {
+	if got := firstLogin(t, prov, newJar(t), "alice", func() {}); got != "code" {
 		t.Errorf("the login ended with %s, want a code", got)
 	}
-	t.Logf("%d of %d grant writes ended in a conflict", st.conflicts.Load(), st.writes.Load())
+	if st.writes.Load() != 1 || st.conflicts.Load() != 0 {
+		t.Errorf("%d grant writes, %d in conflict, want 1 and 0", st.writes.Load(), st.conflicts.Load())
+	}
 }
 
 func TestSQLite_CollidingLogin(t *testing.T) {
@@ -174,16 +176,34 @@ func TestMySQL_CollidingLogin(t *testing.T) {
 	runCollidingLogin(t, s, lockRival(t, s))
 }
 
+func newJar(t *testing.T) http.CookieJar {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar.New: %v", err)
+	}
+	return jar
+}
+
+// authorizeURL is the authorization request of "rp", with prompt if not empty.
+func authorizeURL(prov *testkit.Provider, prompt string) string {
+	q := url.Values{
+		"client_id": {"rp"}, "response_type": {"code"}, "redirect_uri": {loginsRedirect}, "scope": {"openid"},
+		"state": {"s"}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}, "code_challenge_method": {"S256"},
+	}
+	if prompt != "" {
+		q.Set("prompt", prompt)
+	}
+	return prov.Server.URL + "/oidc/auth?" + q.Encode()
+}
+
 // firstLogin runs the code flow for subject and returns "code", or what came in
-// its place. meet is called before the answer that completes the login.
-func firstLogin(t *testing.T, prov *testkit.Provider, subject string, meet func()) string {
+// its place. jar holds the cookies of the browser, and meet is called before the
+// answer that completes the login.
+func firstLogin(t *testing.T, prov *testkit.Provider, jar http.CookieJar, subject string, meet func()) string {
 	t.Helper()
 	var once sync.Once
 	defer once.Do(meet) // a login that failed early must not hold up the others
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		return err.Error()
-	}
 	browser := prov.HTTPClient(jar)
 	do := func(method, target, body string, header map[string]string) (loginAnswer, error) {
 		req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
@@ -204,10 +224,7 @@ func firstLogin(t *testing.T, prov *testkit.Provider, subject string, meet func(
 		return a, nil
 	}
 
-	got, err := do(http.MethodGet, prov.Server.URL+"/oidc/auth?"+url.Values{
-		"client_id": {"rp"}, "response_type": {"code"}, "redirect_uri": {loginsRedirect}, "scope": {"openid"},
-		"state": {"s"}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}, "code_challenge_method": {"S256"},
-	}.Encode(), "", nil)
+	got, err := do(http.MethodGet, authorizeURL(prov, ""), "", nil)
 	if err != nil {
 		return err.Error()
 	}

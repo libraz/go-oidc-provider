@@ -20,6 +20,7 @@ var grantCases = []subtest{
 	{"FindMissing", grantFindMissing},
 	{"LookupsMatchVerbatim", grantLookupsVerbatim},
 	{"FindBySubjectClient", grantFindBySubjectClient},
+	{"FindBySubjectClientSettlesATie", grantFindBySubjectClientTie},
 	{"FindBySubjectClientMissing", grantFindBySubjectClientMissing},
 	{"ListBySubject", grantListBySubject},
 	{"ListBySubjectMatchesVerbatim", grantListBySubjectVerbatim},
@@ -186,6 +187,32 @@ func grantLookupsVerbatim(t *testing.T, f Factory) {
 		return err
 	})
 	assertOtherSpellingsMissing(t, "Delete", "g-1", func(id string) error { return grants.Delete(ctx, id) })
+}
+
+// grantFindBySubjectClientTie: which of two equally recent grants is the active
+// one is up to the backend, but it must not change from call to call.
+func grantFindBySubjectClientTie(t *testing.T, f Factory) {
+	b := f(t)
+	ctx := context.Background()
+	now := b.Now()
+	for _, id := range []string{"grant-a", "grant-b"} {
+		if err := b.Store.Grants().Save(ctx, newGrant(now, id, "sub", "client")); err != nil {
+			t.Fatalf("Save %s: %v", id, err)
+		}
+	}
+	first := ""
+	for range 20 {
+		got, err := b.Store.Grants().FindBySubjectClient(ctx, "sub", "client")
+		if err != nil {
+			t.Fatalf("FindBySubjectClient: %v", err)
+		}
+		if first == "" {
+			first = got.ID
+		}
+		if got.ID != first {
+			t.Fatalf("FindBySubjectClient returned %q and then %q for the same records", first, got.ID)
+		}
+	}
 }
 
 func grantFindBySubjectClientMissing(t *testing.T, f Factory) {

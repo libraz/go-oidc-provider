@@ -1,6 +1,7 @@
 package oidcsql
 
 import (
+	databasesql "database/sql"
 	"embed"
 	"fmt"
 	"path"
@@ -229,6 +230,16 @@ func (d Dialect) deleteBatch(table, key, expired string) string {
 // this adapter's SQLite support targets — one process against one file.
 // PostgreSQL and MySQL take a real row lock and need nothing here.
 func (d Dialect) serializesTransactions() bool { return d.name == "sqlite" }
+
+// txOptions fixes the isolation level on PostgreSQL. A transaction that waited
+// for a lock reads again to see what the holder committed, and under a stricter
+// default of the server that read would still answer from before the wait.
+func (d Dialect) txOptions() *databasesql.TxOptions {
+	if d.name != "postgres" {
+		return nil
+	}
+	return &databasesql.TxOptions{Isolation: databasesql.LevelReadCommitted}
+}
 
 // greatestExpr returns the dialect-appropriate two-argument max-of
 // scalar expression. SQLite exposes MAX as a variadic scalar function;

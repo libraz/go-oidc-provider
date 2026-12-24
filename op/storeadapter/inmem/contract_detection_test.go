@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,18 @@ func TestContractDetectsNonAtomicBackends(t *testing.T) {
 				contract.Run(t, brokenFactory(func(s *overriddenStore) {
 					s.refreshes = checkThenInsertRefreshes{RefreshTokenStore: s.Store.RefreshTokens()}
 				}))
+			},
+		},
+		{
+			name:    "FirstGrantOfAPair",
+			failing: "Concurrency/FirstGrantsOfOnePairMerge",
+			run: func(t *testing.T) {
+				base := newFactory(contract.Reference)
+				contract.Run(t, func(t *testing.T) contract.Backend {
+					b := base(t)
+					b.Store = &amendGuardStore{Store: b.Store}
+					return b
+				})
 			},
 		},
 		{
@@ -310,6 +323,73 @@ func (r checkThenInsertRefreshes) Save(ctx context.Context, token *store.Refresh
 func (r checkThenInsertRefreshes) RevokeChain(ctx context.Context, rootID string) error {
 	time.Sleep(raceWindow / 2)
 	return r.RefreshTokenStore.RevokeChain(ctx, rootID)
+}
+
+// amendGuardStore refuses a transaction whose grant changed after it was read,
+// but has nothing to compare when the transaction found no grant.
+type amendGuardStore struct {
+	store.Store
+	mu sync.Mutex
+}
+
+func (s *amendGuardStore) BeginTx(context.Context) (store.Tx, error) {
+	return &amendGuardTx{parent: s, read: map[string][]string{}}, nil
+}
+
+type amendGuardTx struct {
+	store.Tx
+	parent *amendGuardStore
+	read   map[string][]string // the scope of each grant when it was read
+	staged []*store.Grant
+}
+
+func (t *amendGuardTx) Grants() store.GrantStore {
+	return amendGuardGrants{GrantStore: t.parent.Grants(), tx: t}
+}
+
+func (t *amendGuardTx) Rollback() error { return nil }
+
+func (t *amendGuardTx) Commit() error {
+	t.parent.mu.Lock()
+	defer t.parent.mu.Unlock()
+	grants := t.parent.Grants()
+	for _, g := range t.staged {
+		if scope, ok := t.read[g.ID]; ok {
+			current, err := grants.Find(context.Background(), g.ID)
+			if err != nil || !slices.Equal(current.Scope, scope) {
+				return store.ErrConflict
+			}
+		}
+		if err := grants.Save(context.Background(), g); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type amendGuardGrants struct {
+	store.GrantStore
+	tx *amendGuardTx
+}
+
+func (g amendGuardGrants) Find(ctx context.Context, id string) (*store.Grant, error) {
+	return g.note(g.GrantStore.Find(ctx, id))
+}
+
+func (g amendGuardGrants) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
+	return g.note(g.GrantStore.FindBySubjectClient(ctx, subject, clientID))
+}
+
+func (g amendGuardGrants) note(rec *store.Grant, err error) (*store.Grant, error) {
+	if err == nil {
+		g.tx.read[rec.ID] = slices.Clone(rec.Scope)
+	}
+	return rec, err
+}
+
+func (g amendGuardGrants) Save(_ context.Context, rec *store.Grant) error {
+	g.tx.staged = append(g.tx.staged, rec)
+	return nil
 }
 
 // checkThenWriteDeviceCodes looks a user_code up before inserting it and

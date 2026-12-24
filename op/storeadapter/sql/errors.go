@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // pgUniqueViolation is the SQLSTATE PostgreSQL assigns to a
@@ -120,6 +122,39 @@ func isLockConflict(err error) bool {
 		strings.Contains(msg, "deadlock detected") || // postgres (English server)
 		strings.Contains(msg, "deadlock found") || // mysql (English server)
 		strings.Contains(msg, "lock wait timeout exceeded") // mysql (English server)
+}
+
+// lockConflictError is a fault of the engine for which [isLockConflict] holds.
+// It satisfies [store.ErrConflict] and keeps the text of the driver.
+type lockConflictError struct {
+	err error
+	// internal hides the sentinel once a transaction the caller did not open
+	// gave up: to that caller ErrConflict says that its own values are stale.
+	internal bool
+}
+
+func (e *lockConflictError) Error() string { return e.err.Error() }
+
+func (e *lockConflictError) Unwrap() error { return e.err }
+
+func (e *lockConflictError) Is(target error) bool { return !e.internal && target == store.ErrConflict }
+
+// asLockConflict lets err satisfy [store.ErrConflict] when [isLockConflict]
+// holds for it, and returns any other error as it is.
+func asLockConflict(err error) error {
+	if errors.Is(err, store.ErrConflict) || !isLockConflict(err) {
+		return err
+	}
+	return &lockConflictError{err: err}
+}
+
+// hideLockConflict undoes [asLockConflict] in the chain of err.
+func hideLockConflict(err error) error {
+	var conflict *lockConflictError
+	if errors.As(err, &conflict) {
+		conflict.internal = true
+	}
+	return err
 }
 
 // isRerunnable reports whether a transaction that failed with err is worth

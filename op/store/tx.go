@@ -48,6 +48,13 @@ type Transactional interface {
 // handler that revokes and then re-reads inside one transaction act on
 // state the store has already invalidated.
 //
+// A backend that gives a transaction up so that another one can proceed, as a
+// database does with a deadlock victim, answers an error satisfying
+// errors.Is(err, [ErrConflict]): from [Transactional.BeginTx], from any call on
+// a substore of this Tx, or from [Tx.Commit]. The OP then rolls back and runs
+// the whole transaction again a few times. Any other error is a server error for
+// the request.
+//
 // Note that [SessionStore], [InteractionStore], and [ConsumedJTIStore] are
 // intentionally absent from Tx. Sessions because the OP tolerates session
 // loss as a re-login event and does not pair Session writes with

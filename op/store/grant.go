@@ -126,6 +126,15 @@ type GrantStore interface {
 	// changed with [ErrConflict]. A backend that does neither lets one
 	// authorization drop the scope the other just recorded, while both
 	// users are told their consent was stored.
+	//
+	// The same holds while there is no grant yet. Of two transactions that
+	// find none for a (subject, client) pair with FindBySubjectClient and
+	// each save a new one, at most one MUST commit. The other either waits
+	// in FindBySubjectClient and is given that grant, or fails with
+	// [ErrConflict] from Save or from [Tx.Commit]. There is no row to lock
+	// and no version to compare, so this needs a lock, or a conditional
+	// write, on the pair itself. Two grants would leave FindBySubjectClient
+	// with one of them, and the consent in the other is forgotten.
 	Save(ctx context.Context, g *Grant) error
 
 	// Find returns the grant identified by id. It MUST return
@@ -136,8 +145,9 @@ type GrantStore interface {
 	// FindBySubjectClient returns the active grant for the given
 	// (subject, clientID) pair, or [ErrNotFound] if none exists. Backends
 	// that store historical grants MUST return the most recent active
-	// one; revoked grants MUST NOT be returned. Both match byte for byte:
-	// the OP does not use a grant of another subject or client.
+	// one by UpdatedAt, and of several with the same UpdatedAt the same one
+	// on every call; revoked grants MUST NOT be returned. Both match byte for
+	// byte: the OP does not use a grant of another subject or client.
 	FindBySubjectClient(ctx context.Context, subject, clientID string) (*Grant, error)
 
 	// ListBySubject returns every active grant the subject currently

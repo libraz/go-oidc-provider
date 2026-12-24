@@ -33,6 +33,9 @@
 // Production embedders may substitute alternative drivers provided they
 // speak the same wire dialect.
 //
+// On PostgreSQL every transaction of the store runs READ COMMITTED, whatever
+// default_transaction_isolation says.
+//
 // # Schema
 //
 // The schema is defined by the migration files under

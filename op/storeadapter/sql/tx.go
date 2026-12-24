@@ -5,6 +5,7 @@ import (
 	databasesql "database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,14 +17,9 @@ import (
 // the Tx returns is bound to that transaction so the call site does
 // not need to wire it manually.
 func (s *Store) BeginTx(ctx context.Context) (store.Tx, error) {
-	release, err := s.acquireTxGate(ctx)
+	dbtx, release, err := s.openTx(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("oidcsql: begin transaction: %w", err)
-	}
-	dbtx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		release()
-		return nil, fmt.Errorf("oidcsql: begin transaction: %w", err)
+		return nil, fmt.Errorf("oidcsql: begin transaction: %w", asLockConflict(err))
 	}
 	tx := &sqlTx{
 		store:              s,
@@ -37,6 +33,32 @@ func (s *Store) BeginTx(ctx context.Context) (store.Tx, error) {
 		grantRevocations:   newGrantRevocationStore(s, dbtx),
 	}
 	return tx, nil
+}
+
+// openTx takes the transaction gate and opens a transaction; release hands the
+// slot back once it is settled. On SQLite the transaction takes the write lock
+// at once: one that reads first is refused its first write, without a wait, when
+// another connection wrote in between, while here busy_timeout applies. A
+// configuration without grants has no table to name, and keeps the late lock.
+func (s *Store) openTx(ctx context.Context) (tx *databasesql.Tx, release func(), err error) {
+	release, err = s.acquireTxGate(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	tx, err = s.db.BeginTx(ctx, s.dialect.txOptions())
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if s.dialect.serializesTransactions() {
+		_, err = tx.ExecContext(ctx, s.queries.grantWriteLock)
+		if err != nil && !strings.Contains(err.Error(), "no such table") {
+			_ = tx.Rollback()
+			release()
+			return nil, nil, err
+		}
+	}
+	return tx, release, nil
 }
 
 // acquireTxGate waits until this Store may open a transaction and
@@ -180,19 +202,13 @@ func (s *Store) openMigrationSession(ctx context.Context) (*migrationSession, er
 	}, nil
 }
 
-// beginInternalTx takes the transaction gate and then opens the
-// transaction. Every exit returns the slot: the failure to open it, and
-// Commit and Rollback alike. label names the operation in the wrapped
-// backend error, matching the substore-qualified labels [wrapErr]
-// carries elsewhere.
+// beginInternalTx opens a transaction through [Store.openTx]. Every exit
+// returns the slot: the failure to open it, and Commit and Rollback alike.
+// label names the operation in the wrapped backend error, matching the
+// substore-qualified labels [wrapErr] carries elsewhere.
 func (s *Store) beginInternalTx(ctx context.Context, label string) (*internalTx, error) {
-	release, err := s.acquireTxGate(ctx)
+	dbtx, release, err := s.openTx(ctx)
 	if err != nil {
-		return nil, wrapErr(label, err)
-	}
-	dbtx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		release()
 		return nil, wrapErr(label, err)
 	}
 	return &internalTx{txLifecycle{tx: dbtx, ctxErr: ctx.Err, release: release}}, nil
@@ -276,7 +292,7 @@ func (t *sqlTx) Commit() error {
 	if err == nil || errors.Is(err, errTxClosed) {
 		return err
 	}
-	return fmt.Errorf("oidcsql: commit transaction: %w", err)
+	return wrapErr("commit transaction", asLockConflict(err))
 }
 
 // Rollback discards every change. Rollback is safe to call after
@@ -310,10 +326,10 @@ func (s *Store) inInternalTx(ctx context.Context, label string, fn func(*interna
 	var err error
 	for range lockConflictAttempts {
 		if err = s.internalTxOnce(ctx, label, fn); !isRerunnable(err) {
-			return err
+			break
 		}
 	}
-	return err
+	return hideLockConflict(err)
 }
 
 func (s *Store) internalTxOnce(ctx context.Context, label string, fn func(*internalTx) error) error {
@@ -381,7 +397,8 @@ func (r dbRunner) QueryRowContext(ctx context.Context, query string, args ...any
 }
 
 // txRunner adapts *sql.Tx to [runner] and translates the driver's
-// settled-transaction failure into [errTxClosed].
+// settled-transaction failure into [errTxClosed], and a lock conflict into
+// [store.ErrConflict].
 //
 // A substore handed out by a [store.Tx] keeps its *sql.Tx after the
 // transaction settles. database/sql refuses every statement on it with
@@ -394,12 +411,12 @@ type txRunner struct{ tx *databasesql.Tx }
 
 func (r txRunner) ExecContext(ctx context.Context, query string, args ...any) (databasesql.Result, error) {
 	res, err := r.tx.ExecContext(ctx, query, args...)
-	return res, translateTxDone(err)
+	return res, translateTxErr(err)
 }
 
 func (r txRunner) QueryContext(ctx context.Context, query string, args ...any) (*databasesql.Rows, error) {
 	rows, err := r.tx.QueryContext(ctx, query, args...)
-	return rows, translateTxDone(err)
+	return rows, translateTxErr(err)
 }
 
 // QueryRowContext hands back a row that translates on Scan, because
@@ -412,13 +429,14 @@ func (r txRunner) QueryRowContext(ctx context.Context, query string, args ...any
 // single-row query.
 type txRow struct{ row *databasesql.Row }
 
-func (r txRow) Scan(dest ...any) error { return translateTxDone(r.row.Scan(dest...)) }
+func (r txRow) Scan(dest ...any) error { return translateTxErr(r.row.Scan(dest...)) }
 
-// translateTxDone maps the driver's closed-transaction error onto the
-// sentinel callers match on and leaves every other error untouched.
-func translateTxDone(err error) error {
+// translateTxErr maps the driver's closed-transaction error onto the sentinel
+// callers match on, and a transaction the engine gave up for another one onto
+// [store.ErrConflict], and leaves every other error untouched.
+func translateTxErr(err error) error {
 	if errors.Is(err, databasesql.ErrTxDone) {
 		return errTxClosed
 	}
-	return err
+	return asLockConflict(err)
 }

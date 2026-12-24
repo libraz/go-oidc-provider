@@ -2,9 +2,12 @@ package oidcsql
 
 import (
 	"context"
+	"crypto/sha256"
 	databasesql "database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -12,7 +15,11 @@ import (
 type grantStore struct {
 	parent *Store
 	tx     *databasesql.Tx
+	// absent is the last pair a lookup inside tx found no grant of, on MySQL.
+	absent *grantPair
 }
+
+type grantPair struct{ subject, clientID string }
 
 func newGrantStore(s *Store, tx *databasesql.Tx) *grantStore {
 	return &grantStore{parent: s, tx: tx}
@@ -44,10 +51,10 @@ func (s *grantStore) Save(ctx context.Context, g *store.Grant) error {
 		// re-read and re-apply. Anything else reaches the user as a
 		// 500 on one engine while another engine's row lock made the
 		// same pair of authorizations succeed.
-		if isLockConflict(err) {
-			return fmt.Errorf("oidcsql: grants.Save: %w: %w", store.ErrConflict, err)
-		}
-		return wrapErr("grants.Save", err)
+		return wrapErr("grants.Save", asLockConflict(err))
+	}
+	if s.absent != nil && *s.absent == (grantPair{g.Subject, g.ClientID}) {
+		return s.requireOnlyGrant(ctx, g)
 	}
 	return nil
 }
@@ -67,11 +74,26 @@ func (s *grantStore) Find(ctx context.Context, id string) (*store.Grant, error) 
 	return rec, nil
 }
 
+// FindBySubjectClient locks the grant it finds inside a transaction. When there
+// is none, no row can be locked, yet two first authorizations of one user must
+// not leave a grant each. SQLite runs one transaction at a time; the other two
+// engines need a step of their own.
 func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
-	query := s.parent.queries.grantFindBySubjectClient
-	if s.tx != nil {
-		query = s.parent.queries.grantFindBySubjectClientForUpdate
+	if s.tx == nil {
+		return s.findPair(ctx, s.parent.queries.grantFindBySubjectClient, subject, clientID)
 	}
+	pair := grantPair{subject, clientID}
+	switch s.parent.dialect.name {
+	case "mysql":
+		return s.findPairMySQL(ctx, pair)
+	case "postgres":
+		return s.findPairPostgres(ctx, pair)
+	default:
+		return s.findPair(ctx, s.parent.queries.grantFindBySubjectClient, subject, clientID)
+	}
+}
+
+func (s *grantStore) findPair(ctx context.Context, query, subject, clientID string) (*store.Grant, error) {
 	rec, err := s.scan(s.runner().QueryRowContext(ctx, query, subject, clientID))
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return nil, store.ErrNotFound
@@ -80,6 +102,71 @@ func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID 
 		return nil, wrapErr("grants.FindBySubjectClient", err)
 	}
 	return rec, nil
+}
+
+// findPairPostgres takes a lock named after the pair when there is no grant,
+// and looks again: the transaction that held it may have created one.
+func (s *grantStore) findPairPostgres(ctx context.Context, pair grantPair) (*store.Grant, error) {
+	query := s.parent.queries.grantFindBySubjectClientForUpdate
+	rec, err := s.findPair(ctx, query, pair.subject, pair.clientID)
+	if !errors.Is(err, store.ErrNotFound) {
+		return rec, err
+	}
+	key := pair.lockKey(s.parent.queries.grantFind)
+	if _, err := s.runner().ExecContext(ctx, s.parent.queries.grantPairLock, key); err != nil {
+		return nil, wrapErr("grants.FindBySubjectClient.lock", err)
+	}
+	return s.findPair(ctx, query, pair.subject, pair.clientID)
+}
+
+// lockKey derives the advisory lock of the pair. scope tells two sets of tables
+// in one database apart.
+func (p grantPair) lockKey(scope string) int64 {
+	sum := sha256.Sum256([]byte(strings.Join([]string{scope, p.subject, p.clientID}, "\x00")))
+	return int64(binary.BigEndian.Uint64(sum[:8])) //nolint:gosec // any 64 bits serve as the key.
+}
+
+// findPairMySQL looks without a lock and then locks the grant by its key. A
+// locking look by the pair would lock the gap around it, and the first
+// authorizations of two users in one gap deadlock on their inserts. Without a
+// grant, Save makes sure that it creates the only one.
+func (s *grantStore) findPairMySQL(ctx context.Context, pair grantPair) (*store.Grant, error) {
+	var id string
+	err := s.runner().QueryRowContext(ctx, s.parent.queries.grantIDBySubjectClient, pair.subject, pair.clientID).Scan(&id)
+	if err != nil && !errors.Is(err, databasesql.ErrNoRows) {
+		return nil, wrapErr("grants.FindBySubjectClient", err)
+	}
+	if err == nil {
+		rec, err := s.Find(ctx, id)
+		if !errors.Is(err, store.ErrNotFound) {
+			return rec, err
+		}
+	}
+	s.absent = &pair
+	return nil, store.ErrNotFound
+}
+
+// requireOnlyGrant reports [store.ErrConflict] when g, just created because its
+// pair had no grant, is not the only one. The look waits for a grant another
+// transaction is creating. Both sides write before they look, so one of them
+// sees the other.
+func (s *grantStore) requireOnlyGrant(ctx context.Context, g *store.Grant) error {
+	const op = "grants.Save.only"
+	rows, err := s.runner().QueryContext(ctx, s.parent.queries.grantIDsBySubjectClientForUpdate, g.Subject, g.ClientID)
+	if err != nil {
+		return wrapErr(op, asLockConflict(err))
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return wrapErr(op, err)
+		}
+		if id != g.ID {
+			return fmt.Errorf("oidcsql: %s: the user and the client have a grant by now: %w", op, store.ErrConflict)
+		}
+	}
+	return wrapErr(op, asLockConflict(rows.Err()))
 }
 
 func (s *grantStore) ListBySubject(ctx context.Context, subject string) ([]*store.Grant, error) {

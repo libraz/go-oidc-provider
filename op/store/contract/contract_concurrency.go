@@ -50,6 +50,7 @@ var concurrencyCases = []subtest{
 	{"IATIncrementUsesStopsAtTheCeiling", concurrentIATMultiUse},
 	{"IATIncrementUsesAdmitsEveryUse", concurrentIATEveryUse},
 	{"GrantAmendKeepsEveryWriterScope", concurrentGrantAmend},
+	{"FirstGrantsOfOnePairMerge", concurrentFirstGrants},
 	{"DeviceCodeApproveDenyHasOneWinner", concurrentDeviceCodeApproveDeny},
 	{"DeviceCodeApproveDenyByUserCodeHasOneWinner", concurrentDeviceCodeApproveDenyByUserCode},
 	{"DeviceCodeRevokeConsumeSettleOnOneTransition", concurrentDeviceCodeRevokeConsume},
@@ -1031,6 +1032,97 @@ func concurrentGrantAmend(t *testing.T, f Factory) {
 	if !slices.Contains(got.Scope, "openid") {
 		t.Fatalf("the scope the grant started with is missing from %v", got.Scope)
 	}
+}
+
+// firstGrantRounds repeats the race of two first authorizations, and
+// firstGrantOverlap keeps both between their read and their write: a network
+// round trip, widened so that they overlap.
+const (
+	firstGrantRounds  = 3
+	firstGrantOverlap = 20 * time.Millisecond
+)
+
+// concurrentFirstGrants lets two authorizations of one user and client that has
+// no grant yet run at once. There is no row to lock and no version to compare,
+// so a backend that guards only the amendment commits a grant for each, and
+// FindBySubjectClient then forgets one of the two consents.
+func concurrentFirstGrants(t *testing.T, f Factory) {
+	b := f(t)
+	txr := requireTransactional(t, b.Store)
+	ctx := context.Background()
+	for round := range firstGrantRounds {
+		subject := "sub-first-" + strconv.Itoa(round)
+		authorize := func(scope string) func() error {
+			return func() error {
+				g := newGrant(b.Now(), subject+"-"+scope, subject, "client-first")
+				g.Scope = []string{scope}
+				return addToPairGrant(ctx, txr, g)
+			}
+		}
+		// The second time a grant was there before and has been revoked.
+		for range 2 {
+			errs := race(
+				func() { _, _ = b.Store.Grants().Find(ctx, subject+"-warmup") },
+				authorize("scope-a"), authorize("scope-b"),
+			)
+			if err := errors.Join(errs...); err != nil {
+				t.Fatalf("two first authorizations at once: %v", err)
+			}
+			g := assertOneGrant(t, b, subject)
+			if err := b.Store.Grants().Delete(ctx, g.ID); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+		}
+	}
+}
+
+func assertOneGrant(t *testing.T, b Backend, subject string) *store.Grant {
+	t.Helper()
+	got, err := b.Store.Grants().ListBySubject(context.Background(), subject)
+	if err != nil {
+		t.Fatalf("ListBySubject: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("%d grants for one user and client after two first authorizations at once, want 1", len(got))
+	}
+	if !slices.Contains(got[0].Scope, "scope-a") || !slices.Contains(got[0].Scope, "scope-b") {
+		t.Fatalf("the grant holds %v, want the scopes of both authorizations", got[0].Scope)
+	}
+	return got[0]
+}
+
+// addToPairGrant adds the scopes of g to the grant of its user and client, or
+// saves g when there is none, and starts over on [store.ErrConflict].
+func addToPairGrant(ctx context.Context, txr store.Transactional, g *store.Grant) error {
+	var err error
+	for range grantAmendAttempts {
+		if err = addToPairGrantOnce(ctx, txr, g); !errors.Is(err, store.ErrConflict) {
+			return err
+		}
+	}
+	return err
+}
+
+func addToPairGrantOnce(ctx context.Context, txr store.Transactional, g *store.Grant) error {
+	tx, err := txr.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	held, err := tx.Grants().FindBySubjectClient(ctx, g.Subject, g.ClientID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		held = g
+	case err != nil:
+		return err
+	default:
+		held.Scope = append(slices.Clone(held.Scope), g.Scope...)
+	}
+	time.Sleep(firstGrantOverlap)
+	if err := tx.Grants().Save(ctx, held); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func amendedScope(i int) string { return "scope-" + strconv.Itoa(i) }

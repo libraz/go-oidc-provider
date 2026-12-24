@@ -89,6 +89,10 @@ type queries struct {
 	grantFindForUpdate                string
 	grantFindBySubjectClient          string
 	grantFindBySubjectClientForUpdate string
+	grantIDBySubjectClient            string
+	grantIDsBySubjectClientForUpdate  string
+	grantPairLock                     string
+	grantWriteLock                    string
 	grantListBySubject                string
 	grantListClientIDs                string
 	grantListSubjects                 string
@@ -625,13 +629,25 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		grantFindBySubjectClient: d.rebind(
 			"SELECT " + grantCols +
 				" FROM " + n.grants +
-				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 1",
+				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
 		),
 		grantFindBySubjectClientForUpdate: d.rebind(
 			"SELECT " + grantCols +
 				" FROM " + n.grants +
-				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 1" + d.forUpdate(),
+				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1" + d.forUpdate(),
 		),
+		grantIDBySubjectClient: d.rebind(
+			"SELECT id FROM " + n.grants +
+				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+		),
+		grantIDsBySubjectClientForUpdate: d.rebind(
+			"SELECT id FROM " + n.grants +
+				" WHERE subject = ? AND client_id = ?" + d.forUpdate(),
+		),
+		// PostgreSQL only; ends with the transaction.
+		grantPairLock: d.rebind("SELECT pg_advisory_xact_lock(?)"),
+		// SQLite only: matches no row, but takes the write lock.
+		grantWriteLock: "UPDATE " + n.grants + " SET id = id WHERE 0",
 		grantListBySubject: d.rebind(
 			"SELECT " + grantCols +
 				" FROM " + n.grants + " WHERE subject = ?",

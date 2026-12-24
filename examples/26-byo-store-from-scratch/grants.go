@@ -47,7 +47,7 @@ SELECT ledger_id, principal, relying_party, requested_scope, claim_consent,
 FROM vault_consent_ledger`
 
 	grantByID            = grantSelectBase + ` WHERE ledger_id = ? AND is_revoked = 0`
-	grantBySubjectClient = grantSelectBase + ` WHERE principal = ? AND relying_party = ? AND is_revoked = 0 ORDER BY touched_epoch DESC LIMIT 1`
+	grantBySubjectClient = grantSelectBase + ` WHERE principal = ? AND relying_party = ? AND is_revoked = 0 ORDER BY touched_epoch DESC, ledger_id DESC LIMIT 1`
 	grantBySubject       = grantSelectBase + ` WHERE principal = ? AND is_revoked = 0`
 	grantClientIDs       = `SELECT DISTINCT relying_party FROM vault_consent_ledger WHERE principal = ? AND relying_party > ? AND is_revoked = 0 ORDER BY relying_party LIMIT ?`
 	grantRevoke          = `UPDATE vault_consent_ledger SET is_revoked = 1 WHERE ledger_id = ? AND is_revoked = 0`

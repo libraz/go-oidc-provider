@@ -2,11 +2,14 @@ package oidcdynamo
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // attrLinkSort is the sort key of the cascade-links table: the primary
@@ -115,11 +118,38 @@ func (s *Store) putLinks(ctx context.Context, links []item) error {
 	return nil
 }
 
+// linkBufferPK is the identity of one link in a transaction's buffer.
+func linkBufferPK(partition, member string) string { return partition + "\x00" + member }
+
+// observeLink is [txBuffer.observe] for one item of the cascade-links table.
+func (b *txBuffer) observeLink(ctx context.Context, partition, member string) (item, error) {
+	if b.settled {
+		return nil, errTxClosed
+	}
+	table := b.parent.names.cascadeLinks
+	k := bufferKey(table, linkBufferPK(partition, member))
+	if base, ok := b.seen[k]; ok {
+		return base, nil
+	}
+	base, err := b.parent.getKey(ctx, table, linkKey(partition, member))
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	b.seen[k] = base
+	return base, nil
+}
+
+// observedLink reports whether the transaction has read the link.
+func (b *txBuffer) observedLink(partition, member string) bool {
+	_, ok := b.seen[bufferKey(b.parent.names.cascadeLinks, linkBufferPK(partition, member))]
+	return ok
+}
+
 // stageLinks buffers the links so they commit with the item.
 func (b *txBuffer) stageLinks(links []item) error {
 	for _, link := range links {
-		bufKey := readS(link, attrPK) + "\x00" + readS(link, attrLinkSort)
-		if err := b.put(b.parent.names.cascadeLinks, bufKey, link); err != nil {
+		pk := linkBufferPK(readS(link, attrPK), readS(link, attrLinkSort))
+		if err := b.put(b.parent.names.cascadeLinks, pk, link); err != nil {
 			return err
 		}
 	}
@@ -146,7 +176,7 @@ func (b *txBuffer) stageDropLinks(links []item) error {
 		err := b.record(&txOp{
 			kind:  txDelete,
 			table: b.parent.names.cascadeLinks,
-			pk:    partition + "\x00" + member,
+			pk:    linkBufferPK(partition, member),
 			key:   linkKey(partition, member),
 		})
 		if err != nil {

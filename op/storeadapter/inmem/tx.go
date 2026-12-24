@@ -602,7 +602,7 @@ func (s *grantStaging) findLatestMatching(subject, clientID string) *store.Grant
 		if rec.Subject != subject || rec.ClientID != clientID {
 			return true
 		}
-		if best == nil || rec.UpdatedAt.After(best.UpdatedAt) {
+		if best == nil || moreRecentGrant(rec, best) {
 			best = rec
 		}
 		return true

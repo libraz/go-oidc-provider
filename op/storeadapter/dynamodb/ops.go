@@ -109,9 +109,14 @@ func (s *Store) get(ctx context.Context, table, pk string) (item, error) {
 	if len(pk) > maxPartitionKeyBytes {
 		return nil, store.ErrNotFound
 	}
+	return s.getKey(ctx, table, key(pk))
+}
+
+// getKey is [Store.get] for a table whose key has a sort part too.
+func (s *Store) getKey(ctx context.Context, table string, k map[string]types.AttributeValue) (item, error) {
 	out, err := s.api.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      aws.String(table),
-		Key:            key(pk),
+		Key:            k,
 		ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {

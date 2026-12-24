@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -41,6 +42,9 @@ func (s *grantStore) Save(ctx context.Context, g *store.Grant) error {
 	}
 	links := grantLinks(s.parent.names.grants, entry)
 	if s.tx != nil {
+		if err := s.claimPair(ctx, g); err != nil {
+			return err
+		}
 		if err := s.tx.stageLinks(links); err != nil {
 			return err
 		}
@@ -99,10 +103,65 @@ func (s *grantStore) assertTxOpen() error {
 // The candidates come from the ordered links as well as the index. A grant
 // the index does not show yet would otherwise read as no grant at all, and
 // the repeat authorization would create a second record for the pair.
+//
+// When a transaction finds none, it notes the pair's marker and looks again:
+// [grantStore.claimPair] lets the commit fail if another grant came after that.
 func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
 	if err := s.assertTxOpen(); err != nil {
 		return nil, err
 	}
+	g, err := s.findNewest(ctx, subject, clientID)
+	if s.tx == nil || !errors.Is(err, store.ErrNotFound) {
+		return g, err
+	}
+	if _, err := s.tx.observeLink(ctx, s.pairMarker(subject, clientID), pairMarkerSort); err != nil {
+		return nil, wrapErr("grants.FindBySubjectClient", err)
+	}
+	return s.findNewest(ctx, subject, clientID)
+}
+
+// pairMarkerSort is the sort key of a pair's marker.
+const pairMarkerSort = "first"
+
+// pairMarkerTTL is how long a marker outlives the transaction that wrote it.
+// One that is gone reads as unused, which fails a commit that saw it.
+const pairMarkerTTL = 24 * time.Hour
+
+// pairMarker names the item of the links table that the first grants of one
+// (subject, client) pair compete for. Nothing enumerates its partition.
+func (s *grantStore) pairMarker(subject, clientID string) string {
+	return linkPK(s.parent.names.grants, "first_grant", digestKey(subjectClientKey(subject, clientID)))
+}
+
+// claimPair writes the marker of g's pair with g when this transaction found no
+// grant for the pair, on condition that the marker is as it was then. There is
+// no other item that two first authorizations have in common.
+func (s *grantStore) claimPair(ctx context.Context, g *store.Grant) error {
+	marker := s.pairMarker(g.Subject, g.ClientID)
+	if !s.tx.observedLink(marker, pairMarkerSort) {
+		return nil
+	}
+	found, err := s.tx.observe(ctx, s.parent.names.grants, g.ID)
+	if err != nil || found != nil {
+		return err
+	}
+	base, err := s.tx.observeLink(ctx, marker, pairMarkerSort)
+	if err != nil {
+		return err
+	}
+	next := newCompositeItem(marker, attrLinkSort, avS(pairMarkerSort)).
+		setN(attrRecordVersion, readN(base, attrRecordVersion)+1).
+		setN(attrTTL, s.parent.clock.Now().Add(pairMarkerTTL).Unix())
+	op := &txOp{kind: txPutIfAbsent, table: s.parent.names.cascadeLinks, pk: linkBufferPK(marker, pairMarkerSort), item: next}
+	if base != nil {
+		op.kind = txPutIfMatch
+		op.assertObserved(base, []string{attrRecordVersion})
+	}
+	return s.tx.record(op)
+}
+
+// findNewest is one look for the newest grant of the pair.
+func (s *grantStore) findNewest(ctx context.Context, subject, clientID string) (*store.Grant, error) {
 	keys, err := s.pairCandidates(ctx, subject, clientID)
 	if err != nil {
 		return nil, wrapErr("grants.FindBySubjectClient", err)
@@ -116,7 +175,7 @@ func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID 
 		if !ok {
 			continue
 		}
-		if newest == nil || g.UpdatedAt.After(newest.UpdatedAt) {
+		if newest == nil || g.UpdatedAt.After(newest.UpdatedAt) || g.UpdatedAt.Equal(newest.UpdatedAt) && g.ID > newest.ID {
 			newest = g
 		}
 	}

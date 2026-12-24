@@ -106,6 +106,12 @@
 // which reaches rows written before the links existed. Links carry the
 // item's TTL, and a grant's links are removed with the grant.
 //
+// The same table holds one item for a (subject, client) pair whose first grant
+// was written in the last day. A transaction that found no grant writes it on
+// the condition that it did not change, so of two first authorizations at once
+// one fails with [github.com/libraz/go-oidc-provider/op/store.ErrConflict] and
+// finds the grant of the other when it runs again.
+//
 // # Atomicity
 //
 // No unguarded write in the adapter is a "read, decide, put back": every

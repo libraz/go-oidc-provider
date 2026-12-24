@@ -49,7 +49,7 @@ func (s *grantStore) FindBySubjectClient(_ context.Context, subject, clientID st
 		if rec.Subject != subject || rec.ClientID != clientID {
 			continue
 		}
-		if best == nil || rec.UpdatedAt.After(best.UpdatedAt) {
+		if best == nil || moreRecentGrant(rec, best) {
 			best = rec
 		}
 	}
@@ -57,6 +57,14 @@ func (s *grantStore) FindBySubjectClient(_ context.Context, subject, clientID st
 		return nil, store.ErrNotFound
 	}
 	return cloneGrant(best), nil
+}
+
+// moreRecentGrant orders the grants of one pair; the ID settles a tie.
+func moreRecentGrant(a, b *store.Grant) bool {
+	if c := a.UpdatedAt.Compare(b.UpdatedAt); c != 0 {
+		return c > 0
+	}
+	return a.ID > b.ID
 }
 
 // ListBySubject enumerates every grant the subject currently holds.
