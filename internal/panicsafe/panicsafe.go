@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
+	"strings"
 
 	internallog "github.com/libraz/go-oidc-provider/internal/log"
 )
@@ -20,19 +22,38 @@ import (
 var ErrPanic = errors.New("panicked")
 
 // Do calls fn and returns its error. A panic of fn becomes an error that wraps
-// [ErrPanic], and one line on logger with unit, a fixed name of the work. The
-// error and the line give the Go type of the panic value and never its text,
-// which may quote a secret. A nil logger writes nothing, and one that panics
-// in turn is contained too.
+// [ErrPanic], and one line on logger with unit, a fixed name of the work, and
+// the function, file and line that panicked. The error and the line give the Go
+// type of the panic value and never its text, which may quote a secret. A nil
+// logger writes nothing, and one that panics in turn is contained too.
 func Do(ctx context.Context, logger *slog.Logger, unit string, fn func() error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			kind := fmt.Sprintf("%T", r)
 			err = fmt.Errorf("%s: %w with a value of type %s", unit, ErrPanic, kind)
-			Logger(logger).ErrorContext(ctx, "background work panicked", "unit", unit, "panic_type", kind)
+			function, source := origin()
+			Logger(logger).ErrorContext(ctx, "background work panicked",
+				"unit", unit, "panic_type", kind, "function", function, "source", source)
 		}
 	}()
 	return fn()
+}
+
+// origin names the innermost function that panicked, and its file:line. The
+// deferred function of [Do] calls it, while the stack of the panic still stands.
+func origin() (function, source string) {
+	const self = "github.com/libraz/go-oidc-provider/internal/panicsafe."
+	pcs := make([]uintptr, 32)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
+	for {
+		frame, more := frames.Next()
+		if !strings.HasPrefix(frame.Function, "runtime.") && !strings.HasPrefix(frame.Function, self) {
+			return frame.Function, fmt.Sprintf("%s:%d", frame.File, frame.Line)
+		}
+		if !more {
+			return "", ""
+		}
+	}
 }
 
 // Logger returns a logger that writes to l and drops a line on which the

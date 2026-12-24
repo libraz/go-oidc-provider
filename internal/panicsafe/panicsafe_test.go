@@ -3,6 +3,7 @@ package panicsafe_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -59,6 +60,33 @@ func TestDo_ReportsAPanicByItsTypeOnly(t *testing.T) {
 			}
 			if strings.Contains(err.Error()+line, secret) || strings.Count(line, "\n") != 1 {
 				t.Errorf("err = %q, line = %q, want one line without the panic value", err, line)
+			}
+		})
+	}
+}
+
+func panicsByCall() error { panic(secret) }
+
+func panicsByFault() error {
+	var p *struct{ err error }
+	return p.err
+}
+
+// TestDo_LogsWhereItPanicked: without the place an operator cannot find the
+// fault, whether the code calls panic or the runtime raises it.
+func TestDo_LogsWhereItPanicked(t *testing.T) {
+	t.Parallel()
+	for name, work := range map[string]func() error{"panicsByCall": panicsByCall, "panicsByFault": panicsByFault} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			_ = panicsafe.Do(t.Context(), slog.New(slog.NewJSONHandler(&out, nil)), "work", func() error { return work() })
+			var line struct{ Function, Source string }
+			if err := json.Unmarshal(out.Bytes(), &line); err != nil {
+				t.Fatalf("line %q: %v", out.String(), err)
+			}
+			if !strings.HasSuffix(line.Function, "."+name) || !strings.Contains(line.Source, "panicsafe_test.go:") {
+				t.Errorf("function = %q, source = %q, want %s in this file", line.Function, line.Source, name)
 			}
 		})
 	}
