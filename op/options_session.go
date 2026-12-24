@@ -424,6 +424,11 @@ func WithAllowLocalhostIssuerForDev() Option {
 // of those when their RP runs on a private network behind the
 // internal CA.
 //
+// A panic in RoundTrip is recovered and logged through [WithLogger], and
+// the request that needed the keys is answered with a server_error. A panic
+// in a TLS callback of an [*http.Transport] runs on a goroutine of net/http
+// and ends the process.
+//
 // At most one transport may be registered; a second
 // [WithJWKSHTTPTransport] call fails [New].
 // Stable since v1.0.

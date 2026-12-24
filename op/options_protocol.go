@@ -45,6 +45,11 @@ type BackchannelLogout struct {
 	// for instance) is gated on the request URL only, which does not stop a
 	// DNS-rebinding peer that resolves public when the URL is checked and
 	// private when it is dialled.
+	//
+	// A panic in RoundTrip is recovered, logged through [WithLogger], and
+	// fails that one delivery. A panic in a TLS callback of an
+	// [*http.Transport] runs on a goroutine of net/http and ends the
+	// process.
 	Transport http.RoundTripper
 
 	// Timeout caps the time the OP spends waiting for a single relying

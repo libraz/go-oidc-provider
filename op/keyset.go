@@ -44,14 +44,15 @@ type SigningKey struct {
 	// or a signature that does not verify, becomes a server_error
 	// response. At the token endpoint it costs the user the authorization
 	// code, which is consumed first; a refresh token can be sent again. The
-	// audit event endpoint.server_error names the endpoint and the step
-	// but not the cause, so the signer logs its own errors.
+	// audit event endpoint.server_error names the endpoint and the step;
+	// the error itself goes to [WithLogger].
 	//
-	// Sign must not panic. While a request is served the OP does not recover
-	// it, and the HTTP server ends the request. Back-channel logout and the
-	// shared signals push sign outside a request: there the OP recovers the
-	// panic, logs it through [WithLogger], and that delivery fails as it
-	// does when Sign returns an error.
+	// Sign must not panic. In [New] a panic reaches the caller of New.
+	// While a request is served the OP does not recover it, and the HTTP
+	// server ends the request. Back-channel logout and the shared signals
+	// push sign outside a request: there the OP recovers the panic, logs it
+	// through [WithLogger], and that delivery fails as it does when Sign
+	// returns an error.
 	Signer crypto.Signer
 
 	// NotAfter is the optional retirement deadline for the entry.

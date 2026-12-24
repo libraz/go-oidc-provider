@@ -83,6 +83,13 @@ type Config struct {
 	// and introspection requests. Only its Transport and Timeout are read:
 	// the SSRF guard is always layered over the transport and redirects
 	// are never followed. Nil uses the default transport.
+	//
+	// A panic in the Transport's RoundTrip during a JWK Set request is
+	// recovered and logged, and [Verifier.Verify] answers 503. Discovery
+	// and introspection run on the goroutine that called Verify, and a
+	// panic there reaches its caller. A panic in a TLS callback of an
+	// [*http.Transport] runs on a goroutine of net/http and ends the
+	// process.
 	HTTPClient *http.Client
 
 	// AllowPrivateNetwork lets discovery, JWK Set and introspection
