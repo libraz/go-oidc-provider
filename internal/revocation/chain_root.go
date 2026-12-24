@@ -61,7 +61,7 @@ func FindRoot(ctx context.Context, tokens store.RefreshTokenStore, startID strin
 	current := startID
 	var clientID, deepest string
 	for i := range limit {
-		rec, err := lookup(ctx, tokens, current, i == 0)
+		rec, err := findNode(ctx, tokens, current, i == 0)
 		if err != nil {
 			return findRootErrorOutcome(err, i == 0, deepest)
 		}
@@ -102,17 +102,17 @@ func findRootErrorOutcome(err error, firstHop bool, deepest string) (string, boo
 // implement [store.RefreshChainResolver] so the stored digest resolves
 // directly; others round-trip their raw pointer through Find.
 func FindByHandle(ctx context.Context, tokens store.RefreshTokenStore, handle string) (*store.RefreshToken, error) {
-	return lookup(ctx, tokens, handle, false)
+	return findNode(ctx, tokens, handle, false)
 }
 
-// lookup resolves a chain node. When credential is true the value is a bearer
+// findNode resolves a chain node. When credential is true the value is a bearer
 // secret and goes through the hash-only Find; otherwise it is a stored chain
 // handle resolved through [store.RefreshChainResolver] when available.
 //
 // A backend that answers with a nil record and a nil error violates the store
-// contract; lookup normalises that pair onto [store.ErrNotFound] so the walk
+// contract; findNode normalises that pair onto [store.ErrNotFound] so the walk
 // stops instead of dereferencing the missing record.
-func lookup(ctx context.Context, tokens store.RefreshTokenStore, id string, credential bool) (*store.RefreshToken, error) {
+func findNode(ctx context.Context, tokens store.RefreshTokenStore, id string, credential bool) (*store.RefreshToken, error) {
 	rec, err := resolveNode(ctx, tokens, id, credential)
 	if err != nil {
 		return nil, err

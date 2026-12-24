@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -199,6 +200,10 @@ func jwtAccessTokenRevokedByJTI(
 		if errors.Is(err, store.ErrNotFound) {
 			return false, true
 		}
+		reportFault(opts, err)
+		return false, false
+	}
+	if err := lookup.Verify(rec, claims.JTI, func(r *store.AccessTokenRecord) string { return r.JTI }); err != nil {
 		reportFault(opts, err)
 		return false, false
 	}
