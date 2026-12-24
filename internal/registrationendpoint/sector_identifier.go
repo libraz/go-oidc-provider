@@ -3,8 +3,9 @@ package registrationendpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 
-	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 )
@@ -29,7 +30,9 @@ import (
 // attempt from a hash mismatch; the response body never repeats the
 // upstream error so an attacker cannot probe the OP for internal
 // hostnames or response shapes.
-func validateSectorIdentifierURI(ctx context.Context, deps Deps, m ClientMetadata) error {
+//
+// fetch names the request on that line, whose error it sets.
+func validateSectorIdentifierURI(ctx context.Context, deps Deps, fetch endpointsupport.ServerFault, m ClientMetadata) error {
 	if m.SectorIdentifierURI == "" {
 		return nil
 	}
@@ -38,12 +41,12 @@ func validateSectorIdentifierURI(ctx context.Context, deps Deps, m ClientMetadat
 		resolver = sector.New()
 	}
 	if _, err := resolver.Resolve(ctx, m.SectorIdentifierURI, m.RedirectURIs); err != nil {
-		deps.logger().WarnContext(ctx, "dcr.sector_identifier.fetch_failed",
-			"sector_identifier_uri", m.SectorIdentifierURI, "err", err)
-		if errors.Is(err, remotecache.ErrOverloaded) {
-			// The OP's own capacity, not a verdict on the metadata.
-			return audit.Logged(err, audit.LevelWarn)
+		if remotecache.IsLocalFault(err) {
+			// Not a verdict on the metadata; the caller reports it.
+			return err
 		}
+		fetch.Err = fmt.Errorf("sector_identifier_uri %q: %w", m.SectorIdentifierURI, err)
+		endpointsupport.LogFetchFailure(ctx, deps.audit(), "client metadata was refused because its sector_identifier_uri was not accepted", fetch)
 		return mapSectorError(err)
 	}
 	return nil

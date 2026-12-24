@@ -47,8 +47,8 @@ func TestGetClient_DenyListRefusalLogsOneWarn(t *testing.T) {
 	if rec["fetch"] != "client_id_metadata" || rec["client_id"] != refusedID {
 		t.Errorf("fetch=%v client_id=%v", rec["fetch"], rec["client_id"])
 	}
-	if s, _ := rec["err"].(string); !strings.Contains(s, testOptInName) {
-		t.Errorf("err=%v want the opt-in %q", rec["err"], testOptInName)
+	if s, _ := rec["error"].(string); !strings.Contains(s, testOptInName) {
+		t.Errorf("error=%v want the opt-in %q", rec["error"], testOptInName)
 	}
 }
 

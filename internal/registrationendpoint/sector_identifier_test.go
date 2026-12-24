@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 )
 
@@ -49,7 +50,7 @@ func newSectorTestResolver(srv *httptest.Server) *sector.Resolver {
 func TestValidateSectorIdentifierURI_Empty(t *testing.T) {
 	t.Parallel()
 
-	if err := validateSectorIdentifierURI(context.Background(), Deps{}, ClientMetadata{}); err != nil {
+	if err := validateSectorIdentifierURI(context.Background(), Deps{}, endpointsupport.ServerFault{}, ClientMetadata{}); err != nil {
 		t.Fatalf("empty sector_identifier_uri must not error: %v", err)
 	}
 }
@@ -108,7 +109,7 @@ func TestValidateSectorIdentifierURI_FetchAndContainment(t *testing.T) {
 				RedirectURIs:        tc.redirects,
 				SectorIdentifierURI: srv.URL,
 			}
-			err := validateSectorIdentifierURI(context.Background(), deps, meta)
+			err := validateSectorIdentifierURI(context.Background(), deps, endpointsupport.ServerFault{}, meta)
 			if tc.wantErrText == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -147,7 +148,7 @@ func TestValidateSectorIdentifierURI_NetworkError(t *testing.T) {
 		RedirectURIs:        []string{"https://rp.example.com/cb"},
 		SectorIdentifierURI: url,
 	}
-	err := validateSectorIdentifierURI(context.Background(), deps, meta)
+	err := validateSectorIdentifierURI(context.Background(), deps, endpointsupport.ServerFault{}, meta)
 	if err == nil {
 		t.Fatalf("expected error when upstream is unreachable")
 	}
@@ -175,7 +176,7 @@ func TestValidateSectorIdentifierURI_PrivateNetworkRejected(t *testing.T) {
 		RedirectURIs:        []string{"https://rp.example.com/cb"},
 		SectorIdentifierURI: srv.URL,
 	}
-	err := validateSectorIdentifierURI(context.Background(), deps, meta)
+	err := validateSectorIdentifierURI(context.Background(), deps, endpointsupport.ServerFault{}, meta)
 	if err == nil {
 		t.Fatalf("expected private-address rejection")
 	}
@@ -197,7 +198,7 @@ func TestValidateSectorIdentifierURI_NilResolverFallsBackToDefault(t *testing.T)
 		RedirectURIs:        []string{"https://rp.example.com/cb"},
 		SectorIdentifierURI: "http://rp.example.com/sector.json",
 	}
-	err := validateSectorIdentifierURI(context.Background(), Deps{}, meta)
+	err := validateSectorIdentifierURI(context.Background(), Deps{}, endpointsupport.ServerFault{}, meta)
 	if err == nil {
 		t.Fatalf("expected rejection of http scheme")
 	}

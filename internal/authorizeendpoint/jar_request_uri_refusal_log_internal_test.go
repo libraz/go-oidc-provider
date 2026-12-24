@@ -34,8 +34,8 @@ func TestFetchJARRequestURI_DenyListRefusalLogsOneWarn(t *testing.T) {
 	if got["fetch"] != "request_uri" || got["client_id"] != "fake-client" {
 		t.Errorf("fetch=%v client_id=%v", got["fetch"], got["client_id"])
 	}
-	if s, _ := got["err"].(string); !strings.Contains(s, jarPrivateNetworkOptIn) {
-		t.Errorf("err=%v want the opt-in %q", got["err"], jarPrivateNetworkOptIn)
+	if s, _ := got["error"].(string); !strings.Contains(s, jarPrivateNetworkOptIn) {
+		t.Errorf("error=%v want the opt-in %q", got["error"], jarPrivateNetworkOptIn)
 	}
 
 	// A replay inside the negative window is answered from the cache.

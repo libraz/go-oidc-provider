@@ -7,8 +7,11 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/discovery"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
 	"github.com/libraz/go-oidc-provider/internal/sector"
@@ -116,8 +119,9 @@ func ValidateClientMetadataDocument(raw []byte, documentURL string, opts Metadat
 		return nil, err
 	}
 	// The fetch is bounded by the resolver's own timeout.
-	deps := Deps{SectorResolver: opts.SectorResolver, Logger: opts.Logger}
-	if err := validateSectorIdentifierURI(context.Background(), deps, canonical); err != nil {
+	deps := Deps{SectorResolver: opts.SectorResolver, Logger: opts.Logger, Audit: audit.LogCause(opts.Logger, nil)}
+	fetch := endpointsupport.ServerFault{Stage: auditevent.StageSectorIdentifierFetch, ClientID: documentURL}
+	if err := validateSectorIdentifierURI(context.Background(), deps, fetch, canonical); err != nil {
 		return nil, err
 	}
 	return clientFromMetadata(canonical, documentURL, ""), nil

@@ -3,7 +3,6 @@ package registrationendpoint
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 
@@ -144,7 +143,7 @@ func handleRegister(w http.ResponseWriter, r *http.Request, deps Deps) {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
-	if err := validateSectorIdentifierURI(ctx, deps, canonical); err != nil {
+	if err := validateSectorIdentifierURI(ctx, deps, serverFault(auditevent.StageSectorIdentifierFetch, "", nil), canonical); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, "")
 		return
 	}
@@ -214,7 +213,8 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		cleanup, cancel := timex.Detach(ctx, timex.DetachTimeout)
 		defer cancel()
 		if delErr := deps.Clients.DeleteClient(cleanup, clientID); delErr != nil {
-			deps.logger().Error("dcr.client.rollback_failed", "err", delErr, "client_id", clientID)
+			endpointsupport.LogFault(cleanup, deps.audit(), "the client of a failed registration could not be deleted",
+				serverFault(auditevent.StageClientDelete, clientID, delErr))
 		}
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageRegistrationTokenSave, "", err))
 		return
@@ -230,10 +230,12 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		cleanup, cancel := timex.Detach(ctx, timex.DetachTimeout)
 		defer cancel()
 		if delErr := deps.RegistrationAccessTokens.Delete(cleanup, clientID); delErr != nil {
-			deps.logger().Error("dcr.rat.iat_rollback_failed", "err", delErr, "client_id", clientID)
+			endpointsupport.LogFault(cleanup, deps.audit(), "the registration access token of a refused registration could not be deleted",
+				serverFault(auditevent.StageRegistrationTokenSave, clientID, delErr))
 		}
 		if delErr := deps.Clients.DeleteClient(cleanup, clientID); delErr != nil {
-			deps.logger().Error("dcr.client.iat_rollback_failed", "err", delErr, "client_id", clientID)
+			endpointsupport.LogFault(cleanup, deps.audit(), "the client of a refused registration could not be deleted",
+				serverFault(auditevent.StageClientDelete, clientID, delErr))
 		}
 		return
 	}
@@ -392,7 +394,7 @@ func writeMetadataValidationError(
 	err error,
 	auditEventClientID string,
 ) {
-	if errors.Is(err, remotecache.ErrOverloaded) {
+	if remotecache.IsLocalFault(err) {
 		failRegistration(ctx, w, deps, serverFault(auditevent.StageSectorIdentifierFetch, auditEventClientID, err))
 		return
 	}

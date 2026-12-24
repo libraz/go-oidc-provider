@@ -35,7 +35,7 @@ func LogDenyListed(ctx context.Context, logger *slog.Logger, fetch, clientID str
 	if clientID != "" {
 		attrs = append(attrs, slog.String("client_id", clientID))
 	}
-	attrs = append(attrs, slog.Any("err", err))
+	attrs = append(attrs, slog.Any("error", err))
 	logger.LogAttrs(ctx, slog.LevelWarn, "outbound fetch refused by the private-network deny-list", attrs...)
 	return true
 }

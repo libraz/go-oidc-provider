@@ -133,7 +133,7 @@ func handleUpdate(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
-	if err := validateSectorIdentifierURI(ctx, deps, canonical); err != nil {
+	if err := validateSectorIdentifierURI(ctx, deps, serverFault(auditevent.StageSectorIdentifierFetch, clientID, nil), canonical); err != nil {
 		writeMetadataValidationError(ctx, w, deps, err, clientID)
 		return
 	}
@@ -232,8 +232,8 @@ func persistUpdate(
 		cleanup, cancel := timex.Detach(ctx, timex.DetachTimeout)
 		defer cancel()
 		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
-			deps.logger().Error("dcr.client.update_rollback_failed",
-				"err", rollbackErr, "client_id", existing.ID)
+			endpointsupport.LogFault(cleanup, deps.audit(), "a client keeps an update whose new registration access token could not be saved",
+				serverFault(auditevent.StageClientSave, existing.ID, rollbackErr))
 		}
 		return updateNotStored(err)
 	}
@@ -453,7 +453,8 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		// operator clean it up out-of-band. The RP still observes
 		// the 204 because the registration is, from its perspective,
 		// fully removed.
-		deps.logger().Error("dcr.rat.delete_failed_orphan", "err", err, "client_id", clientID)
+		endpointsupport.LogFault(cleanup, deps.audit(), "the registration access token of a deleted client could not be deleted",
+			serverFault(auditevent.StageRegistrationTokenSave, clientID, err))
 	}
 	// In-tree cascade: probe optional [store.RevokeByClient]
 	// implementations on the supplied refresh / grant substores so a
@@ -489,21 +490,24 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapshot backchannel.ClientDeletionSnapshot) {
 	if snapshot.Client != nil && deps.Backchannel != nil {
 		if _, err := deps.Backchannel.NotifyClientDeleted(ctx, snapshot); err != nil {
-			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
+			endpointsupport.LogFault(ctx, deps.audit(), "a deleted client could not be told by back-channel logout",
+				serverFault(auditevent.StageClientDelete, clientID, err))
 		}
 	}
 	hooks, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if snapshot.Client != nil && deps.OnClientDeletedSnapshot != nil {
 		if err := deps.OnClientDeletedSnapshot(hooks, snapshot.Client, slices.Clone(snapshot.Subjects)); err != nil {
-			deps.logger().Error("dcr.client.snapshot_cascade_failed", "err", err, "client_id", clientID)
+			endpointsupport.LogFault(hooks, deps.audit(), "the OnClientDeletedSnapshot hook of a deleted client failed",
+				serverFault(auditevent.StageClientDelete, clientID, err))
 		}
 	}
 	if deps.OnClientDeleted != nil {
 		// A failure does not roll the deletion back: re-creating the record
 		// under the same id would clash with the RFC 7591 §3 contract.
 		if err := deps.OnClientDeleted(hooks, clientID); err != nil {
-			deps.logger().Error("dcr.client.cascade_failed", "err", err, "client_id", clientID)
+			endpointsupport.LogFault(hooks, deps.audit(), "the OnClientDeleted hook of a deleted client failed",
+				serverFault(auditevent.StageClientDelete, clientID, err))
 		}
 	}
 }
@@ -519,7 +523,8 @@ func snapshotDeletedClient(ctx context.Context, deps Deps, client *store.Client)
 		return backchannel.ClientDeletionSnapshot{}, err
 	}
 	if page.NextCursor != "" {
-		deps.logger().Warn("dcr.client.subject_snapshot_bounded", "client_id", client.ID, "limit", deps.MaxDeleteSubjects)
+		deps.logger().WarnContext(ctx, "a deleted client has more subjects than its logout and snapshot hook cover",
+			"client_id", client.ID, "endpoint", string(auditevent.EndpointRegistration), "limit", deps.MaxDeleteSubjects)
 	}
 	if len(page.Subjects) > deps.MaxDeleteSubjects {
 		page.Subjects = page.Subjects[:deps.MaxDeleteSubjects]

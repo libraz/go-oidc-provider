@@ -6,6 +6,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -93,6 +94,9 @@ func deleteSSFStream(ctx context.Context, deps Deps, clientID string, retryable 
 	}
 	if errors.Is(err, store.ErrNotFound) && (retryable || !errors.Is(err, lookup.ErrOtherRecord)) {
 		return nil
+	}
+	if endpointsupport.CallerLeft(ctx, err) {
+		return err
 	}
 	if err != nil {
 		deps.audit().Emit(ctx, audit.Event{

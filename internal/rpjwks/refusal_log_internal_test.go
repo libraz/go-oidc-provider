@@ -57,8 +57,8 @@ func TestFetch_DenyListRefusalLogsOneWarn(t *testing.T) {
 	if _, ok := rec["client_id"]; ok {
 		t.Errorf("client_id present on a fetch that does not know it: %v", rec["client_id"])
 	}
-	if s, _ := rec["err"].(string); !strings.Contains(s, testOptIn) {
-		t.Errorf("err=%v want the opt-in %q", rec["err"], testOptIn)
+	if s, _ := rec["error"].(string); !strings.Contains(s, testOptIn) {
+		t.Errorf("error=%v want the opt-in %q", rec["error"], testOptIn)
 	}
 }
 
