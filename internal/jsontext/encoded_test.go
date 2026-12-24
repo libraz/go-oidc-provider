@@ -2,7 +2,9 @@ package jsontext_test
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +74,44 @@ func TestCheckEncoded(t *testing.T) {
 	} {
 		if err := jsontext.CheckEncoded(tc.in); (err == nil) != tc.ok {
 			t.Errorf("%s: CheckEncoded = %v, want ok = %v", name, err, tc.ok)
+		}
+	}
+}
+
+// marshaler answers with its own fields.
+type marshaler struct {
+	raw string
+	err error
+}
+
+func (m marshaler) MarshalJSON() ([]byte, error) { return []byte(m.raw), m.err }
+
+// TestEncode_ErrorDoesNotQuoteTheValue pins that no error the encoder raises on
+// a value repeats it, since the caller logs the error. What a type's own
+// MarshalJSON says is kept.
+func TestEncode_ErrorDoesNotQuoteTheValue(t *testing.T) {
+	t.Parallel()
+
+	const value = "090-1234-5678"
+	nested := func(v any) (any, error) { return json.Marshal(v) }
+	_, numberErr := nested(json.Number(value))
+	for name, tc := range map[string]struct {
+		in   any
+		want string
+	}{
+		"invalid number":              {map[string]any{"a": json.Number(value)}, "cannot be encoded"},
+		"raw JSON, broken":            {json.RawMessage(value), "invalid JSON"},
+		"raw JSON, not UTF-8":         {json.RawMessage("\"" + value + "\xff\""), "not Unicode text"},
+		"number outside JSON":         {[]any{value, math.Inf(1)}, "cannot be encoded"},
+		"type without JSON":           {[]any{value, make(chan int)}, "cannot be encoded"},
+		"marshaler of broken JSON":    {marshaler{raw: value}, "invalid JSON"},
+		"marshaler passing one on":    {marshaler{err: numberErr}, "cannot be encoded"},
+		"marshaler with its own text": {marshaler{err: errors.New("directory offline")}, "directory offline"},
+		"marshaler that panics":       {panicking{}, "boom"},
+	} {
+		_, err := jsontext.Encode(tc.in)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "1234") {
+			t.Errorf("%s: Encode = %v, want %q without the value", name, err, tc.want)
 		}
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 )
 
 // CheckEncoded returns an error unless v passes [Encode] with a JSON that has
@@ -22,7 +24,8 @@ func CheckEncoded(v any) error {
 
 // Encode returns the JSON of v, or an error unless [json.Marshal] gives one
 // that passes [IsUnicode]. It judges the JSON, so types that write their own
-// are covered. A panic of one is an error too.
+// are covered. A panic of one is an error too. The error does not quote v; it
+// keeps only what a type outside encoding/json says of itself.
 func Encode(v any) (text []byte, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -31,12 +34,44 @@ func Encode(v any) (text []byte, err error) {
 	}()
 	text, err = json.Marshal(v)
 	if err != nil {
-		return nil, fmt.Errorf("jsontext: encode: %w", err)
+		return nil, encodeError(err)
 	}
 	if !IsUnicode(text) {
 		return nil, errors.New("jsontext: a string is not Unicode text")
 	}
 	return text, nil
+}
+
+// encodeError returns err when its text is that of a type's own MarshalJSON,
+// and a fixed reason when [encoding/json] wrote it: its messages quote the
+// value, which can be personal data.
+func encodeError(err error) error {
+	own, inner := false, err
+	var m *json.MarshalerError
+	for errors.As(inner, &m) {
+		own, inner = !fromEncodingJSON(m.Type), m.Err
+	}
+	var syntax *json.SyntaxError
+	if errors.As(inner, &syntax) {
+		return errors.New("jsontext: a type wrote invalid JSON")
+	}
+	for e := inner; e != nil; e = errors.Unwrap(e) {
+		// Go 1.26 raises some of its errors without a type of their own.
+		own = own && !fromEncodingJSON(reflect.TypeOf(e)) && !strings.HasPrefix(e.Error(), "json: ")
+	}
+	if !own {
+		return errors.New("jsontext: a value cannot be encoded as JSON")
+	}
+	return fmt.Errorf("jsontext: encode: %w", err)
+}
+
+// fromEncodingJSON reports whether t belongs to [encoding/json] or a package
+// below it.
+func fromEncodingJSON(t reflect.Type) bool {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t != nil && strings.HasPrefix(t.PkgPath(), "encoding/json")
 }
 
 // holdsNUL reports whether valid JSON holds a NUL character, which it can only

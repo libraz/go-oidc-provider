@@ -1,9 +1,11 @@
 package scenarios_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/op"
@@ -20,6 +22,9 @@ func (c *claimByPointer) MarshalJSON() ([]byte, error) {
 	}
 	return []byte(c.raw), nil
 }
+
+// unloggedValue is a claim value an error of the encoder would quote.
+const unloggedValue = "090-1234-5678"
 
 // TestExtraClaims_UnusableJSONIsServerError hands the OP claims whose JSON it
 // cannot sign: not Unicode text, with a NUL character, or none at all. The
@@ -62,6 +67,7 @@ func TestExtraClaims_UnusableJSONIsServerError(t *testing.T) {
 			"NUL":           {nested("a\x00"), http.StatusInternalServerError},
 			"own JSON":      {map[string]any{"tenant": &claimByPointer{"\"a\xff\""}}, http.StatusInternalServerError},
 			"no JSON":       {map[string]any{"tenant": make(chan int)}, http.StatusInternalServerError},
+			"number":        {map[string]any{"tenant": json.Number(unloggedValue)}, http.StatusInternalServerError},
 			"panic":         {map[string]any{"tenant": &claimByPointer{}}, http.StatusInternalServerError},
 		} {
 			t.Run(grant+"/"+name, func(t *testing.T) {
@@ -84,6 +90,9 @@ func TestExtraClaims_UnusableJSONIsServerError(t *testing.T) {
 						t.Error("the token does not carry the claim")
 					}
 					return
+				}
+				if log := f.operational.String(); !strings.Contains(log, "jsontext: ") || strings.Contains(log, unloggedValue) {
+					t.Errorf("the log does not give the reason, or repeats the claim: %s", log)
 				}
 				requireServerErrorEvent(t, f.events, "token", "custom_grant", f.client.ID, grant == "exchange policy")
 				if grant == "exchange policy" {

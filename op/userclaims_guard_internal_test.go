@@ -157,6 +157,36 @@ func TestClaimTypeGuard_DropsUnusableJSON(t *testing.T) {
 	}
 }
 
+// TestClaimTypeGuard_WarningDoesNotQuoteTheValue pins that the log names a claim
+// left out and the reason but not what the user's record holds. The text of
+// the embedder's own MarshalJSON is kept.
+func TestClaimTypeGuard_WarningDoesNotQuoteTheValue(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		v    any
+		want string
+	}{
+		"number":            {json.Number("090-1234-5678"), "cannot be encoded"},
+		"raw JSON":          {json.RawMessage(`090-1234-5678`), "invalid JSON"},
+		"marshaler's error": {failingClaim{err: errors.New("directory offline")}, "directory offline"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			users := claimSource{"address": map[string]any{"phone": tc.v}}
+			g := newClaimTypeGuard(users, slog.New(slog.NewTextHandler(&buf, nil)))
+			if _, err := g.FindBySubject(t.Context(), "u1"); err != nil {
+				t.Fatalf("FindBySubject: %v", err)
+			}
+			if out := buf.String(); !strings.Contains(out, tc.want) || strings.Contains(out, "1234") {
+				t.Errorf("warning = %s, want %q without the value", out, tc.want)
+			}
+		})
+	}
+}
+
 // claimSource answers every subject with the same claims.
 type claimSource map[string]any
 
