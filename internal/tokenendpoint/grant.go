@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -96,13 +98,18 @@ func saveConsentGrant(ctx context.Context, deps Deps, g store.Grant) (string, er
 }
 
 // discardGrant deletes a grant [newGrantID] recorded for a redemption that
-// issued nothing. A fault is dropped: the record then names credentials
-// that were never handed out, which revocation treats like any other.
+// issued nothing. A fault is logged: the record left behind is a consent
+// grant, and satisfies a later prompt=none for that client and subject.
 func discardGrant(ctx context.Context, deps Deps, grantID string) {
 	if grantID == "" || deps.Grants == nil {
 		return
 	}
 	ctx, cancel := timex.Detach(ctx)
 	defer cancel()
-	_ = deps.Grants.Delete(ctx, grantID)
+	if err := deps.Grants.Delete(ctx, grantID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		endpointsupport.LogFault(ctx, deps.audit(), "the grant of a redemption that issued nothing was not deleted",
+			endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageGrantRevoke, ClientID: deps.faults.client(), Err: err,
+			})
+	}
 }
