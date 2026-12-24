@@ -1,15 +1,14 @@
-# Branches that answer a storage read's error without carrying it, where
-# that is the correct state.
+# Places that lose the error of a storage read, where that is the correct
+# state.
 #
 # Format: <file>:<line> TAB <reason>, one row per entry.
 #
-# The gate reports a branch only when the condition is a bare
-# `err != nil`, the error came from a storage read, the branch mentions
-# the error nowhere, and the branch returns a fabricated negative. That
-# shape has produced the same defect in five consecutive audits: a
-# session lookup that could not reach the backend read as "not signed
-# in", a grant lookup that timed out read as "no consent", a delete that
-# failed read as a success.
+# The gate reports the error of a storage read when nothing returns, wraps,
+# classifies or logs it, and a branch on `err != nil` answers for it, a boolean
+# stands for it, or nothing looks at it. That shape has produced the same defect
+# in five consecutive audits: a session lookup that could not reach the backend
+# read as "not signed in", a grant lookup that timed out read as "no consent", a
+# delete that failed read as a success.
 #
 # A uniform *wire* response is often required — RFC 7662 §2.2 forbids an
 # introspection endpoint from distinguishing rejection sub-classes, and
@@ -25,3 +24,9 @@
 # Line numbers move. A row whose line no longer holds the shape simply
 # stops matching, and the gate reports the branch at its new line — so a
 # stale row is visible as a new finding rather than as silent coverage.
+
+internal/authn/orchestrator.go:265	StateRefSigner.Verify checks a signature and has no storage behind it; it shares its name and shape with jar.Verify, which has.
+internal/rpjwks/fetcher.go:614	forced is a cache in the memory of the process, whose Get cannot fail for a backend; it shares its name with the reads of op/store.
+internal/ssf/mgmt.go:290	The transmitter audits every store fault of an enqueue as ssf.enqueue_failed; the stream exists, so its creation still succeeds.
+op/ssf.go:202	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the session it reports has ended either way.
+op/subject_revocation.go:76	The transmitter audits every store fault of a publish as ssf.enqueue_failed; the revocation proceeds regardless.

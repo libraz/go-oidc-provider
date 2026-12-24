@@ -21,7 +21,7 @@ func analyze(t *testing.T, src string) []Finding {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	return Analyze("internal/x/x.go", fset, f, fixtureStoreMethods)
+	return Analyze(newSource("internal/x/x.go", fset, f), newReads(fixtureStoreMethods))
 }
 
 // callees reduces findings to the storage calls they name.
@@ -168,7 +168,7 @@ func warm(deps D, ids []string) {
 }
 
 // TestAnalyze_ReportsALiteralAssignmentThatFallsThrough covers the
-// shape the doc comment on [answersNegatively] names alongside a
+// shape the doc comment on [answers] names alongside a
 // return: a branch that sets a "not found" flag to a fabricated
 // negative and lets the caller read it after the if-statement, rather
 // than returning from inside it.
@@ -248,12 +248,12 @@ func TestAnalyze_MatchesTheErrorTheBranchTests(t *testing.T) {
 	t.Parallel()
 	wantCallees(t, analyze(t, `package x
 
-func resolve(deps D, id string) (*Session, bool) {
+func resolve(deps D, id string) (*Session, error) {
 	s, storeErr := deps.Sessions.Find(ctx, id)
 	if otherErr != nil {
-		return nil, false
+		return nil, nil
 	}
-	return s, storeErr == nil
+	return s, storeErr
 }
 `))
 }

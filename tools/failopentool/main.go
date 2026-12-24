@@ -1,5 +1,5 @@
-// Command failopentool reports branches that turn a storage failure
-// into a negative answer.
+// Command failopentool reports places that lose a storage failure and go on as
+// if the store had answered.
 //
 // Five audits in a row found the same defect in a different place: a
 // store read fails, the caller treats the error as "there is no such
@@ -9,12 +9,30 @@
 // consent"; a delete that failed becomes a success response. Each was
 // fixed on its own; nothing stopped the sixth.
 //
-// The gate is narrow by construction. It reports a branch only when all
-// of these hold: the condition is a bare `err != nil`, the error came
-// from a storage read, the branch mentions the error nowhere, and the
-// branch returns a fabricated negative. A branch that propagates,
-// wraps, classifies with errors.Is, or logs the error is deciding about
-// the failure and is left alone.
+// The gate follows the error of a storage read, or of a helper that returns
+// one's error, to the end of its scope. It reports the read when nothing
+// returns, wraps, classifies or logs the error, and a branch on `err != nil`
+// answers for it, a boolean such as `ok := err == nil && covered` stands for it,
+// or nothing looks at it. An error dropped with `_` is reported unless it is the
+// call's only result and the helper logs it. A condition may hold more than the
+// comparison. A call whose results are all ignored is errcheck's to report.
+//
+// A read is a method of op/store, an exported function of internal/lookup, or
+// anything in the library that returns the error of one unchanged or wrapped,
+// however many calls deep. A call that is given a function literal returning
+// such an error, a transaction for example, counts as well.
+//
+// The gate has no types. It takes a method for a read by its name and its
+// numbers of arguments and results, so a method that touches no store can be
+// reported because another one has the same shape; such a branch gets a row in
+// the allowlist. It does not see an error that arrives through a struct field,
+// a channel, or a function value that is not a local variable. Where the
+// function is an embedder's, its contract can lose the error on purpose: any
+// error of an authorization detail's Validate or of ValidateMetadata refuses
+// the request, and that of a CloneDetectionHandler is dropped.
+//
+// It does not read op/store/contract, a test harness whose discarded reads
+// answer no caller.
 //
 // Usage:
 //
@@ -38,9 +56,18 @@ import (
 // allowlistPath is where deliberate exceptions live, relative to root.
 const allowlistPath = "api/failopen.txt"
 
-// skippedDirs are directories the walk never descends into.
+// The floors are nine tenths of what the tree holds. Fewer means the parse or
+// the walk missed a part of it, not that it shrank.
+const (
+	minStoreMethods = 34
+	minFiles        = 675
+	minHelpers      = 335
+)
+
+// skippedDirs are directories the walk never descends into. op/store/contract
+// is a test harness: it answers no caller, and drops errors to warm a store up.
 func skippedDirs() map[string]bool {
-	return gatekit.SkipDirs("vendor", "conformance")
+	return gatekit.SkipDirs("vendor", "conformance", "contract")
 }
 
 func main() {
@@ -62,31 +89,37 @@ func run(root string) error {
 	if err != nil {
 		return err
 	}
-	// The interfaces in op/store have declared well over this many
-	// (T, error) methods since the gate was written, so a count below
-	// it means the parse missed the package, not that the interfaces
-	// shrank.
-	const minStoreMethods = 15
 	if len(methods) < minStoreMethods {
 		return fmt.Errorf("failopentool: found %d store read methods (want at least %d): "+
-			"the parse is broken, not that the interfaces shrank", len(methods), minStoreMethods)
+			"the parse is broken, not the interfaces", len(methods), minStoreMethods)
 	}
 
-	findings, scanned, err := scan(root, methods)
+	sources, err := parseLibrary(root)
 	if err != nil {
 		return err
 	}
+	scanned := len(sources)
 
-	// A gate that scanned nothing reports success. Say so instead.
-	const minFiles = 200
 	if scanned < minFiles {
 		return fmt.Errorf("failopentool: scanned %d library files (want at least %d): the walk is broken, not the tree",
 			scanned, minFiles)
 	}
 
+	known := newReads(methods)
+	known.addHelpers(sources)
+	if n := known.helpers(); n < minHelpers {
+		return fmt.Errorf("failopentool: found %d functions that return a storage read's error (want at least %d): "+
+			"the helper search is broken, not the tree", n, minHelpers)
+	}
+	var findings []Finding
+	for _, src := range sources {
+		findings = append(findings, Analyze(src, known)...)
+	}
+
 	kept := keep(findings, allowed)
 	stale := allowed.Unused()
-	fmt.Printf("failopentool: %d library files scanned, %d allowlisted\n", scanned, len(allowed.Rows))
+	fmt.Printf("failopentool: %d library files scanned, %d store methods, %d helpers followed, %d allowlisted\n",
+		scanned, len(methods), known.helpers(), len(allowed.Rows))
 	if len(kept) == 0 && len(stale) == 0 {
 		fmt.Println("failopentool: OK")
 		return nil
@@ -101,25 +134,22 @@ func run(root string) error {
 	return fmt.Errorf("%d fail-open finding(s), %d stale allowlist row(s)", len(kept), len(stale))
 }
 
-// scan walks the library sources under root and returns every finding
-// plus how many files were actually read.
-func scan(root string, methods map[string]bool) ([]Finding, int, error) {
-	var findings []Finding
-	scanned := 0
+// parseLibrary parses the library sources under root.
+func parseLibrary(root string) ([]source, error) {
+	var sources []source
 	fset := token.NewFileSet()
 	err := gatekit.ParseGoFiles(root, fset, gatekit.ParseOptions{
 		SkipDirs: skippedDirs(),
 		Mode:     parser.SkipObjectResolution,
 		Keep:     gatekit.LibraryFile,
 	}, func(f gatekit.File) error {
-		scanned++
-		findings = append(findings, Analyze(f.Rel, fset, f.Syntax, methods)...)
+		sources = append(sources, newSource(f.Rel, fset, f.Syntax))
 		return nil
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("failopentool: walk %q: %w", root, err)
+		return nil, fmt.Errorf("failopentool: walk %q: %w", root, err)
 	}
-	return findings, scanned, nil
+	return sources, nil
 }
 
 // keep drops the allowlisted findings and orders the rest so a failure
