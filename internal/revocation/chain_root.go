@@ -47,13 +47,13 @@ import (
 // tokens). Exhausting limit also fails: a chain that long is a loop or a
 // corrupted graph, not a rotation history.
 //
-// The returned error is non-nil only for the startID-unresolvable hard
-// failure, and only when the cause was not a plain [store.ErrNotFound]: a
-// caller needs to tell "startID does not exist" (an ordinary miss, nothing to
-// audit) from "the store could not answer" (a fault worth surfacing). Every
-// other hard failure (client mismatch, limit exhausted, a malformed call) and
-// every best-effort ancestor failure return a nil error — the walk already
-// treats those as resolved, one way or another.
+// The returned error is the store fault that stopped the walk, and never a
+// plain [store.ErrNotFound]: a caller needs to tell "the record does not
+// exist" (an ordinary miss) from "the store could not answer" (a fault worth
+// surfacing). It comes with ok when an ancestor could not be read and the walk
+// answers its deepest node, and without ok when startID itself could not.
+// Every other failure (client mismatch, limit exhausted, a malformed call)
+// returns a nil error.
 func FindRoot(ctx context.Context, tokens store.RefreshTokenStore, startID string, limit int) (string, bool, error) {
 	if tokens == nil || startID == "" || limit <= 0 {
 		return "", false, nil
@@ -63,7 +63,7 @@ func FindRoot(ctx context.Context, tokens store.RefreshTokenStore, startID strin
 	for i := range limit {
 		rec, err := findNode(ctx, tokens, current, i == 0)
 		if err != nil {
-			return findRootErrorOutcome(err, i == 0, deepest)
+			return findRootErrorOutcome(err, deepest)
 		}
 		if clientID == "" {
 			clientID = rec.ClientID
@@ -86,14 +86,11 @@ func FindRoot(ctx context.Context, tokens store.RefreshTokenStore, startID strin
 // "An unresolvable ancestor is not a failed walk" section for the
 // policy this encodes. Extracted so FindRoot's loop body stays under
 // the linter's cognitive-complexity budget.
-func findRootErrorOutcome(err error, firstHop bool, deepest string) (string, bool, error) {
-	if deepest != "" {
-		return deepest, true, nil
+func findRootErrorOutcome(err error, deepest string) (string, bool, error) {
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
 	}
-	if firstHop && !errors.Is(err, store.ErrNotFound) {
-		return "", false, err
-	}
-	return "", false, nil
+	return deepest, deepest != "", err
 }
 
 // FindByHandle resolves a record by a chain handle — a value previously

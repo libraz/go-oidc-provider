@@ -47,6 +47,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
@@ -878,7 +879,7 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 		if r.RootUnresolved && r.RootErr == nil && !errors.Is(err, store.ErrNotFound) {
 			r.RootErr = err
 		}
-		e.reportRetirement(ctx, r)
+		e.reportRetirement(ctx, "", r)
 		return ReplayedChain{}
 	}
 	out := ReplayedChain{
@@ -886,14 +887,22 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 		ChainID:     rec.ChainID,
 		JoinedGrant: revocation.JoinsForeignGrant(rec),
 	}
-	e.reportRetirement(ctx, revocation.RetireRecord(ctx, e.store, presentedID, rec))
+	e.reportRetirement(ctx, rec.ClientID, revocation.RetireRecord(ctx, e.store, presentedID, rec))
 	return out
 }
 
 // reportRetirement raises one warn-level event per rung of the cascade that
 // did not run. An unresolved grant is reported rather than ignored: it is the
-// only state in which the OP has confirmed a replay and retired nothing.
-func (e *Exchanger) reportRetirement(ctx context.Context, r revocation.Retirement) {
+// only state in which the OP has confirmed a replay and retired nothing. An
+// unreadable ancestor is a log line, because the chain was retired below it.
+func (e *Exchanger) reportRetirement(ctx context.Context, clientID string, r revocation.Retirement) {
+	if r.AncestorErr != nil {
+		endpointsupport.LogFault(ctx, e.audit, "a replayed refresh chain was revoked below an ancestor that could not be read",
+			endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageRefreshTokenLookup,
+				ClientID: clientID, Err: r.AncestorErr,
+			})
+	}
 	switch {
 	case r.RootUnresolved:
 		// Only a store fault has a stage; a walk that found nothing has none.

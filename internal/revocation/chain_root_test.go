@@ -226,8 +226,8 @@ func TestFindRootStopsAtTheDeepestResolvableAncestor(t *testing.T) {
 		if !ok {
 			t.Fatal("FindRoot gave up on a transport fault; the cascade would never run")
 		}
-		if err != nil {
-			t.Fatalf("FindRoot err = %v, want nil (an ancestor-hop fault stays best-effort)", err)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("FindRoot err = %v, want the fault beside the node", err)
 		}
 		if got != "leaf" {
 			t.Fatalf("FindRoot = %q, want the deepest resolved node %q", got, "leaf")

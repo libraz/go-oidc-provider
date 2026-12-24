@@ -202,6 +202,13 @@ func retireRefreshChain(ctx context.Context, deps Deps, authenticatedClientID st
 	if r.RootErr != nil {
 		failRevocation(ctx, deps, authenticatedClientID, "refresh_chain_walk", auditevent.StageTokenRevoke, r.RootErr)
 	}
+	if r.AncestorErr != nil {
+		endpointsupport.LogFault(ctx, deps.Audit, "a refresh chain was revoked below an ancestor that could not be read",
+			endpointsupport.ServerFault{
+				Endpoint: auditevent.EndpointRevocation, Stage: auditevent.StageRefreshTokenLookup,
+				ClientID: authenticatedClientID, Err: r.AncestorErr,
+			})
+	}
 	if r.ChainErr != nil {
 		failRevocation(ctx, deps, authenticatedClientID, "refresh_chain", auditevent.StageTokenRevoke, r.ChainErr)
 	}

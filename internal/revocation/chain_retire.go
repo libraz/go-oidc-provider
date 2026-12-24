@@ -22,6 +22,10 @@ type Retirement struct {
 	// stopped for any other reason.
 	RootErr error
 
+	// AncestorErr is the store fault that stopped the walk above startID.
+	// The chain rung ran from the deepest node read.
+	AncestorErr error
+
 	// RootUnresolved reports that no chain root resolved, so the grant
 	// rung ran instead of the chain rung.
 	RootUnresolved bool
@@ -64,6 +68,7 @@ func Retire(ctx context.Context, tokens store.RefreshTokenStore, startID, grantI
 	var out Retirement
 	rootID, ok, err := FindRoot(ctx, tokens, startID, chainWalkLimit)
 	if ok {
+		out.AncestorErr = err
 		if out.ChainErr = tokens.RevokeChain(ctx, rootID); out.ChainErr == nil {
 			return out
 		}
