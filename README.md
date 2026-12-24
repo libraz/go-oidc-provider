@@ -193,7 +193,9 @@ Next steps: [Quick Start](https://go-oidc-provider.libraz.net/getting-started/in
 · [Mounting the handler](https://go-oidc-provider.libraz.net/getting-started/mount)
 · [Security profiles](https://go-oidc-provider.libraz.net/use-cases/security-profile).
 [`examples/01-minimal`](examples/01-minimal/main.go) shows the same setup end to
-end, including key generation, store wiring and graceful shutdown.
+end, including key generation and store wiring.
+[`examples/53-production-sql`](examples/53-production-sql/main.go) shows
+graceful shutdown.
 
 Not sure which page to open? [Start here](https://go-oidc-provider.libraz.net/getting-started/start-here)
 picks the pages and examples that match your goal.
