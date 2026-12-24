@@ -68,9 +68,5 @@ func (s *jtiStore) Has(ctx context.Context, jti string) (bool, error) {
 // Embedders typically run GC from a periodic sweeper; the sweep is
 // reachable only through (*Store).GC.
 func (s *jtiStore) GC(ctx context.Context, cutoff time.Time) (int64, error) {
-	res, err := s.runner().ExecContext(ctx, s.parent.queries.jtiGC, timeToInt64(cutoff))
-	if err != nil {
-		return 0, wrapErr("jtis.GC", err)
-	}
-	return res.RowsAffected()
+	return deleteInBatches(ctx, s.runner(), "jtis.GC", s.parent.queries.jtiGC, timeToInt64(cutoff))
 }

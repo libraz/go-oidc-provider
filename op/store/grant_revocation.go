@@ -170,6 +170,12 @@ type GrantRevocationStore interface {
 	// never calls GC itself; scheduling it — from a periodic sweeper
 	// alongside the other substores' own GC methods, or otherwise — is
 	// the embedder's responsibility.
+	//
+	// A backend whose sweep ctx can cut short MUST delete in steps of at
+	// most 1000 rows that each take effect by themselves, and MUST return
+	// the number removed so far with the error: a delete undone as a whole
+	// never gets through a backlog that takes longer than the caller's
+	// limit. Inside a caller's transaction the rollback takes it all back.
 	GC(ctx context.Context, cutoff time.Time) (int, error)
 }
 

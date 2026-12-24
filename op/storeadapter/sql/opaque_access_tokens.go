@@ -201,10 +201,7 @@ func (s *opaqueAccessTokenStore) RevokeByClient(ctx context.Context, clientID st
 // GC implements [store.OpaqueAccessTokenStore]. Drops every row whose
 // expires_at is strictly before cutoff.
 func (s *opaqueAccessTokenStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
-	n, err := execCount(ctx, s.runner(), "opaqueAccessTokens.GC",
+	n, err := deleteInBatches(ctx, s.runner(), "opaqueAccessTokens.GC",
 		s.parent.queries.opaqueAccessTokenGC, timeToInt64(cutoff))
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	return int(n), err
 }

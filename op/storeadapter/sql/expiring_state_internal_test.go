@@ -8,53 +8,40 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-func TestSaveSweeper_DueOnFirstAndEveryInterval(t *testing.T) {
-	t.Parallel()
-
-	var w saveSweeper
-	for i := range 3 * expiredSweepSaveInterval {
-		want := i%expiredSweepSaveInterval == 0
-		if got := w.due(); got != want {
-			t.Fatalf("save %d: due = %v, want %v", i, got, want)
-		}
-	}
-}
-
 func TestInsertReclaimingExpired_RetriesOnlyOnDuplicate(t *testing.T) {
 	t.Parallel()
 
 	dup := errors.New("UNIQUE constraint failed: oidc_device_codes.user_code")
 	other := errors.New("disk I/O error")
 
+	broken := errors.New("database is locked")
+
 	cases := []struct {
-		name       string
-		inserts    []error
-		wantErr    error
-		wantSweeps int
-		wantTries  int
+		name         string
+		inserts      []error
+		reclaimErr   error
+		wantErr      error
+		wantReclaims int
+		wantTries    int
 	}{
-		// The first Save of a sweeper always runs the pacing sweep.
-		{"success", []error{nil}, nil, 1, 1},
-		{"duplicate reclaimed", []error{dup, nil}, nil, 2, 2},
-		{"duplicate survives sweep", []error{dup, dup}, dup, 2, 2},
-		{"non-duplicate error is not retried", []error{other}, other, 1, 1},
+		{"success", []error{nil}, nil, nil, 0, 1},
+		{"duplicate reclaimed", []error{dup, nil}, nil, nil, 1, 2},
+		{"duplicate is genuine", []error{dup, dup}, nil, dup, 1, 2},
+		{"reclaim fails", []error{dup}, broken, broken, 1, 1},
+		{"non-duplicate error is not retried", []error{other}, nil, other, 0, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var (
-				w      saveSweeper
-				sweeps int
-				tries  int
-			)
-			err := insertReclaimingExpired(context.Background(), &w,
-				func(context.Context) error { sweeps++; return nil },
+			var reclaims, tries int
+			err := insertReclaimingExpired(context.Background(),
+				func(context.Context) error { reclaims++; return tc.reclaimErr },
 				func() error { e := tc.inserts[tries]; tries++; return e })
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
 			}
-			if sweeps != tc.wantSweeps || tries != tc.wantTries {
-				t.Fatalf("sweeps/tries = %d/%d, want %d/%d", sweeps, tries, tc.wantSweeps, tc.wantTries)
+			if reclaims != tc.wantReclaims || tries != tc.wantTries {
+				t.Fatalf("reclaims/tries = %d/%d, want %d/%d", reclaims, tries, tc.wantReclaims, tc.wantTries)
 			}
 		})
 	}

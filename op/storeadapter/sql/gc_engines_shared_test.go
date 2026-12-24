@@ -23,6 +23,42 @@ const parRetention = 24 * time.Hour
 func TestSQLite_GC(t *testing.T) {
 	t.Parallel()
 	runGCAcrossEngine(t, newSQLiteFactory(t))
+	runGCOnEveryTable(t, newSQLiteFactory(t))
+}
+
+// runGCOnEveryTable sweeps a few expired rows of each table at once and again.
+func runGCOnEveryTable(t *testing.T, f contract.Factory) {
+	t.Helper()
+	b := f(t)
+	s, ok := b.Store.(*oidcsql.Store)
+	if !ok {
+		t.Fatalf("factory produced %T, want *oidcsql.Store", b.Store)
+	}
+	const rows = 3
+	tables := sweptTables()
+	for table, tc := range tables {
+		for i := range rows {
+			if err := tc.save(t.Context(), s, i, b.Now()); err != nil {
+				t.Fatalf("save %s row %d: %v", table, i, err)
+			}
+		}
+	}
+	stats, err := s.GC(t.Context(), b.Now())
+	if err != nil {
+		t.Fatalf("GC: %v", err)
+	}
+	for table, tc := range tables {
+		want := int64(rows)
+		if table == "oidc_grant_revocations" || table == "oidc_revoked_jtis" {
+			want *= 2 // counted together
+		}
+		if got := tc.count(stats); got != want {
+			t.Errorf("GC deleted %d rows of %s, want %d", got, table, want)
+		}
+	}
+	if stats, err = s.GC(t.Context(), b.Now()); err != nil || stats.Total() != 0 {
+		t.Errorf("second GC = %+v, %v; want nothing left", stats, err)
+	}
 }
 
 func runGCAcrossEngine(t *testing.T, f contract.Factory) {
@@ -88,13 +124,9 @@ func runGCAcrossEngine(t *testing.T, f contract.Factory) {
 // written against: one grant whose every rotation record has expired, and one
 // whose root has expired while its tip is still redeemable.
 //
-// The refresh sweep is the statement in the group most exposed to dialect
-// difference. It is a self-referencing anti-join — delete rows of grants that
-// have no live row — and MySQL rejects reading the target table of a DELETE
-// in its own subquery (ER_UPDATE_TABLE_USED), so the query wraps the subquery
-// in a derived table to get around it. That wrapping is the part no other
-// statement in the sweep needs, and until both sides of its predicate have
-// rows on a real engine, nothing exercises it.
+// The refresh sweep reads a page in key order, looks up the grants of the page
+// and deletes by id. The order and the boolean column are what an engine could
+// answer differently.
 func seedRefreshChains(t *testing.T, s *oidcsql.Store, cutoff time.Time) {
 	t.Helper()
 

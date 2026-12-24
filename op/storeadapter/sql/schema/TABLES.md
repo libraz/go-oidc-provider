@@ -2,7 +2,7 @@
 
 <!-- Generated from tables.go by TestTablesDoc; regenerate with `go test -run TestTablesDoc -update .` in op/storeadapter/sql. -->
 
-Two things to do, whatever your configuration:
+Three things to do, whatever your configuration:
 
 - **Run `Store.Migrate`, or apply every file from `Store.Migrations()` with
   your migration tool.** Either creates all the tables below; the ones your
@@ -10,6 +10,9 @@ Two things to do, whatever your configuration:
 - **Give your users table an opaque subject column, if it lacks one.** It is
   the only change to your own tables. An identifier assigned once and never
   reused already qualifies; an auto-increment id or an email address does not.
+- **Schedule `Store.GC`, or run `Store.RunGC`.** Nothing else deletes the expired
+  rows of the tables it covers, `oidc_device_codes` and
+  `oidc_ciba_requests` among them; without it they only grow.
 
 With your own user store, `oidc_users` exists but stays empty and needs no
 sync: the OP reads users through your `store.UserStore`.

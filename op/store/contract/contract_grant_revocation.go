@@ -48,6 +48,7 @@ var grantRevocationCases = []subtest{
 	{"GrantIDMatchesVerbatim", grantRevGrantIDVerbatim},
 	{"AccessTokensOnlyScope", grantRevAccessTokensOnly},
 	{"GC", grantRevGC},
+	{"GCKeepsProgressWhenCutShort", grantRevGCCutShort},
 }
 
 // requireGrantRevocations fetches the substore handle and skips the

@@ -4,6 +4,7 @@ import (
 	"context"
 	databasesql "database/sql"
 	"database/sql/driver"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +66,12 @@ func TestSQLite_InternalTransactionsRerunAfterALockConflict(t *testing.T) {
 		}
 		return s.SSFEvents().Enqueue(ctx, event("seeded"))
 	}
+	deviceCode := func(lifetime time.Duration) *store.DeviceCode {
+		return &store.DeviceCode{ID: "same", UserCode: "SAME", ClientID: "client", IssuedAt: now, ExpiresAt: now.Add(lifetime)}
+	}
+	cibaRequest := func(lifetime time.Duration) *store.CIBARequest {
+		return &store.CIBARequest{ID: "same", ClientID: "client", Subject: "sub", IssuedAt: now, ExpiresAt: now.Add(lifetime)}
+	}
 	for _, tc := range []struct {
 		name, event, table string
 		seed, run          func(context.Context, *oidcsql.Store) error
@@ -114,6 +121,26 @@ func TestSQLite_InternalTransactionsRerunAfterALockConflict(t *testing.T) {
 				return s.ReconcileStaticClients(ctx, []*store.Client{{ID: "static", Source: store.ClientSourceStatic}})
 			},
 			"SELECT COUNT(*) FROM oidc_clients WHERE id = 'static'",
+		},
+		{
+			"device code over an expired one", "DELETE", "oidc_device_codes",
+			func(ctx context.Context, s *oidcsql.Store) error {
+				return s.DeviceCodes().Save(ctx, deviceCode(-time.Hour))
+			},
+			func(ctx context.Context, s *oidcsql.Store) error {
+				return s.DeviceCodes().Save(ctx, deviceCode(time.Hour))
+			},
+			fmt.Sprintf("SELECT COUNT(*) FROM oidc_device_codes WHERE expires_at > %d", now.UnixNano()),
+		},
+		{
+			"CIBA request over an expired one", "DELETE", "oidc_ciba_requests",
+			func(ctx context.Context, s *oidcsql.Store) error {
+				return s.CIBARequests().Save(ctx, cibaRequest(-time.Hour))
+			},
+			func(ctx context.Context, s *oidcsql.Store) error {
+				return s.CIBARequests().Save(ctx, cibaRequest(time.Hour))
+			},
+			fmt.Sprintf("SELECT COUNT(*) FROM oidc_ciba_requests WHERE expires_at > %d", now.UnixNano()),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

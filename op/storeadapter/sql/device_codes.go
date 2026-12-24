@@ -16,8 +16,7 @@ import (
 // compare-and-swap embedded in Consume provides the single-use
 // guarantee on its own, so the handle never carries a *sql.Tx.
 type deviceCodeStore struct {
-	parent  *Store
-	sweeper saveSweeper
+	parent *Store
 }
 
 func newDeviceCodeStore(s *Store) *deviceCodeStore {
@@ -44,7 +43,15 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 		status = store.DeviceCodeStatusPending
 	}
 	idDigest := patterns.Digest(code.ID)
-	err := insertReclaimingExpired(ctx, &s.sweeper, s.gcExpired, func() error {
+	reclaim := func(ctx context.Context) error {
+		now := s.now()
+		if _, err := execRerun(ctx, s.runner(), "reclaim id", s.parent.queries.deviceCodeReclaimID, idDigest, now); err != nil {
+			return err
+		}
+		_, err := execRerun(ctx, s.runner(), "reclaim user_code", s.parent.queries.deviceCodeReclaimUserCode, code.UserCode, now)
+		return err
+	}
+	err := insertReclaimingExpired(ctx, reclaim, func() error {
 		_, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeSave,
 			idDigest, code.ClientID, code.UserCode, code.Subject,
 			encodeStrings(code.Scope), encodeStrings(code.Resource),
@@ -64,11 +71,11 @@ func (s *deviceCodeStore) Save(ctx context.Context, code *store.DeviceCode) erro
 	return nil
 }
 
-func (s *deviceCodeStore) gcExpired(ctx context.Context) error {
-	if _, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeGC, s.now()); err != nil {
-		return wrapErr("deviceCodes.GC", err)
-	}
-	return nil
+// GC drops every row whose expires_at is strictly before cutoff, in the shape
+// the token substores have. [Store.GC] calls it.
+func (s *deviceCodeStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
+	n, err := deleteInBatches(ctx, s.runner(), "deviceCodes.GC", s.parent.queries.deviceCodeGC, timeToInt64(cutoff))
+	return int(n), err
 }
 
 func (s *deviceCodeStore) FindByDeviceCode(ctx context.Context, deviceCode string) (*store.DeviceCode, error) {

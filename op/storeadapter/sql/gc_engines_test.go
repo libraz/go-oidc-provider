@@ -12,10 +12,14 @@ import (
 
 func TestPostgres_GC(t *testing.T) {
 	t.Parallel()
-	runGCAcrossEngine(t, newPostgresFactory(t))
+	f := newPostgresFactory(t)
+	runGCAcrossEngine(t, f)
+	runGCOnEveryTable(t, f)
 }
 
 func TestMySQL_GC(t *testing.T) {
 	t.Parallel()
-	runGCAcrossEngine(t, newMySQLFactory(t))
+	f := newMySQLFactory(t)
+	runGCAcrossEngine(t, f)
+	runGCOnEveryTable(t, f)
 }

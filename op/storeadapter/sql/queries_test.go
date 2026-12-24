@@ -245,8 +245,9 @@ func TestBuildQueries_GCQueriesPreserveZeroExpiry(t *testing.T) {
 		"parGC":               q.parGC,
 		"interactionGC":       q.interactionGC,
 		"sessionGC":           q.sessionGC,
-		"refreshGC":           q.refreshGC,
-		"refreshRetryGC":      q.refreshRetryGC,
+		"refreshGCPage":       q.refreshGCPage,
+		"refreshGC":           q.refreshGCPrefix,
+		"refreshRetryGC":      q.refreshRetryGCPrefix,
 	} {
 		if !strings.Contains(query, "expires_at > 0 AND expires_at <") {
 			t.Errorf("%s query must preserve zero-expiry rows, got %q", name, query)

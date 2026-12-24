@@ -97,9 +97,6 @@ func (s *accessTokenStore) RevokeByClient(ctx context.Context, clientID string) 
 }
 
 func (s *accessTokenStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
-	n, err := execCount(ctx, s.runner(), "accessTokens.GC", s.parent.queries.accessTokenGC, timeToInt64(cutoff))
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	n, err := deleteInBatches(ctx, s.runner(), "accessTokens.GC", s.parent.queries.accessTokenGC, timeToInt64(cutoff))
+	return int(n), err
 }

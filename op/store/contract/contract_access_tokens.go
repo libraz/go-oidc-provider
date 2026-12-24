@@ -40,6 +40,7 @@ var accessTokenRegistryCases = []subtest{
 	{"RevokeByGrantMatchesVerbatim", accessTokenRevokeByGrantVerbatim},
 	{"GCDropsRecordsExpiredBeforeCutoff", accessTokenGC},
 	{"GCLeavesRecordsExpiringAtCutoff", accessTokenGCBoundary},
+	{"GCKeepsProgressWhenCutShort", accessTokenGCCutShort},
 }
 
 // accessTokenRevokeByEmptyGrant pins that an empty grant id names no grant:

@@ -152,7 +152,8 @@
 // [Store.GC] is the entry point. It deletes expired authorization
 // codes, PAR records, interactions, sessions, refresh-token rotation
 // records, access-token registry rows, opaque access tokens, grant
-// revocations and consumed JTIs in one call, returns per-table counts as
+// revocations, consumed JTIs, device codes and CIBA requests in one call,
+// returns per-table counts as
 // [GCStats], and runs on the *sql.DB the Store already holds — a cron
 // job or worker needs nothing but a handle to the same Store. The
 // adapter starts no goroutine of its own: when the sweep runs, how
@@ -175,22 +176,27 @@
 //
 // Running GC on one replica is sufficient. Sweeps running concurrently on
 // several replicas are safe, because the DELETEs are idempotent; they only
-// repeat each other's work. Each sweep deletes all expired rows of a table in
-// a single statement, so a first sweep over a large backlog is best run
-// off-peak.
+// repeat each other's work. A sweep deletes in small batches and commits each
+// one, so it can be given a deadline: one that is cut short keeps what it
+// deleted, and the next call goes on from there.
 //
-// The nine sweeps do not cost the same. Eight are range scans on
-// expires_at; the refresh-token one is a per-grant anti-join, because a
-// rotation record stays needed until every refresh token issued under
-// its grant has expired (see [Store.GC] for why). Size the schedule
-// against that sweep rather than against the row counts.
+// The eleven sweeps do not cost the same. Ten are range scans on
+// expires_at; the refresh-token one also looks up the grant of every expired
+// record, because a rotation record stays needed until every refresh token
+// issued under its grant has expired (see [Store.GC] for why). It reads the
+// records it keeps on every sweep, so size the schedule against that table.
 //
 // The access-token, opaque access-token and grant-revocation substores
-// (three of the nine sweeps) also expose a GC method of their own, for a
+// (three of the eleven sweeps) also expose a GC method of their own, for a
 // caller that wants to reclaim one table on a separate schedule; Store.GC
-// already covers them, so a schedule need not add them twice. The consumed-JTI GC is
-// reachable only through Store.GC. Device codes and CIBA requests evict
-// expired rows on their own insert path.
+// already covers them, so a schedule need not add them twice. The device-code
+// and CIBA substores have the same method, which their interfaces do not
+// declare: assert the substore to interface{ GC(context.Context, time.Time)
+// (int, error) }. The consumed-JTI GC is reachable only through Store.GC.
+//
+// Nothing else deletes an expired row of these tables. In particular, saving a
+// device code or a CIBA request removes only an expired row that holds the
+// same key, so the two tables grow until GC runs.
 //
 // The tables GC does not sweep clean up differently:
 //

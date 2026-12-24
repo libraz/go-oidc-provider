@@ -4,7 +4,6 @@ import (
 	"context"
 	databasesql "database/sql"
 	"errors"
-	"sync/atomic"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -15,45 +14,18 @@ import (
 // short-lived, keyed on a digest, and move through the same
 // pending → approved/denied → consumed state machine.
 
-// expiredSweepSaveInterval is how many Saves pass between full sweeps
-// of expired rows. The sweep keeps the table bounded without a
-// scheduler; a Save that collides with a dead row reclaims it at once
-// (see [insertReclaimingExpired]), so the interval only paces
-// housekeeping.
-const expiredSweepSaveInterval = 64
-
-// saveSweeper paces the housekeeping sweep of a substore across Saves.
-type saveSweeper struct {
-	saves atomic.Uint32
-}
-
-// due reports whether this Save should run a full sweep: the first Save
-// after construction and every [expiredSweepSaveInterval]th after it.
-func (w *saveSweeper) due() bool {
-	return (w.saves.Add(1)-1)%expiredSweepSaveInterval == 0
-}
-
-// insertReclaimingExpired runs insert, sweeping expired rows first when
-// the pacing says so. A duplicate-key failure may be an expired row still
-// holding a unique slot (the digest key or user_code), so it sweeps and
-// retries once; a duplicate that survives the sweep is genuine. The raw
-// insert error is returned for the caller to map.
-func insertReclaimingExpired(
-	ctx context.Context,
-	w *saveSweeper,
-	sweep func(context.Context) error,
-	insert func() error,
-) error {
-	if w.due() {
-		if err := sweep(ctx); err != nil {
-			return err
-		}
-	}
+// insertReclaimingExpired runs insert. A duplicate-key failure may be an
+// expired row still holding a unique slot (the digest key or user_code), so it
+// runs reclaim, which deletes the expired holder of those keys, and tries once
+// more; a duplicate that is left is genuine. A failed reclaim is returned as it
+// is, since nobody knows then which of the two it was. The raw insert error is
+// returned for the caller to map.
+func insertReclaimingExpired(ctx context.Context, reclaim func(context.Context) error, insert func() error) error {
 	err := insert()
 	if !isDuplicate(err) {
 		return err
 	}
-	if err := sweep(ctx); err != nil {
+	if err := reclaim(ctx); err != nil {
 		return err
 	}
 	return insert()

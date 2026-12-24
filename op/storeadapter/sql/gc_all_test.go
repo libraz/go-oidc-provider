@@ -10,7 +10,7 @@ import (
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
 
-// TestStoreGC_SweepsEverySubstore writes one row into each of the nine
+// TestStoreGC_SweepsEverySubstore writes one row into each of the eleven
 // swept systems, runs GC at a cutoff past their expiry, and requires the
 // row to be gone, every counter to be reported, and an unexpired row to
 // survive.
@@ -74,6 +74,12 @@ func TestStoreGC_SweepsEverySubstore(t *testing.T) {
 		JTI: "rj-1", GrantID: "g-rj", ExpiresAt: expiry,
 	}))
 	must("consumed jti", s.ConsumedJTIs().Mark(ctx, "jti-1", expiry))
+	must("device code", s.DeviceCodes().Save(ctx, &store.DeviceCode{
+		ID: "dc-1", ClientID: "c", UserCode: "AAAA-BBBB", IssuedAt: base, ExpiresAt: expiry,
+	}))
+	must("ciba request", s.CIBARequests().Save(ctx, &store.CIBARequest{
+		ID: "ar-1", ClientID: "c", Subject: "u", IssuedAt: base, ExpiresAt: expiry,
+	}))
 
 	stats, err := s.GC(ctx, cutoff)
 	if err != nil {
@@ -90,6 +96,8 @@ func TestStoreGC_SweepsEverySubstore(t *testing.T) {
 		"OpaqueAccessTokens": stats.OpaqueAccessTokens,
 		"GrantRevocations":   stats.GrantRevocations,
 		"ConsumedJTIs":       stats.ConsumedJTIs,
+		"DeviceCodes":        stats.DeviceCodes,
+		"CIBARequests":       stats.CIBARequests,
 	}
 	var sum int64
 	for name, n := range counts {

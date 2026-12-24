@@ -16,8 +16,7 @@ import (
 // approve→consume compare-and-swap embedded in Consume is the
 // single-use guarantee, so the handle never carries a *sql.Tx.
 type cibaRequestStore struct {
-	parent  *Store
-	sweeper saveSweeper
+	parent *Store
 }
 
 func newCIBARequestStore(s *Store) *cibaRequestStore {
@@ -40,7 +39,11 @@ func (s *cibaRequestStore) Save(ctx context.Context, req *store.CIBARequest) err
 		status = store.CIBARequestStatusPending
 	}
 	idDigest := patterns.Digest(req.ID)
-	err := insertReclaimingExpired(ctx, &s.sweeper, s.gcExpired, func() error {
+	reclaim := func(ctx context.Context) error {
+		_, err := execRerun(ctx, s.runner(), "reclaim id", s.parent.queries.cibaReclaimID, idDigest, s.now())
+		return err
+	}
+	err := insertReclaimingExpired(ctx, reclaim, func() error {
 		_, err := s.runner().ExecContext(ctx, s.parent.queries.cibaSave,
 			idDigest, req.ClientID, req.Subject,
 			encodeStrings(req.Scope), encodeStrings(req.Resource), encodeStrings(req.ACRValues), req.ACR,
@@ -59,11 +62,11 @@ func (s *cibaRequestStore) Save(ctx context.Context, req *store.CIBARequest) err
 	return nil
 }
 
-func (s *cibaRequestStore) gcExpired(ctx context.Context) error {
-	if _, err := s.runner().ExecContext(ctx, s.parent.queries.cibaGC, s.now()); err != nil {
-		return wrapErr("ciba.GC", err)
-	}
-	return nil
+// GC drops every row whose expires_at is strictly before cutoff, in the shape
+// the token substores have. [Store.GC] calls it.
+func (s *cibaRequestStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
+	n, err := deleteInBatches(ctx, s.runner(), "ciba.GC", s.parent.queries.cibaGC, timeToInt64(cutoff))
+	return int(n), err
 }
 
 func (s *cibaRequestStore) FindByAuthReqID(ctx context.Context, authReqID string) (*store.CIBARequest, error) {

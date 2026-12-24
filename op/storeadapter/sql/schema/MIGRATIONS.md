@@ -390,7 +390,7 @@ database. Plan by these tables:
 | `oidc_interactions` | logins of the last minutes | can be deleted first | every step of a login |
 | `oidc_clients`, `oidc_registration_access_tokens` | registered clients | none | registering, changing and deleting a client |
 | `oidc_passkeys`, `oidc_totp_secrets`, `oidc_recovery_codes`, `oidc_email_otps`, `oidc_authn_lockouts` | enrolled users | none | enrolment, and logins that use the factor or count a failed attempt |
-| `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request | starting, approving and polling such a request |
+| `oidc_device_codes`, `oidc_ciba_requests` | requests since the last sweep | can be deleted first | starting, approving and polling such a request |
 | `oidc_ssf_streams`, `oidc_ssf_events` | receivers, and undelivered events | can be deleted first (events) | stream changes, and queueing, delivery and acknowledgement of events |
 
 This query lists the sizes, which MySQL estimates (change the pattern if you

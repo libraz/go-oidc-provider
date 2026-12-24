@@ -33,7 +33,8 @@ FROM vault_wire_tokens WHERE ticket_id = ?`
 
 	atRevokeByJTI   = `UPDATE vault_wire_tokens SET is_void = 1 WHERE ticket_id = ?`
 	atRevokeByGrant = `UPDATE vault_wire_tokens SET is_void = 1 WHERE ledger_id = ? AND is_void = 0`
-	atGC            = `DELETE FROM vault_wire_tokens WHERE expires_epoch <> 0 AND expires_epoch < ?`
+	atGC            = `DELETE FROM vault_wire_tokens WHERE rowid IN
+(SELECT rowid FROM vault_wire_tokens WHERE expires_epoch <> 0 AND expires_epoch < ? LIMIT ?)`
 )
 
 func (s *accessTokenStore) Register(ctx context.Context, rec store.AccessTokenRecord) error {
@@ -110,14 +111,24 @@ func (s *accessTokenStore) RevokeByGrant(ctx context.Context, grantID string) (i
 	return int(n), nil
 }
 
+// gcBatch caps the rows one statement of GC deletes.
+const gcBatch = 500
+
+// GC deletes in batches: one that ctx cuts short keeps what it deleted.
 func (s *accessTokenStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
-	res, err := s.q.ExecContext(ctx, atGC, cutoff.Unix())
-	if err != nil {
-		return 0, fmt.Errorf("accessTokens.GC: %w", err)
+	total := 0
+	for {
+		res, err := s.q.ExecContext(ctx, atGC, cutoff.Unix(), gcBatch)
+		if err != nil {
+			return total, fmt.Errorf("accessTokens.GC: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("accessTokens.GC.RowsAffected: %w", err)
+		}
+		total += int(n)
+		if n < gcBatch {
+			return total, nil
+		}
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("accessTokens.GC.RowsAffected: %w", err)
-	}
-	return int(n), nil
 }

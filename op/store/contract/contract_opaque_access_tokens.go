@@ -41,6 +41,7 @@ var opaqueAccessTokenCases = []subtest{
 	{"RevokeByGrantMatchesVerbatim", opaqueATRevokeByGrantVerbatim},
 	{"RevokeByChain", opaqueATRevokeByChain},
 	{"GC", opaqueATGC},
+	{"GCKeepsProgressWhenCutShort", opaqueATGCCutShort},
 	{"ExpiresAtRoundTrip", opaqueATExpiryRoundTrip},
 }
 

@@ -51,20 +51,27 @@ type GCStats struct {
 
 	// ConsumedJTIs is the number of expired consumed-jti markers deleted.
 	ConsumedJTIs int64
+
+	// DeviceCodes is the number of expired device codes deleted.
+	DeviceCodes int64
+
+	// CIBARequests is the number of expired CIBA requests deleted.
+	CIBARequests int64
 }
 
 // Total returns the sum of every per-table count.
 func (s GCStats) Total() int64 {
 	return s.AuthorizationCodes + s.PushedAuthRequests + s.Interactions + s.Sessions + s.RefreshTokens +
-		s.AccessTokens + s.OpaqueAccessTokens + s.GrantRevocations + s.ConsumedJTIs
+		s.AccessTokens + s.OpaqueAccessTokens + s.GrantRevocations + s.ConsumedJTIs +
+		s.DeviceCodes + s.CIBARequests
 }
 
-// GC deletes rows whose expires_at has passed from the nine tables that
+// GC deletes rows whose expires_at has passed from the tables that
 // accumulate rows the request path never reclaims itself: authorization
 // codes, PAR records, interactions, sessions, refresh-token rotation
 // records, access-token registry rows, opaque access tokens, grant
-// revocations (tombstones and the revoked-jti denylist), and consumed
-// JTIs. A row is deleted only when its expires_at is strictly
+// revocations (tombstones and the revoked-jti denylist), consumed JTIs,
+// device codes and CIBA requests. A row is deleted only when its expires_at is strictly
 // before cutoff, so passing a cutoff in the past retains a grace window
 // for forensics; passing the current time reclaims everything expired.
 // Rows whose expires_at is zero are treated as "no expiry" and are
@@ -86,14 +93,16 @@ func (s GCStats) Total() int64 {
 // it while a descendant is still redeemable would make every later
 // replay on that chain unresolvable. The sweep therefore reclaims an
 // expired record only once no refresh token issued under the same grant
-// is still live. That is coarser than the chain — a grant can carry more
+// is still live, or was ten minutes before cutoff: a rotation may still be
+// writing its successor. That is coarser than the chain — a grant can carry more
 // than one chain — which over-retains and never under-retains. A client
 // that keeps refreshing holds its whole rotation history; the history is
 // reclaimed when it stops.
 //
-// The refresh sweep is the expensive one: the condition is a
-// per-grant anti-join rather than a range scan on expires_at. Schedule
-// it accordingly on a large table.
+// The refresh sweep is the expensive one: it reads every expired record,
+// those it keeps included, and looks up their grants. Reading 500000 kept
+// records took 5 to 20 seconds in a test. Schedule it accordingly on a large
+// table. It runs after the others, so that it cannot take their time.
 //
 // A refresh-token row retained that way may still carry the sealed
 // response the RFC 9700 delivery grace window cached against it. That
@@ -118,30 +127,37 @@ func (s GCStats) Total() int64 {
 //
 // A failing sweep does not stop the others: GC runs every sweep, returns
 // the counts that landed alongside the joined errors, and a caller that
-// publishes the stats records the work that did land. A partial sweep is
-// safe to repeat: every statement is an unconditional DELETE of
-// already-dead rows.
+// publishes the stats records the work that did land.
 //
-// Each sweep deletes all expired rows of a table in a single statement, so a
-// first sweep over a large backlog is best run off-peak.
+// Each sweep deletes in batches of a few hundred rows and commits every batch
+// by itself, so ctx can carry a deadline: a GC that is cut short keeps what it
+// deleted, returns it in the stats together with the error, and the next call
+// goes on from there. A first GC over a large backlog can be spread over
+// several calls that way. The Store remembers in memory how far the refresh
+// sweep came; a process that runs one GC and exits starts it at the oldest
+// record each time, and needs a deadline that covers the records kept. Leave
+// time, too, for what expires between two calls, or the tables swept later
+// are never reached.
 //
 // The access-token, opaque access-token and grant-revocation substores also
 // expose their own GC method, reachable through the matching accessor, for a
 // caller that wants to reclaim one table on its own schedule;
 // [store.ConsumedJTIStore] does not declare GC on its interface, so that one
-// is reachable only through this method. Device codes and CIBA requests need
-// no scheduling at all: their substores evict expired rows on the insert path.
+// is reachable only through this method. The device-code and CIBA substores
+// have the same GC method without their interfaces declaring it; reach it by
+// asserting the accessor's result to
+// interface{ GC(context.Context, time.Time) (int, error) }. Saving a device
+// code or a CIBA request removes only an expired row that holds the same key,
+// so without a scheduled GC these two tables grow like the others.
 //
 // GC must not be reachable from an HTTP route; run it from the
 // embedder's scheduler.
 func (s *Store) GC(ctx context.Context, cutoff time.Time) (GCStats, error) {
 	var stats GCStats
-	// cutoff appears twice in the refresh sweep: once to select the
-	// expired rows and once to decide which grants are still live. Both
-	// readings must be the same instant, or a row could be reclaimed
-	// against a liveness answer computed at a different time.
-	query := func(q string, args ...any) func(context.Context, time.Time) (int64, error) {
-		return func(ctx context.Context, _ time.Time) (int64, error) { return s.sweep(ctx, q, args) }
+	query := func(q string, before int64) func(context.Context, time.Time) (int64, error) {
+		return func(ctx context.Context, _ time.Time) (int64, error) {
+			return deleteInBatches(ctx, s.db, "delete", q, before)
+		}
 	}
 	cut := timeToInt64(cutoff)
 	widen := func(f func(context.Context, time.Time) (int, error)) func(context.Context, time.Time) (int64, error) {
@@ -160,15 +176,16 @@ func (s *Store) GC(ctx context.Context, cutoff time.Time) (GCStats, error) {
 		{"pushedAuthRequests", "par_records", query(s.queries.parGC, timeToInt64(cutoff.Add(-parRetention))), &stats.PushedAuthRequests},
 		{"interactions", "interactions", query(s.queries.interactionGC, cut), &stats.Interactions},
 		{"sessions", "sessions", query(s.queries.sessionGC, cut), &stats.Sessions},
-		{"refreshTokens", "refresh_tokens", query(s.queries.refreshGC, cut, cut), &stats.RefreshTokens},
-		// Clearing the cached retry responses runs after the deletes so it
-		// only touches rows the refresh sweep decided to keep; it removes
-		// no row, so it has no counter.
-		{"refreshRetryResponses", "refresh_tokens", query(s.queries.refreshRetryGC, cut), nil},
 		{"accessTokens", "access_tokens", widen(s.accessTokensImpl.GC), &stats.AccessTokens},
 		{"opaqueAccessTokens", "opaque_access_tokens", widen(s.opaqueAccessTokensImpl.GC), &stats.OpaqueAccessTokens},
 		{"grantRevocations", "grant_revocations", widen(s.grantRevocationsImpl.GC), &stats.GrantRevocations},
 		{"consumedJTIs", "consumed_jtis", s.jtisImpl.GC, &stats.ConsumedJTIs},
+		{"deviceCodes", "device_codes", widen(s.deviceCodesImpl.GC), &stats.DeviceCodes},
+		{"cibaRequests", "ciba_requests", widen(s.cibaRequestsImpl.GC), &stats.CIBARequests},
+		// Last, because it takes time on every call for the records it keeps.
+		{"refreshTokens", "refresh_tokens", func(ctx context.Context, _ time.Time) (int64, error) {
+			return s.sweepRefreshTokens(ctx, cut)
+		}, &stats.RefreshTokens},
 	}
 	var errs []error
 	for _, sweep := range sweeps {
@@ -185,9 +202,7 @@ func (s *Store) GC(ctx context.Context, cutoff time.Time) (GCStats, error) {
 		// A failing sweep may still report rows it removed before failing
 		// (grant revocations delete from two tables), so count first.
 		n, err := sweep.run(ctx, cutoff)
-		if sweep.count != nil {
-			*sweep.count = n
-		}
+		*sweep.count = n
 		if err != nil {
 			errs = append(errs, wrapErr("gc."+sweep.name, err))
 		}
@@ -231,20 +246,9 @@ func (s *Store) RunGC(ctx context.Context, interval time.Duration, report func(G
 	}
 }
 
-// sweep runs one DELETE and reports the number of rows it removed. It
-// reads the row count through the driver rather than counting first and
-// deleting second: a row that expires between a count and a delete
-// would otherwise make the reported figure disagree with what the
-// table actually lost.
-func (s *Store) sweep(ctx context.Context, query string, args []any) (int64, error) {
-	res, err := s.db.ExecContext(ctx, query, args...)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-// sweepBatch caps the rows one statement of a sweep deletes.
+// sweepBatch caps the rows one statement of a sweep deletes. On MySQL 8.4 the
+// time goes into the rows, not the search or the commit: 0.3 s for 500, 2.1 s
+// for 5000, and 1000 cleared a million rows in 3m48 instead of 4m56.
 const sweepBatch = 500
 
 // deleteInBatches runs query, a [Dialect.deleteBatch], until no full batch is

@@ -118,7 +118,9 @@ func openCompositeBackend(ctx context.Context, cfg runConfig, logger *slog.Logge
 		closeDB()
 		return demoBackend{}, fmt.Errorf("connect redis: %w", err)
 	}
+	stopGC := sweepExpiredRows(ctx, durable, logger)
 	closeAll := func() {
+		stopGC()
 		_ = volatile.Close()
 		closeDB()
 	}
@@ -143,6 +145,28 @@ func openCompositeBackend(ctx context.Context, cfg runConfig, logger *slog.Logge
 		},
 		close: closeAll,
 	}, nil
+}
+
+// sweepExpiredRows deletes expired rows at start and once an hour, until the
+// returned function is called; that function returns once the sweep has ended.
+func sweepExpiredRows(ctx context.Context, durable *oidcsql.Store, logger *slog.Logger) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := durable.RunGC(ctx, time.Hour, func(stats oidcsql.GCStats, err error) {
+			if err != nil {
+				logger.Error("sweep of expired rows failed", "deleted", stats.Total(), "error", err)
+			}
+		})
+		if err != nil {
+			logger.Error("sweep of expired rows not scheduled", "error", err)
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // openRedis dials Redis. Plaintext is admitted only for a loopback engine,

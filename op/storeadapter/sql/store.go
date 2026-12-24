@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -121,6 +122,10 @@ type Store struct {
 	// them serialised, and is nil on the engines that do not. See
 	// [Dialect.serializesTransactions].
 	txGate chan struct{}
+
+	// refreshSweepFrom is the last record a refresh sweep passed before its
+	// context ended, nil when the next one starts from the beginning.
+	refreshSweepFrom atomic.Pointer[refreshSweepRow]
 
 	clientsImpl            *clientStore
 	authCodesImpl          *authCodeStore

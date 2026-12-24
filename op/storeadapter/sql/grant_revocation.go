@@ -159,29 +159,16 @@ func tombstoneCovers(cutoff int64, iat time.Time) bool {
 // so the substore never silently drops a row that was registered
 // without a TTL — mirroring the inmem reference adapter byte-for-byte.
 //
-// Two DELETEs are run in sequence; if the first fails the second is
-// skipped and the partial effect is rolled back by the caller's
-// transaction (when one is in flight). Outside a transaction the two
-// DELETEs are independent: a partial failure leaves the surviving
-// table cleaner, which is acceptable because GC is idempotent and a
-// retry converges on the empty set.
+// The two tables are swept in sequence, each in batches; if the first fails
+// the second is skipped. Outside a transaction every batch is committed by
+// itself and the count returned with an error is what was deleted before it;
+// inside one the caller's rollback takes it all back.
 func (s *grantRevocationStore) GC(ctx context.Context, cutoff time.Time) (int, error) {
-	cutoffInt := timeToInt64(cutoff)
-	tombRes, err := s.runner().ExecContext(ctx, s.parent.queries.grantTombstoneGC, cutoffInt)
+	before := timeToInt64(cutoff)
+	tombstones, err := deleteInBatches(ctx, s.runner(), "grantRevocations.GC.tombstones", s.parent.queries.grantTombstoneGC, before)
 	if err != nil {
-		return 0, wrapErr("grantRevocations.GC.tombstones", err)
+		return int(tombstones), err
 	}
-	tombN, err := tombRes.RowsAffected()
-	if err != nil {
-		return 0, wrapErr("grantRevocations.GC.tombstones.RowsAffected", err)
-	}
-	jtiRes, err := s.runner().ExecContext(ctx, s.parent.queries.revokedJTIGC, cutoffInt)
-	if err != nil {
-		return int(tombN), wrapErr("grantRevocations.GC.jtis", err)
-	}
-	jtiN, err := jtiRes.RowsAffected()
-	if err != nil {
-		return int(tombN), wrapErr("grantRevocations.GC.jtis.RowsAffected", err)
-	}
-	return int(tombN + jtiN), nil
+	jtis, err := deleteInBatches(ctx, s.runner(), "grantRevocations.GC.jtis", s.parent.queries.revokedJTIGC, before)
+	return int(tombstones + jtis), err
 }

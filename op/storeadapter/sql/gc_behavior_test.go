@@ -12,10 +12,6 @@ import (
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
 
-// sweepBound is comfortably above the number of Saves between two
-// housekeeping sweeps; a substore that never sweeps fails the bound.
-const sweepBound = 200
-
 func openSweepStore(t *testing.T) (*oidcsql.Store, *databasesql.DB, time.Time) {
 	t.Helper()
 	ctx := context.Background()
@@ -40,35 +36,72 @@ func countRows(t *testing.T, db *databasesql.DB, table string) int {
 	return n
 }
 
-// Saves on the device-code substore evict expired rows without a
-// scheduler: the expired row is gone after a bounded number of Saves and
-// every fresh row survives.
-func TestSQLite_DeviceCodeSave_EvictsExpiredRowsWithinSweepInterval(t *testing.T) {
+// A Save deletes no expired row but the one that holds its key; the others
+// wait for GC.
+func TestSQLite_ExpiringSave_LeavesExpiredRowsToGC(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	s, db, now := openSweepStore(t)
-	dc := s.DeviceCodes()
-
-	if err := dc.Save(ctx, &store.DeviceCode{
-		ID: "expired-device-code", ClientID: "client-1", UserCode: "EXPD-0001",
-		Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour),
-	}); err != nil {
-		t.Fatalf("Save expired device code: %v", err)
-	}
-
-	fresh := 0
-	for fresh < sweepBound && countRows(t, db, "oidc_device_codes") != fresh {
-		fresh++
-		if err := dc.Save(ctx, &store.DeviceCode{
-			ID: fmt.Sprintf("fresh-%d", fresh), ClientID: "client-1", UserCode: fmt.Sprintf("FRSH-%04d", fresh),
-			Interval: 5 * time.Second, IssuedAt: now, ExpiresAt: now.Add(time.Hour),
+	for i := range 2 {
+		id, expires := fmt.Sprintf("row-%d", i), now.Add(time.Duration(2*i-1)*time.Hour)
+		if err := s.DeviceCodes().Save(ctx, &store.DeviceCode{
+			ID: id, ClientID: "client-1", UserCode: id, Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
 		}); err != nil {
-			t.Fatalf("Save fresh device code: %v", err)
+			t.Fatalf("Save device code: %v", err)
+		}
+		if err := s.CIBARequests().Save(ctx, &store.CIBARequest{
+			ID: id, ClientID: "client-1", Subject: "user-1", Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
+		}); err != nil {
+			t.Fatalf("Save CIBA request: %v", err)
 		}
 	}
-	if got := countRows(t, db, "oidc_device_codes"); got != fresh {
-		t.Fatalf("expired row not evicted within %d Saves: %d rows, want %d", sweepBound, got, fresh)
+	for _, table := range []string{"oidc_device_codes", "oidc_ciba_requests"} {
+		if got := countRows(t, db, table); got != 2 {
+			t.Errorf("%s holds %d rows after a Save, want the expired one still there", table, got)
+		}
+	}
+	for name, sub := range map[string]any{"DeviceCodes": s.DeviceCodes(), "CIBARequests": s.CIBARequests()} {
+		sweeper, ok := sub.(interface {
+			GC(ctx context.Context, cutoff time.Time) (int, error)
+		})
+		if !ok {
+			t.Fatalf("%s() has no GC method", name)
+		}
+		if n, err := sweeper.GC(ctx, now); n != 1 || err != nil {
+			t.Errorf("%s().GC = %d, %v; want the expired row", name, n, err)
+		}
+	}
+}
+
+// When the expired holder of a key cannot be deleted, nobody knows whether the
+// key is taken, so Save reports the store's failure.
+func TestSQLite_ExpiringSave_ReportsAFailedReclaim(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s, db, now := openSweepStore(t)
+	device := func(expires time.Time) error {
+		return s.DeviceCodes().Save(ctx, &store.DeviceCode{
+			ID: "same", ClientID: "client-1", UserCode: "SAME", Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
+		})
+	}
+	ciba := func(expires time.Time) error {
+		return s.CIBARequests().Save(ctx, &store.CIBARequest{
+			ID: "same", ClientID: "client-1", Subject: "user-1", Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
+		})
+	}
+	for table, save := range map[string]func(time.Time) error{"oidc_device_codes": device, "oidc_ciba_requests": ciba} {
+		if err := save(now.Add(-time.Hour)); err != nil {
+			t.Fatalf("%s: Save expired: %v", table, err)
+		}
+		if _, err := db.ExecContext(ctx, "CREATE TRIGGER keep_"+table+" BEFORE DELETE ON "+table+
+			" BEGIN SELECT RAISE(ABORT, 'delete refused'); END"); err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+		if err := save(now.Add(time.Hour)); err == nil || errors.Is(err, store.ErrAlreadyExists) {
+			t.Errorf("%s: Save over a row that cannot be deleted = %v, want the store's failure", table, err)
+		}
 	}
 }
 
@@ -87,12 +120,8 @@ func TestSQLite_DeviceCodeSave_ReclaimsExpiredUserCode(t *testing.T) {
 			Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
 		})
 	}
-	// The first Save of a store runs the pacing sweep; burn it so the
-	// collision below is resolved by the retry path alone.
-	if err := save("warmup", "WARM-0001", now.Add(time.Hour)); err != nil {
-		t.Fatalf("warmup Save: %v", err)
-	}
-	if err := save("dead", "SHARED-1", now.Add(-time.Hour)); err != nil {
+	// A record that expires now reads as absent already.
+	if err := save("dead", "SHARED-1", now); err != nil {
 		t.Fatalf("Save expired: %v", err)
 	}
 	if err := save("alive", "SHARED-1", now.Add(time.Hour)); err != nil {
@@ -102,43 +131,11 @@ func TestSQLite_DeviceCodeSave_ReclaimsExpiredUserCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindByUserCode: %v", err)
 	}
-	if got.ExpiresAt.Before(now) {
+	if !got.ExpiresAt.After(now) {
 		t.Fatalf("FindByUserCode returned the expired holder: %+v", got)
 	}
 	if err := save("other", "SHARED-1", now.Add(time.Hour)); !errors.Is(err, store.ErrAlreadyExists) {
 		t.Fatalf("Save over live user_code = %v, want ErrAlreadyExists", err)
-	}
-}
-
-// Saves on the CIBA-request substore evict expired rows without a
-// scheduler: the expired row is gone after a bounded number of Saves and
-// every fresh row survives.
-func TestSQLite_CIBARequestSave_EvictsExpiredRowsWithinSweepInterval(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	s, db, now := openSweepStore(t)
-	cr := s.CIBARequests()
-
-	if err := cr.Save(ctx, &store.CIBARequest{
-		ID: "expired-auth-req-id", ClientID: "client-1", Subject: "user-1",
-		Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour),
-	}); err != nil {
-		t.Fatalf("Save expired CIBA request: %v", err)
-	}
-
-	fresh := 0
-	for fresh < sweepBound && countRows(t, db, "oidc_ciba_requests") != fresh {
-		fresh++
-		if err := cr.Save(ctx, &store.CIBARequest{
-			ID: fmt.Sprintf("fresh-%d", fresh), ClientID: "client-1", Subject: "user-2",
-			Interval: 5 * time.Second, IssuedAt: now, ExpiresAt: now.Add(time.Hour),
-		}); err != nil {
-			t.Fatalf("Save fresh CIBA request: %v", err)
-		}
-	}
-	if got := countRows(t, db, "oidc_ciba_requests"); got != fresh {
-		t.Fatalf("expired row not evicted within %d Saves: %d rows, want %d", sweepBound, got, fresh)
 	}
 }
 
@@ -156,10 +153,8 @@ func TestSQLite_CIBARequestSave_ReclaimsExpiredID(t *testing.T) {
 			Interval: 5 * time.Second, IssuedAt: now.Add(-2 * time.Hour), ExpiresAt: expires,
 		})
 	}
-	if err := save("warmup", now.Add(time.Hour)); err != nil {
-		t.Fatalf("warmup Save: %v", err)
-	}
-	if err := save("same", now.Add(-time.Hour)); err != nil {
+	// A record that expires now reads as absent already.
+	if err := save("same", now); err != nil {
 		t.Fatalf("Save expired: %v", err)
 	}
 	if err := save("same", now.Add(time.Hour)); err != nil {

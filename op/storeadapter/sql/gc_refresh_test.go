@@ -114,16 +114,16 @@ func TestSQLite_GC_KeepsExpiredAncestorsOfALiveChain(t *testing.T) {
 	}
 }
 
-// TestSQLite_GC_ReclaimsAWhollyExpiredChain is the counterpart: once no
-// token on the grant can be redeemed, nothing downstream can ask about
-// the chain and the rows are dead weight.
+// TestSQLite_GC_ReclaimsAWhollyExpiredChain is the counterpart: ten
+// minutes after the last token on the grant expired, nothing downstream can
+// ask about the chain and the rows are dead weight.
 func TestSQLite_GC_ReclaimsAWhollyExpiredChain(t *testing.T) {
 	t.Parallel()
 
 	f := newRefreshGCFixture(t)
 	f.save(t, "rt-root", "grant-dead", "", f.cutoff.Add(-2*time.Hour))
 	f.save(t, "rt-mid", "grant-dead", "rt-root", f.cutoff.Add(-time.Hour))
-	f.save(t, "rt-tip", "grant-dead", "rt-mid", f.cutoff.Add(-time.Minute))
+	f.save(t, "rt-tip", "grant-dead", "rt-mid", f.cutoff.Add(-11*time.Minute))
 
 	stats, err := f.store.GC(context.Background(), f.cutoff)
 	if err != nil {

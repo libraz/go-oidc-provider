@@ -52,8 +52,10 @@ type queries struct {
 	refreshRevokeByClient      string
 	refreshRetrySave           string
 	refreshRetryFind           string
-	refreshRetryGC             string
-	refreshGC                  string
+	refreshGCPage              string
+	refreshGCLivePrefix        string
+	refreshGCPrefix            string
+	refreshRetryGCPrefix       string
 	grantDeleteByClient        string
 
 	// access tokens
@@ -166,6 +168,8 @@ type queries struct {
 	deviceCodeViolationIncr   string
 	deviceCodeViolationRead   string
 	deviceCodeGC              string
+	deviceCodeReclaimID       string
+	deviceCodeReclaimUserCode string
 
 	// CIBA requests (OpenID Connect CIBA Core 1.0)
 	cibaSave          string
@@ -177,6 +181,7 @@ type queries struct {
 	cibaViolationIncr string
 	cibaViolationRead string
 	cibaGC            string
+	cibaReclaimID     string
 
 	// TOTP enrolments (RFC 6238)
 	totpGet            string
@@ -381,6 +386,8 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 	// cutoff, which excludes the cutoff itself, so the two never overlap.
 	const liveGuard = "(expires_at = 0 OR expires_at > ?)"
 	const sweepGuard = "expires_at > 0 AND expires_at < ?"
+	// deadGuard is the complement of liveGuard: the row reads as absent.
+	const deadGuard = "expires_at > 0 AND expires_at <= ?"
 	// notExpiredGuard tails every device-code and CIBA state-transition
 	// query so an expired-but-not-yet-collected row behaves identically
 	// to a missing one (ErrNotFound), with the bound of
@@ -435,9 +442,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		authCodeConsume: d.rebind(
 			"UPDATE " + n.authCodes + " SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
 		),
-		authCodeGC: d.rebind(
-			"DELETE FROM " + n.authCodes + " WHERE " + sweepGuard,
-		),
+		authCodeGC: d.rebind(d.deleteBatch(n.authCodes, "id", sweepGuard)),
 
 		// refresh tokens
 		refreshSave: d.rebind(
@@ -496,38 +501,25 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 				" WHERE id = ? AND retry_response IS NOT NULL" +
 				" AND " + liveGuard,
 		),
-		// refreshRetryGC drops the sealed responses the read above has
-		// stopped serving. It clears a column instead of deleting the
-		// row: the record itself is still needed to resolve a chain root
-		// for replay revocation, but the encrypted token response
-		// attached to it is dead weight the moment its predecessor
-		// expires.
-		refreshRetryGC: d.rebind(
-			"UPDATE " + n.refreshes + " SET retry_response = NULL" +
-				" WHERE retry_response IS NOT NULL AND " + sweepGuard,
+		// The refreshGC statements are the steps of [Store.sweepRefreshTokens].
+		// A record's own expiry does not decide whether it can go: replay
+		// revocation (RFC 9700 §2.2.2) resolves the chain root, which is the
+		// first of its chain to expire, before it cascades. The table carries
+		// no chain root, but a chain keeps its grant_id, so a record stays as
+		// long as its grant has a live token; that over-retains and never
+		// under-retains. The three prefixes end in an open IN list.
+		refreshGCPage: d.rebind(
+			"SELECT id, expires_at, grant_id, retry_response IS NOT NULL FROM " + n.refreshes +
+				" WHERE " + sweepGuard + " AND expires_at >= ? AND (expires_at > ? OR id > ?)" +
+				" ORDER BY expires_at, id LIMIT ?",
 		),
-		// refreshGC deletes expired rotation records, but only from
-		// chains that are wholly dead. A row's own expiry is not
-		// sufficient: replay revocation (RFC 9700 §2.2.2) resolves the
-		// chain root before cascading, and the root is the oldest token
-		// in the chain and therefore the first to expire. Deleting it
-		// while a descendant is still redeemable would leave every later
-		// replay on that chain unresolvable — detection would be lost
-		// exactly when it is needed. The retry-response grace window
-		// reads the consumed predecessor by id and has the same
-		// requirement.
-		//
-		// Liveness is decided per grant rather than per chain. The table
-		// carries no chain root, but every token in a chain inherits the
-		// grant it was issued under, and grant_id is indexed. Grouping
-		// that way retains a dead chain for as long as a sibling chain
-		// on the same grant lives, which over-retains and never
-		// under-retains.
-		refreshGC: d.rebind(
-			"DELETE FROM " + n.refreshes + " WHERE " + sweepGuard +
-				" AND grant_id NOT IN (SELECT grant_id FROM (SELECT grant_id FROM " + n.refreshes +
-				" WHERE expires_at = 0 OR expires_at >= ?) AS live)",
-		),
+		refreshGCLivePrefix: "SELECT DISTINCT grant_id FROM " + n.refreshes +
+			" WHERE (expires_at = 0 OR expires_at >= ?) AND grant_id IN (",
+		refreshGCPrefix: "DELETE FROM " + n.refreshes + " WHERE " + sweepGuard + " AND id IN (",
+		// The record is still needed, the sealed response is dead weight once
+		// its predecessor has expired.
+		refreshRetryGCPrefix: "UPDATE " + n.refreshes + " SET retry_response = NULL" +
+			" WHERE " + sweepGuard + " AND id IN (",
 		grantDeleteByClient: d.rebind(
 			"DELETE FROM " + n.grants + " WHERE client_id = ?",
 		),
@@ -549,9 +541,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		accessTokenRevokeByClient: d.rebind(
 			"UPDATE " + n.accessTokens + " SET revoked = 1 WHERE client_id = ? AND revoked = 0",
 		),
-		accessTokenGC: d.rebind(
-			"DELETE FROM " + n.accessTokens + " WHERE " + sweepGuard,
-		),
+		accessTokenGC: d.rebind(d.deleteBatch(n.accessTokens, "jti", sweepGuard)),
 
 		// opaque access tokens. The PK is the SHA-256 digest of the raw
 		// bearer ID; callers hash before binding so the raw secret never
@@ -575,9 +565,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		opaqueAccessTokenRevokeByClient: d.rebind(
 			"UPDATE " + n.opaqueAccessTokens + " SET revoked = 1 WHERE client_id = ? AND revoked = 0",
 		),
-		opaqueAccessTokenGC: d.rebind(
-			"DELETE FROM " + n.opaqueAccessTokens + " WHERE " + sweepGuard,
-		),
+		opaqueAccessTokenGC: d.rebind(d.deleteBatch(n.opaqueAccessTokens, "token_hash", sweepGuard)),
 
 		// grant revocation. Two physical tables share one substore:
 		// oidc_grant_revocations holds per-grant tombstones,
@@ -602,9 +590,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		grantTombstoneFind: d.rebind(
 			"SELECT revoked_at, access_revoked_at FROM " + n.grantTombstones + " WHERE grant_id = ?",
 		),
-		grantTombstoneGC: d.rebind(
-			"DELETE FROM " + n.grantTombstones + " WHERE " + sweepGuard,
-		),
+		grantTombstoneGC: d.rebind(d.deleteBatch(n.grantTombstones, "grant_id", sweepGuard)),
 		revokedJTIInsert: d.rebind(
 			insertInto(n.revokedJTIs, revokedJTICols) + d.upsertAlias() +
 				d.upsertDoNothingQualified("jti", n.revokedJTIs),
@@ -612,9 +598,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		revokedJTIFind: d.rebind(
 			"SELECT expires_at FROM " + n.revokedJTIs + " WHERE jti = ?",
 		),
-		revokedJTIGC: d.rebind(
-			"DELETE FROM " + n.revokedJTIs + " WHERE " + sweepGuard,
-		),
+		revokedJTIGC: d.rebind(d.deleteBatch(n.revokedJTIs, "jti", sweepGuard)),
 
 		// grants (upsert keyed on id)
 		grantSave: d.rebind(
@@ -694,9 +678,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 			"SELECT " + sessionCols +
 				" FROM " + n.sessions + " WHERE chooser_group_id = ?",
 		),
-		sessionGC: d.rebind(
-			"DELETE FROM " + n.sessions + " WHERE " + sweepGuard,
-		),
+		sessionGC: d.rebind(d.deleteBatch(n.sessions, "id", sweepGuard)),
 
 		// PAR
 		parSave: d.rebind(
@@ -709,9 +691,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		parConsume: d.rebind(
 			"UPDATE " + n.pars + " SET consumed_at = ? WHERE uri = ? AND consumed_at IS NULL",
 		),
-		parGC: d.rebind(
-			"DELETE FROM " + n.pars + " WHERE " + sweepGuard,
-		),
+		parGC: d.rebind(d.deleteBatch(n.pars, "uri", sweepGuard)),
 
 		// interactions (upsert keyed on id)
 		interactionSave: d.rebind(
@@ -740,9 +720,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		interactionDelete: d.rebind(
 			"DELETE FROM " + n.interactions + " WHERE id = ?",
 		),
-		interactionGC: d.rebind(
-			"DELETE FROM " + n.interactions + " WHERE " + sweepGuard,
-		),
+		interactionGC: d.rebind(d.deleteBatch(n.interactions, "id", sweepGuard)),
 
 		// consumed JTIs
 		jtiDeleteExpired: d.rebind(
@@ -754,9 +732,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		jtiHas: d.rebind(
 			"SELECT expires_at FROM " + n.jtis + " WHERE jti = ?",
 		),
-		jtiGC: d.rebind(
-			"DELETE FROM " + n.jtis + " WHERE " + sweepGuard,
-		),
+		jtiGC: d.rebind(d.deleteBatch(n.jtis, "jti", sweepGuard)),
 
 		// users
 		userFindBySubject: d.rebind(
@@ -895,9 +871,15 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		deviceCodeViolationRead: d.rebind(
 			"SELECT poll_violations FROM " + n.deviceCodes + " WHERE id = ?" + notExpiredGuard,
 		),
-		deviceCodeGC: d.rebind(
-			"DELETE FROM " + n.deviceCodes + " WHERE " + sweepGuard,
+		// Two statements, because MySQL may read the whole table for an OR
+		// across the two unique keys.
+		deviceCodeReclaimID: d.rebind(
+			"DELETE FROM " + n.deviceCodes + " WHERE id = ? AND " + deadGuard,
 		),
+		deviceCodeReclaimUserCode: d.rebind(
+			"DELETE FROM " + n.deviceCodes + " WHERE user_code = ? AND " + deadGuard,
+		),
+		deviceCodeGC: d.rebind(d.deleteBatch(n.deviceCodes, "id", sweepGuard)),
 
 		// CIBA requests (OpenID Connect CIBA Core 1.0). The id column
 		// holds the SHA-256 digest of the wire auth_req_id; the substore
@@ -934,9 +916,10 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		cibaViolationRead: d.rebind(
 			"SELECT poll_violations FROM " + n.cibaRequests + " WHERE id = ?" + notExpiredGuard,
 		),
-		cibaGC: d.rebind(
-			"DELETE FROM " + n.cibaRequests + " WHERE " + sweepGuard,
+		cibaReclaimID: d.rebind(
+			"DELETE FROM " + n.cibaRequests + " WHERE id = ? AND " + deadGuard,
 		),
+		cibaGC: d.rebind(d.deleteBatch(n.cibaRequests, "id", sweepGuard)),
 
 		// TOTP enrolments (RFC 6238)
 		totpGet: d.rebind(

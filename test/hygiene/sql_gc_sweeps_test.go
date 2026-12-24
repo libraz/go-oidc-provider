@@ -309,7 +309,7 @@ func retentionSection(tb testing.TB, docPath string) string {
 func numberWord(tb testing.TB, n int) string {
 	tb.Helper()
 
-	words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
+	words := []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
 	if n < 0 || n >= len(words) {
 		tb.Fatalf("no spelling for %d; extend the table alongside the sweep that needed it", n)
 	}
