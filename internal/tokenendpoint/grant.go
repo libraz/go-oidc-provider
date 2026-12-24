@@ -97,17 +97,20 @@ func saveConsentGrant(ctx context.Context, deps Deps, g store.Grant) (string, er
 	return g.ID, nil
 }
 
-// discardGrant deletes a grant [newGrantID] recorded for a redemption that
-// issued nothing. A fault is logged: the record left behind is a consent
-// grant, and satisfies a later prompt=none for that client and subject.
+// discardGrant revokes a grant [newGrantID] recorded for a redemption that
+// issued nothing. While the record exists a prompt=none request can be issued
+// a code under it, so it takes the teardown every other grant does. A fault is
+// logged: a record left behind is a consent grant, and satisfies a later
+// prompt=none for that client and subject.
 func discardGrant(ctx context.Context, deps Deps, grantID string) {
 	if grantID == "" || deps.Grants == nil {
 		return
 	}
 	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
-	if err := deps.Grants.Delete(ctx, grantID); err != nil && !errors.Is(err, store.ErrNotFound) {
-		endpointsupport.LogFault(ctx, deps.audit(), "the grant of a redemption that issued nothing was not deleted",
+	_, err := grantTeardown(deps, teardownReasonPreparedPoll).RevokeGrant(ctx, deps.Grants, grantID, deps.Clock)
+	if err != nil {
+		endpointsupport.LogFault(ctx, deps.audit(), "the grant of a redemption that issued nothing was not fully revoked",
 			endpointsupport.ServerFault{
 				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageGrantRevoke, ClientID: deps.faults.client(), Err: err,
 			})
