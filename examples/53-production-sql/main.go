@@ -87,6 +87,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -215,15 +216,17 @@ func run(args []string) error {
 		return fmt.Errorf("op.NewReloadable: %w", err)
 	}
 	if cmd == "disable-user" {
-		defer func() { _ = handler.Shutdown(context.Background()) }()
-		if err := users.disableUserByEmail(ctx, handler.Provider(), args[1]); err != nil {
-			return err
+		disableErr := users.disableUserByEmail(ctx, handler.Provider(), args[1])
+		if disableErr == nil {
+			log.Printf("user %s disabled and its grants revoked", args[1])
 		}
-		log.Printf("user %s disabled and its grants revoked", args[1])
-		return nil
+		shutErr := within(shutdownTimeout, handler.Shutdown)
+		drained = shutErr == nil
+		return errors.Join(disableErr, shutErr)
 	}
-	go reloadOnHangup(ctx, handler, build)
-	go sweepExpiredRows(ctx, storage)
+	var background sync.WaitGroup
+	background.Go(func() { reloadOnHangup(ctx, handler, build) })
+	background.Go(func() { sweepExpiredRows(ctx, storage) })
 
 	srv := &http.Server{Addr: cfg.addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	errCh := make(chan error, 1)
@@ -235,8 +238,8 @@ func run(args []string) error {
 	case err := <-errCh:
 		listenErr = fmt.Errorf("listen: %w", err)
 	case <-ctx.Done():
-		stop() // a second signal ends the process at once
 	}
+	stop() // ends the reload and the sweep; a second signal ends the process at once
 	// Stop accepting first, then let the OP finish its logout deliveries and
 	// the revocations it owes. The database closes only after both: on an error
 	// a handler may still be using it.
@@ -244,6 +247,7 @@ func run(args []string) error {
 		within(shutdownTimeout, srv.Shutdown),
 		within(shutdownTimeout, handler.Shutdown),
 	)
+	background.Wait()
 	drained = err == nil
 	return errors.Join(listenErr, err)
 }
@@ -322,9 +326,8 @@ func reloadOnHangup(ctx context.Context, handler *op.Reloadable, build func() ([
 		}
 		opts, err := build()
 		if err == nil {
-			reloadCtx, cancel := context.WithTimeout(ctx, time.Minute)
-			err = handler.Reload(reloadCtx, opts...)
-			cancel()
+			// A signal does not cut short the drain of the outgoing Provider.
+			err = within(time.Minute, func(ctx context.Context) error { return handler.Reload(ctx, opts...) })
 		}
 		if err != nil {
 			log.Printf("reload rejected, the previous configuration keeps serving: %v", err)
