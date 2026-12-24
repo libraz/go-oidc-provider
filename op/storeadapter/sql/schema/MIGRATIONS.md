@@ -42,10 +42,11 @@ second without a reset.
 
 `Store.Migrate(ctx)` applies the files in order and records progress in a
 version table named `<prefix>schema_migrations` (`oidc_schema_migrations` by
-default; the `schema_migrations` `WithNaming` key names it outright). The table has golang-migrate's layout: one row, `version` (the number
-of the last file applied) and `dirty`. Run it once from a deploy job, not at
-every replica's start, with a context long enough for the DDL: on MySQL the
-v1.3.0 file rewrites the collation of every table that holds identifiers.
+default; the `schema_migrations` `WithNaming` key names it outright). The table
+has golang-migrate's layout: one row, `version` (the number of the last file
+applied) and `dirty`. Run it once from a deploy job, not at every replica's
+start, with a context long enough for the DDL: on MySQL the v1.3.0 and v1.6.0
+files each copy most tables.
 
 - **An empty database** gets every file. **A recorded database** gets only the
   files after its version, so running `Migrate` again changes nothing.
@@ -273,15 +274,12 @@ client IDs that differ only in case or accents; on a database that already
 holds rows a `MODIFY` fails if two existing values collide under the binary
 collation, which names the rows that have to be reconciled first.
 
-The columns pinned to `utf8mb4_bin` are every `client_id` and `subject`
-(with `issued_subject`), `oidc_clients.id`, and, since v1.6.0,
-`oidc_device_codes.user_code`. Pinned to `utf8mb4_0900_bin` are
-`oidc_users.username` and, since v1.6.0, the keys listed under
-[v1.6.0](#v160). Every other text column takes the database default, including
-the `jti` of access tokens, the `grant_id` a token or code records, and the
-`id` of interactions and initial access tokens. MySQL's own default folds case
-and accents, which is harmless for the random values the OP generates. Do not
-write IDs of your own into those columns expecting case-sensitive matching.
+The file pins these columns to `utf8mb4_bin`, which still ignores trailing
+spaces; [v1.6.0](#v160) moves them, and the other keys it lists, to
+`utf8mb4_0900_bin`, which does not. Text columns outside that list, such as the
+`jti` of access tokens and the `id` of initial access tokens, take the database
+default. The OP generates those values, so a default that folds case does no
+harm. Do not write IDs of your own there expecting case-sensitive matching.
 
 Create the database with `CHARACTER SET utf8mb4`. Its collation may be any, but
 a narrower character set such as `utf8mb3` passes the schema checks and then
@@ -419,8 +417,8 @@ ORDER BY mib DESC;
 
 The statements for `oidc_par_records` and `oidc_revoked_jtis` run in place and
 let writes through, and the new columns on the clients, refresh tokens and
-opaque access tokens are added instantly. Run the file in a quiet period, and make sure no
-long transaction is open. SQLite and PostgreSQL only add columns.
+opaque access tokens are added instantly. Run the file in a quiet period, and
+make sure no long transaction is open. SQLite and PostgreSQL only add columns.
 
 Without the file, `op.New`, `Store.Migrate` and `Store.ValidateSchema` refuse
 the schema. A column that was not changed is reported like this:
