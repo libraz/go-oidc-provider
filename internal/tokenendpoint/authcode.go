@@ -181,8 +181,9 @@ func exchangeAuthCode(
 		failToken(ctx, w, deps, auditevent.StageConfiguration, err)
 		return nil, false
 	}
-	// One section from the read that finds a replay to its revocation. The
-	// exchange itself decides what outlives the caller.
+	// One section from the read that finds a replay to its revocation, so that
+	// a shutdown cannot find the count at zero between the two; no test reaches
+	// that moment. The exchange itself decides what outlives the caller.
 	_, release := timex.Linger(ctx, timex.SettleTimeout)
 	defer release()
 	deps.faults.spend()

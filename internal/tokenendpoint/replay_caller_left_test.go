@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,12 +143,25 @@ func hangUpFixture(t *testing.T, grantType string) (*scopeClaimsHarness, url.Val
 	return h, authCodeForm("code-presented", scopeClaimsRedirect, verifier)
 }
 
+// writtenEvents keeps the names of the events a handler that writes to a
+// database would store: one whose context has ended is lost.
+type writtenEvents []string
+
+func (w *writtenEvents) Emit(ctx context.Context, ev audit.Event) {
+	if ctx.Err() == nil {
+		*w = append(*w, ev.Name)
+	}
+}
+
 // TestReplay_FoundWhenTheCallerLeaves replays a spent code and a spent refresh
 // token for a caller that hangs up inside the exchange. The tokens issued from
-// the first use are revoked all the same.
+// the first use are revoked all the same, and the replay is on record.
 func TestReplay_FoundWhenTheCallerLeaves(t *testing.T) {
 	t.Parallel()
-	for _, grantType := range []string{"authorization_code", "refresh_token"} {
+	for grantType, event := range map[string]string{
+		"authorization_code": "code.replay_detected",
+		"refresh_token":      "refresh.replay_detected",
+	} {
 		for _, at := range []string{"find", "consume"} {
 			t.Run(grantType+"/"+at, func(t *testing.T) {
 				t.Parallel()
@@ -160,7 +174,12 @@ func TestReplay_FoundWhenTheCallerLeaves(t *testing.T) {
 				if grantType == "refresh_token" {
 					live, _ = decodeRecorderJSON(t, first)["refresh_token"].(string)
 				}
+				var events writtenEvents
+				h.deps.Audit = &events
 				h.postAndLeave(t, form, at)
+				if !slices.Contains(events, event) {
+					t.Errorf("events = %v, want %s among them", events, event)
+				}
 				rec, err := h.store.RefreshTokens().Find(t.Context(), live)
 				if err != nil {
 					t.Fatalf("RefreshTokens.Find: %v", err)
