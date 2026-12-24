@@ -23,6 +23,7 @@ import (
 var userStoreCases = []subtest{
 	{"FindMissing", userStoreFindMissing},
 	{"FindBySubjectRoundTrip", userStoreFindBySubject},
+	{"SubjectMatchesVerbatim", userSubjectVerbatim},
 	{"FindByUsernameResolvesSameSubject", userPasswordFindByUsername},
 	{"FindByUsernameMissing", userPasswordFindByUsernameMissing},
 	{"FindByUsernameMatchesVerbatim", userPasswordFindByUsernameVerbatim},

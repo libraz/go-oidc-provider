@@ -46,6 +46,7 @@ var clientCascadeCases = []subtest{
 	{"EveryClientKeyedSubstoreParticipates", clientCascadeParity},
 	{"NoLiveRecordSurvivesTheDeletedClient", clientCascadeRetiresEverySubstore},
 	{"AbsentClientIsANoOp", clientCascadeAbsentClientIsANoOp},
+	{"RevokeByClientMatchesVerbatim", clientCascadeVerbatim},
 }
 
 // clientKeyedSubstore describes one substore that holds records keyed on

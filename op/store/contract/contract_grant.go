@@ -22,11 +22,14 @@ var grantCases = []subtest{
 	{"FindBySubjectClient", grantFindBySubjectClient},
 	{"FindBySubjectClientMissing", grantFindBySubjectClientMissing},
 	{"ListBySubject", grantListBySubject},
+	{"ListBySubjectMatchesVerbatim", grantListBySubjectVerbatim},
 	{"ListBySubjectEmpty", grantListBySubjectEmpty},
 	{"ListClientIDsBySubject", grantListClientIDsBySubject},
+	{"ListClientIDsBySubjectMatchesVerbatim", grantListClientIDsVerbatim},
 	{"ListClientIDsBySubjectEmpty", grantListClientIDsBySubjectEmpty},
 	{"ListClientIDsBySubjectRejectsInvalidLimit", grantListClientIDsRejectsInvalidLimit},
 	{"ListSubjectsByClient", grantListSubjectsByClient},
+	{"ListSubjectsByClientMatchesVerbatim", grantListSubjectsVerbatim},
 	{"ListSubjectsByClientEmpty", grantListSubjectsByClientEmpty},
 	{"ListSubjectsByClientRejectsInvalidLimit", grantListSubjectsByClientRejectsInvalidLimit},
 	{"Delete", grantDelete},
@@ -182,6 +185,7 @@ func grantLookupsVerbatim(t *testing.T, f Factory) {
 		_, err := grants.FindBySubjectClient(ctx, "sub-1", id)
 		return err
 	})
+	assertOtherSpellingsMissing(t, "Delete", "g-1", func(id string) error { return grants.Delete(ctx, id) })
 }
 
 func grantFindBySubjectClientMissing(t *testing.T, f Factory) {

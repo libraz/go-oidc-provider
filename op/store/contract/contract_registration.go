@@ -187,6 +187,7 @@ var ratCases = []subtest{
 	{"GetMissing", ratGetMissing},
 	{"Delete", ratDelete},
 	{"DeleteMissing", ratDeleteMissing},
+	{"ClientIDMatchesVerbatim", ratClientIDVerbatim},
 }
 
 func ratPutGet(t *testing.T, f Factory) {

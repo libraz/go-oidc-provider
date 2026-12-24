@@ -27,6 +27,7 @@ var recoveryCases = []factorCase[store.RecoveryStore]{
 	{"ConsumeMissingBatch", recoveryConsumeMissing},
 	{"DeleteRemovesBatch", recoveryDelete},
 	{"DeleteMissing", recoveryDeleteMissing},
+	{"SubjectMatchesVerbatim", recoverySubjectVerbatim},
 	{"DefensiveCopies", recoveryDefensiveCopies},
 	{"ConcurrentConsumeHasOneWinner", recoveryConcurrentConsume},
 }

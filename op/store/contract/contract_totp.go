@@ -55,6 +55,7 @@ var totpCases = []factorCase[TOTPBackend]{
 	{"DeleteRemovesEnrolment", totpDelete},
 	{"DeleteRecreateRejectsStaleSnapshot", totpDeleteRecreateRejectsStaleSnapshot},
 	{"DeleteMissing", totpDeleteMissing},
+	{"SubjectMatchesVerbatim", totpSubjectVerbatim},
 	{"DefensiveCopies", totpDefensiveCopies},
 	{"ConcurrentCompareAndSwapHasOneWinner", totpConcurrentCAS},
 	{"ConcurrentAcceptHasOneWinner", totpConcurrentAccept},

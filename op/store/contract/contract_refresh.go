@@ -21,6 +21,7 @@ var refreshCases = []subtest{
 	{"RevokeChain", refreshRevokeChain},
 	{"RevokeChainMissing", refreshRevokeChainMissing},
 	{"RevokeByGrant", refreshRevokeByGrant},
+	{"RevokeByGrantMatchesVerbatim", refreshRevokeByGrantVerbatim},
 	{"RetryResponse", refreshRetryResponse},
 	{"RetryResponseDiesWithPredecessor", refreshRetryResponseDiesWithPredecessor},
 	{"RetryRotationOntoAbsentParent", refreshRetryRotationOntoAbsentParent},

@@ -45,6 +45,7 @@ var cibaRequestCases = []subtest{
 	{"SaveDoesNotMutateInput", cibaSaveDoesNotMutateInput},
 	{"ApproveConsumeOnce", cibaApproveConsumeOnce},
 	{"ApproveRejectsSubjectMismatch", cibaApproveRejectsSubjectMismatch},
+	{"ApproveSubjectMatchesVerbatim", cibaApproveSubjectVerbatim},
 	{"ApprovePopulatesEmptySubject", cibaApprovePopulatesEmptySubject},
 	{"ApproveConflictAfterDeny", cibaApproveConflictAfterDeny},
 	{"ConsumeConflictWhenDenied", cibaConsumeConflictWhenDenied},

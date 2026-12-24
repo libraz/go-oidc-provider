@@ -45,6 +45,7 @@ var grantRevocationCases = []subtest{
 	{"RevokeGrantNoExpiryIsWidest", grantRevNoExpiryIsWidest},
 	{"RevokeGrantRefusesZeroRevokedAt", grantRevZeroRevokedAt},
 	{"IsRevokedAbsent", grantRevAbsent},
+	{"GrantIDMatchesVerbatim", grantRevGrantIDVerbatim},
 	{"AccessTokensOnlyScope", grantRevAccessTokensOnly},
 	{"GC", grantRevGC},
 }

@@ -20,6 +20,7 @@ var clientRegistryCASCases = []subtest{
 	{"AppliesOnTheTokenRead", clientCASApplies},
 	{"SpentTokenConflicts", clientCASConflict},
 	{"MissingRecordIsNotFound", clientCASMissing},
+	{"MatchesVerbatim", clientCASVerbatim},
 	{"ConcurrentCompareAndSwapHasOneWinner", clientCASRace},
 }
 

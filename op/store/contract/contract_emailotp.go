@@ -69,6 +69,7 @@ var emailOTPCases = []factorCase[EmailOTPBackend]{
 	{"DeleteRemovesChallenge", emailOTPDelete},
 	{"DeleteRecreateRejectsStaleSnapshot", emailOTPDeleteRecreateRejectsStaleSnapshot},
 	{"DeleteMissing", emailOTPDeleteMissing},
+	{"SubjectMatchesVerbatim", emailOTPSubjectVerbatim},
 	{"DefensiveCopies", emailOTPDefensiveCopies},
 	{"ConcurrentCompareAndSwapHasOneWinner", emailOTPConcurrentCAS},
 	{"ConcurrentConsumeHasOneWinner", emailOTPConcurrentConsume},

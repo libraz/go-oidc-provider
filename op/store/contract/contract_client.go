@@ -116,6 +116,7 @@ var clientRegistryCases = []subtest{
 	{"RegisterDuplicate", clientRegisterDuplicate},
 	{"UpdateMissing", clientUpdateMissing},
 	{"DeleteMissing", clientDeleteMissing},
+	{"WritesMatchVerbatim", clientWritesVerbatim},
 	{"UpdateRoundTrip", clientUpdateRoundTrip},
 	{"UpdateUnchanged", clientUpdateUnchanged},
 	{"PreviousSecretRoundTrip", clientPreviousSecretRoundTrip},

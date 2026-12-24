@@ -37,6 +37,7 @@ var accessTokenRegistryCases = []subtest{
 	{"RevokeByGrantCountsRows", accessTokenRevokeByGrant},
 	{"RevokeByGrantMissingCountsZero", accessTokenRevokeByGrantMissing},
 	{"RevokeByGrantEmptyRevokesNothing", accessTokenRevokeByEmptyGrant},
+	{"RevokeByGrantMatchesVerbatim", accessTokenRevokeByGrantVerbatim},
 	{"GCDropsRecordsExpiredBeforeCutoff", accessTokenGC},
 	{"GCLeavesRecordsExpiringAtCutoff", accessTokenGCBoundary},
 }

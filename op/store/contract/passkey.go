@@ -28,6 +28,7 @@ var passkeyCases = []factorCase[store.PasskeyStore]{
 	{"UpdateAssertionNotFound", passkeyUpdateNotFound},
 	{"PutRefusesCrossSubjectCredential", passkeyCrossSubjectPut},
 	{"PutRewritesOwnCredential", passkeyOwnCredentialPut},
+	{"SubjectMatchesVerbatim", passkeySubjectVerbatim},
 	{"ConcurrentCrossSubjectPutHasOneOwner", passkeyConcurrentCrossSubjectPut},
 	{"ConcurrentUpdateAssertionKeepsHighestSignCount", passkeyConcurrentUpdateAssertion},
 }

@@ -38,6 +38,7 @@ var sessionCases = []subtest{
 	{"ConcurrentRotate", sessionConcurrentRotate},
 	{"DeleteBySubjectRemovesEverySession", sessionDeleteBySubjectRemovesAll},
 	{"DeleteBySubjectKeepsOtherSubjects", sessionDeleteBySubjectKeepsOthers},
+	{"DeleteBySubjectMatchesVerbatim", sessionDeleteBySubjectVerbatim},
 	{"DeleteBySubjectRemovesExpired", sessionDeleteBySubjectRemovesExpired},
 	{"DeleteBySubjectWithoutSessions", sessionDeleteBySubjectNone},
 	{"DeleteBySubjectRepeats", sessionDeleteBySubjectRepeats},
@@ -84,6 +85,12 @@ func sessionFindVerbatim(t *testing.T, f Factory) {
 	assertOtherSpellingsMissing(t, "Find", "s-1", func(id string) error {
 		_, err := b.Store.Sessions().Find(ctx, id)
 		return err
+	})
+	assertOtherSpellingsMissing(t, "Touch", "s-1", func(id string) error {
+		return b.Store.Sessions().Touch(ctx, id, b.Now().Add(2*time.Hour), b.Now())
+	})
+	assertOtherSpellingsMissing(t, "Delete", "s-1", func(id string) error {
+		return b.Store.Sessions().Delete(ctx, id)
 	})
 }
 

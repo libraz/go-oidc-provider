@@ -112,6 +112,12 @@ func ssfStreamLookupsVerbatim(t *testing.T, b SSFBackend) {
 		_, err := b.Streams.GetByClient(ctx, id)
 		return err
 	})
+	assertOtherSpellingsMissing(t, "Update", "stream-1", func(id string) error {
+		return b.Streams.Update(ctx, ssfStream(id, "client-1", store.SSFStreamPaused), nil)
+	})
+	assertOtherSpellingsMissing(t, "Delete", "stream-1", func(id string) error {
+		return b.Streams.Delete(ctx, id)
+	})
 }
 
 func ssfStreamRoundTrip(t *testing.T, b SSFBackend) {

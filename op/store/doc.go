@@ -12,6 +12,16 @@
 // This makes the obligations on a backend implementor explicit and keeps each
 // interface small enough to satisfy without a code generator.
 //
+// # Identifiers
+//
+// Every key a store is asked by matches byte for byte: client IDs, subjects,
+// user codes, and the IDs of grants, sessions and streams, in lookups, lists,
+// writes and deletes alike. Two values that differ in letter case or in
+// trailing spaces name two owners. A backend whose default comparison takes
+// them for one, as many SQL collations do, has to override it. A username is
+// no such key: [UserPasswordStore.FindByUsername] reads it by the directory's
+// own convention.
+//
 // # Expiry
 //
 // A record is expired from the instant its ExpiresAt names onwards: a lookup

@@ -28,6 +28,7 @@ var authnLockoutCases = []factorCase[AuthnLockoutFactory]{
 	{"DeleteRemovesTheRecord", authnLockoutDeleteRemoves},
 	{"DeleteMissingIsNotFound", authnLockoutDeleteMissing},
 	{"DeleteKeepsOtherSubjects", authnLockoutDeleteKeepsOthers},
+	{"SubjectMatchesVerbatim", authnLockoutSubjectVerbatim},
 }
 
 // RunAuthnLockouts exercises the versioned transition guarantees of

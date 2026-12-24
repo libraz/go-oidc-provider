@@ -1,9 +1,6 @@
 package contract
 
 import (
-	"errors"
-	"strings"
-	"testing"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -107,16 +104,3 @@ func newInteraction(now time.Time, id string) *store.Interaction {
 }
 
 func strPtr(s string) *string { return &s }
-
-// assertOtherSpellingsMissing fails unless find reports [store.ErrNotFound]
-// for id in another letter case and with a trailing space. A column whose
-// collation folds case, or pads as utf8mb4_bin does, answers with the record
-// of id instead. id needs a lower-case letter.
-func assertOtherSpellingsMissing(t *testing.T, lookup, id string, find func(id string) error) {
-	t.Helper()
-	for _, other := range []string{strings.ToUpper(id), id + " "} {
-		if err := find(other); !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("%s(%q) with only %q stored = %v, want ErrNotFound", lookup, other, id, err)
-		}
-	}
-}
