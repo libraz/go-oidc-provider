@@ -34,10 +34,7 @@ import (
 // answer: the built-in factors and interactions, plus the op package's
 // own login-flow compiler, which emits a captcha label of its own.
 //
-// op subpackages are deliberately out of scope. op/testkit is test
-// scaffolding whose prompt exists to be driven by a test, not read by a
-// user, and holding the shipped catalogue responsible for its key would
-// put test fixtures in a production bundle.
+// op/interaction declares the types an embedder's own screens match on.
 var labelScanRoots = []scanRoot{
 	{path: "../../internal/authn", recurse: true},
 	// Depth one only: op/testkit declares a prompt type that exists to
@@ -45,6 +42,7 @@ var labelScanRoots = []scanRoot{
 	// catalogue responsible for it would put test scaffolding in a
 	// production bundle.
 	{path: "../../op", recurse: false},
+	{path: "../../op/interaction", recurse: false},
 }
 
 // scanRoot is a tree to parse and whether to descend into it.
@@ -67,9 +65,11 @@ var keyReferenceRoots = []scanRoot{
 type emissions struct {
 	// labels are the strings passed as FieldSpec.Label.
 	labels []string
-	// promptTypes are the strings used as Prompt.Type, both as literals
-	// and through the exported PromptType constants each factor declares.
+	// promptTypes are the strings used as Prompt.Type, as literals or
+	// through a constant, and the PromptType constants in the scan roots.
 	promptTypes []string
+	// unresolved are the Prompt.Type values that are neither.
+	unresolved []string
 }
 
 // TestInteractionKeysResolveInEveryShippedLocale is the forward
@@ -83,6 +83,10 @@ func TestInteractionKeysResolveInEveryShippedLocale(t *testing.T) {
 	emitted := scanEmissions(t)
 	if len(emitted.labels) == 0 || len(emitted.promptTypes) == 0 {
 		t.Fatal("the source scan found no labels or no prompt types; the scan is broken, not the catalogue")
+	}
+
+	for _, pos := range emitted.unresolved {
+		t.Errorf("%s: this Prompt.Type is no constant the scan can read, so no catalogue entry is checked for it", pos)
 	}
 
 	bundles, err := i18n.DefaultBundles()
@@ -287,34 +291,106 @@ func jsonObjectKeys(tb testing.TB, path string) []string {
 // [labelScanRoots] and recovers the label / prompt-type key sets.
 func scanEmissions(tb testing.TB) emissions {
 	tb.Helper()
-	var out emissions
+	fset := token.NewFileSet()
+	var files []*ast.File
 	for _, root := range labelScanRoots {
 		for _, path := range goSources(tb, root) {
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			file, err := parser.ParseFile(fset, path, nil, 0)
 			if err != nil {
 				tb.Fatalf("parse %s: %v", path, err)
 			}
-			collectConstPromptTypes(file, &out)
-			ast.Inspect(file, func(n ast.Node) bool {
-				lit, ok := n.(*ast.CompositeLit)
-				if !ok {
+			files = append(files, file)
+		}
+	}
+	return emissionsOf(fset, files)
+}
+
+// emissionsOf recovers the key sets from parsed sources.
+func emissionsOf(fset *token.FileSet, files []*ast.File) emissions {
+	var out emissions
+	consts := map[string]string{}
+	for _, file := range files {
+		collectStringConsts(file, consts, &out)
+	}
+	for _, file := range files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			switch {
+			case typeNameMentions(lit.Type, "FieldSpec"):
+				collectFieldSpecLabels(lit, &out)
+			case typeNameMentions(lit.Type, "Prompt"):
+				value, found := fieldValue(lit, "Type")
+				if !found {
 					return true
 				}
-				switch {
-				case typeNameMentions(lit.Type, "FieldSpec"):
-					collectFieldSpecLabels(lit, &out)
-				case typeNameMentions(lit.Type, "Prompt"):
-					if value, ok := stringField(lit, "Type"); ok {
-						out.promptTypes = addUnique(out.promptTypes, value)
-					}
+				if text, ok := constantString(value, file.Name.Name, consts); ok {
+					out.promptTypes = addUnique(out.promptTypes, text)
+				} else {
+					out.unresolved = append(out.unresolved, fset.Position(value.Pos()).String())
 				}
-				return true
-			})
-		}
+			}
+			return true
+		})
 	}
 	sort.Strings(out.labels)
 	sort.Strings(out.promptTypes)
 	return out
+}
+
+// constantString returns the text of expr, read in package pkg: a literal, or
+// a constant in consts, which is keyed by package name and constant.
+func constantString(expr ast.Expr, pkg string, consts map[string]string) (string, bool) {
+	switch expr := expr.(type) {
+	case *ast.Ident:
+		value, ok := consts[pkg+"."+expr.Name]
+		return value, ok
+	case *ast.SelectorExpr:
+		from, ok := expr.X.(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		value, ok := consts[from.Name+"."+expr.Sel.Name]
+		return value, ok
+	default:
+		return literalString(expr)
+	}
+}
+
+// TestEmissionScan_ReadsAPromptTypeThroughItsConstant feeds the scan each way
+// a screen names its type.
+func TestEmissionScan_ReadsAPromptTypeThroughItsConstant(t *testing.T) {
+	t.Parallel()
+
+	sources := map[string]string{
+		"factor.go": `package factor
+const kindName = "own.constant"
+var a = &interaction.Prompt{Type: kindName}
+var b = interaction.Prompt{Type: other.Kind}
+var c = interaction.Prompt{Type: "literal"}
+func f(kind string) interaction.Prompt { return interaction.Prompt{Type: kind} }`,
+		"other.go": `package other
+const Kind = "other.constant"
+const PromptTypeUnused = "declared"`,
+	}
+	fset := token.NewFileSet()
+	files := make([]*ast.File, 0, len(sources))
+	for name, src := range sources {
+		file, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		files = append(files, file)
+	}
+	got := emissionsOf(fset, files)
+	if want := []string{"declared", "literal", "other.constant", "own.constant"}; !slices.Equal(got.promptTypes, want) {
+		t.Errorf("prompt types = %v, want %v", got.promptTypes, want)
+	}
+	if len(got.unresolved) != 1 || !strings.HasPrefix(got.unresolved[0], "factor.go:6:") {
+		t.Errorf("unresolved = %v, want the one on line 6 of factor.go", got.unresolved)
+	}
 }
 
 // collectFieldSpecLabels reads Label off a FieldSpec literal and, when
@@ -336,11 +412,9 @@ func collectFieldSpecLabels(lit *ast.CompositeLit, out *emissions) {
 	}
 }
 
-// collectConstPromptTypes records the string constants each factor
-// declares for its prompt type. A prompt literal usually writes
-// `Type: PromptType`, so the constant is the only place the value is
-// spelled.
-func collectConstPromptTypes(file *ast.File, out *emissions) {
+// collectStringConsts records the string constants of file in consts, and
+// those named for a prompt type as emitted ones.
+func collectStringConsts(file *ast.File, consts map[string]string, out *emissions) {
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.CONST {
@@ -352,10 +426,15 @@ func collectConstPromptTypes(file *ast.File, out *emissions) {
 				continue
 			}
 			for i, name := range value.Names {
-				if !strings.Contains(name.Name, "PromptType") || i >= len(value.Values) {
+				if i >= len(value.Values) {
 					continue
 				}
-				if literal, ok := literalString(value.Values[i]); ok {
+				literal, ok := literalString(value.Values[i])
+				if !ok {
+					continue
+				}
+				consts[file.Name.Name+"."+name.Name] = literal
+				if strings.Contains(name.Name, "PromptType") {
 					out.promptTypes = addUnique(out.promptTypes, literal)
 				}
 			}
@@ -384,6 +463,15 @@ func typeNameMentions(expr ast.Expr, name string) bool {
 // stringField returns the string literal assigned to the named field of
 // a composite literal.
 func stringField(lit *ast.CompositeLit, field string) (string, bool) {
+	value, ok := fieldValue(lit, field)
+	if !ok {
+		return "", false
+	}
+	return literalString(value)
+}
+
+// fieldValue returns what a composite literal assigns to the named field.
+func fieldValue(lit *ast.CompositeLit, field string) (ast.Expr, bool) {
 	for _, element := range lit.Elts {
 		kv, ok := element.(*ast.KeyValueExpr)
 		if !ok {
@@ -393,9 +481,9 @@ func stringField(lit *ast.CompositeLit, field string) (string, bool) {
 		if !ok || key.Name != field {
 			continue
 		}
-		return literalString(kv.Value)
+		return kv.Value, true
 	}
-	return "", false
+	return nil, false
 }
 
 // literalString unquotes expr when it is an untagged string literal.
