@@ -37,8 +37,9 @@ const (
 
 // emit writes an audit event through the configured emitter, using
 // audit.Discard when no emitter was supplied so callers do not need
-// to nil-check at every emission site.
-func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg, clientID, actor string, extras map[string]any) {
+// to nil-check at every emission site. cause is the error behind a failure,
+// which the operational log is to name, or nil.
+func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg, clientID, actor string, extras map[string]any, cause error) {
 	audit.OrDiscard(h.audit).Emit(ctx, audit.Event{
 		Name:     name,
 		Level:    level,
@@ -46,6 +47,7 @@ func (h *Handler) emit(ctx context.Context, name string, level audit.Level, msg,
 		ClientID: clientID,
 		ActorID:  actor,
 		Extras:   extras,
+		Cause:    cause,
 	})
 }
 

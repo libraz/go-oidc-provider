@@ -107,7 +107,7 @@ func (h *Handler) handleIDJAG(ctx context.Context, req customgrant.Request) (cus
 		"jti":           jti,
 	}
 	resp.OnIssued = func(ctx context.Context, _ bool) {
-		h.emit(ctx, auditIDJAGIssued, audit.LevelInfo, "token-exchange ID-JAG issued", clientID, subject, extras)
+		h.emit(ctx, auditIDJAGIssued, audit.LevelInfo, "token-exchange ID-JAG issued", clientID, subject, extras, nil)
 	}
 	return resp, nil
 }
@@ -159,23 +159,24 @@ func (h *Handler) checkIDJAGDecision(ctx context.Context, client *store.Client, 
 	switch {
 	case errors.Is(err, ErrIDJAGUnknownAudience):
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo, "token-exchange ID-JAG audience unknown",
-			clientID, subject, map[string]any{"reason": "unknown_audience", "audience": in.audience})
+			clientID, subject, map[string]any{"reason": "unknown_audience", "audience": in.audience}, nil)
 		return invalidTarget("audience is not a known authorization server")
 	case errors.Is(err, ErrIDJAGDenied), err == nil && decision == nil:
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo, "token-exchange ID-JAG denied",
-			clientID, subject, map[string]any{"reason": "denied", "audience": in.audience})
+			clientID, subject, map[string]any{"reason": "denied", "audience": in.audience}, nil)
 		return accessDenied("ID-JAG issuance denied")
 	case err != nil:
 		return serverError(h.emitPolicyFailed(ctx, "token-exchange ID-JAG policy error", clientID, subject, err))
 	}
 	if reason := unusableDecision(decision, in.resource); reason != "" {
+		cause := errors.New(reason)
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange ID-JAG policy returned an unusable decision",
-			clientID, subject, map[string]any{"cause": reason})
-		return serverError(errors.New(reason))
+			clientID, subject, map[string]any{"cause": reason}, cause)
+		return serverError(audit.Logged(cause, audit.LevelError))
 	}
 	if len(in.resource) > 0 && len(decision.Resource) == 0 {
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo, "token-exchange ID-JAG resource not granted",
-			clientID, subject, map[string]any{"reason": "resource_not_granted", "requested": in.resource})
+			clientID, subject, map[string]any{"reason": "resource_not_granted", "requested": in.resource}, nil)
 		return invalidTarget("none of the requested resources was granted")
 	}
 	return nil

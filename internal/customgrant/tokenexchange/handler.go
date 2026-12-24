@@ -291,14 +291,14 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 		h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
 			"token-exchange rejected: subject_token grant lookup failed",
 			customgrant.ClientIDOf(client), "",
-			map[string]any{"reason": reasonStoreError, "is_subject": true})
-		return nil, serverError(err)
+			map[string]any{"reason": reasonStoreError, "is_subject": true}, err)
+		return nil, serverError(audit.Logged(err, audit.LevelWarn))
 	}
 	if !identifier.Acceptable(grant.Subject) {
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: the subject_token's grant names an unusable subject",
 			customgrant.ClientIDOf(client), "",
-			map[string]any{"reason": reasonSubjectUnusable, "is_subject": true})
+			map[string]any{"reason": reasonSubjectUnusable, "is_subject": true}, nil)
 		return nil, invalidGrant("token failed verification")
 	}
 	return grant, nil
@@ -312,7 +312,7 @@ func (h *Handler) boundedActChain(ctx context.Context, client *store.Client, sub
 		h.emit(ctx, auditActChainTooDeep, audit.LevelWarn,
 			"token-exchange rejected: act chain exceeds maximum depth",
 			customgrant.ClientIDOf(client), subjectView.Subject,
-			map[string]any{"depth": depth, "max": MaxActChainDepth})
+			map[string]any{"depth": depth, "max": MaxActChainDepth}, nil)
 		return nil, invalidGrant("act chain depth exceeds the maximum permitted")
 	}
 	return actChain, nil
@@ -361,7 +361,7 @@ func (h *Handler) parseAndVerify(ctx context.Context, req customgrant.Request) (
 	if actorView != nil && actorView.Subject == subjectView.Subject {
 		h.emit(ctx, auditActorEqualsSubject, audit.LevelInfo,
 			"token-exchange rejected: actor equals subject",
-			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil)
+			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil, nil)
 		return TokenView{}, nil, invalidRequest("actor_token resolves to the same subject as subject_token")
 	}
 	return subjectView, actorView, nil
@@ -384,7 +384,7 @@ func (h *Handler) requireBoundToCaller(ctx context.Context, req customgrant.Requ
 	h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 		"token-exchange rejected: token is not bound to the caller",
 		customgrant.ClientIDOf(req.Client), "",
-		map[string]any{"reason": reason, "is_subject": isSubject})
+		map[string]any{"reason": reason, "is_subject": isSubject}, nil)
 	return err
 }
 
@@ -405,7 +405,7 @@ func (h *Handler) resolveRequestedScope(ctx context.Context, req customgrant.Req
 			map[string]any{
 				"requested":  slices.Clone(req.RequestedScope),
 				"registered": slices.Clone(req.Client.Scopes),
-			})
+			}, nil)
 		return nil, invalidScope("requested scope exceeds the client's registered scopes")
 	}
 	return slices.Clone(req.RequestedScope), nil
@@ -431,7 +431,7 @@ func (h *Handler) emitRequestedAudit(ctx context.Context, req customgrant.Reques
 		map[string]any{
 			"requested_audience": computeRequestedAudience(req.Form, TokenView{}),
 			"requested_scope":    append([]string(nil), req.RequestedScope...),
-		})
+		}, nil)
 }
 
 // enforceScopeAudience runs the cross-cutting downscope checks that
@@ -446,7 +446,7 @@ func (h *Handler) enforceScopeAudience(ctx context.Context, client *store.Client
 			map[string]any{
 				"requested": requestedScope,
 				"original":  subjectView.Scope,
-			})
+			}, nil)
 		return invalidScope("requested scope exceeds the subject_token's scope")
 	}
 	if !audienceAllowed(requestedAudience, client) {
@@ -456,7 +456,7 @@ func (h *Handler) enforceScopeAudience(ctx context.Context, client *store.Client
 			map[string]any{
 				"requested": requestedAudience,
 				"allowed":   append([]string(nil), client.Resources...),
-			})
+			}, nil)
 		return invalidTarget("requested audience contains entries the client is not authorized for")
 	}
 	return nil
@@ -473,15 +473,16 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 	if len(grantedScope) == 0 {
 		h.emit(ctx, auditEmptyScopeRejected, audit.LevelWarn,
 			"token-exchange rejected: empty scope after downscope",
-			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil)
+			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil, nil)
 		return customgrant.Response{}, invalidScope("granted scope cannot be empty")
 	}
 	extraClaims, err := jsontext.FixEncoded(filterReservedClaims(extraClaims))
 	if err != nil {
 		const reason = "extra_claims_unusable"
+		err = fmt.Errorf("%s: %w", reason, err)
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange policy returned an unusable decision",
-			customgrant.ClientIDOf(req.Client), subjectView.Subject, map[string]any{"cause": reason})
-		return customgrant.Response{}, serverError(fmt.Errorf("%s: %w", reason, err))
+			customgrant.ClientIDOf(req.Client), subjectView.Subject, map[string]any{"cause": reason}, err)
+		return customgrant.Response{}, serverError(audit.Logged(err, audit.LevelError))
 	}
 	// RFC 8693 §2.1 — a policy decision may only narrow, never broaden.
 	// The granted scope MUST remain a subset of the subject-bounded
@@ -495,7 +496,7 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 			map[string]any{
 				"granted":   grantedScope,
 				"requested": requestedScope,
-			})
+			}, nil)
 		return customgrant.Response{}, invalidScope("granted scope exceeds the requested scope")
 	}
 	if !resourceindicator.SubsetLabel(grantedAudience, requestedAudience) {
@@ -505,7 +506,7 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 			map[string]any{
 				"granted":   grantedAudience,
 				"requested": requestedAudience,
-			})
+			}, nil)
 		return customgrant.Response{}, invalidTarget("granted audience exceeds the requested audience")
 	}
 	ttl, ttlReason := h.computeTTL(grantedTTL, subjectView.ExpiresAt)
@@ -513,7 +514,7 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: subject_token has less than a second left",
 			customgrant.ClientIDOf(req.Client), "",
-			map[string]any{"reason": reasonExpired, "is_subject": true})
+			map[string]any{"reason": reasonExpired, "is_subject": true}, nil)
 		return customgrant.Response{}, invalidGrant("subject_token has no usable remaining lifetime")
 	}
 	if ttlReason != "" {
@@ -524,13 +525,13 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 				"requested": grantedTTL.Seconds(),
 				"granted":   ttl.Seconds(),
 				"reason":    ttlReason,
-			})
+			}, nil)
 	}
 	if actorView == nil && req.Client.ID == subjectView.ClientID {
 		h.emit(ctx, auditSelfExchange, audit.LevelInfo,
 			"token-exchange self-exchange detected",
 			customgrant.ClientIDOf(req.Client), subjectView.Subject,
-			map[string]any{"audience": grantedAudience})
+			map[string]any{"audience": grantedAudience}, nil)
 	}
 	resp := h.assembleResponse(req, subjectView, grantedScope, grantedAudience, ttl, actChain, extraClaims, issueIDToken)
 	// The handler signals refresh intent only; the OP mints and persists
@@ -549,7 +550,7 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 				map[string]any{
 					"actor":    actor,
 					"audience": grantedAudience,
-				})
+				}, nil)
 		}
 		h.emit(ctx, auditGranted, audit.LevelInfo,
 			"token-exchange granted",
@@ -560,7 +561,7 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 				"granted_scope":    grantedScope,
 				"ttl_seconds":      int64(ttl.Seconds()),
 				"act_chain_depth":  depth,
-			})
+			}, nil)
 	}
 	return resp, nil
 }
@@ -641,19 +642,20 @@ func (h *Handler) translateLookupErr(ctx context.Context, client *store.Client, 
 		}
 		h.emit(ctx, event, audit.LevelInfo, "token-exchange rejected: "+role+" issued by external issuer",
 			customgrant.ClientIDOf(client), "",
-			map[string]any{"detected_issuer": result.reason})
+			map[string]any{"detected_issuer": result.reason}, nil)
 		return invalidGrant("token issuer not recognised")
 	case errors.Is(err, errTokenNotJudged):
 		if !endpointsupport.CallerLeft(ctx, err) {
 			h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,
 				"token-exchange rejected: "+role+" could not be judged",
-				customgrant.ClientIDOf(client), "", extras)
+				customgrant.ClientIDOf(client), "", extras, err)
+			err = audit.Logged(err, audit.LevelWarn)
 		}
 		return serverError(err)
 	case errors.Is(err, errTokenInvalid):
 		h.emit(ctx, auditSubjectTokenInvalid, audit.LevelInfo,
 			"token-exchange rejected: "+role+" failed verification",
-			customgrant.ClientIDOf(client), "", extras)
+			customgrant.ClientIDOf(client), "", extras, nil)
 	}
 	return invalidGrant("token failed verification")
 }
@@ -669,7 +671,7 @@ func (h *Handler) translatePolicyErr(ctx context.Context, client *store.Client, 
 		h.emit(ctx, auditPolicyDenied, audit.LevelInfo,
 			"token-exchange policy denied",
 			customgrant.ClientIDOf(client), subject,
-			map[string]any{"error_code": httpx.EchoValue(code), "reason": wireDescription(err)})
+			map[string]any{"error_code": httpx.EchoValue(code), "reason": wireDescription(err)}, nil)
 		return err
 	}
 	err = h.emitPolicyFailed(ctx, "token-exchange policy error", customgrant.ClientIDOf(client), subject, err)

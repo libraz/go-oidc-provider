@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -96,11 +97,14 @@ func TestAuditEventsCarryNoErrorText(t *testing.T) {
 // a cause, with the reason there is no error to log.
 var auditCauselessSites = map[string]string{
 	"internal/backchannel/coordinator.go emitFanOutShed": "a limit was reached, nothing failed",
+	"internal/ssf/worker.go abandon":                     "the cause is in the delivery outcome it passes on",
 }
 
 // TestFailureEventsCarryTheirCause finds the failure events raised without
 // Event.Cause, the only way the error behind one reaches the operational
 // log. A failure event is one at error level, or one with a failure stage.
+// An event whose level the function is given may be one, so it takes a cause
+// too, and a call that raises it at error level names the cause.
 func TestFailureEventsCarryTheirCause(t *testing.T) {
 	t.Parallel()
 
@@ -118,28 +122,104 @@ func TestFailureEventsCarryTheirCause(t *testing.T) {
 	}
 }
 
-// causelessEvent returns the position of the first audit.Event literal in
-// body that reports a failure and sets no Cause.
-func causelessEvent(body *ast.BlockStmt) token.Pos {
+// causelessEvent returns the position of the first audit.Event literal in fn
+// that may report a failure and sets no Cause, or of the first call that
+// raises an event at error level and passes nil for its cause.
+func causelessEvent(fn *ast.FuncDecl) token.Pos {
 	staged := map[string]bool{}
 	pos := token.NoPos
-	ast.Inspect(body, func(n ast.Node) bool {
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if pos.IsValid() {
+			return false
+		}
 		switch n := n.(type) {
 		case *ast.AssignStmt:
-			if name, ok := n.Lhs[0].(*ast.Ident); ok && isFailureExtras(n.Rhs[0], staged) {
-				staged[name.Name] = true
+			if name := stagedVariable(n, staged); name != "" {
+				staged[name] = true
 			}
 		case *ast.CompositeLit:
 			fields := eventFields(n)
-			level, _ := fields["Level"].(*ast.SelectorExpr)
-			failed := isFailureExtras(fields["Extras"], staged) || level != nil && level.Sel.Name == "LevelError"
-			if fields["Cause"] == nil && failed && !pos.IsValid() {
+			failed := isFailureExtras(fields["Extras"], staged) || isErrorLevel(fields["Level"]) || isParameter(fn, fields["Level"])
+			if fields["Cause"] == nil && failed {
+				pos = n.Pos()
+			}
+		case *ast.CallExpr:
+			if calleeName(n.Fun) != "emit" || !slices.ContainsFunc(n.Args, isErrorLevel) {
+				return true
+			}
+			if last, ok := n.Args[len(n.Args)-1].(*ast.Ident); ok && last.Name == "nil" {
 				pos = n.Pos()
 			}
 		}
 		return true
 	})
 	return pos
+}
+
+// stagedVariable returns the variable of event members that assign gives a
+// failure stage, whole or as one member, or "".
+func stagedVariable(assign *ast.AssignStmt, staged map[string]bool) string {
+	switch lhs := assign.Lhs[0].(type) {
+	case *ast.Ident:
+		if isFailureExtras(assign.Rhs[0], staged) {
+			return lhs.Name
+		}
+	case *ast.IndexExpr:
+		key, _ := lhs.Index.(*ast.BasicLit)
+		if name, ok := lhs.X.(*ast.Ident); ok && key != nil && key.Value == `"failure_stage"` {
+			return name.Name
+		}
+	}
+	return ""
+}
+
+// isErrorLevel reports whether expr is the audit package's LevelError.
+func isErrorLevel(expr ast.Expr) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "LevelError"
+}
+
+// isParameter reports whether expr names a parameter of fn.
+func isParameter(fn *ast.FuncDecl, expr ast.Expr) bool {
+	ident, ok := expr.(*ast.Ident)
+	return ok && slices.ContainsFunc(fn.Type.Params.List, func(field *ast.Field) bool {
+		return slices.ContainsFunc(field.Names, func(name *ast.Ident) bool { return name.Name == ident.Name })
+	})
+}
+
+// TestCauselessEvent_SeesEveryShape feeds the scan each way a failure event is
+// written.
+func TestCauselessEvent_SeesEveryShape(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"error level":                  {`e.Emit(audit.Event{Level: audit.LevelError})`, true},
+		"error level with a cause":     {`e.Emit(audit.Event{Level: audit.LevelError, Cause: err})`, false},
+		"level given to the function":  {`e.Emit(audit.Event{Level: level})`, true},
+		"given level, with a cause":    {`e.Emit(audit.Event{Level: level, Cause: err})`, false},
+		"level chosen in the function": {`lower := audit.LevelWarn; e.Emit(audit.Event{Level: lower})`, false},
+		"stage in the literal":         {`e.Emit(audit.Event{Extras: map[string]any{"failure_stage": "x"}})`, true},
+		"stage set on a variable":      {`x := map[string]any{}; x["failure_stage"] = "x"; e.Emit(audit.Event{Extras: x})`, true},
+		"stage set, with a cause":      {`x := map[string]any{}; x["failure_stage"] = "x"; e.Emit(audit.Event{Extras: x, Cause: err})`, false},
+		"another member set":           {`x := map[string]any{}; x["reason"] = "x"; e.Emit(audit.Event{Extras: x})`, false},
+		"error level, nil cause":       {`h.emit("x", audit.LevelError, nil)`, true},
+		"error level, cause passed":    {`h.emit("x", audit.LevelError, err)`, false},
+		"info level, nil cause":        {`h.emit("x", audit.LevelInfo, nil)`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x\nfunc f(level audit.Level, err error) {"+tc.body+"}", parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if got := causelessEvent(file.Decls[0].(*ast.FuncDecl)).IsValid(); got != tc.want {
+				t.Errorf("reported = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // isFailureExtras reports whether expr is a set of event members that names
@@ -178,11 +258,11 @@ func eventFields(lit *ast.CompositeLit) map[string]ast.Expr {
 	return fields
 }
 
-// auditErrorText returns the position in body of an error put into a map, or
+// auditErrorText returns the position in fn of an error put into a map, or
 // of an error's text read by a function that raises an event.
-func auditErrorText(body *ast.BlockStmt) token.Pos {
+func auditErrorText(fn *ast.FuncDecl) token.Pos {
 	member, text, raises := token.NoPos, token.NoPos, false
-	ast.Inspect(body, func(n ast.Node) bool {
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			if strings.HasPrefix(strings.ToLower(calleeName(n.Fun)), "emit") {
@@ -236,7 +316,7 @@ func isErrorValue(expr ast.Expr) bool {
 
 // opFuncSites runs match over every function of the OP's own packages and
 // returns the positions it found, keyed by file and function name.
-func opFuncSites(t *testing.T, match func(*ast.BlockStmt) token.Pos) map[string]token.Position {
+func opFuncSites(t *testing.T, match func(*ast.FuncDecl) token.Pos) map[string]token.Position {
 	t.Helper()
 	root := repoRoot(t)
 	found := map[string]token.Position{}
@@ -269,7 +349,7 @@ func opFuncSites(t *testing.T, match func(*ast.BlockStmt) token.Pos) map[string]
 				if !ok || fn.Body == nil {
 					continue
 				}
-				if pos := match(fn.Body); pos.IsValid() {
+				if pos := match(fn); pos.IsValid() {
 					found[filepath.ToSlash(rel)+" "+fn.Name.Name] = fset.Position(pos)
 				}
 			}
@@ -282,11 +362,11 @@ func opFuncSites(t *testing.T, match func(*ast.BlockStmt) token.Pos) map[string]
 	return found
 }
 
-// serverErrorAnswer returns the position of the first call in body that
+// serverErrorAnswer returns the position of the first call in fn that
 // answers 500 or 503, or [token.NoPos].
-func serverErrorAnswer(body *ast.BlockStmt) token.Pos {
+func serverErrorAnswer(fn *ast.FuncDecl) token.Pos {
 	pos := token.NoPos
-	ast.Inspect(body, func(n ast.Node) bool {
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if pos.IsValid() {
 			return false
 		}
