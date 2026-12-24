@@ -77,6 +77,11 @@ linters:
           msg: "math/rand is forbidden; use crypto/rand via internal/keys"
         - pattern: ^panic$
           msg: "panic is forbidden in library code; return an error"
+        # Without op.WithLogger the OP logs nothing at request time, so a nil
+        # logger discards. Only the warnings of op.New go to the default one.
+        - pattern: ^slog\.Default$
+          pkg: ^log/slog$
+          msg: "a nil logger discards; use panicsafe.Logger"
         # The builder encodes with its own copy of encoding/json, which
         # writes a json.Number as a string.
         - pattern: ^jwt\.Signed$
@@ -272,6 +277,11 @@ linters:
         linters:
           - forbidigo
         text: jose\.SerializeClaims
+      # A program owns its default logger.
+      - path: ^(examples|sample|cmd|tools)/
+        linters:
+          - forbidigo
+        text: slog\.Default
       # The example verification harnesses (apiverify / browserverify) are
       # modules made entirely of _test.go files. Each test compiles one
       # example and runs it as a subprocess, and the examples bind fixed

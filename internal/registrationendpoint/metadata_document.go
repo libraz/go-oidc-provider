@@ -62,7 +62,7 @@ type MetadataDocumentOptions struct {
 	// SSRF envelope DCR uses. Nil falls back to a zero-config resolver.
 	SectorResolver *sector.Resolver
 
-	// Logger receives sector-fetch failure diagnostics. Nil installs slog.Default().
+	// Logger receives sector-fetch failure diagnostics. Nil discards.
 	Logger *slog.Logger
 }
 

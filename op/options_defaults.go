@@ -56,7 +56,7 @@ func (c *config) applyDefaults() {
 	}
 	if c.logger == nil {
 		// Same redaction wrapping as [WithLogger] applies to a supplied logger.
-		c.startupLogger = slog.New(redact.WrapHandler(slog.Default().Handler()))
+		c.startupLogger = slog.New(redact.WrapHandler(slog.Default().Handler())) //nolint:forbidigo // the one place that writes without WithLogger.
 		c.logger = slog.New(internallog.DiscardHandler{})
 		c.loggerDefaulted = true
 	} else {

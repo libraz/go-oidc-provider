@@ -13,6 +13,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 	"github.com/libraz/go-oidc-provider/internal/clientauth"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -92,7 +93,7 @@ type Config struct {
 	// successful verify of a legacy hash, or of an argon2id hash cheaper
 	// than the library's own.
 	HashUpdater store.UserPasswordHashUpdater
-	// Logger receives rehash diagnostics; nil falls back to slog.Default.
+	// Logger receives rehash diagnostics; nil discards.
 	Logger *slog.Logger
 }
 
@@ -103,7 +104,7 @@ func (a *Authenticator) WithConfig(cfg Config) *Authenticator {
 	cp := *a
 	cp.legacy = cfg.LegacySchemes
 	cp.updater = cfg.HashUpdater
-	cp.logger = cfg.Logger
+	cp.logger = panicsafe.Logger(cfg.Logger)
 	cp.unsupportedOnce = &sync.Once{}
 	cp.unrecognizedOnce = &sync.Once{}
 	return &cp
@@ -135,7 +136,12 @@ func NewAuthenticator(s store.UserPasswordStore) (*Authenticator, error) {
 	if s == nil {
 		return nil, ErrStoreRequired
 	}
-	return &Authenticator{store: s, unsupportedOnce: &sync.Once{}, unrecognizedOnce: &sync.Once{}}, nil
+	return &Authenticator{
+		store:            s,
+		logger:           panicsafe.Logger(nil),
+		unsupportedOnce:  &sync.Once{},
+		unrecognizedOnce: &sync.Once{},
+	}, nil
 }
 
 // Type implements [authn.Authenticator]. Always returns
@@ -327,11 +333,7 @@ func (a *Authenticator) warnUnrecognized(ctx context.Context, hash []byte) {
 		return
 	}
 	a.unrecognizedOnce.Do(func() {
-		logger := a.logger
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.WarnContext(ctx, "password factor: a stored password hash is not argon2id and no configured legacy scheme recognizes it; "+
+		a.logger.WarnContext(ctx, "password factor: a stored password hash is not argon2id and no configured legacy scheme recognizes it; "+
 			"logins with such hashes fail. Set PrimaryPassword.LegacySchemes (for example op.BcryptHashScheme()) to verify and migrate them")
 	})
 }
@@ -350,17 +352,13 @@ func (a *Authenticator) rehash(ctx context.Context, subject, candidate string) {
 	if err == nil {
 		return
 	}
-	logger := a.logger
-	if logger == nil {
-		logger = slog.Default()
-	}
 	if errors.Is(err, store.ErrPasswordHashUpdateUnsupported) {
 		a.unsupportedOnce.Do(func() {
-			logger.InfoContext(ctx, "password factor: store does not support hash updates; stored hashes are kept")
+			a.logger.InfoContext(ctx, "password factor: store does not support hash updates; stored hashes are kept")
 		})
 		return
 	}
-	logger.WarnContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",
+	a.logger.WarnContext(ctx, "password factor: rehash to argon2id failed; will retry on next login",
 		slog.String("subject", subject), slog.Any("error", err))
 }
 

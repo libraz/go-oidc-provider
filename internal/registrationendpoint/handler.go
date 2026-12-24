@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/discovery"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	internaljose "github.com/libraz/go-oidc-provider/internal/jose"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/scoperegistry"
 	"github.com/libraz/go-oidc-provider/internal/sector"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -229,7 +230,7 @@ type Deps struct {
 	ValidateMetadata func(ctx context.Context, m ClientMetadata) error
 
 	// Logger is the slog handler the endpoint emits diagnostic
-	// records on. A nil Logger installs [slog.Default()].
+	// records on. Nil discards.
 	Logger *slog.Logger
 
 	// Audit is the structured audit-event sink. A nil Emitter
@@ -349,14 +350,9 @@ func (d *Deps) now() time.Time {
 	return timex.OrSystem(d.Clock).Now()
 }
 
-// logger returns the configured [*slog.Logger] or [slog.Default()] when
-// the caller did not supply one. The helper exists so handler code
-// can call deps.logger().Warn(...) without nil-checks.
+// logger returns [Deps.Logger], or one that writes nothing when it is nil.
 func (d *Deps) logger() *slog.Logger {
-	if d.Logger == nil {
-		return slog.Default()
-	}
-	return d.Logger
+	return panicsafe.Logger(d.Logger)
 }
 
 // audit returns the audit sink the handler uses. A nil [Deps.Audit]

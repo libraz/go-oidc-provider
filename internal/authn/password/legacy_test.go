@@ -188,6 +188,23 @@ func TestLegacy_UnrecognizedHashWarnsOnceWithoutIdentifiers(t *testing.T) {
 	}
 }
 
+// TestLegacy_WorksWithoutALogger covers both ways to an [password.Authenticator]
+// that was given none.
+func TestLegacy_WorksWithoutALogger(t *testing.T) {
+	t.Parallel()
+	f := newLegacyFixture(t, "$unknown$whatever", nil, false)
+	base, err := password.NewAuthenticator(f.st.UserPasswords())
+	if err != nil {
+		t.Fatalf("NewAuthenticator: %v", err)
+	}
+	for name, auth := range map[string]*password.Authenticator{"new": base, "configured": base.WithConfig(password.Config{})} {
+		f.auth = auth
+		if _, err := f.try(testPassword); !errors.Is(err, password.ErrInvalidCredentials) {
+			t.Errorf("%s: err = %v, want ErrInvalidCredentials", name, err)
+		}
+	}
+}
+
 func TestLegacy_RecognizedAndArgon2idHashesDoNotWarn(t *testing.T) {
 	t.Parallel()
 	f := newLegacyFixture(t, "legacy:"+testPassword, nil, true)
