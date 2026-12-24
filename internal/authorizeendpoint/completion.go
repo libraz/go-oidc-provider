@@ -15,6 +15,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -254,7 +255,13 @@ func failDurableCompletion(
 		renderServerError(w, r, deps.failing(auditevent.StageAuthorizationCommit, rec.ClientID), "authorization completion unavailable", err)
 		return
 	}
-	_ = deleteCompletionAnchor(r.Context(), deps, rec)
+	// A record that is gone or has moved on is another request's to finish.
+	if err := deleteCompletionAnchor(r.Context(), deps, rec); err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
+		endpointsupport.LogFault(r.Context(), deps.auditEmitter(), "the interaction of a refused authorization could not be deleted; it stays until it expires",
+			endpointsupport.ServerFault{
+				Endpoint: deps.endpoint, Stage: auditevent.StageInteractionSave, ClientID: rec.ClientID, Err: err,
+			})
+	}
 	cookie.ClearOn(w, cookie.InteractionProfile)
 	cookie.ClearOn(w, cookie.CSRFProfile)
 	emitAuthorizeError(w, r, deps, req, code, description)
