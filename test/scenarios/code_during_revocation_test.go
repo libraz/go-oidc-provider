@@ -53,7 +53,8 @@ func TestRevokeSubject_CodeIssuedWhileItRuns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			clock := newAdvanceableClock(time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC))
+			// Far from the wall clock, which must not stamp the revocation.
+			clock := newAdvanceableClock(time.Date(2099, 11, 1, 12, 0, 0, 0, time.UTC))
 			mem := inmem.New(inmem.WithClock(clock))
 			mem.PutUser(ctx, &store.User{Subject: scenariokit.DefaultSubject})
 			var hook func()
