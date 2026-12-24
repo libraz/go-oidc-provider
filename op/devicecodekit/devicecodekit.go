@@ -35,6 +35,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/devicecode"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/nilcheck"
 	"github.com/libraz/go-oidc-provider/internal/redact"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
@@ -597,6 +598,13 @@ func (d *Deps) pendingRecord(rec *store.DeviceCode, lookupErr error) (*store.Dev
 	return rec, nil
 }
 
+// pendingByUserCode is [Deps.pendingRecord] of the record under the canonical
+// user_code. The record of another code is as absent as none.
+func (d *Deps) pendingByUserCode(ctx context.Context, canonical string) (*store.DeviceCode, error) {
+	return d.pendingRecord(lookup.Exact(ctx, canonical, d.DeviceCodes.FindByUserCode,
+		func(rec *store.DeviceCode) string { return rec.UserCode }))
+}
+
 // VerifyUserCodeByUserCode is the user_code-keyed variant of
 // [VerifyUserCode]. It lets a verification page identify the pending
 // record by a normalised user_code without ever receiving the polling
@@ -625,7 +633,7 @@ func VerifyUserCodeByUserCode(ctx context.Context, deps *Deps, recordUserCode, s
 	if err != nil {
 		submittedCanonical = ""
 	}
-	rec, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, recordCanonical))
+	rec, err := deps.pendingByUserCode(ctx, recordCanonical)
 	if err != nil {
 		return false, err
 	}
@@ -744,7 +752,7 @@ func PendingRequest(ctx context.Context, deps *Deps, userCode string) (*store.De
 	if err != nil {
 		return nil, ErrUnknownDeviceCode
 	}
-	return deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical))
+	return deps.pendingByUserCode(ctx, canonical)
 }
 
 // ApproveUserCode transitions a Pending device authorization to
@@ -830,7 +838,7 @@ func ApproveUserCodeWithAuthContext(ctx context.Context, deps *Deps, userCode, s
 	if !bare && !ok {
 		return ErrAuthContextUnsupported
 	}
-	if _, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical)); err != nil {
+	if _, err := deps.pendingByUserCode(ctx, canonical); err != nil {
 		return err
 	}
 	if bare {
@@ -889,7 +897,7 @@ func DenyUserCode(ctx context.Context, deps *Deps, userCode, reason string) erro
 	if err != nil {
 		return ErrUnknownDeviceCode
 	}
-	if _, err := deps.pendingRecord(deps.DeviceCodes.FindByUserCode(ctx, canonical)); err != nil {
+	if _, err := deps.pendingByUserCode(ctx, canonical); err != nil {
 		return err
 	}
 	if err := deps.DeviceCodes.DenyByUserCode(ctx, canonical, reason); err != nil {
