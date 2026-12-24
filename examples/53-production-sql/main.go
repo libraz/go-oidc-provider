@@ -228,7 +228,14 @@ func run(args []string) error {
 	background.Go(func() { reloadOnHangup(ctx, handler, build) })
 	background.Go(func() { sweepExpiredRows(ctx, storage) })
 
-	srv := &http.Server{Addr: cfg.addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	// Reload, the sweep and the database belong to this process's lifecycle, so
+	// it is spelled out here; the other examples share examples/internal/serve.
+	srv := &http.Server{
+		Addr:              cfg.addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 	log.Printf("production-sql example listening on %s (issuer %s)", cfg.addr, cfg.issuer)

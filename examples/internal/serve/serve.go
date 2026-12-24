@@ -46,13 +46,17 @@ import (
 // others to finish, so a main that returns when the first listener
 // does cannot cut a drain short.
 func Listen(addr string, h http.Handler, drain ...Drainer) error {
-	srv := &http.Server{
+	srv := newServer(addr, h)
+	return Run(srv, srv.ListenAndServe, drain...)
+}
+
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
 		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	return Run(srv, srv.ListenAndServe, drain...)
 }
 
 // Run is [Listen] for a server the caller configured. start accepts on it,
@@ -99,7 +103,7 @@ func During(addr string, h http.Handler, flow func(ctx context.Context) error, d
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := newServer(addr, h)
 	errCh := make(chan error, 1)
 	go func() {
 		err := srv.ListenAndServe()
