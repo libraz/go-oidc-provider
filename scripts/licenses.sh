@@ -18,6 +18,7 @@ GO_LICENSES_PKG="github.com/google/go-licenses/v2@${GOLICENSES_VERSION}"
 # A scan sees only the dependencies of one platform, so each one an embedder
 # commonly builds for is scanned, whichever platform runs this script.
 SCANNED_OS=(linux darwin windows)
+SCANNED_ARCH=(amd64 arm64)
 
 # The licenses this project accepts, as SPDX identifiers, matched exactly.
 #
@@ -122,16 +123,18 @@ DRAFT="$WORK/go-licenses-index.md"
 
 run_module() {
   local mod="$1"
-  local tags="${2:-}" os
+  local tags="${2:-}" os arch
   # Without it go would answer for the module around the directory.
   [ -f "$mod/go.mod" ] || die "no go.mod in $mod"
   for os in "${SCANNED_OS[@]}"; do
-    log "go-licenses csv ./... ($mod, GOOS=$os${tags:+, tags=$tags})"
-    # -exec hands GOOS to the scanner only; go run builds it for the host.
-    ( cd "$mod" && go run -exec "env GOOS=$os GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>/dev/null ) > "$SCAN" ||
-      die "go-licenses failed ($mod, GOOS=$os)"
-    require_rows "$SCAN" "$mod (GOOS=$os)"
-    cat "$SCAN" >> "$MERGED"
+    for arch in "${SCANNED_ARCH[@]}"; do
+      log "go-licenses csv ./... ($mod, $os/$arch${tags:+, tags=$tags})"
+      # -exec hands the platform to the scanner only; go run builds it for the host.
+      ( cd "$mod" && go run -exec "env GOOS=$os GOARCH=$arch GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>/dev/null ) > "$SCAN" ||
+        die "go-licenses failed ($mod, $os/$arch)"
+      require_rows "$SCAN" "$mod ($os/$arch)"
+      cat "$SCAN" >> "$MERGED"
+    done
   done
 }
 
