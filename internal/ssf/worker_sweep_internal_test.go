@@ -202,6 +202,21 @@ func TestWorker_ResumesASweepCutShort(t *testing.T) {
 	}
 }
 
+// TestWorker_StopIsNoErrorOfTheSweep stops the worker during a sweep. That is
+// no fault of the store, and nothing goes on afterwards.
+func TestWorker_StopIsNoErrorOfTheSweep(t *testing.T) {
+	t.Parallel()
+	for _, deleted := range []int{0, 500} {
+		w, _, _, log := newWorkerEnv(t).stallingWorker(t)
+		w.events, w.sweepTimeout = &partialSweep{deleted: deleted}, time.Minute
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		if w.deleteExpired(ctx, testNow, false) || log.buf.Len() != 0 {
+			t.Errorf("a stop after %d deleted: log %q, want nothing", deleted, log.buf.String())
+		}
+	}
+}
+
 // TestWorker_ResumedSweepDelaysAPushByATick pins the limit a new worker has.
 func TestWorker_ResumedSweepDelaysAPushByATick(t *testing.T) {
 	t.Parallel()
