@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -130,6 +132,7 @@ type Coordinator struct {
 	subjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error)
 	deliverer        Deliverer
 	emitter          audit.Emitter
+	logger           *slog.Logger
 	clock            timex.Clock
 	tokenTTL         time.Duration
 	posture          SessionDurabilityPosture
@@ -184,6 +187,10 @@ type Config struct {
 	// substitutes [audit.Discard()] so the coordinator is safe to
 	// construct without a wired audit logger.
 	Emitter audit.Emitter
+
+	// Logger receives one line per panic of the embedder's code in a
+	// fan-out. A nil value discards it.
+	Logger *slog.Logger
 
 	// Clock supplies the iat / exp wall-clock readings. A nil value
 	// substitutes [timex.SystemClock]; tests inject a fixed clock so
@@ -290,6 +297,7 @@ func NewCoordinator(cfg Config) (*Coordinator, error) {
 		subjectProjector: cfg.SubjectProjector,
 		deliverer:        deliverer,
 		emitter:          emitter,
+		logger:           cfg.Logger,
 		clock:            clock,
 		tokenTTL:         ttl,
 		posture:          cfg.SessionDurabilityPosture,
@@ -354,7 +362,11 @@ func (c *Coordinator) Notify(ctx context.Context, notice Notice) (int, error) {
 	if notice.Subject == "" {
 		return 0, errors.New("backchannel: Notice.Subject is empty")
 	}
-	page, err := c.grants.ListClientIDsBySubject(ctx, notice.Subject, "", c.maxTargets)
+	var page store.GrantClientPage
+	err := panicsafe.Do(ctx, c.logger, "back-channel logout: client list", func() (err error) {
+		page, err = c.grants.ListClientIDsBySubject(ctx, notice.Subject, "", c.maxTargets)
+		return err
+	})
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", errAudienceLookup, err)
 	}
@@ -432,7 +444,8 @@ func (c *Coordinator) NotifyClientDeleted(ctx context.Context, snapshot ClientDe
 
 // EachBounded calls fn for every item on at most workers goroutines and
 // returns once all calls have finished. A workers value below one runs
-// the items on a single goroutine.
+// the items on a single goroutine. fn must contain its own panics, which no
+// caller could recover here and which would end the process.
 func EachBounded[T any](workers int, items []T, fn func(T)) {
 	jobs := make(chan T)
 	var wg sync.WaitGroup
@@ -459,7 +472,14 @@ func (c *Coordinator) dispatchTargets(ctx context.Context, targets []Target, not
 	exp := now.Add(c.tokenTTL).Unix()
 
 	EachBounded(c.maxConcurrent, targets, func(target Target) {
-		c.dispatchOne(ctx, target, notice, iat, exp)
+		err := panicsafe.Do(ctx, c.logger, "back-channel logout: target", func() error {
+			c.dispatchOne(ctx, target, notice, iat, exp)
+			return nil
+		})
+		if err != nil {
+			c.emit(ctx, eventFailed, notice, target, audit.LevelError,
+				"deliver logout token failed", stageDelivery, err)
+		}
 	})
 	return len(targets)
 }
@@ -491,6 +511,9 @@ func (c *Coordinator) dispatchTargets(ctx context.Context, targets []Target, not
 //     (Config.MaxInflightFanOuts). Over the cap the fan-out is shed
 //     and audited rather than queued.
 //
+// A panic of the embedder's code on that goroutine costs the target it was
+// working for and is reported like an error.
+//
 // Nothing is returned: the caller has already answered the browser, so
 // every outcome — per-RP delivery result, target-resolution fault,
 // capacity shed — is reported through the audit emitter instead.
@@ -508,7 +531,11 @@ func (c *Coordinator) NotifyDetached(ctx context.Context, notice Notice) {
 		defer c.running.done()
 		defer cancel()
 		defer func() { <-c.slots }()
-		if _, err := c.Notify(detached, notice); err != nil {
+		err := panicsafe.Do(detached, c.logger, "back-channel logout: fan-out", func() error {
+			_, err := c.Notify(detached, notice)
+			return err
+		})
+		if err != nil {
 			c.emitFanOutFailure(base, notice, err)
 		}
 	}()
@@ -620,7 +647,11 @@ func (c *Coordinator) resolveTargets(
 	out := make([]Target, 0, len(clientIDs))
 	var faults []error
 	for _, clientID := range clientIDs {
-		client, err := c.clients.GetClient(ctx, clientID)
+		var client *store.Client
+		err := panicsafe.Do(ctx, c.logger, "back-channel logout: client lookup", func() (err error) {
+			client, err = c.clients.GetClient(ctx, clientID)
+			return err
+		})
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
@@ -662,7 +693,11 @@ func (c *Coordinator) projectSubject(ctx context.Context, notice Notice, clientI
 	if c.subjectProjector == nil {
 		return notice.Subject, nil
 	}
-	projected, err := c.subjectProjector(ctx, notice.Subject, client)
+	var projected string
+	err := panicsafe.Do(ctx, c.logger, "back-channel logout: subject projection", func() (err error) {
+		projected, err = c.subjectProjector(ctx, notice.Subject, client)
+		return err
+	})
 	if err == nil && projected == "" {
 		err = errors.New("empty subject")
 	}
@@ -713,7 +748,11 @@ func (c *Coordinator) dispatchOne(
 		ExpiresAt: exp,
 		Subject:   target.Subject,
 	}
-	token, err := SignLogoutToken(c.signing, claims)
+	var token string
+	err := panicsafe.Do(ctx, c.logger, "back-channel logout: signing", func() (err error) {
+		token, err = SignLogoutToken(c.signing, claims)
+		return err
+	})
 	if err != nil {
 		c.emit(ctx, eventFailed, notice, target, audit.LevelError,
 			"sign logout token failed", stageLogoutSign, err)

@@ -942,6 +942,7 @@ func buildBackchannelCoordinator(cfg *config, keySet *keys.Set) (*backchannel.Co
 		SubjectProjector:         subjectProjectorFor(cfg),
 		Deliverer:                deliverer,
 		Emitter:                  cfg.effectiveAuditEmitter(),
+		Logger:                   cfg.logger,
 		Clock:                    cfg.clock,
 		SessionDurabilityPosture: backchannelPostureFor(cfg.effectiveSessionDurabilityPosture()),
 		FanOutBudget:             cfg.backchannelFanOutBudget,
