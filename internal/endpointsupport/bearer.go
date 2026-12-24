@@ -3,6 +3,7 @@ package endpointsupport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -551,28 +552,44 @@ func checkBearerDPoP(r *http.Request, deps BearerDeps, jkt, raw string) error {
 	return nil
 }
 
+// checkBearerMTLS re-verifies a bound certificate under the trust rule it was
+// issued under ([mtls.Verifier.ForClient]). The token's client is looked up only
+// for a certificate that nothing but the self_signed_tls_client_auth rule
+// accepts, so a store fault answers no request the client does not decide.
 func checkBearerMTLS(r *http.Request, deps BearerDeps, clientID, bound string) error {
 	if deps.MTLS == nil {
 		return invalidBearer(bearerDescMTLSDisabled)
 	}
-	if err := bearerMTLSVerifier(r, deps, clientID).VerifyBoundRequest(r, bound); err != nil {
+	if deps.MTLS.VerifyBoundRequest(r, bound) == nil {
+		return nil
+	}
+	selfSigned := deps.MTLS.ForClient(mtls.MethodSelfSignedTLSClientAuth)
+	if !deps.MTLS.VerifiesChains() || selfSigned.VerifyBoundRequest(r, bound) != nil {
+		return invalidBearer(bearerDescMTLSMismatched)
+	}
+	accepts, err := isSelfSignedClient(r.Context(), deps.Clients, clientID)
+	if err != nil {
+		return bearerStoreFault(err)
+	}
+	if !accepts {
 		return invalidBearer(bearerDescMTLSMismatched)
 	}
 	return nil
 }
 
-// bearerMTLSVerifier returns the mTLS view for the token's client
-// ([mtls.Verifier.ForClient]), so a certificate a self_signed_tls_client_auth
-// client bound is re-verified under the rule it was issued under. The client
-// is looked up only when the view can differ; an unresolvable client keeps
-// the RootCAs rule, the stricter one.
-func bearerMTLSVerifier(r *http.Request, deps BearerDeps, clientID string) *mtls.Verifier {
-	if !deps.MTLS.VerifiesChains() || deps.Clients == nil || clientID == "" {
-		return deps.MTLS
+// isSelfSignedClient reports whether clientID authenticates by
+// self_signed_tls_client_auth. A client the store does not know does not; the
+// error is a failed lookup.
+func isSelfSignedClient(ctx context.Context, clients store.ClientStore, clientID string) (bool, error) {
+	if clients == nil || clientID == "" {
+		return false, nil
 	}
-	client, err := deps.Clients.GetClient(r.Context(), clientID)
-	if err != nil || client == nil {
-		return deps.MTLS
+	client, err := clients.GetClient(ctx, clientID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && client == nil) {
+		return false, nil
 	}
-	return deps.MTLS.ForClient(client.TokenEndpointAuthMethod)
+	if err != nil {
+		return false, fmt.Errorf("look up the client of a certificate-bound token: %w", err)
+	}
+	return client.TokenEndpointAuthMethod == mtls.MethodSelfSignedTLSClientAuth, nil
 }
