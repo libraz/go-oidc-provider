@@ -71,6 +71,8 @@ const (
 	StageClientLookup FailureStage = "client_lookup"
 	// StageClientSave is the write of a client record.
 	StageClientSave FailureStage = "client_save"
+	// StageCodeLookup is a read of an authorization code.
+	StageCodeLookup FailureStage = "code_lookup"
 	// StageCodeRedeem is the consumption of an authorization code.
 	StageCodeRedeem FailureStage = "code_redeem"
 	// StageConfiguration is a dependency the handler was built without.

@@ -218,12 +218,14 @@ const (
 // /revoke companion to TokenRevoked: the wire response stays
 // HTTP 200 per RFC 7009 §2.2, but a non-NotFound storage fault
 // raises this event so SOC tooling can detect the silent-failure
-// class (GHSA-7mqr-2v3q-v2wm).
+// class (GHSA-7mqr-2v3q-v2wm). /token raises it when it cannot revoke the
+// tokens of a replayed authorization code, with a "surface" that starts with
+// code_replay_.
 //
 // TokenRevokeFailed, RefreshChainRevokeFailed and RefreshGrantRevokeFailed
-// name the fault by "failure_stage" (access_token_check, grant_revoke,
-// refresh_token_lookup or token_revoke) and "retryable", as described at
-// [EndpointServerError]. Neither is set when no store failed: "reason", or
+// name the fault by "failure_stage" (access_token_check, code_lookup,
+// grant_revoke, refresh_token_lookup or token_revoke) and "retryable", as
+// described at [EndpointServerError]. Neither is set when no store failed: "reason", or
 // "err" with the value grant_unresolved, then says what was missing.
 //
 // RefreshChainRevokeFailed and RefreshGrantRevokeFailed fire
@@ -454,8 +456,8 @@ const (
 	//     authorization_response, ciba_request_lookup, ciba_request_redeem,
 	//     ciba_request_save, claims_build, client_authentication,
 	//     client_certificate_read, client_delete, client_keys_fetch,
-	//     client_lookup, client_save, code_redeem, configuration,
-	//     cookie_build, custom_grant, device_code_lookup,
+	//     client_lookup, client_save, code_lookup, code_redeem,
+	//     configuration, cookie_build, custom_grant, device_code_lookup,
 	//     device_code_redeem, device_code_save, dpop_proof_check,
 	//     grant_closure_check, grant_lookup, grant_revoke, id_token_encrypt,
 	//     id_token_issue, initial_token_lookup, initial_token_redeem,

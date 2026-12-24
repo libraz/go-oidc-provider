@@ -317,7 +317,7 @@ func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, g
 // The walk is best-effort: replayGrantID is preferred because some stores hide
 // consumed rows from Find. For older stores that only expose consumed rows via
 // Find, the function falls back to looking the code up before returning. When
-// that lookup fails the tokens stay valid, and the log says so.
+// that lookup fails the tokens stay valid, and [auditTokenRevokeFailed] says so.
 func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, replayGrantID string) {
 	ctx, cancel := timex.Detach(ctx)
 	defer cancel()
@@ -325,10 +325,16 @@ func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, repla
 	if grantID == "" {
 		rec, err := deps.Codes.Find(ctx, in.Code)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			endpointsupport.LogFault(ctx, deps.audit(), "the tokens of a replayed authorization code were not revoked: its grant could not be read",
-				endpointsupport.ServerFault{
-					Endpoint: auditevent.EndpointToken, Stage: auditevent.StageGrantRevoke, ClientID: in.ClientID, Err: err,
-				})
+			extras := auditevent.FailureExtras(auditevent.StageCodeLookup, false)
+			extras["surface"] = teardownReasonCodeReplay + "_code_lookup"
+			deps.audit().Emit(ctx, audit.Event{
+				Name:     auditTokenRevokeFailed,
+				Level:    audit.LevelWarn,
+				Message:  "the tokens of a replayed authorization code were not revoked: its grant could not be read",
+				ClientID: in.ClientID,
+				Extras:   extras,
+				Cause:    err,
+			})
 		}
 		if err != nil || rec == nil {
 			return
