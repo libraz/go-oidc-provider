@@ -17,6 +17,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/csrf"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -513,9 +514,9 @@ func persistAuthnState(
 }
 
 // findInteraction reads one live interaction. A record whose lifetime is
-// over is absent, whether or not the store still returns it.
+// over, or that has another ID, is absent although the store returns it.
 func findInteraction(ctx context.Context, deps resolved, id string, now time.Time) (*store.Interaction, error) {
-	rec, err := requireFound(deps.Interactions.Find(ctx, id))
+	rec, err := lookup.Exact(ctx, id, deps.Interactions.Find, func(i *store.Interaction) string { return i.ID })
 	if err != nil {
 		return nil, err
 	}
