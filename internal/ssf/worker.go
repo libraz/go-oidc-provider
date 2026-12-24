@@ -381,7 +381,9 @@ func (w *Worker) pushOne(ctx context.Context, ev *store.SSFEvent, now time.Time)
 		return true, nil
 	}
 	if err != nil {
-		w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", ev.StreamID, "error", err)
+		if ctx.Err() == nil {
+			w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", ev.StreamID, "error", err)
+		}
 		return false, errNotSettled
 	}
 	if !pushable(stream, ev) {
