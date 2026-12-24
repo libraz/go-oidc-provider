@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 )
 
 // NewInMemoryDPoPNonceSource returns a [DPoPNonceSource] that rotates a
@@ -63,6 +65,7 @@ func NewInMemoryDPoPNonceSource(ctx context.Context, rotate time.Duration, opts 
 		return nil, err
 	}
 	src.current = first
+	src.logger = panicsafe.Logger(src.logger)
 	go src.run(ctx, rotate)
 	return src, nil
 }
@@ -240,31 +243,34 @@ func (s *InMemoryDPoPNonceSource) run(ctx context.Context, rotate time.Duration)
 		case <-ctx.Done():
 			return
 		case <-ticks:
-			fresh, err := s.randomNonceValue()
-			if err != nil {
-				// Emit the log BEFORE bumping the counter so a test
-				// (or operator scrape) that wakes on RotationFailures()
-				// always finds the matching log line already flushed
-				// to the configured handler. Reversing the order
-				// introduces a race between the counter observer and
-				// the log writer.
-				count := s.rotationFailures.Load() + 1
-				if s.logger != nil {
-					s.logger.Warn(
-						"op: InMemoryDPoPNonceSource rotation failed; serving the previous nonce",
-						"error", err,
-						"rotation_failures", count,
-					)
-				}
-				s.rotationFailures.Store(count)
-				continue
-			}
-			s.mu.Lock()
-			s.previous = s.current
-			s.current = fresh
-			s.mu.Unlock()
+			s.rotate(ctx)
 		}
 	}
+}
+
+// rotate replaces the nonce, or records why it keeps the previous one.
+func (s *InMemoryDPoPNonceSource) rotate(ctx context.Context) {
+	var fresh string
+	err := panicsafe.Do(ctx, s.logger, "DPoP nonce rotation", func() (err error) {
+		fresh, err = s.randomNonceValue()
+		return err
+	})
+	if err != nil {
+		// Logged before the counter moves, so whoever sees the counter
+		// finds the line written.
+		count := s.rotationFailures.Load() + 1
+		s.logger.Warn(
+			"op: InMemoryDPoPNonceSource rotation failed; serving the previous nonce",
+			"error", err,
+			"rotation_failures", count,
+		)
+		s.rotationFailures.Store(count)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.previous = s.current
+	s.current = fresh
 }
 
 // randomNonceValue returns a 128-bit random nonce encoded as

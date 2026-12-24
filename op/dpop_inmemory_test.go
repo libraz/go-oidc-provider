@@ -299,6 +299,36 @@ func TestNewInMemoryDPoPNonceSource_LogsAndCountsRotationFailures(t *testing.T) 
 	}
 }
 
+// panickingHandler is a log handler of the embedder that fails by panicking.
+type panickingHandler struct{ slog.Handler }
+
+func (panickingHandler) Handle(context.Context, slog.Record) error { panic("handler") }
+
+// TestNewInMemoryDPoPNonceSource_SurvivesALogHandlerThatPanics pins that the
+// rotation goroutine goes on when neither the entropy nor the logger works.
+func TestNewInMemoryDPoPNonceSource_SurvivesALogHandlerThatPanics(t *testing.T) {
+	t.Parallel()
+
+	ticks := make(chan time.Time)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	src, err := op.NewInMemoryDPoPNonceSource(ctx, time.Hour,
+		op.WithInMemoryDPoPNonceLogger(slog.New(panickingHandler{slog.NewTextHandler(&syncBuffer{}, nil)})),
+		op.WithInMemoryDPoPNonceRandForTest(&flakyReader{}),
+		op.WithInMemoryDPoPNonceTicksForTest(ticks),
+	)
+	if err != nil {
+		t.Fatalf("NewInMemoryDPoPNonceSource: %v", err)
+	}
+	// The third send is received only once the second rotation has ended.
+	for range 3 {
+		ticks <- time.Time{}
+	}
+	if got := src.RotationFailures(); got < 2 {
+		t.Errorf("RotationFailures = %d, want 2 or more", got)
+	}
+}
+
 // TestInMemoryDPoPNonceSource_ValidateUsesConstantTimeCompare pins the
 // contract that a bad input MUST NOT short-circuit through a fast
 // `nonce == s.current` mismatch. The test cannot directly observe the
