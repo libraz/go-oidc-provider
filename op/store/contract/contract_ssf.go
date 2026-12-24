@@ -925,63 +925,21 @@ func ssfDeleteExpired(t *testing.T, b SSFBackend) {
 	assertPending(t, b, "stream-1", []string{"live"})
 }
 
-// ssfExpiredBacklog is more events than one step of DeleteExpired may take.
-const ssfExpiredBacklog = 1100
-
-// ssfDeleteExpiredCutShort ends the context of DeleteExpired a little later on
-// each call until one is cut short with part of the backlog deleted. When every
-// call deletes nothing or everything, one step took more than it may. A backend
-// that ignores the context, or asks for its state once before it deletes, is
-// not cut short and may delete everything at once.
+// ssfDeleteExpiredCutShort holds DeleteExpired to the steps every sweep has to
+// take, and to leave the event that is not expired.
 func ssfDeleteExpiredCutShort(t *testing.T, b SSFBackend) {
 	t.Helper()
-	for i := range ssfExpiredBacklog {
-		ev := ssfEvent(fmt.Sprintf("past-%04d", i), "stream-1", store.SSFEventKindEvent, store.SSFDeliveryPoll)
-		ev.ExpiresAt = Reference.Add(-time.Second)
-		enqueueSSF(t, b, ev)
-	}
 	enqueueSSF(t, b, ssfEvent("live", "stream-1", store.SSFEventKindEvent, store.SSFDeliveryPoll))
-
-	left, looks, cut := ssfExpiredBacklog, int64(0), false
-	for {
-		before := left
-		ctx := newEndingContext(looks)
-		n, err := b.Events.DeleteExpired(ctx, Reference)
-		ctx.cancel()
-		done := err == nil
-		left = ssfExpiredLeft(t, b)
-		if n > before-left {
-			t.Fatalf("DeleteExpired reported %d deleted, but only %d are gone", n, before-left)
+	seed := func(t *testing.T) {
+		t.Helper()
+		for i := range expiredBacklog {
+			ev := ssfEvent(fmt.Sprintf("past-%04d", i), "stream-1", store.SSFEventKindEvent, store.SSFDeliveryPoll)
+			ev.ExpiresAt = Reference.Add(-time.Second)
+			enqueueSSF(t, b, ev)
 		}
-		// A call that ran out of time as it committed deletes everything too.
-		cut = cut || looks > 0 && !done
-		if cut && before == ssfExpiredBacklog && left == 0 {
-			t.Fatalf("no DeleteExpired that was cut short kept a part of %d events deleted; delete them in steps of at most 1000", ssfExpiredBacklog)
-		}
-		// A step whose answer the end of the context hid is not counted, and a
-		// server may commit it a little later still. So the calls go on until one
-		// reports what it deleted, and the next may find fewer than were left.
-		if done || n > 0 {
-			break
-		}
-		looks += 1 + looks/8
 	}
-	rest, err := b.Events.DeleteExpired(context.Background(), Reference)
-	if err != nil || rest > left {
-		t.Fatalf("the next DeleteExpired = %d, %v; want at most the %d expired events that were left", rest, err, left)
-	}
+	assertSweepKeepsProgress(t, seed, func(ctx context.Context) (int, error) { return b.Events.DeleteExpired(ctx, Reference) })
 	assertPending(t, b, "stream-1", []string{"live"})
-}
-
-// ssfExpiredLeft counts the expired events of stream-1, which holds one live
-// event besides.
-func ssfExpiredLeft(t *testing.T, b SSFBackend) int {
-	t.Helper()
-	got, _, err := b.Events.Pending(context.Background(), "stream-1", ssfExpiredBacklog+1)
-	if err != nil {
-		t.Fatalf("Pending: %v", err)
-	}
-	return len(got) - 1
 }
 
 // endingContext ends once it has been asked for its state a number of times,
