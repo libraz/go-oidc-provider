@@ -321,6 +321,36 @@ func TestValidateTerminalAuthorization(t *testing.T) {
 	}
 }
 
+// TestValidateTerminalConsent_GrantOfAnotherOwnerDoesNotCover answers the
+// re-check with a grant that covers the scope. Only the user's own one counts.
+func TestValidateTerminalConsent_GrantOfAnotherOwnerDoesNotCover(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		subject, clientID string
+		want              error
+	}{
+		"own":             {subject: "user-1", clientID: "client-1"},
+		"another subject": {subject: "USER-1", clientID: "client-1", want: errTerminalConsentUncovered},
+		"another client":  {subject: "user-1", clientID: "CLIENT-1", want: errTerminalConsentUncovered},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			grant := terminalGrant()
+			grant.Subject, grant.ClientID = tc.subject, tc.clientID
+			err := validateTerminalConsent(
+				t.Context(),
+				terminalDeps(&corruptGrantStore{findBySubjectResult: grant}),
+				&authorize.Request{ClientID: "client-1", Scope: []string{"openid"}},
+				terminalAuthorization{Subject: "user-1", Scope: []string{"openid"}, ConsentFromCachedGrant: true},
+			)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("validateTerminalConsent = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestValidateTerminalAuthorization_ReturnsWhatItValidated fixes the
 // reason the gate has a return value at all. The caller stamps the
 // authentication onto the grant and the id_token; if it re-read the

@@ -406,6 +406,82 @@ func TestAuthorize_GrantOfAnotherSubjectOrClientIsNotFound(t *testing.T) {
 	}
 }
 
+// withdrawingStore is a [foldingStore] whose user withdraws the consent for
+// *own right after the OP read it. A later lookup finds the grant of *other.
+type withdrawingStore struct {
+	foldingStore
+	own, other *string
+}
+
+func (s withdrawingStore) Grants() store.GrantStore {
+	return withdrawingGrants{s.foldingStore.Grants().(foldingGrants), s}
+}
+
+type withdrawingGrants struct {
+	foldingGrants
+	st withdrawingStore
+}
+
+func (g withdrawingGrants) FindBySubjectClient(ctx context.Context, subject, clientID string) (*store.Grant, error) {
+	found, err := g.foldingGrants.FindBySubjectClient(ctx, subject, clientID)
+	if err != nil || found.ID != *g.st.own {
+		return found, err
+	}
+	*g.st.id = *g.st.other
+	return found, g.Delete(ctx, found.ID)
+}
+
+// TestAuthorize_WithdrawnConsentIsNotReplacedByAnotherGrant withdraws the
+// consent between the step that skips the consent screen for it and the check
+// before the code. The wider grant of another owner does not stand in.
+func TestAuthorize_WithdrawnConsentIsNotReplacedByAnotherGrant(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []string{"subject", "client"} {
+		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+			st := withdrawingStore{newFoldingStore(), new(string), new(string)}
+			tk := testkit.NewProvider(t, testkit.WithOptions(op.WithStore(st), op.WithUserStore(st.Users())))
+			clientID, otherClient := registerVariants(t, st.foldingStore)
+			subject, otherSubject := "user-variant", "USER-VARIANT"
+			if tc == "subject" {
+				otherClient, *st.other = clientID, otherSubject
+			} else {
+				otherSubject, *st.other = subject, otherClient
+			}
+			st.PutUser(t.Context(), &store.User{Subject: subject})
+			signIn := func() scenariokit.CodeFlowResult {
+				return scenariokit.RunCodeFlow(t, tk, subject, scenariokit.AuthorizeParams{
+					ClientID: clientID, RedirectURI: ssfRedirectURI, Scope: "openid", PKCE: scenariokit.NewPKCEPair(""),
+				})
+			}
+			if flow := signIn(); flow.Code == "" {
+				t.Fatalf("first sign-in = %+v, want a code", flow)
+			}
+			own, err := st.Store.Grants().FindBySubjectClient(t.Context(), subject, clientID)
+			if err != nil {
+				t.Fatalf("own grant: %v", err)
+			}
+			if err := st.Store.Grants().Save(t.Context(), &store.Grant{
+				ID: "grant-other", Subject: otherSubject, ClientID: otherClient, Scope: []string{"openid", "profile"},
+			}); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+
+			*st.own = own.ID
+			if flow := signIn(); flow.Code != "" || flow.Error != "access_denied" {
+				t.Errorf("sign-in with the consent withdrawn = %+v, want access_denied", flow)
+			}
+			if *st.id != *st.other {
+				t.Error("the OP did not read the user's own grant, so nothing was withdrawn")
+			}
+			if g, err := st.Store.Grants().FindBySubjectClient(t.Context(), subject, clientID); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("own grant = %+v, %v; want none", g, err)
+			}
+		})
+	}
+}
+
 // variantToken posts form to /token as one of the [registerVariants] clients.
 func variantToken(t *testing.T, tk *testkit.Provider, clientID string, form url.Values) (int, map[string]any) {
 	t.Helper()
