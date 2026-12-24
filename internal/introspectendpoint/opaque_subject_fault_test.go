@@ -2,7 +2,7 @@ package introspectendpoint_test
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -17,12 +17,13 @@ import (
 	"github.com/libraz/go-oidc-provider/op/testkit"
 )
 
-// failingFor is a subject generator that fails for one client.
+// failingFor is a subject generator that fails for one client, with the error
+// of a store of its own.
 type failingFor struct{ clientID string }
 
 func (g failingFor) Generate(_ context.Context, in subject.GeneratorInput) (subject.Subject, error) {
 	if in.Client.ID == g.clientID {
-		return "", errors.New("sector registry unavailable")
+		return "", fmt.Errorf("read the sector registry: %w", store.ErrNotFound)
 	}
 	return subject.Subject("sub-" + in.InternalUserID), nil
 }
