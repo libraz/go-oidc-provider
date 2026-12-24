@@ -193,29 +193,36 @@ func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 
 // signedRequest is a request that names a key at the end of a URL.
 type signedRequest struct {
-	path, endpoint, stage string
-	refused               int
+	method, path, endpoint, stage string
+	refused                       int
 	// form is the request beside the client's secret; nil authenticates the
-	// client by private_key_jwt instead.
+	// client by private_key_jwt instead. It travels in the query of a request
+	// without a body.
 	form func(t *testing.T, f *serverErrorFixture) url.Values
 }
 
 func signedRequests() map[string]signedRequest {
 	return map[string]signedRequest{
-		"token":         {"/token", "token", "client_keys_fetch", http.StatusUnauthorized, nil},
-		"par":           {"/par", "par", "client_keys_fetch", http.StatusUnauthorized, nil},
-		"introspection": {"/introspect", "introspection", "client_keys_fetch", http.StatusUnauthorized, nil},
-		"revocation":    {"/revoke", "revocation", "client_keys_fetch", http.StatusUnauthorized, nil},
-		"device":        {"/device_authorization", "device_authorization", "client_keys_fetch", http.StatusUnauthorized, nil},
-		"backchannel":   {"/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"token":         {http.MethodPost, "/token", "token", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"par":           {http.MethodPost, "/par", "par", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"introspection": {http.MethodPost, "/introspect", "introspection", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"revocation":    {http.MethodPost, "/revoke", "revocation", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"device":        {http.MethodPost, "/device_authorization", "device_authorization", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"backchannel":   {http.MethodPost, "/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"grant management query": {
+			http.MethodGet, "/grant_management/some-grant", "grant_management", "client_keys_fetch", http.StatusUnauthorized, nil,
+		},
+		"grant management revocation": {
+			http.MethodDelete, "/grant_management/some-grant", "grant_management", "client_keys_fetch", http.StatusUnauthorized, nil,
+		},
 		"par request object": {
-			"/par", "par", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
+			http.MethodPost, "/par", "par", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
 		},
 		"backchannel request object": {
-			"/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
+			http.MethodPost, "/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
 		},
 		"assertion issuer": {
-			"/token", "token", "issuer_keys_fetch", http.StatusBadRequest,
+			http.MethodPost, "/token", "token", "issuer_keys_fetch", http.StatusBadRequest,
 			func(t *testing.T, f *serverErrorFixture) url.Values {
 				claims := keyFetchClaims(f, rand.Text())
 				claims["iss"] = keyFetchIssuer
@@ -260,8 +267,12 @@ func (s signedRequest) serve(ctx context.Context, t *testing.T, transport http.R
 			"client_assertion":      {signUnderUnknownKey(t, "JWT", keyFetchClaims(f, rand.Text()))},
 		}
 	}
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, f.tk.Server.URL+"/oidc"+s.path, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	target := f.tk.Server.URL + "/oidc" + s.path
+	req := httptest.NewRequestWithContext(ctx, s.method, target+"?"+form.Encode(), http.NoBody)
+	if s.method == http.MethodPost {
+		req = httptest.NewRequestWithContext(ctx, s.method, target, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	if s.form != nil {
 		req.SetBasicAuth(client.ID, serverErrorSecret)
 	}
@@ -338,6 +349,9 @@ func keyFetchEverywhere() []op.Option {
 	return []op.Option{
 		op.WithFeature(feature.JAR), op.WithFeature(feature.PAR),
 		op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke),
+		op.WithGrantManagement(op.GrantManagement{
+			Actions: []op.GrantManagementAction{op.GrantActionQuery, op.GrantActionRevoke},
+		}),
 		op.WithDeviceCodeGrant(op.DeviceCodeGrant{}),
 		op.WithCIBAGrant(op.CIBAGrant{HintResolver: cibaHintResolver{}}),
 		op.WithJWTBearerGrant(op.JWTBearerGrant{
