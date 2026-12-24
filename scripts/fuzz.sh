@@ -23,12 +23,11 @@ log "fuzz parallelism: workers=$test_parallel, GOMAXPROCS=$go_max_procs (overrid
 mod_go() {
   local mod="$1" workspace="$2" tags="$3" sub="$4"
   shift 4
-  local -a args=()
-  [ -z "$tags" ] || args=( "-tags=$tags" )
+  [ -z "$tags" ] || set -- "-tags=$tags" "$@"
   (
     cd "$mod" || exit 1
     [ "$workspace" = auto ] || export GOWORK="$workspace"
-    GOMAXPROCS="$go_max_procs" go "$sub" "${args[@]}" "$@"
+    GOMAXPROCS="$go_max_procs" go "$sub" "$@"
   )
 }
 
