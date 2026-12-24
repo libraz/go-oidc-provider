@@ -4,10 +4,13 @@ package oidcsql_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	databasesql "database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,18 +26,19 @@ import (
 	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
 )
 
-// mysqlImage pins the engine version the contract harness validates
-// against. 8.4 is the current LTS release. Bumping this must coincide
-// with re-running the full contract suite, and must stay aligned with
-// the example compose files (examples/07-mysql-store, examples/09-redis-volatile).
-const mysqlImage = "mysql:8.4"
+// mysqlImage is the server every MySQL test boots. The default is the current
+// LTS release; bumping it must coincide with re-running the full contract
+// suite, and must stay aligned with the example compose files
+// (examples/07-mysql-store, examples/09-redis-volatile).
+// CONTRACT_MYSQL_IMAGE replaces it.
+var mysqlImage = cmp.Or(os.Getenv("CONTRACT_MYSQL_IMAGE"), "mysql:8.4")
 
 // onSupportedMySQL runs test against the oldest server the adapter accepts and
 // against [mysqlImage]. The schema tests use it; the store contract runs on
 // [mysqlImage] only.
 func onSupportedMySQL(t *testing.T, test func(t *testing.T, image string)) {
 	t.Helper()
-	for _, image := range []string{"mysql:" + oidcsql.MinMySQLVersion, mysqlImage} {
+	for _, image := range slices.Compact([]string{"mysql:" + oidcsql.MinMySQLVersion, mysqlImage}) {
 		t.Run(image, func(t *testing.T) {
 			t.Parallel()
 			test(t, image)
