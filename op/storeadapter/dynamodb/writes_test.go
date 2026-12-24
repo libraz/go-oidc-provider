@@ -113,6 +113,9 @@ var plainWriters = map[string]string{
 	"ssfEventStore.Reschedule":             "its own first attempt satisfies the condition",
 	"ssfEventStore.purge":                  "unconditional delete",
 	"ssfEventStore.deleteExpiredItem":      "a count of deletions may miss one; the item is gone",
+	"conflictRetryAPI.PutItem":             "passes on its caller's write, and again only when it was never evaluated",
+	"conflictRetryAPI.UpdateItem":          "passes on its caller's write, and again only when it was never evaluated",
+	"conflictRetryAPI.DeleteItem":          "passes on its caller's write, and again only when it was never evaluated",
 }
 
 // TestPlainWrites_AreSafeToSendTwice fails when a method outside
@@ -156,7 +159,8 @@ func TestPlainWrites_AreSafeToSendTwice(t *testing.T) {
 	}
 }
 
-// plainWrites returns where fn calls a single-item write on its api field.
+// plainWrites returns where fn calls a single-item write, whatever it calls it
+// on. The methods are the SDK's, and nothing else here has one by these names.
 func plainWrites(fn *ast.FuncDecl) []token.Pos {
 	var found []token.Pos
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
@@ -164,20 +168,38 @@ func plainWrites(fn *ast.FuncDecl) []token.Pos {
 		if !ok {
 			return true
 		}
-		method, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if api, ok := method.X.(*ast.SelectorExpr); !ok || api.Sel.Name != "api" {
-			return true
-		}
-		switch method.Sel.Name {
-		case "PutItem", "UpdateItem", "DeleteItem":
-			found = append(found, call.Pos())
+		if method, ok := call.Fun.(*ast.SelectorExpr); ok {
+			switch method.Sel.Name {
+			case "PutItem", "UpdateItem", "DeleteItem":
+				found = append(found, call.Pos())
+			}
 		}
 		return true
 	})
 	return found
+}
+
+// TestPlainWrites_SeesEveryReceiver pins that a write is found through any
+// holder of the client: a field, the embedded interface, a local variable.
+func TestPlainWrites_SeesEveryReceiver(t *testing.T) {
+	t.Parallel()
+
+	for body, want := range map[string]int{
+		"s.api.PutItem(ctx, in)":                   1,
+		"s.parent.api.UpdateItem(ctx, in)":         1,
+		"a.API.DeleteItem(ctx, in)":                1,
+		"client := s.api; client.PutItem(ctx, in)": 1,
+		"s.api.TransactWriteItems(ctx, in)":        0,
+		"s.api.GetItem(ctx, in)":                   0,
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "synth.go", "package x\nfunc f() { "+body+" }", parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parse %q: %v", body, err)
+		}
+		if got := len(plainWrites(file.Decls[0].(*ast.FuncDecl))); got != want {
+			t.Errorf("%q: found %d writes, want %d", body, got, want)
+		}
+	}
 }
 
 // unguardedWrites reports how many item writes fn constructs and where
