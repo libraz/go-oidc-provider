@@ -74,25 +74,18 @@ func (g *claimTypeGuard) FindBySubject(ctx context.Context, sub string) (*store.
 	if err != nil || u == nil {
 		return u, err
 	}
-	var bad []string
+	claims := make(map[string]any, len(u.Claims))
 	for name, v := range u.Claims {
 		if kind, ok := standardClaimKinds[name]; ok && !claimValueIs(kind, v) {
 			g.warnOnce(claimTypeWarning, name, v)
-			bad = append(bad, name)
-		} else if err := checkClaimJSON(v); err != nil {
-			g.warnOnce(claimJSONWarning, name, v, "error", err)
-			bad = append(bad, name)
+			continue
 		}
-	}
-	if len(bad) == 0 {
-		return u, nil
-	}
-	claims := make(map[string]any, len(u.Claims))
-	for k, v := range u.Claims {
-		claims[k] = v
-	}
-	for _, name := range bad {
-		delete(claims, name)
+		fixed, err := fixClaim(v)
+		if err != nil {
+			g.warnOnce(claimJSONWarning, name, v, "error", err)
+			continue
+		}
+		claims[name] = fixed
 	}
 	out := *u
 	out.Claims = claims
@@ -107,14 +100,18 @@ const (
 		"return a value that does from FindBySubject"
 )
 
-// checkClaimJSON returns why v cannot be released, or nil.
-func checkClaimJSON(v any) error {
+// fixClaim returns what to release for v, held to the JSON judged here, or why
+// v cannot be released.
+func fixClaim(v any) (any, error) {
 	switch v.(type) {
 	case nil, string, bool, int, int64:
-		return nil // a string encodes its invalid bytes as U+FFFD
+		return v, nil // a string encodes its invalid bytes as U+FFFD
 	}
-	_, err := jsontext.Encode(v)
-	return err
+	text, err := jsontext.Encode(v)
+	if err != nil {
+		return nil, err
+	}
+	return jsontext.Fix(v, text), nil
 }
 
 func (g *claimTypeGuard) warnOnce(message, name string, v any, attrs ...any) {

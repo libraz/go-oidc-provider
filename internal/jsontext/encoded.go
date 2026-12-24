@@ -7,27 +7,60 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
-// CheckEncoded returns an error unless each of claims passes [Encode] with a
-// JSON that has no NUL character in a string. The error names the claim.
-func CheckEncoded(claims map[string]any) error {
+// FixEncoded returns a copy of claims with each value as [Fix] gives it, or an
+// error unless each passes [Encode] with a JSON that has no NUL character in a
+// string. The error names the claim.
+func FixEncoded(claims map[string]any) (map[string]any, error) {
+	fixed := maps.Clone(claims)
 	for _, name := range slices.Sorted(maps.Keys(claims)) {
-		text, err := Encode(map[string]any{name: claims[name]})
-		if err == nil && holdsNUL(text) {
+		text, err := Encode(claims[name])
+		if err == nil && (holdsNUL(text) || strings.Contains(name, "\x00")) {
 			err = errors.New("jsontext: a string holds a NUL character")
 		}
 		if err != nil {
-			return fmt.Errorf("claim %q: %w", name, err)
+			return nil, fmt.Errorf("claim %q: %w", name, err)
 		}
+		fixed[name] = Fix(claims[name], text)
 	}
-	return nil
+	return fixed, nil
+}
+
+// Fix returns what to encode in place of v, whose JSON is text. A value that
+// may run code of its own becomes text, so that it cannot answer otherwise, or
+// fail, the next time. A value [encoding/json] itself could have decoded stays,
+// so that it still compares by its Go type.
+func Fix(v any, text []byte) any {
+	if isPlain(v) {
+		return v
+	}
+	return json.RawMessage(text)
+}
+
+func isPlain(v any) bool {
+	switch v := v.(type) {
+	case nil, string, bool, json.Number, float32, float64,
+		int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return true
+	case []any:
+		return !slices.ContainsFunc(v, func(e any) bool { return !isPlain(e) })
+	case map[string]any:
+		for _, e := range v {
+			if !isPlain(e) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // Encode returns the JSON of v, or an error unless [json.Marshal] gives one
 // that passes [IsUnicode]. It judges the JSON, so types that write their own
-// are covered. A panic of one is an error too. The error gives a fixed reason and
-// the Go type that failed: any text raised while encoding v can quote v.
+// are covered. A panic of one is an error too. The error gives a fixed reason
+// and the Go type that failed: any text raised while encoding v can quote v.
 func Encode(v any) (text []byte, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {

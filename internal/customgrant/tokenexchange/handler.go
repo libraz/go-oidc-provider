@@ -476,7 +476,8 @@ func (h *Handler) buildResponse(ctx context.Context, req customgrant.Request, su
 			customgrant.ClientIDOf(req.Client), subjectView.Subject, nil)
 		return customgrant.Response{}, invalidScope("granted scope cannot be empty")
 	}
-	if err := jsontext.CheckEncoded(filterReservedClaims(extraClaims)); err != nil {
+	extraClaims, err := jsontext.FixEncoded(filterReservedClaims(extraClaims))
+	if err != nil {
 		const reason = "extra_claims_unusable"
 		h.emit(ctx, auditPolicyError, audit.LevelError, "token-exchange policy returned an unusable decision",
 			customgrant.ClientIDOf(req.Client), subjectView.Subject, map[string]any{"cause": reason})

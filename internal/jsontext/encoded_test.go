@@ -1,6 +1,7 @@
 package jsontext_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ type holder struct {
 	inner  string
 }
 
-func TestCheckEncoded(t *testing.T) {
+func TestFixEncoded_Judges(t *testing.T) {
 	t.Parallel()
 
 	const bad = "a\xff"
@@ -74,8 +75,8 @@ func TestCheckEncoded(t *testing.T) {
 		"no JSON form":                      {math.NaN(), false},
 		"a marshaler that panics":           {map[string]any{"a": panicking{}}, false},
 	} {
-		if err := jsontext.CheckEncoded(map[string]any{"v": tc.in}); (err == nil) != tc.ok {
-			t.Errorf("%s: CheckEncoded = %v, want ok = %v", name, err, tc.ok)
+		if _, err := jsontext.FixEncoded(map[string]any{"v": tc.in}); (err == nil) != tc.ok {
+			t.Errorf("%s: FixEncoded = %v, want ok = %v", name, err, tc.ok)
 		}
 	}
 }
@@ -146,20 +147,53 @@ func TestEncode_ErrorNamesOnlyTheType(t *testing.T) {
 	}
 }
 
-func TestCheckEncoded_NamesTheClaim(t *testing.T) {
+func TestFixEncoded_NamesTheClaim(t *testing.T) {
 	t.Parallel()
 
-	if err := jsontext.CheckEncoded(nil); err != nil {
+	if _, err := jsontext.FixEncoded(nil); err != nil {
 		t.Errorf("no claims: %v", err)
 	}
-	if err := jsontext.CheckEncoded(map[string]any{"a": "text", "b": []int{1}}); err != nil {
+	if _, err := jsontext.FixEncoded(map[string]any{"a": "text", "b": []int{1}}); err != nil {
 		t.Errorf("usable claims: %v", err)
 	}
-	err := jsontext.CheckEncoded(map[string]any{"a": "text", "phone": json.Number("090-1234-5678"), "z": 1})
+	_, err := jsontext.FixEncoded(map[string]any{"a": "text", "phone": json.Number("090-1234-5678"), "z": 1})
 	if err == nil || !strings.Contains(err.Error(), `"phone"`) || strings.Contains(err.Error(), "1234") {
-		t.Errorf("CheckEncoded = %v, want one that names the claim and not its value", err)
+		t.Errorf("FixEncoded = %v, want one that names the claim and not its value", err)
 	}
-	if err := jsontext.CheckEncoded(map[string]any{"a\x00": "text"}); err == nil {
+	if _, err := jsontext.FixEncoded(map[string]any{"a\x00": "text"}); err == nil {
 		t.Error("a name with a NUL character passes")
+	}
+}
+
+// TestFixEncoded_KeepsTheBytes pins that the fixed claims encode to the bytes of the claims,
+// and that a value a claims request is compared with keeps its Go type.
+func TestFixEncoded_KeepsTheBytes(t *testing.T) {
+	t.Parallel()
+
+	claims := map[string]any{
+		"text": "<&> \xff \u2028 日本", "numbers": []any{1, 1.0, 1e21, int64(1) << 60, json.Number("1.50"), nil, true},
+		"raw": json.RawMessage(`{ "z":1, "a" : [ 1.0, "<" ] }`), "own": marshaler{raw: `{ "b" : 1.0, "a":"<&>é" }`},
+		"map": map[int]string{10: "a", 9: "b"}, "bytes": []byte("abc"), "holder": &holder{Text: textByPointer{"<"}},
+		"mixed": map[string]any{"b": marshaler{raw: "1"}, "a": "<"}, "null": (*holder)(nil),
+	}
+	fixed, err := jsontext.FixEncoded(claims)
+	if err != nil {
+		t.Fatalf("FixEncoded: %v", err)
+	}
+	want, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if got, err := json.Marshal(fixed); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("fixed claims = %s, %v\nwant %s", got, err, want)
+	}
+	for name, v := range fixed {
+		_, raw := v.(json.RawMessage)
+		if plain := name == "text" || name == "numbers"; raw == plain {
+			t.Errorf("%s: fixed to %T", name, v)
+		}
+	}
+	if _, raw := claims["own"].(marshaler); !raw {
+		t.Error("the claims of the caller changed")
 	}
 }

@@ -115,7 +115,7 @@ var (
 	ErrScopeUnusable = errors.New("custom_grant: response scope holds an entry that is empty or has a space")
 
 	// ErrExtraClaimsUnusable signals the handler returned claims that
-	// [jsontext.CheckEncoded] refuses. Maps to server_error.
+	// [jsontext.FixEncoded] refuses. Maps to server_error.
 	ErrExtraClaimsUnusable = errors.New("custom_grant: extra claims cannot be signed as given")
 
 	// ErrCredentialUnusable signals the handler returned an AccessToken or
@@ -439,15 +439,19 @@ func unansweredCause(ctx context.Context, err error) error {
 	return err
 }
 
-// checkExtraClaims refuses claims that would not be signed as resp gives them.
-func checkExtraClaims(resp *Response) error {
-	err := jsontext.CheckEncoded(resp.ExtraClaims)
+// fixExtraClaims refuses claims that would not be signed as resp gives them,
+// and holds the others to the JSON that was judged.
+func fixExtraClaims(resp *Response) error {
+	claims, err := jsontext.FixEncoded(resp.ExtraClaims)
 	if err == nil && resp.BoundAccessToken != nil {
-		err = jsontext.CheckEncoded(resp.BoundAccessToken.ExtraClaims)
+		bound := *resp.BoundAccessToken
+		bound.ExtraClaims, err = jsontext.FixEncoded(bound.ExtraClaims)
+		resp.BoundAccessToken = &bound
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrExtraClaimsUnusable, err)
 	}
+	resp.ExtraClaims = claims
 	return nil
 }
 
@@ -483,7 +487,7 @@ func (d *Dispatcher) validateResponse(client *store.Client, resp *Response) erro
 	if !sendableCredential(resp.AccessToken) || !sendableCredential(resp.IDToken) {
 		return ErrCredentialUnusable
 	}
-	if err := checkExtraClaims(resp); err != nil {
+	if err := fixExtraClaims(resp); err != nil {
 		return err
 	}
 	if !resp.IssuesAccessToken() {
