@@ -465,6 +465,7 @@ func issueAuthCodeResponse(
 	}
 	if !refuseIssuanceUnderClosedGrant(ctx, w, deps, issuedUnderGrant{
 		GrantID:      exchanged.GrantID,
+		Origin:       store.RefreshOriginAuthCode,
 		IssuedAt:     exchanged.IssuedAt,
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,

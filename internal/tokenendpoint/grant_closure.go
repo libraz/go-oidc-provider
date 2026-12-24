@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // issuedUnderGrant names what one /token exit issues under a grant: the
@@ -21,8 +22,12 @@ import (
 // (the code's or the consumed refresh token's CreatedAt), never the
 // redemption clock: the store treats a grant as closed for a credential
 // iff its issuance is at or before the tombstone's RevokedAt.
+//
+// Origin is what the grant was recorded for; see [revocation.GrantRecordGone].
+// A device_code, CIBA or custom-grant redemption leaves it empty.
 type issuedUnderGrant struct {
 	GrantID      string
+	Origin       store.RefreshTokenOrigin
 	IssuedAt     time.Time
 	AccessToken  string
 	RefreshToken string
@@ -57,7 +62,7 @@ func refuseIssuanceUnderClosedGrant(
 type issuanceClosure int
 
 const (
-	// issuanceUnknown means the revocation store did not answer.
+	// issuanceUnknown means a store did not answer.
 	issuanceUnknown issuanceClosure = iota
 	issuanceOpen
 	issuanceClosed
@@ -72,14 +77,19 @@ func checkIssuanceClosure(
 	issued issuedUnderGrant,
 	description string,
 ) issuanceClosure {
+	stage := auditevent.StageGrantClosureCheck
 	closed, err := revocation.GrantClosedToIssuance(ctx, deps.GrantRevocations, issued.GrantID, issued.IssuedAt)
+	if err == nil && !closed {
+		stage = auditevent.StageGrantLookup
+		closed, err = revocation.GrantRecordGone(ctx, deps.Grants, issued.Origin, issued.GrantID)
+	}
 	if err == nil && !closed {
 		return issuanceOpen
 	}
 	retireRefusedIssuance(ctx, deps, issued)
 	if err != nil {
 		// A substore outage is not a revocation; keep it distinguishable for monitoring.
-		failToken(ctx, w, deps, auditevent.StageGrantClosureCheck, err)
+		failToken(ctx, w, deps, stage, err)
 		return issuanceUnknown
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, description)

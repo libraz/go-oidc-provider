@@ -95,6 +95,12 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 		{name: "token exchange of a user who is gone", origin: custom, grantOf: "bob", subject: "public-bob", status: http.StatusBadRequest},
 		{name: "token exchange with the grant closed", origin: custom, grantOf: "alice", subject: "public-alice", tombstone: now, status: http.StatusBadRequest},
 
+		{name: "code chain", origin: store.RefreshOriginAuthCode, grantOf: "alice", subject: "alice", status: http.StatusOK},
+		{name: "code chain without its grant record", origin: store.RefreshOriginAuthCode, subject: "alice", status: http.StatusBadRequest},
+		{name: "device_code chain without a grant record", origin: store.RefreshOriginDeviceCode, subject: "alice", status: http.StatusOK},
+		{name: "CIBA chain without a grant record", origin: store.RefreshOriginCIBA, subject: "alice", status: http.StatusOK},
+		{name: "chain without an origin or a grant record", subject: "alice", status: http.StatusOK},
+
 		{name: "strict policy without offline_access", grantOf: "alice", subject: "alice", strict: true, status: http.StatusBadRequest},
 		{name: "strict policy with offline_access", grantOf: "alice", subject: "alice", strict: true, scope: []string{"openid", "offline_access"}, status: http.StatusOK},
 		{name: "strict policy on a custom grant", origin: custom, subject: "svc-bob", strict: true, status: http.StatusOK},
@@ -111,6 +117,7 @@ func TestHandler_RefreshTokenActiveMeansRedeemable(t *testing.T) {
 
 		{name: "revocation store down", grantOf: "alice", subject: "alice", down: downStore{revocations: true}, status: http.StatusInternalServerError, stage: "grant_closure_check"},
 		{name: "user store down", grantOf: "alice", subject: "alice", usersDown: true, status: http.StatusInternalServerError, stage: "user_lookup"},
+		{name: "grant store down for a code chain", origin: store.RefreshOriginAuthCode, grantOf: "alice", subject: "alice", down: downStore{grants: true}, status: http.StatusInternalServerError, stage: "grant_lookup"},
 		{name: "grant store down for a token exchange", origin: custom, grantOf: "alice", subject: "public-alice", down: downStore{grants: true}, status: http.StatusInternalServerError, stage: "grant_lookup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

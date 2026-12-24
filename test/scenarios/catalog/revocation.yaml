@@ -248,3 +248,13 @@ rows:
       replay it.
     status: active
     covered_by: op/storeadapter/inmem.TestRefresh_HashOnStore_RawValueAbsent
+
+  - id: REV-026
+    severity: P0
+    spec: RFC 6749 §5.2
+    behaviour: |
+      On an OP whose store keeps no grant tombstones, a revoked grant still
+      ends every authorization code issued under it before or during the
+      revocation, and every refresh token that came from one: the token
+      endpoint answers 400 invalid_grant and introspection inactive.
+    status: active

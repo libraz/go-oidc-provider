@@ -156,7 +156,7 @@ func rotateOrKeepRefreshToken(
 // refreshIssuedUnderGrant is the grant-closure probe for a refresh: the
 // consumed token's grant and issuance instant, with nothing persisted yet.
 func refreshIssuedUnderGrant(exchanged *refresh.Exchanged) issuedUnderGrant {
-	return issuedUnderGrant{GrantID: exchanged.GrantID, IssuedAt: exchanged.IssuedAt}
+	return issuedUnderGrant{GrantID: exchanged.GrantID, Origin: exchanged.Origin, IssuedAt: exchanged.IssuedAt}
 }
 
 // mintRefreshAccessToken projects the subject the access token carries and

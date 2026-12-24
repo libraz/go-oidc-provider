@@ -34,6 +34,22 @@ func GrantClosedToIssuance(ctx context.Context, revs store.GrantRevocationStore,
 	return revs.IsRevoked(ctx, grantID, "", issuedAt)
 }
 
+// GrantRecordGone reports whether the record of the grant a credential was
+// issued under no longer exists, which ends the credential like a tombstone
+// does; an OP without a tombstone store has no other sign of the revocation.
+//
+// Only what comes from an authorization code is judged. Such a grant is
+// recorded before the code is issued, while the grant of a device_code or CIBA
+// chain, a custom grant's, and the one of a chain without an origin may never
+// have had a record.
+func GrantRecordGone(ctx context.Context, grants store.GrantStore, origin store.RefreshTokenOrigin, grantID string) (bool, error) {
+	if origin != store.RefreshOriginAuthCode || grants == nil || grantID == "" {
+		return false, nil
+	}
+	g, err := tokens.FindGrant(ctx, grants, grantID)
+	return err == nil && g == nil, err
+}
+
 // ErrSubjectDeprovisioned reports that the user store answered
 // [store.ErrNotFound] for the subject a credential stands for.
 var ErrSubjectDeprovisioned = errors.New("revocation: subject no longer exists")

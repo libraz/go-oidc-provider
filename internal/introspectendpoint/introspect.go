@@ -380,9 +380,9 @@ func findGrant(ctx context.Context, deps Deps, grantID string) (*store.Grant, er
 
 // refreshTokenRedeemable reports whether the token endpoint would still issue
 // for the chain of rec: the offline policy allows it, its grant is open to
-// issuance and the user store holds its subject. It asks through the token
-// endpoint's own helpers. A store that cannot answer is a reported fault, and
-// the token is not called active.
+// issuance and still recorded, and the user store holds its subject. It asks
+// through the token endpoint's own helpers. A store that cannot answer is a
+// reported fault, and the token is not called active.
 func refreshTokenRedeemable(ctx context.Context, deps Deps, rec *store.RefreshToken) bool {
 	if !revocation.OfflineAccessAllows(deps.StrictOfflineAccess, rec.Scope, rec.Origin) {
 		return false
@@ -393,6 +393,14 @@ func refreshTokenRedeemable(ctx context.Context, deps Deps, rec *store.RefreshTo
 		return false
 	}
 	if closed {
+		return false
+	}
+	gone, err := revocation.GrantRecordGone(ctx, deps.Grants, rec.Origin, rec.GrantID)
+	if err != nil {
+		emitLookupFault(ctx, deps, "grant", auditevent.StageGrantLookup, rec.ClientID, err)
+		return false
+	}
+	if gone {
 		return false
 	}
 	subject, known, err := revocation.ChainSubject(ctx, deps.Grants, rec.Origin, rec.Subject, rec.GrantID)

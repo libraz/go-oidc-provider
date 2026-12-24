@@ -90,6 +90,13 @@ type Store interface {
 	// substore is missing (fail-fast). Part of the atomic-routing
 	// cluster so tombstone / denylist writes share the consistency
 	// domain of the grants and refresh tokens they protect.
+	//
+	// A grant tombstone also refuses, under every strategy, a code or refresh
+	// token that a revocation running at the same moment did not see. Without
+	// this substore the OP refuses it by the missing grant record instead,
+	// and only for an authorization code and its refresh tokens. The refresh
+	// token of a device_code or CIBA redemption is then ended by the
+	// revocation's sweep of the stored tokens alone.
 	GrantRevocations() GrantRevocationStore
 
 	// Metadata returns the [MetadataStore] for OP-internal key/value
