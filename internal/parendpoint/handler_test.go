@@ -503,7 +503,7 @@ func TestHandler_BodyTooLarge(t *testing.T) {
 	resp := f.post(t, form, client.ID, secret)
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status=%d want 400 or 413", resp.StatusCode)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status=%d want 400", resp.StatusCode)
 	}
 }
