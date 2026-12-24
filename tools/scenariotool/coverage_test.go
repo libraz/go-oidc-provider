@@ -142,7 +142,7 @@ func TestCheckStubScanReachedTests(t *testing.T) {
 		wantErr    bool
 	}{
 		{"scan read the suite", 1200, 1200, false},
-		{"scan read part of the suite", 1200, 3, false},
+		{"scan read part of the suite", 1200, 1199, true},
 		{"no tests to read", 0, 0, false},
 		{"tests exist but the scan read none", 1200, 0, true},
 	}
@@ -151,7 +151,7 @@ func TestCheckStubScanReachedTests(t *testing.T) {
 			t.Parallel()
 			err := checkStubScanReachedTests("test/scenarios", tc.testCount, tc.classified)
 			if tc.wantErr && err == nil {
-				t.Fatal("no error: a scan that classified nothing would credit every binding unverified")
+				t.Fatal("no error: a scan that missed tests would credit their bindings unverified")
 			}
 			if !tc.wantErr && err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -196,7 +196,7 @@ func TestRunCoverage_RefusesToPassWhenTheStubScanReadsNothing(t *testing.T) {
 				t.Fatal("coverage --strict passed: the row is bound to a skip stub the scan never read, " +
 					"so the gate reported coverage it did not verify")
 			}
-			if !strings.Contains(err.Error(), "classified none") {
+			if !strings.Contains(err.Error(), "classified 0") {
 				t.Errorf("err = %v, want the unread scan reported as a breakage rather than as a binding gap", err)
 			}
 		})

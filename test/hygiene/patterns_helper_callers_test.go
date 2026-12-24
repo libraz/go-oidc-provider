@@ -45,8 +45,8 @@ func TestPatternsHelperCallersMatchTheDocumentedSplit(t *testing.T) {
 
 	root := repoRoot(t)
 	exported := patternsExportedFuncs(t, filepath.Join(root, patternsPkgDir))
-	if len(exported) == 0 {
-		t.Fatalf("no exported helpers found in %s; the extraction is broken rather than the source", patternsPkgDir)
+	if len(exported) < 9 {
+		t.Fatalf("found %d exported helpers in %s, want at least 9; the extraction is broken rather than the source", len(exported), patternsPkgDir)
 	}
 	callers := patternsCallers(t, root, exported)
 

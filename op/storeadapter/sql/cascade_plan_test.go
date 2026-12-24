@@ -35,8 +35,8 @@ func clientCascadeStatements(t *testing.T) map[string]string {
 			out[v.Type().Field(i).Name] = field.String()
 		}
 	}
-	if len(out) == 0 {
-		t.Fatal("no client-scoped cascade statements found; the registry shape changed and this test stopped checking anything")
+	if len(out) < 6 {
+		t.Fatalf("found %d client-scoped cascade statements, want at least 6; the registry shape changed", len(out))
 	}
 	return out
 }

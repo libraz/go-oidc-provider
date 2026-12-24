@@ -78,8 +78,8 @@ func TestDockerfileGoImagesMeetModuleToolchains(t *testing.T) {
 
 	root := repoRoot(t)
 	stages := goBuildStages(t, root)
-	if len(stages) == 0 {
-		t.Fatal("no Dockerfile builder stage runs a Go command; the scan found nothing to check")
+	if len(stages) < 5 {
+		t.Fatalf("found %d Dockerfile builder stages that run a Go command, want at least 5; the scan lost some", len(stages))
 	}
 
 	for _, stage := range stages {

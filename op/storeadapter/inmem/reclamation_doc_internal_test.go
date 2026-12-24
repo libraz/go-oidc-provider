@@ -210,8 +210,8 @@ func expiringSubstoreMaps(t *testing.T) []string {
 			paths = append(paths, field.Name+"."+mapField.Name)
 		}
 	}
-	if len(paths) == 0 {
-		t.Fatal("the walk over Store found no substore map whose records expire: there is nothing to compare against")
+	if len(paths) < 15 {
+		t.Fatalf("the walk over Store found %d substore maps whose records expire, want at least 15", len(paths))
 	}
 	slices.Sort(paths)
 	return paths

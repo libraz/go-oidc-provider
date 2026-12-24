@@ -50,8 +50,8 @@ func TestEveryProvisionedIndexIsQueried(t *testing.T) {
 			queried[name] = true
 		}
 	}
-	if len(queried) == 0 {
-		t.Fatal("found no index query at all; the check no longer recognises the shapes it inspects")
+	if len(queried) < 10 {
+		t.Fatalf("found queries of %d indexes, want at least 10; the check no longer recognises the shapes it inspects", len(queried))
 	}
 
 	s, err := oidcdynamo.New(unusedAPI{})
@@ -76,8 +76,8 @@ func TestEveryProvisionedIndexIsQueried(t *testing.T) {
 			}
 		}
 	}
-	if declared == 0 {
-		t.Fatal("TableDefinitions declared no secondary index at all")
+	if declared < 16 {
+		t.Fatalf("TableDefinitions declared %d secondary indexes, want at least 16", declared)
 	}
 }
 

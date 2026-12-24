@@ -23,8 +23,8 @@ func tableColumnsInDDL(t *testing.T, schema []byte) map[string][]string {
 	t.Helper()
 
 	out := parseDDLColumns(schema)
-	if len(out) == 0 {
-		t.Fatal("no tables parsed from the DDL; the schema shape changed and this test stopped checking anything")
+	if len(out) < 23 {
+		t.Fatalf("parsed %d tables from the DDL, want at least 23; the schema shape changed", len(out))
 	}
 	return out
 }
@@ -350,8 +350,8 @@ func TestBinaryCollationColumns_MatchMySQLDDL(t *testing.T) {
 			want[key] = append(want[key], fields[0])
 		}
 	}
-	if len(want) == 0 {
-		t.Fatal("no binary-collation columns parsed from the MySQL DDL; the schema shape changed and this test stopped checking anything")
+	if len(want) < 20 {
+		t.Fatalf("parsed binary-collation columns of %d tables from the MySQL DDL, want at least 20; the schema shape changed", len(want))
 	}
 	if !reflect.DeepEqual(binaryCollationColumns, want) {
 		t.Fatalf("binaryCollationColumns = %v, want the MySQL DDL's %v", binaryCollationColumns, want)

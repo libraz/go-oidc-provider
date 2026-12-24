@@ -99,9 +99,9 @@ func TestBuiltinGrantTypeWires_CoversEveryNativelyRoutedGrantType(t *testing.T) 
 		t.Fatalf("parse %s: %v", grantSwitchSource, err)
 	}
 	wires := grantTypeSwitchCases(file)
-	if len(wires) == 0 {
-		t.Fatalf("no grant_type dispatch cases found in %s; the switch moved and this "+
-			"guard is blind", grantSwitchSource)
+	if len(wires) < 6 {
+		t.Fatalf("found %d grant_type dispatch cases in %s, want at least 6; the switch moved and this "+
+			"guard is blind", len(wires), grantSwitchSource)
 	}
 	for _, wire := range wires {
 		if _, ok := builtinGrantTypeWires[wire]; !ok {

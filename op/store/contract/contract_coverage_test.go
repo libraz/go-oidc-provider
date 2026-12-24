@@ -149,8 +149,8 @@ func declaredStoreInterfaces(t *testing.T) []string {
 		}
 		names = append(names, exportedInterfaceNames(file)...)
 	}
-	if len(names) == 0 {
-		t.Fatal("no interface declarations found in the store package: the parse found nothing to compare against")
+	if len(names) < 45 {
+		t.Fatalf("found %d interface declarations in the store package, want at least 45: the parse lost some", len(names))
 	}
 	slices.Sort(names)
 	return names

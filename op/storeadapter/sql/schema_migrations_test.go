@@ -86,8 +86,8 @@ func baselineIndexNames(t *testing.T, dialect string) map[string]bool {
 	if err := scanner.Err(); err != nil {
 		t.Fatalf("scan baseline: %v", err)
 	}
-	if len(out) == 0 {
-		t.Fatalf("baseline names no indexes for dialect %q; the file or the dialect key changed", dialect)
+	if len(out) < 15 {
+		t.Fatalf("baseline names %d indexes for dialect %q, want 15; the file or the dialect key changed", len(out), dialect)
 	}
 	return out
 }

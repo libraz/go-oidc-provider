@@ -30,8 +30,8 @@ func TestEveryExampleHasAHarnessTest(t *testing.T) {
 	}
 
 	examples, err := filepath.Glob(filepath.Join(root, "examples", "[0-9]*"))
-	if err != nil || len(examples) == 0 {
-		t.Fatalf("list the examples: %d found, err = %v", len(examples), err)
+	if err != nil || len(examples) < 46 {
+		t.Fatalf("list the examples: %d found, want at least 46, err = %v", len(examples), err)
 	}
 	for _, dir := range examples {
 		if name := filepath.Base(dir); !strings.Contains(harness.String(), `"../../`+name+`"`) {

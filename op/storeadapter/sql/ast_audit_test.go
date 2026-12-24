@@ -256,8 +256,8 @@ func packageSources(t *testing.T) []string {
 		}
 		out = append(out, name)
 	}
-	if len(out) == 0 {
-		t.Fatal("no package sources found; this test stopped checking anything")
+	if len(out) < 42 {
+		t.Fatalf("found %d package sources, want at least 42; this test stopped checking some", len(out))
 	}
 	return out
 }

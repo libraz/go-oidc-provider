@@ -45,7 +45,7 @@ func TestLoggerReachesEveryComponent(t *testing.T) {
 			}
 		}
 	}
-	if len(fields) < 5 {
+	if len(fields) < 12 {
 		t.Fatalf("found %d types with a logger field, the walk no longer reads the tree: %v", len(fields), fields)
 	}
 
@@ -75,8 +75,8 @@ func TestLoggerReachesEveryComponent(t *testing.T) {
 			return true
 		})
 	}
-	if built == 0 {
-		t.Error("no literal of these types found")
+	if built < 18 {
+		t.Errorf("found %d literals of these types, want at least 18", built)
 	}
 	for site := range loggerlessLiterals {
 		if !excused[site] {

@@ -44,8 +44,8 @@ func TestAdapterContainersGoThroughRequire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("walk the adapters: %v", err)
 	}
-	if started == 0 {
-		t.Fatal("found no container start; the check no longer matches")
+	if started < 9 {
+		t.Fatalf("found %d container starts, want at least 9; the check no longer matches", started)
 	}
 }
 

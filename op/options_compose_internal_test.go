@@ -87,7 +87,7 @@ func optionConstructors(t *testing.T) []*ast.FuncDecl {
 			}
 		}
 	}
-	if len(out) < 50 {
+	if len(out) < 69 {
 		t.Fatalf("found only %d option constructors; the walk is not seeing the package", len(out))
 	}
 	return out

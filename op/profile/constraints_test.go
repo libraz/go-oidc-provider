@@ -90,8 +90,8 @@ func TestRequiresPKCE_EveryProfileButTheOptOut(t *testing.T) {
 			t.Errorf("RequiresPKCE(%s) = %v, want %v", p, got, want)
 		}
 	}
-	if seen == 0 {
-		t.Fatal("no declared profile found")
+	if seen < 5 {
+		t.Fatalf("found %d declared profiles, want at least 5", seen)
 	}
 }
 

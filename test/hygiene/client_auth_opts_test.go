@@ -25,7 +25,7 @@ var clientAuthLiteralWatch = []struct {
 		qualified: "endpointsupport.AuthenticateOpts",
 		local:     "AuthenticateOpts",
 		declDir:   "internal/endpointsupport",
-		minSites:  4,
+		minSites:  7,
 	},
 }
 

@@ -40,8 +40,8 @@ func TestSQLGCSweepsMatchStatsAndOverview(t *testing.T) {
 	}
 
 	counters := gcSweepCounters(t, file)
-	if len(counters) == 0 {
-		t.Fatalf("%s declares no sweep list; the extraction is broken rather than the source", sqlGCSourcePath)
+	if len(counters) < 9 {
+		t.Fatalf("read %d sweeps from %s, want at least 9; the extraction is broken rather than the source", len(counters), sqlGCSourcePath)
 	}
 	fields := gcStatsFields(t, file)
 

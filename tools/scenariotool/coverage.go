@@ -120,12 +120,11 @@ func runCoverage(ctx context.Context, dir, testsPattern, cwd, testRoot string, s
 }
 
 // checkStubScanReachedTests refuses to report coverage when `go test
-// -list` found scenario tests but the source scan classified none of
-// them.
+// -list` names scenario rows that the source scan did not classify.
 //
 // The two disagreeing means the scan did not read the tests it is meant
 // to judge — a wrong or empty -test-root, a renamed tree, a layout the
-// walk no longer matches. Every such case yields an empty stub set,
+// walk no longer matches. Every such case yields a stub set with rows missing,
 // which is indistinguishable from the healthy "nothing is a stub"
 // answer: skip-only drops to zero, every bound row is credited, and the
 // gate reports full coverage having verified nothing. That is the same
@@ -136,7 +135,7 @@ func runCoverage(ctx context.Context, dir, testsPattern, cwd, testRoot string, s
 // the `go test -list` side too and so cannot claim a binding it did not
 // check.
 func checkStubScanReachedTests(testRoot string, testCount, classified int) error {
-	if testCount == 0 || classified > 0 {
+	if classified >= testCount {
 		return nil
 	}
 	where := testRoot
@@ -144,10 +143,10 @@ func checkStubScanReachedTests(testRoot string, testCount, classified int) error
 		where = "(empty -test-root)"
 	}
 	return fmt.Errorf(
-		"`go test -list` found %d scenario test(s) but the source scan under %s classified none; "+
-			"the skip-stub scan is not reading the suite, so every binding would be credited unverified "+
+		"`go test -list` names %d scenario row(s) but the source scan under %s classified %d; "+
+			"the skip-stub scan is not reading the suite, so some bindings would be credited unverified "+
 			"(use -yaml-only to report the catalog side alone)",
-		testCount, where,
+		testCount, where, classified,
 	)
 }
 

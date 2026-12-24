@@ -82,8 +82,8 @@ func TestEveryItemWriteIsGuarded(t *testing.T) {
 			}
 		}
 	}
-	if writes == 0 {
-		t.Fatal("found no item writes at all; the check no longer recognises the shapes it guards")
+	if writes < 27 {
+		t.Fatalf("found %d item writes, want at least 27; the check no longer recognises the shapes it guards", writes)
 	}
 }
 

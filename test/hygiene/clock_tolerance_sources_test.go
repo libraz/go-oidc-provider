@@ -58,8 +58,8 @@ func TestClockToleranceFallbacksComeFromNamedConstants(t *testing.T) {
 	t.Parallel()
 
 	found := collectToleranceFallbacks(t, repoRoot(t))
-	if len(found) == 0 {
-		t.Fatal("no clock-tolerance fallback found anywhere; the walk is broken rather than the tree")
+	if len(found) < 4 {
+		t.Fatalf("found %d clock-tolerance fallbacks, want at least 4; the walk is broken rather than the tree", len(found))
 	}
 
 	sort.Slice(found, func(i, j int) bool { return found[i].Pos < found[j].Pos })

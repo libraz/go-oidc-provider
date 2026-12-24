@@ -81,8 +81,9 @@ func TestInteractionKeysResolveInEveryShippedLocale(t *testing.T) {
 	t.Parallel()
 
 	emitted := scanEmissions(t)
-	if len(emitted.labels) == 0 || len(emitted.promptTypes) == 0 {
-		t.Fatal("the source scan found no labels or no prompt types; the scan is broken, not the catalogue")
+	if len(emitted.labels) < 9 || len(emitted.promptTypes) < 10 {
+		t.Fatalf("the source scan found %d labels and %d prompt types, want at least 9 and 10; the scan is broken, not the catalogue",
+			len(emitted.labels), len(emitted.promptTypes))
 	}
 
 	for _, pos := range emitted.unresolved {
@@ -131,8 +132,8 @@ func TestInteractionCatalogueKeysAreReachable(t *testing.T) {
 	referenced := referencedStringLiterals(t)
 	emitted := scanEmissions(t)
 	keys := seedCatalogueKeys(t)
-	if len(keys) == 0 {
-		t.Fatal("the seed catalogues yielded no keys; the scan is broken, not the catalogue")
+	if len(keys) < 49 {
+		t.Fatalf("the seed catalogues yielded %d keys, want at least 49; the scan is broken, not the catalogue", len(keys))
 	}
 
 	for _, key := range keys {
@@ -205,8 +206,8 @@ func TestInteractionCatalogueHasNoUnreachableFieldKeys(t *testing.T) {
 			}
 		}
 	}
-	if checked == 0 {
-		t.Fatal("no catalogue key fell under an emitted prompt type; the namespace match is broken, not the catalogue")
+	if checked < 9 {
+		t.Fatalf("%d catalogue keys fell under an emitted prompt type, want at least 9; the namespace match is broken, not the catalogue", checked)
 	}
 }
 

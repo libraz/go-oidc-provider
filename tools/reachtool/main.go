@@ -45,10 +45,10 @@ import (
 // could be empty — a moved package, a wrong root, a walk that descended
 // into nothing — and an empty index reports every row reachable.
 const (
-	minFiles          = 200
-	minSymbolCandidat = 20
-	minAuditEvents    = 50
-	minMessageKeys    = 10
+	minFiles          = 840
+	minSymbolCandidat = 300
+	minAuditEvents    = 135
+	minMessageKeys    = 49
 )
 
 func main() {

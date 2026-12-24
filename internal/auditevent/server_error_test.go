@@ -33,8 +33,8 @@ func TestServerErrorNames_AreUsedAndDocumented(t *testing.T) {
 			return true
 		})
 	}
-	if len(names) == 0 {
-		t.Fatal("no endpoint or stage names found")
+	if len(names) < 79 {
+		t.Fatalf("found %d endpoint and stage names, want at least 79", len(names))
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "op", "audit", "audit.go")) //nolint:gosec // fixed path under the repository.
 	if err != nil {

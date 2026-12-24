@@ -81,7 +81,7 @@ func TestDocOptionGroupsIndexMatchesExportedOptions(t *testing.T) {
 
 	byResult := exportedFuncsByResult(t)
 	options := byResult["Option"]
-	if len(options) < 50 {
+	if len(options) < 69 {
 		t.Fatalf("found %d option constructors: the package scan is broken, not the index", len(options))
 	}
 	var subOptions []string

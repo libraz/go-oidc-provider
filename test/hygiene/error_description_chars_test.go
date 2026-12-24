@@ -62,8 +62,8 @@ func TestErrorDescriptions_StayInTheAllowedSet(t *testing.T) {
 			t.Errorf("describedElsewhere names %q (%s), which no description uses", expr, reason)
 		}
 	}
-	if w.texts < 400 || w.echoes < 20 {
-		t.Errorf("followed %d texts and %d echoed values, want at least 400 and 20; the walk lost its way", w.texts, w.echoes)
+	if w.texts < 900 || w.echoes < 30 {
+		t.Errorf("followed %d texts and %d echoed values, want at least 900 and 30; the walk lost its way", w.texts, w.echoes)
 	}
 	t.Logf("followed %d texts and %d echoed values", w.texts, w.echoes)
 }

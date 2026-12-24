@@ -344,8 +344,8 @@ func parseAuditSources(t *testing.T) (string, []auditSource) {
 			t.Fatalf("walk %s: %v", directory, err)
 		}
 	}
-	if len(sources) == 0 {
-		t.Fatal("no source files found")
+	if len(sources) < 700 {
+		t.Fatalf("found %d source files, want at least 700", len(sources))
 	}
 	return root, sources
 }

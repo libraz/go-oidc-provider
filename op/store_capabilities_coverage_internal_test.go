@@ -169,8 +169,8 @@ func exportedStoreInterfaces(tb testing.TB) []string {
 			return true
 		})
 	}
-	if len(names) == 0 {
-		tb.Fatal("no interface found in op/store")
+	if len(names) < 45 {
+		tb.Fatalf("found %d interfaces in op/store, want at least 45", len(names))
 	}
 	return names
 }

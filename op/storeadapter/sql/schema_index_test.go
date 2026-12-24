@@ -31,8 +31,8 @@ func allDialects() map[string]Dialect {
 }
 
 // sweptTables returns the tables the registry runs re's statement shape
-// against with a predicate on the named column.
-func sweptTables(t *testing.T, re *regexp.Regexp) map[string]bool {
+// against with a predicate on the named column, and fails on fewer than least.
+func sweptTables(t *testing.T, re *regexp.Regexp, least int) map[string]bool {
 	t.Helper()
 
 	q, err := buildQueries(SQLite(), defaultNames())
@@ -50,8 +50,8 @@ func sweptTables(t *testing.T, re *regexp.Regexp) map[string]bool {
 			tables[m[1]] = true
 		}
 	}
-	if len(tables) == 0 {
-		t.Fatal("no matching statements found; the registry shape changed and this test stopped checking anything")
+	if len(tables) < least {
+		t.Fatalf("found matching statements for %d tables, want at least %d; the registry shape changed", len(tables), least)
 	}
 	return tables
 }
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS t_composite (
 func TestSchema_EveryExpirySweepIsIndexed(t *testing.T) {
 	t.Parallel()
 
-	tables := sweptTables(t, expirySweepRE)
+	tables := sweptTables(t, expirySweepRE, 12)
 	for name, dialect := range allDialects() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -158,7 +158,7 @@ func TestSchema_EveryExpirySweepIsIndexed(t *testing.T) {
 func TestSchema_EveryClientCascadeIsIndexed(t *testing.T) {
 	t.Parallel()
 
-	tables := sweptTables(t, clientCascadeRE)
+	tables := sweptTables(t, clientCascadeRE, 5)
 	for _, revoked := range []string{"oidc_refresh_tokens", "oidc_access_tokens", "oidc_opaque_access_tokens"} {
 		if !tables[revoked] {
 			t.Fatalf("the cascade's UPDATE against %s is no longer matched; this test stopped covering it", revoked)

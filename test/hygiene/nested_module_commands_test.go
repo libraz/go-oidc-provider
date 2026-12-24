@@ -55,8 +55,8 @@ func TestNoRootModulePathsIntoNestedModules(t *testing.T) {
 
 	root := repoRoot(t)
 	nested := nestedModuleDirs(t, root)
-	if len(nested) == 0 {
-		t.Fatal("the scan found no nested module; the repository splits its examples and its demo binary out, so finding none means the walk is broken")
+	if len(nested) < 44 {
+		t.Fatalf("found %d nested modules, want at least 44; the repository splits its examples and its demo binary out, so the walk is broken", len(nested))
 	}
 
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, werr error) error {

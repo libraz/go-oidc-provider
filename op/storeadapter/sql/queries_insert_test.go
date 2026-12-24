@@ -52,8 +52,8 @@ func TestBuildQueries_InsertsBindOnePlaceholderPerColumn(t *testing.T) {
 					t.Errorf("%s: %d columns, %d placeholders: %s", name, len(cols), len(values), query)
 				}
 			}
-			if inserts == 0 {
-				t.Fatal("no INSERT template found")
+			if inserts < 25 {
+				t.Fatalf("found %d INSERT templates, want at least 25", inserts)
 			}
 		})
 	}
