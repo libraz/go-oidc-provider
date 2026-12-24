@@ -165,7 +165,7 @@ func (s *DPoPNonceSource) sync() (cur, prev string, err error) {
 	if err != nil {
 		s.failures.Add(1)
 		if s.logger != nil {
-			s.logger.Warn("oidcredis: DPoP nonce state unavailable", slog.Uint64("failures", s.failures.Load()))
+			s.logger.Warn("oidcredis: DPoP nonce state unavailable", slog.Uint64("failures", s.failures.Load()), slog.Any("error", err))
 		}
 	}
 	return cur, prev, err

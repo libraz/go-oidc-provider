@@ -3,12 +3,16 @@
 package oidcredis_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	redismod "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -188,7 +192,8 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 		if err != nil {
 			t.Fatalf("oidcredis.New: %v", err)
 		}
-		src, err := store.DPoPNonceSource(rotate)
+		var log bytes.Buffer
+		src, err := store.DPoPNonceSource(rotate, oidcredis.WithDPoPNonceLogger(slog.New(slog.NewTextHandler(&log, nil))))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,6 +209,9 @@ func TestRedis_DPoPNonceSource(t *testing.T) {
 		}
 		if src.Failures() == 0 {
 			t.Error("failures not counted")
+		}
+		if out := log.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, redis.ErrClosed.Error()) {
+			t.Errorf("log = %q, want a warning that names the cause", out)
 		}
 	})
 }
