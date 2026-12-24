@@ -127,6 +127,9 @@ const shutdownTimeout = 90 * time.Second
 // and returned: after a non-nil one the store may still be in use, so close it
 // only on nil.
 func Shutdown(srv *http.Server, drain ...Drainer) error {
+	// The example's own client can hold a connection it never used, and
+	// http.Server.Shutdown waits about five seconds for its first request.
+	http.DefaultClient.CloseIdleConnections()
 	err := within(shutdownTimeout, srv.Shutdown)
 	if err != nil {
 		log.Printf("%s: server shutdown: %v", srv.Addr, err)
