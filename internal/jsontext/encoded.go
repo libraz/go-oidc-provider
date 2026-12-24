@@ -30,8 +30,8 @@ func FixEncoded(claims map[string]any) (map[string]any, error) {
 
 // Fix returns what to encode in place of v, whose JSON is text. A value that
 // may run code of its own becomes text, so that it cannot answer otherwise, or
-// fail, the next time. A value [encoding/json] itself could have decoded stays,
-// so that it still compares by its Go type.
+// fail, the next time. A value of the plain types runs none and stays, so that
+// a number keeps its Go type.
 func Fix(v any, text []byte) any {
 	if isPlain(v) {
 		return v

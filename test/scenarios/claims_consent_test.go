@@ -185,6 +185,27 @@ func TestScenario_CL_72_RefusedClaimStaysRefused(t *testing.T) {
 	f.requireClaims(t, "silently after that", f.authorize(t, "openid", silently(claimsMembers("email"))))
 }
 
+// TestScenario_CL_72_MatchingValueNeedsConsent asks for claims by a value they
+// have. The match alone releases nothing: the user approves the claim first.
+//
+// Spec: OIDC Core 1.0 §5.5, §5.5.1.
+func TestScenario_CL_72_MatchingValueNeedsConsent(t *testing.T) {
+	t.Parallel()
+	f := newClaimsConsentFixture(t)
+	f.tk.Store.PutUser(t.Context(), &store.User{Subject: scenariokit.DefaultSubject, Claims: map[string]any{
+		"tenant": []string{"t-1"}, "approved": json.RawMessage(`{"b":1.0,"a":true}`),
+	}})
+	f.authorize(t, "openid", nil)
+	request := func() url.Values {
+		members := `{"tenant":{"value":["t-1"]},"approved":{"values":["no",{"a":true,"b":1}]}}`
+		return url.Values{"claims": {`{"id_token":` + members + `,"userinfo":` + members + `}`}}
+	}
+
+	f.requireClaims(t, "not approved", f.authorize(t, "openid", silently(request())))
+	f.requireClaims(t, "approved", f.authorize(t, "openid", request()), "tenant", "approved")
+	f.requireListed(t, "approved", 2, "approved", "tenant")
+}
+
 // TestScenario_CL_73_ClaimsShownAndApprovedByName checks what the consent page
 // lists and that a claim new to the grant asks again. The answers carry
 // approved_scopes alone, so a front end that does not show the claims approves

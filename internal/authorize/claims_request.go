@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"reflect"
 	"slices"
 
+	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jose"
+	"github.com/libraz/go-oidc-provider/internal/jsontext"
 )
 
 const maxClaimsRequestBytes = 16 * 1024
@@ -118,32 +121,34 @@ func (c *ClaimsRequest) UserInfoSpec(name string) (ClaimSpec, bool) {
 // constraint. A spec with no Value and no Values accepts any v. When
 // both are present (the spec is silent on the combination) the
 // projector treats them as conjunction: v MUST equal Value AND v
-// MUST be in Values. The comparison is JSON-equality: numbers compare
-// by numeric value regardless of the Go representation each side
-// happens to use, strings by byte equality, bools by identity.
-//
-// The representation tolerance matters because only the request side
-// is parsed by this package: v comes from the embedder's
-// [github.com/libraz/go-oidc-provider/op/store.User] claims map, where
-// a numeric claim is just as likely to be an int64 or a float64 as the
-// json.Number the wire parser produces.
+// MUST be in Values. The comparison is JSON-equality: v matches when its
+// JSON has the same value as the requested one, whatever Go type holds
+// it, with numbers compared by numeric value and member order ignored.
 func (s ClaimSpec) Allows(v any) bool {
-	if s.Value != nil && !jsonEqual(s.Value, v) {
-		return false
+	if s.Value == nil && len(s.Values) == 0 {
+		return true
 	}
-	if len(s.Values) > 0 {
-		match := false
-		for _, candidate := range s.Values {
-			if jsonEqual(candidate, v) {
-				match = true
-				break
-			}
-		}
-		if !match {
-			return false
+	matches := matcher(v)
+	return (s.Value == nil || matches(s.Value)) &&
+		(len(s.Values) == 0 || slices.ContainsFunc(s.Values, matches))
+}
+
+// matcher returns the comparison of a requested value with v. [jsonEqual] comes
+// first because it knows the Go type of a number: a float64 that lost the last
+// digits of a large integer still matches that integer.
+func matcher(v any) func(requested any) bool {
+	canonical := func(v any) []map[string]any {
+		return authorizationdetails.Canonical([]map[string]any{{"": v}})
+	}
+	var claim []map[string]any // nil without usable JSON, which equals nothing
+	if text, err := jsontext.Encode(v); err == nil {
+		if decoded, err := decodeJSONAny(text); err == nil {
+			claim = canonical(decoded)
 		}
 	}
-	return true
+	return func(requested any) bool {
+		return jsonEqual(requested, v) || reflect.DeepEqual(canonical(requested), claim)
+	}
 }
 
 // ParseClaimsRequest parses the wire form of the OIDC Core §5.5
@@ -288,7 +293,8 @@ func decodeJSONAny(raw json.RawMessage) (any, error) {
 	return v, nil
 }
 
-// jsonEqual implements JSON-equality for ClaimSpec.Allows. Numbers
+// jsonEqual compares a requested value with a claim held in the plain Go
+// types of JSON; [matcher] covers every other type. Numbers
 // compare by canonical numeric value across every Go representation a
 // JSON number can arrive in (see [asJSONNumber]); strings and bools by
 // Go equality; slices and maps element-wise. Values of different JSON
