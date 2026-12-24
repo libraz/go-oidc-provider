@@ -184,7 +184,12 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer func() { _ = db.Close() }()
+	drained := true
+	defer func() {
+		if drained {
+			_ = db.Close()
+		}
+	}()
 	users := &userTable{db: db, eng: cfg.eng}
 	storage, err := prepareStore(ctx, cfg, db, users)
 	if err != nil {
@@ -225,16 +230,34 @@ func run(args []string) error {
 	go func() { errCh <- srv.ListenAndServe() }()
 	log.Printf("production-sql example listening on %s (issuer %s)", cfg.addr, cfg.issuer)
 
+	var listenErr error
 	select {
 	case err := <-errCh:
-		return fmt.Errorf("listen: %w", err)
+		listenErr = fmt.Errorf("listen: %w", err)
 	case <-ctx.Done():
+		stop() // a second signal ends the process at once
 	}
-	// Stop accepting first, then let the OP finish queued back-channel
-	// logout deliveries.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Stop accepting first, then let the OP finish its logout deliveries and
+	// the revocations it owes. The database closes only after both: on an error
+	// a handler may still be using it.
+	err = errors.Join(
+		within(shutdownTimeout, srv.Shutdown),
+		within(shutdownTimeout, handler.Shutdown),
+	)
+	drained = err == nil
+	return errors.Join(listenErr, err)
+}
+
+// shutdownTimeout is the time op.Provider.Shutdown asks for. The supervisor's
+// own limit (terminationGracePeriodSeconds, TimeoutStopSec) has to cover it
+// twice, once for the server and once for the OP.
+const shutdownTimeout = 90 * time.Second
+
+// within calls shutdown with a deadline of its own.
+func within(limit time.Duration, shutdown func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	return errors.Join(srv.Shutdown(shutdownCtx), handler.Shutdown(shutdownCtx))
+	return shutdown(ctx)
 }
 
 // prepareStore wraps db in the SQL adapter; op.New checks the schema. The
