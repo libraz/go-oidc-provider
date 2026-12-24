@@ -8,6 +8,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -84,8 +85,8 @@ func (c *Counter) Reserve(ctx context.Context, subject string) (*Attempt, error)
 
 // swap commits next on a context that outlives the request.
 func (c *Counter) swap(ctx context.Context, expected uint64, next *store.AuthnLockoutRecord) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
+	ctx, end := timex.Detach(ctx, settleTimeout)
+	defer end()
 	return c.store.CompareAndSwap(ctx, expected, next)
 }
 
@@ -160,8 +161,8 @@ func (a *Attempt) Cancel(ctx context.Context) {
 		return
 	}
 	a.settled = true
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
+	ctx, end := timex.Detach(ctx, settleTimeout)
+	defer end()
 	err := a.rewrite(ctx, func(rec *store.AuthnLockoutRecord, _ int) error {
 		a.refund(rec)
 		return nil
