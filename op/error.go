@@ -3,6 +3,7 @@ package op
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 )
@@ -51,11 +52,11 @@ type Error struct {
 	Cause error
 }
 
-// Error implements the error interface. When [Error.Cause] is non-nil
-// its message is appended so callers using fmt-style formatting still
-// see the underlying reason, mirroring the pre-catalogue behaviour
-// where wrappers used %w. The wire form sent to clients is built
-// separately (see the endpoint encoders) and never includes Cause.
+// Error implements the error interface. The message of a non-nil [Error.Cause]
+// is appended, unless [Error.Description] already ends with it, so callers
+// using fmt-style formatting see the underlying reason once. The wire form sent
+// to clients is built separately (see the endpoint encoders) and never includes
+// Cause.
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
@@ -64,8 +65,11 @@ func (e *Error) Error() string {
 	if e.Description != "" {
 		head = e.Code + ": " + e.Description
 	}
-	if e.Cause != nil {
-		return head + ": " + e.Cause.Error()
+	if e.Cause == nil {
+		return head
+	}
+	if cause := e.Cause.Error(); !strings.HasSuffix(e.Description, cause) {
+		return head + ": " + cause
 	}
 	return head
 }
