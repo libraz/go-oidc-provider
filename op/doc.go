@@ -44,17 +44,28 @@
 //
 // [New] returns a [*Provider], which serves as the [http.Handler] above and
 // carries the one lifecycle seam the library has: [Provider.Shutdown] waits
-// for back-channel logout deliveries that are still in flight and, under
-// [WithSharedSignals], stops the background SSF push worker. /end_session
-// answers the user without waiting for the relying parties to be notified, so
-// a process that exits the moment its listener closes can drop signed Logout
-// Tokens that were already queued. Stop accepting requests first, then drain:
+// for the work the Provider does on its own account (back-channel logout
+// deliveries, the clean-ups a request owes after its client has left and,
+// under [WithSharedSignals], the SSF push worker). A process that exits, or
+// closes its store, the moment its listener closes can drop queued Logout
+// Tokens and leave the tokens of a replayed code valid. Stop accepting
+// requests first, then drain, and close the store last:
 //
-//	srv.Shutdown(ctx)      // stop accepting
-//	provider.Shutdown(ctx) // then drain
+//	err := errors.Join(
+//	    within(90*time.Second, srv.Shutdown),      // stop accepting
+//	    within(90*time.Second, provider.Shutdown), // then drain
+//	)
+//	if err == nil {
+//	    db.Close() // only once both returned nil
+//	}
 //
-// It is safe to call on any provider, including one that never mounts
-// /end_session, so it costs nothing to wire in unconditionally.
+// where within calls the function with a context that ends after that time.
+// Both calls return as soon as nothing is left to wait for; [Provider.Shutdown]
+// explains the 90 seconds and what it does not wait for. An error means that
+// work may still be using the store. The time a supervisor grants before it
+// kills the process has to cover both calls, and is often shorter by default.
+//
+// Shutdown is safe to call on any provider, so wire it in unconditionally.
 //
 // [WithLoginFlow] declares how a browser session authenticates. It is outside
 // the required set because an OP serving only client_credentials has no user
