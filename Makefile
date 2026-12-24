@@ -152,14 +152,11 @@ gates:
 gates-write:
 	@scripts/gates.sh --write
 
-# Fail-open gate: a branch that turns a storage read's error into a
-# fabricated negative, so a backend that did not answer reads as a
-# record that does not exist. Five audits in a row found this in a new
-# place. The check is narrow — bare `err != nil`, error mentioned
-# nowhere in the branch, branch returns a zero value — so a branch that
-# propagates, wraps, classifies or logs the error is left alone.
+# Fail-open gate: the error of a storage read that nothing returns, wraps,
+# classifies or logs, so a backend that did not answer reads as one that
+# did. See the package doc of tools/failopentool for what counts.
 # Deliberate exceptions live in api/failopen.txt with the reason losing
-# the distinction is right.
+# the error is right.
 failopen:
 	@scripts/failopen.sh
 
