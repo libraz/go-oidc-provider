@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokenendpoint"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -180,5 +182,48 @@ func TestFirstUse_CallerLeaves(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// sectionProbe records whether a shutdown would wait when an event is raised.
+type sectionProbe struct {
+	work    *timex.Detached
+	counted map[string]bool
+}
+
+func (p *sectionProbe) Emit(ctx context.Context, ev audit.Event) {
+	now, cancel := context.WithCancel(ctx)
+	cancel()
+	p.counted[ev.Name] = p.work.Wait(now) != nil
+}
+
+// TestReplay_IsOneSection raises the event of a replay between the read that
+// finds it and the revocation. A shutdown that asked at that moment waits.
+func TestReplay_IsOneSection(t *testing.T) {
+	t.Parallel()
+	for grantType, event := range map[string]string{
+		"authorization_code": "code.replay_detected",
+		"refresh_token":      "refresh.replay_detected",
+	} {
+		t.Run(grantType, func(t *testing.T) {
+			t.Parallel()
+			h, form := hangUpFixture(t, grantType)
+			if first := h.post(t, form); first.Code != http.StatusOK {
+				t.Fatalf("first use = %d %s", first.Code, first.Body)
+			}
+			var work timex.Detached
+			probe := &sectionProbe{&work, map[string]bool{}}
+			h.deps.Audit = probe
+			req := httptest.NewRequestWithContext(work.Track(t.Context()), http.MethodPost, "/token", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth(scopeClaimsClientID, scopeClaimsSecret)
+			tokenendpoint.Handler(h.deps).ServeHTTP(httptest.NewRecorder(), req)
+			if counted, raised := probe.counted[event]; !raised || !counted {
+				t.Errorf("events = %v, want %s raised inside a section", probe.counted, event)
+			}
+			if err := work.Wait(t.Context()); err != nil {
+				t.Errorf("Wait after the request = %v", err)
+			}
+		})
 	}
 }

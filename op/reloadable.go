@@ -93,9 +93,11 @@ var ErrReloadIncompatible = newConfigurationError("reload cannot change the issu
 //     so new [WithStaticClients] seeds are already in the store. Restarting
 //     with the same options applies the same seeds, so this is harmless,
 //     but the store is not left exactly as it was.
-//   - After the swap, Reload waits for the outgoing Provider's in-flight
-//     back-channel logout deliveries ([Provider.Shutdown]) before it
-//     returns. A slow relying party therefore delays Reload, and the next
+//   - After the swap, Reload waits for what [Provider.Shutdown] of the
+//     outgoing Provider waits for: its in-flight back-channel logout
+//     deliveries, the clean-ups its requests owe after their client left,
+//     and its shared-signals worker. It does not wait for ordinary requests.
+//     A slow relying party or store therefore delays Reload, and the next
 //     Reload waits behind it. Bound the wait with ctx.
 //   - Never expose Reload on an HTTP path. It rebuilds the security
 //     configuration of the OP; trigger it from a signal, a file watcher or
@@ -214,7 +216,7 @@ func (r *Reloadable) Reload(ctx context.Context, opts ...Option) error {
 	r.cur.Store(next)
 	if err := old.Shutdown(ctx); err != nil {
 		next.cfg.logger.WarnContext(ctx,
-			"reload: the outgoing provider did not finish its back-channel logout deliveries",
+			"reload: the outgoing provider did not finish its logout deliveries and clean-ups",
 			"error", err.Error(),
 		)
 	}

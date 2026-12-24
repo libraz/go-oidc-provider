@@ -299,7 +299,7 @@ func deviceCodeAuthError(err error) (code string, status int, description string
 // is logged: until its TTL the approval is redeemable again if the subject
 // comes back.
 func retireDeprovisionedDeviceCode(ctx context.Context, deps Deps, clientID, subject, deviceCode string) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	_, err := deps.DeviceCodes.Consume(ctx, deviceCode)
 	logUnretiredApproval(ctx, deps, clientID, auditevent.StageDeviceCodeRedeem, err)

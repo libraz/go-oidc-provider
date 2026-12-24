@@ -15,7 +15,7 @@ import (
 // the same grant. Errors are best-effort because no credential bytes were
 // ever sent to the client and normal expiry/GC remains the backstop.
 func cleanupPreparedCredentials(ctx context.Context, deps Deps, accessToken, refreshToken string, opaque bool) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if !opaque {
 		// A JWT access token has no row to retire; passing it as a

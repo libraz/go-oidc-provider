@@ -104,7 +104,7 @@ func discardGrant(ctx context.Context, deps Deps, grantID string) {
 	if grantID == "" || deps.Grants == nil {
 		return
 	}
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if err := deps.Grants.Delete(ctx, grantID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		endpointsupport.LogFault(ctx, deps.audit(), "the grant of a redemption that issued nothing was not deleted",

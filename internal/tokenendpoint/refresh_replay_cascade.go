@@ -78,7 +78,7 @@ func (c *replayCascade) run(ctx context.Context, deps Deps) {
 	if !c.armed() {
 		return
 	}
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if c.deprovisioned.Subject != "" {
 		retireDeprovisionedGrant(ctx, deps, c.deprovisioned)

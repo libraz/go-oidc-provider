@@ -52,16 +52,18 @@ func handleRefreshToken(w http.ResponseWriter, r *http.Request, deps Deps) {
 	if !ok {
 		return
 	}
-	presented, ok := preflightRefreshBeforeConsume(ctx, w, r, deps, client, in, dpopOut)
+	// One section from the read that finds a replay to its revocation. A live
+	// token leaves it after the read and stays bound to the caller.
+	detached, release := timex.Detach(ctx, timex.DetachTimeout)
+	defer release()
+	presented, ok := preflightRefreshBeforeConsume(ctx, detached, w, r, deps, client, in, dpopOut)
 	if !ok {
 		return
 	}
 	if presented == nil || presented.Revoked {
-		// Nothing here can spend a live token, so a caller that hangs up
-		// does not stop the detection of a replay.
-		var cancel context.CancelFunc
-		ctx, cancel = timex.Detach(ctx)
-		defer cancel()
+		ctx = detached
+	} else {
+		release()
 	}
 	// Resolve authorization_details before opening the transaction. A SQL
 	// transaction begins a read snapshot on its first lookup; doing this

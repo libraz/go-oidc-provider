@@ -90,7 +90,7 @@ func logUnretiredApproval(ctx context.Context, deps Deps, clientID string, stage
 // and a rung that did not run raises the same warn-level event every
 // other teardown on this endpoint does.
 func retireDeprovisionedGrant(ctx context.Context, deps Deps, in deprovisionedRedemption) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if in.GrantID != "" {
 		out := grantTeardown(deps, teardownReasonSubjectDeprovisioned).Run(ctx, revocation.WholeGrant(in.GrantID))

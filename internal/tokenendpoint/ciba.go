@@ -308,7 +308,7 @@ func cibaAuthError(err error) (code string, status int, description string) {
 // is logged: until its TTL the approval is redeemable again if the subject
 // comes back.
 func retireDeprovisionedCIBARequest(ctx context.Context, deps Deps, clientID, subject, authReqID string) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	_, err := deps.CIBARequests.Consume(ctx, authReqID)
 	logUnretiredApproval(ctx, deps, clientID, auditevent.StageCIBARequestRedeem, err)

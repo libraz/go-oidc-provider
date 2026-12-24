@@ -229,7 +229,7 @@ func persistUpdate(
 		return updateNotStored(err)
 	}
 	if err := deps.RegistrationAccessTokens.Put(ctx, next); err != nil {
-		cleanup, cancel := timex.Detach(ctx)
+		cleanup, cancel := timex.Detach(ctx, timex.DetachTimeout)
 		defer cancel()
 		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
 			deps.logger().Error("dcr.client.update_rollback_failed",
@@ -446,7 +446,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	// From here the deletion is done and cannot be retried.
-	cleanup, cancel := timex.Detach(ctx)
+	cleanup, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if err := deps.RegistrationAccessTokens.Delete(cleanup, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		// Client is already gone; logging the orphan RAT lets the
@@ -493,7 +493,7 @@ func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapsh
 			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
 		}
 	}
-	hooks, cancel := timex.Detach(ctx)
+	hooks, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	if snapshot.Client != nil && deps.OnClientDeletedSnapshot != nil {
 		if err := deps.OnClientDeletedSnapshot(hooks, snapshot.Client, slices.Clone(snapshot.Subjects)); err != nil {

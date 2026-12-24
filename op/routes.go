@@ -3,6 +3,8 @@ package op
 import (
 	"net/http"
 	"slices"
+
+	"github.com/libraz/go-oidc-provider/internal/timex"
 )
 
 // routeMux wraps [http.ServeMux] so every registration is recorded; it is
@@ -10,15 +12,21 @@ import (
 type routeMux struct {
 	mux      *http.ServeMux
 	patterns []string
+	detached *timex.Detached
 }
 
-func newRouteMux() *routeMux {
-	return &routeMux{mux: http.NewServeMux()}
+func newRouteMux(detached *timex.Detached) *routeMux {
+	return &routeMux{mux: http.NewServeMux(), detached: detached}
 }
 
 // Handle registers h on the mux and records pattern in registration order.
+// The work h detaches from a request is counted. That takes a copy of the
+// request, so it happens behind the mux: a middleware around the Provider
+// reads the Pattern the mux wrote into the request it passed in.
 func (r *routeMux) Handle(pattern string, h http.Handler) {
-	r.mux.Handle(pattern, h)
+	r.mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		h.ServeHTTP(w, req.WithContext(r.detached.Track(req.Context())))
+	}))
 	r.patterns = append(r.patterns, pattern)
 }
 

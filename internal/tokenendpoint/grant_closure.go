@@ -93,7 +93,7 @@ func checkIssuanceClosure(
 // retireRefusedIssuance revokes the credentials an exchange persisted before
 // its grant turned out to be closed.
 func retireRefusedIssuance(ctx context.Context, deps Deps, issued issuedUnderGrant) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	out := grantTeardown(deps, teardownReasonGrantTombstoned).
 		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))

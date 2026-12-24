@@ -43,9 +43,9 @@ func requireRegisteredScopes(w http.ResponseWriter, client *store.Client, scope 
 // preflightRefreshBeforeConsume applies the refresh token's checks that must
 // not spend it. On success it returns the record read, or nil when the token
 // is unknown or already consumed so the exchanger owns replay and invalid_grant
-// handling.
+// handling. The read runs on detached: it tells a replay from a live token.
 func preflightRefreshBeforeConsume(
-	ctx context.Context,
+	ctx, detached context.Context,
 	w http.ResponseWriter,
 	r *http.Request,
 	deps Deps,
@@ -54,9 +54,6 @@ func preflightRefreshBeforeConsume(
 	dpopOut *dpopOutcome,
 ) (*store.RefreshToken, bool) {
 	clientID := client.ID
-	// The read tells a replay from a live token, so it outlives its caller.
-	detached, cancel := timex.Detach(ctx)
-	defer cancel()
 	rec, err := deps.RefreshTokens.Find(detached, in.Token)
 	if err == nil && rec == nil {
 		// A nil record alongside a nil error violates the store contract.

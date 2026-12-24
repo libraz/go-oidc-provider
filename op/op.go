@@ -89,12 +89,22 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 	return &LocaleResolver{inner: p.locales}
 }
 
-// Shutdown blocks until every back-channel logout fan-out already in
-// flight has finished and, under [WithSharedSignals], until the SSF push
-// worker has stopped, or until ctx expires. It returns nil on a
-// complete drain and ctx's error otherwise, so a caller can
-// distinguish the two with [errors.Is] against
+// Shutdown blocks until the work the Provider does on its own account has
+// finished, or until ctx expires. That is every back-channel logout fan-out
+// in flight, every clean-up a request owes after its client has left, such as
+// the revocation of a replayed code's tokens, and, under [WithSharedSignals],
+// the SSF push worker. It returns nil on a complete drain and ctx's error
+// otherwise, so a caller can distinguish the two with [errors.Is] against
 // [context.DeadlineExceeded] / [context.Canceled].
+//
+// Call [net/http.Server.Shutdown] first and Shutdown second, and close the
+// store only after both returned nil. The server alone is not enough: once an
+// HTTP/2 client has left or [net/http.TimeoutHandler] has fired, it returns
+// while the handler still runs. Allow at least 90 seconds, the longest a
+// single request can need with the default [BackchannelLogout.FanOutBudget]
+// (the deletion of a dynamically registered client), and add what a longer
+// budget adds. With less time a slow store or relying party can end the drain
+// early; it says so with ctx's error.
 //
 // The seam exists because /end_session answers the browser as soon as
 // the OP-side session is gone and notifies the relying parties on a
@@ -106,29 +116,32 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 // Behaviours embedders wire this into a signal handler need to be able
 // to rely on:
 //
-//   - Shutdown is a no-op returning nil on a Provider with neither a
-//     back-channel logout coordinator nor an SSF worker — a
-//     machine-to-machine configuration that never mounts
-//     /end_session, or a nil receiver. Call it unconditionally.
+//   - Shutdown returns nil at once on a Provider with nothing in
+//     flight, and on a nil receiver. Call it unconditionally.
+//   - Shutdown does not wait for ordinary requests; the server does. A
+//     handler whose client has left and that has not begun its clean-up
+//     yet is seen by neither. If it begins after the store is closed, the
+//     failed clean-up is logged and audited.
 //   - Shutdown may be called any number of times, from any number of
-//     goroutines. It holds no closed state for back-channel logout:
+//     goroutines. It holds no closed state for requests:
 //     each call waits for whatever is in flight when it runs, and a
 //     second call on a quiet Provider returns nil immediately.
 //   - Shutdown does not seal the Provider. [Provider.ServeHTTP] keeps
 //     serving afterwards, and a /end_session request that arrives
 //     after the drain starts its own fan-out, which that call will
-//     not wait for. Stop accepting requests first — typically
+//     not wait for. A clean-up that begins while Shutdown waits for others
+//     still runs and is waited for. Stop accepting requests first — typically
 //     [net/http.Server.Shutdown] — and drain second, so the set of
-//     in-flight fan-outs can only shrink.
+//     in-flight work can only shrink.
 //   - The SSF push worker does not restart. SETs queued afterwards stay
 //     in the store, where another replica's worker — or this
 //     deployment's next process — delivers them; a push cut short keeps
 //     its lease and is retried once the lease ends.
 //
 // Each fan-out is independently bounded by
-// [BackchannelLogout.FanOutBudget], so a Provider left unattended still
-// converges; Shutdown makes the convergence something the embedder
-// can wait for.
+// [BackchannelLogout.FanOutBudget] and each clean-up by 30 seconds, so a
+// Provider left unattended still converges; Shutdown makes the convergence
+// something the embedder can wait for.
 //
 // Stable since v1.1.
 func (p *Provider) Shutdown(ctx context.Context) error {
@@ -138,8 +151,12 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	if w := p.cfg.ssfWorker; w != nil {
 		w.Stop()
 	}
-	// Both drains wait on the same ctx, so the first failure is ctx's
-	// error and the second would only repeat it.
+	// Every drain waits on the same ctx, so the first failure is ctx's error
+	// and the next would only repeat it. Detached work comes first: it can
+	// start a fan-out.
+	if err := p.cfg.detached.Wait(ctx); err != nil {
+		return err
+	}
 	if c := p.cfg.backchannelCoordinator; c != nil {
 		if err := c.Drain(ctx); err != nil {
 			return err

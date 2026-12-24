@@ -181,6 +181,10 @@ func exchangeAuthCode(
 		failToken(ctx, w, deps, auditevent.StageConfiguration, err)
 		return nil, false
 	}
+	// One section from the read that finds a replay to its revocation. The
+	// exchange itself decides what outlives the caller.
+	_, release := timex.Detach(ctx, 2*timex.DetachTimeout)
+	defer release()
 	deps.faults.spend()
 	exchanged, err := exchanger.Exchange(ctx, authcode.ExchangeInput{
 		Code:         in.Code,
@@ -319,7 +323,7 @@ func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, g
 // Find, the function falls back to looking the code up before returning. When
 // that lookup fails the tokens stay valid, and [auditTokenRevokeFailed] says so.
 func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, replayGrantID string) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	grantID := replayGrantID
 	if grantID == "" {
@@ -494,7 +498,7 @@ func issueAuthCodeResponse(
 // then has nothing to retire. The substore is nil for JWT-only embedders and
 // RevokeByID is idempotent when no row matches, so both collapse to a no-op.
 func revokeOrphanedOpaqueAccessToken(ctx context.Context, deps Deps, grantID, accessToken string) {
-	ctx, cancel := timex.Detach(ctx)
+	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	out := grantTeardown(deps, teardownReasonOrphanedMint).
 		Run(ctx, revocation.IssuedCredentials(accessToken, ""))

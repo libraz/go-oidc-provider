@@ -226,7 +226,7 @@ func (e *Exchanger) Exchange(ctx context.Context, in ExchangeInput) (*Exchanged,
 	// code as unspent is missed when its caller hangs up inside Consume: were
 	// that call detached, a client retrying after a slow store would replay its
 	// own code and lose its grant.
-	detached, cancel := timex.Detach(ctx)
+	detached, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	unspent, err := e.preflight(detached, in)
 	if err != nil {

@@ -20,6 +20,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/rpjwks"
 	"github.com/libraz/go-oidc-provider/internal/ssf"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/feature"
 	"github.com/libraz/go-oidc-provider/op/grant"
 	"github.com/libraz/go-oidc-provider/op/interaction"
@@ -527,6 +528,7 @@ type config struct {
 	ssfTransmitter *ssf.Transmitter
 	ssfSealer      *ssf.Sealer
 	ssfWorker      *ssf.Worker
+	detached       timex.Detached // work that outlives its request; see Provider.Shutdown
 
 	// accessTokenFormat selects the wire encoding the OP applies to
 	// access tokens issued by every grant type. Default

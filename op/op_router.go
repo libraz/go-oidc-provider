@@ -50,7 +50,7 @@ import (
 //
 //nolint:gocognit,cyclop // Router construction keeps every protocol mount and dependency boundary visible together.
 func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scopes *scoperegistry.Registry, locales *i18n.Resolver, proxyTrust *proxy.Trust) (*routeMux, error) {
-	mux := newRouteMux()
+	mux := newRouteMux(&cfg.detached)
 	buildClientStore(cfg, scopes)
 	discoveryInput := buildDiscoveryInput(cfg, scopes, locales)
 	if err := discovery.ValidateMTLSEndpointAliases(discoveryInput.Metadata, discoveryInput); err != nil {

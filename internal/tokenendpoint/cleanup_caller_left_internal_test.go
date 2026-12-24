@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -21,6 +22,9 @@ type cleanupCalls struct {
 	reached []string
 	// unbounded counts the calls that could hang for ever.
 	unbounded int
+	// forgotten counts the calls a shutdown would not wait for.
+	forgotten int
+	work      timex.Detached
 	// err answers every call after the first works ones.
 	err   error
 	works int
@@ -32,6 +36,11 @@ func (c *cleanupCalls) call(ctx context.Context, name string) error {
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		c.unbounded++
+	}
+	now, cancel := context.WithCancel(ctx)
+	cancel()
+	if c.work.Wait(now) == nil {
+		c.forgotten++
 	}
 	c.reached = append(c.reached, name)
 	if len(c.reached) <= c.works {
@@ -119,7 +128,7 @@ func (c *cleanupCalls) deps(log *bytes.Buffer) Deps {
 
 // TestCleanup_OutlivesTheRequest runs every credential clean-up of the endpoint
 // for a caller that has hung up. Each one still reaches its stores, on a
-// context that ends by itself.
+// context that ends by itself and in a section a shutdown waits for.
 func TestCleanup_OutlivesTheRequest(t *testing.T) {
 	t.Parallel()
 	replayedCode := authCodeInputs{Code: "code-1", ClientID: "client-1"}
@@ -158,12 +167,18 @@ func TestCleanup_OutlivesTheRequest(t *testing.T) {
 			cancel()
 			var log bytes.Buffer
 			calls := &cleanupCalls{}
-			tc.run(ctx, calls.deps(&log))
+			tc.run(calls.work.Track(ctx), calls.deps(&log))
 			if !slices.Contains(calls.reached, tc.want) {
 				t.Errorf("store calls = %q, want %q", calls.reached, tc.want)
 			}
 			if calls.unbounded != 0 {
 				t.Errorf("%d store calls had no time limit", calls.unbounded)
+			}
+			if calls.forgotten != 0 {
+				t.Errorf("a shutdown would not wait for %d store calls", calls.forgotten)
+			}
+			if err := calls.work.Wait(ctx); err != nil {
+				t.Errorf("Wait after the clean-up = %v, want nil", err)
 			}
 		})
 	}
