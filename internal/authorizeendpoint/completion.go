@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
@@ -343,7 +344,7 @@ func deleteCompletionAnchor(
 // response carries, minting it inside one transaction with the grant
 // amendment and the PAR consumption when it does not already exist.
 //
-// A lost optimistic-lock race is retried through [retryOnGrantConflict]
+// A lost optimistic-lock race is retried through [commitretry.Run]
 // rather than surfaced. The retry is safe because the whole body is keyed
 // on the intent's stable code id and re-reads every record it amends: a
 // rolled-back attempt wrote nothing, and an attempt whose commit landed
@@ -355,7 +356,7 @@ func ensureDurableCompletion(
 	req *authorize.Request,
 	intent *authorize.CompletionIntent,
 ) (*store.AuthorizationCode, error) {
-	return retryOnGrantConflict(ctx, func() (*store.AuthorizationCode, error) {
+	return commitretry.Run(ctx, func() (*store.AuthorizationCode, error) {
 		return attemptDurableCompletion(ctx, deps, req, intent)
 	})
 }
@@ -465,7 +466,7 @@ func recoverCompletionAfterTxError(
 // unrecovered returns fault, met while recovering from cause. It keeps cause
 // as text only: a refusal of the request must not match in [commitRefusal]
 // while a fault of the OP leaves the outcome open. A lost optimistic-lock race
-// still matches, so [retryOnGrantConflict] runs the attempt again.
+// still matches, so [commitretry.Run] runs the attempt again.
 func unrecovered(cause, fault error) error {
 	if errors.Is(cause, store.ErrConflict) {
 		return fmt.Errorf("%w: %w (after: %s)", store.ErrConflict, fault, cause.Error())

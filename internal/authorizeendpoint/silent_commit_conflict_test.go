@@ -15,6 +15,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authorize"
 	"github.com/libraz/go-oidc-provider/internal/authorizeendpoint"
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/internal/cookie"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -341,8 +342,8 @@ func TestAuthorize_SilentMint_PersistentConflictStopsAtAttemptBound(t *testing.T
 	if got := mustParseLocation(t, rr.Result()).Query().Get("error"); got != "server_error" {
 		t.Fatalf("error=%q want server_error", got)
 	}
-	if got := fault.attempts(); got != authorizeendpoint.MaxCommitAttempts {
-		t.Fatalf("commit attempts=%d want %d", got, authorizeendpoint.MaxCommitAttempts)
+	if got := fault.attempts(); got != commitretry.MaxAttempts {
+		t.Fatalf("commit attempts=%d want %d", got, commitretry.MaxAttempts)
 	}
 	for _, id := range fault.savedCodeIDs() {
 		if _, err := h.store.AuthorizationCodes().Find(context.Background(), id); !errors.Is(err, store.ErrNotFound) {

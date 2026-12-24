@@ -90,12 +90,13 @@ func TestPushedRequest_ConsumeFailure(t *testing.T) {
 		name   string
 		err    error
 		client bool
+		status int // of the answer to a login
 	}{
-		{"fault", errors.New(storeFaultText), false},
-		{"deadline", context.DeadlineExceeded, false},
-		{"conflict", store.ErrConflict, false},
-		{"consumed", store.ErrAlreadyConsumed, true},
-		{"unknown", store.ErrNotFound, true},
+		{"fault", errors.New(storeFaultText), false, http.StatusInternalServerError},
+		{"deadline", context.DeadlineExceeded, false, http.StatusInternalServerError},
+		{"conflict", store.ErrConflict, false, http.StatusServiceUnavailable},
+		{"consumed", store.ErrAlreadyConsumed, true, 0},
+		{"unknown", store.ErrNotFound, true, 0},
 	} {
 		t.Run("signed in/"+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -130,7 +131,7 @@ func TestPushedRequest_ConsumeFailure(t *testing.T) {
 				requireNoServerErrorEvents(t, f)
 				return
 			}
-			requireWire(t, resp, http.StatusInternalServerError,
+			requireWire(t, resp, tc.status,
 				`{"error":"server_error","error_description":"authorization completion unavailable"}`)
 			requireServerErrorEvent(t, f.events, "interaction", "authorization_commit", f.client.ID, true)
 		})

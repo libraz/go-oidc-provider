@@ -11,6 +11,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authorize"
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -107,7 +108,7 @@ func mintAndRedirect(
 // commitSilentAuthorization persists the silent authorization — the grant
 // the code hangs off and the code itself — inside one transaction.
 //
-// It shares [retryOnGrantConflict] with the interaction-completion path
+// It shares [commitretry.Run] with the interaction-completion path
 // because it shares the hazard: a returning user with two tabs open
 // drives two silent mints for the same (subject, client), and a backend
 // that versions the grant record fails whichever one reads first. The
@@ -127,7 +128,7 @@ func commitSilentAuthorization(
 	codeID string,
 ) (*store.Grant, error) {
 	deps.ACRSatisfier = askedBeforeTransaction(ctx, deps, req, active)
-	return retryOnGrantConflict(ctx, func() (*store.Grant, error) {
+	return commitretry.Run(ctx, func() (*store.Grant, error) {
 		return attemptSilentAuthorization(ctx, deps, req, client, active, hint, reported, projected, codeID)
 	})
 }

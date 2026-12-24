@@ -1,0 +1,97 @@
+package tokenendpoint_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
+	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/store"
+	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
+	"github.com/libraz/go-oidc-provider/op/testkit"
+)
+
+// consumeConflictStore has the database give up a refresh transaction in favour
+// of another one while the presented token is being consumed.
+type consumeConflictStore struct {
+	store.Store
+	left, met *atomic.Int32
+}
+
+func (s consumeConflictStore) BeginTx(ctx context.Context) (store.Tx, error) {
+	tx, err := s.Store.(store.Transactional).BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return consumeConflictTx{tx, s}, nil
+}
+
+type consumeConflictTx struct {
+	store.Tx
+	s consumeConflictStore
+}
+
+func (t consumeConflictTx) RefreshTokens() store.RefreshTokenStore {
+	inner := t.Tx.RefreshTokens()
+	return consumeConflictTokens{inner, inner.(store.RefreshRetryResponseStore), t.s}
+}
+
+type consumeConflictTokens struct {
+	store.RefreshTokenStore
+	store.RefreshRetryResponseStore
+	s consumeConflictStore
+}
+
+func (c consumeConflictTokens) Consume(ctx context.Context, id string) (*store.RefreshToken, error) {
+	rec, err := c.RefreshTokenStore.Consume(ctx, id)
+	if err != nil || c.s.left.Add(-1) < 0 {
+		return rec, err
+	}
+	c.s.met.Add(1)
+	return nil, fmt.Errorf("deadlock: %w", store.ErrConflict)
+}
+
+// TestRefresh_ConflictBeforeCommit pins that a refresh the database gave up in
+// favour of another transaction runs again, and that one that never gets
+// through answers 503, reports it once and leaves the token usable.
+func TestRefresh_ConflictBeforeCommit(t *testing.T) {
+	t.Parallel()
+
+	clock := fixedClock{now: time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)}
+	backing := inmem.New(inmem.WithClock(clock))
+	st := consumeConflictStore{Store: backing, left: &atomic.Int32{}, met: &atomic.Int32{}}
+	capture := newAuditCapture()
+	prov := testkit.NewProvider(t, testkit.WithClock(clock),
+		testkit.WithOptions(op.WithStore(st), op.WithUserStore(backing.Users()), op.WithAuditLogger(capture.logger())))
+	prov.Store = backing
+	f := &fixture{prov: prov, endpoint: prov.Server.URL + "/oidc/token", clock: clock}
+	client, secret := f.confidentialClientFixture(t)
+	tip := seedReplayChain(t, f, client.ID, secret, "rt-conflict", "grant-conflict")
+
+	st.left.Store(commitretry.MaxAttempts)
+	resp := f.post(t, refreshForm(tip, ""), client.ID, secret)
+	body := decodeJSON(t, resp)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || body["error"] != "server_error" {
+		t.Errorf("conflicts throughout: %d %v, want 503 server_error", resp.StatusCode, body)
+	}
+	if got := st.met.Load(); got != commitretry.MaxAttempts {
+		t.Errorf("attempts = %d, want %d", got, commitretry.MaxAttempts)
+	}
+	if got := countAuditEvents(t, capture, "endpoint.server_error"); got != 1 {
+		t.Errorf("endpoint.server_error recorded %d times, want once", got)
+	}
+
+	st.left.Store(commitretry.MaxAttempts - 1)
+	rotateRefresh(t, f, client.ID, secret, tip)
+	if got := countAuditEvents(t, capture, "endpoint.server_error"); got != 1 {
+		t.Errorf("endpoint.server_error recorded %d times after a refresh that got through, want no more", got)
+	}
+	if got := countAuditEvents(t, capture, "token.refreshed"); got != 3 {
+		t.Errorf("token.refreshed recorded %d times for three rotations", got)
+	}
+}

@@ -820,7 +820,7 @@ func TestServerErrorEvent_TokenEndpoint(t *testing.T) {
 		{name: "refresh transaction does not open", call: "tx.begin", stage: "refresh_transaction", retryable: true, form: refreshForm},
 		{name: "refresh transaction does not commit", call: "tx.commit", stage: "refresh_transaction", form: refreshForm},
 		{
-			name: "refresh transaction loses the commit race twice", call: "tx.commit", stage: "refresh_transaction",
+			name: "refresh transaction loses every commit race", call: "tx.commit", stage: "refresh_transaction",
 			err: store.ErrConflict, form: refreshForm,
 		},
 		{name: "refresh rolls back", call: "refresh.rotate", stage: "refresh_token_issue", retryable: true, form: refreshForm},
@@ -830,12 +830,12 @@ func TestServerErrorEvent_TokenEndpoint(t *testing.T) {
 
 			f := newServerErrorFixture(t, op.WithDeviceCodeGrant(op.DeviceCodeGrant{}))
 			form := tc.form(t, f)
-			cause := errors.New(storeFaultText)
+			cause, status := errors.New(storeFaultText), http.StatusInternalServerError
 			if tc.err != nil {
-				cause = tc.err
+				cause, status = tc.err, http.StatusServiceUnavailable
 			}
 			f.faults.arm(tc.call, cause)
-			f.requireAnswer(t, "/token", form, http.StatusInternalServerError, `{"error":"server_error"}`)
+			f.requireAnswer(t, "/token", form, status, `{"error":"server_error"}`)
 			requireServerErrorEvent(t, f.events, "token", tc.stage, f.client.ID, tc.retryable)
 
 			f.faults.arm("", nil)

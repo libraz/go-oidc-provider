@@ -7,6 +7,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
@@ -324,7 +325,7 @@ func handleRefreshTokenTransaction(
 		)
 	}
 	reread := false
-	staged, err := runRefreshAttempts(run, func() (bool, error) {
+	staged, err := runRefreshAttempts(ctx, run, func() (bool, error) {
 		if reads.missing == nil {
 			return false, nil
 		}
@@ -348,38 +349,35 @@ func handleRefreshTokenTransaction(
 }
 
 // runRefreshAttempts runs a refresh transaction, and again for each of two
-// reasons, once each.
+// reasons.
 //
-// A backend that checks consumed_at only at Commit (an optimistic conditional
-// write) lets two concurrent presentations of one token both pass Consume; the
-// loser learns of the race here. Its writes were discarded, so the re-run sees
-// the winner's committed consumed_at and ends exactly as a serialising backend
-// would: invalid_grant with the RFC 9700 §2.2.2 cascade armed, or the grace
-// response.
+// One that lost to another transaction runs again through [commitretry.Run].
+// A backend that checks consumed_at only at Commit lets two concurrent
+// presentations of one token both pass Consume; the loser's re-run sees the
+// winner's consumed_at and ends exactly as a serialising backend would:
+// invalid_grant with the RFC 9700 §2.2.2 cascade armed, or the grace response.
 //
 // An attempt that met a chain nothing was read for rolled back too. reread
 // then reads for that chain, outside any transaction, and reports true; it
 // fails when the attempt after that meets yet another.
 func runRefreshAttempts(
-	run func() (*httpx.BufferedWriter, error), reread func() (bool, error),
+	ctx context.Context, run func() (*httpx.BufferedWriter, error), reread func() (bool, error),
 ) (*httpx.BufferedWriter, error) {
-	for conflicted := false; ; {
-		staged, err := run()
-		if errors.Is(err, store.ErrConflict) && !conflicted {
-			conflicted = true
-			continue
+	return commitretry.Run(ctx, func() (*httpx.BufferedWriter, error) {
+		for {
+			staged, err := run()
+			if err != nil {
+				return nil, err
+			}
+			again, err := reread()
+			if err != nil {
+				return nil, err
+			}
+			if !again {
+				return staged, nil
+			}
 		}
-		if err != nil {
-			return nil, err
-		}
-		again, err := reread()
-		if err != nil {
-			return nil, err
-		}
-		if !again {
-			return staged, nil
-		}
-	}
+	})
 }
 
 // runRefreshTokenTransaction stages the refresh exchange behind a transaction
@@ -403,7 +401,13 @@ func runRefreshTokenTransaction(
 	cascade *replayCascade,
 ) (*httpx.BufferedWriter, error) {
 	held, release := audit.Hold(deps.audit())
-	defer release()
+	runAgain := false
+	defer func() {
+		// What an attempt that runs again reported did not happen.
+		if !runAgain {
+			release()
+		}
+	}()
 	tx, err := deps.Transactions.BeginTx(ctx)
 	if err != nil {
 		return nil, err
@@ -431,6 +435,10 @@ func runRefreshTokenTransaction(
 	// failures in token assembly/persistence. Request-shape and narrowing
 	// rejections are handled before Exchange.
 	if rollback || staged.Status() >= http.StatusInternalServerError || staged.Status() == 0 {
+		if err := lostToAnother(deps.faults, reads, cascade); err != nil {
+			runAgain = true
+			return nil, err
+		}
 		return staged, nil
 	}
 	deps.faults.spend()
@@ -445,12 +453,24 @@ func runRefreshTokenTransaction(
 			reportTokenFault(ctx, deps, auditevent.StageRefreshTransaction, err)
 			return staged, nil
 		}
+		runAgain = errors.Is(err, store.ErrConflict)
 		return nil, err
 	}
 	release()
 	staged = rotation.confirm(ctx, deps, staged)
 	rotation.emit(ctx, deps)
 	return staged, nil
+}
+
+// lostToAnother returns the cause when the attempt failed only because another
+// transaction got ahead, and takes the failure from faults. An armed cascade is
+// an answer that stands, and a conflict read before the transaction would only
+// be met again.
+func lostToAnother(faults *faultSink, reads *refreshReads, cascade *replayCascade) error {
+	if cascade.armed() || errors.Is(reads.userErr, store.ErrConflict) || errors.Is(reads.publicErr, store.ErrConflict) {
+		return nil
+	}
+	return faults.takeConflict()
 }
 
 // refreshInputs is the de-structured view of the form parameters the

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizeendpoint"
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/testkit"
@@ -304,8 +305,8 @@ func TestInteractionCompletion_RetriedCompletionMintsSingleCode(t *testing.T) {
 // TestInteractionCompletion_PersistentConflictStopsAtAttemptBound pins
 // that the retry is bounded: a grant that stays contended past the bound
 // fails the request instead of spinning, and it does so after exactly
-// [authorizeendpoint.MaxCommitAttempts] transactions. The conflict is
-// not observable to the RP — the endpoint answers 500 rather than
+// [commitretry.MaxAttempts] transactions. The conflict is
+// not observable to the RP — the endpoint answers 503 rather than
 // exposing a storage-layer sentinel — and no code is left behind.
 func TestInteractionCompletion_PersistentConflictStopsAtAttemptBound(t *testing.T) {
 	t.Parallel()
@@ -316,12 +317,12 @@ func TestInteractionCompletion_PersistentConflictStopsAtAttemptBound(t *testing.
 	armCommitConflict(t, h, fault)
 
 	rr := submitCompletion(t, h, flow)
-	if rr.Code != http.StatusInternalServerError {
-		t.Fatalf("status=%d want 500 body=%s Location=%q",
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d want 503 body=%s Location=%q",
 			rr.Code, rr.Body.String(), rr.Header().Get("Location"))
 	}
-	if got := fault.commitAttempts(); got != authorizeendpoint.MaxCommitAttempts {
-		t.Fatalf("commit attempts=%d want %d", got, authorizeendpoint.MaxCommitAttempts)
+	if got := fault.commitAttempts(); got != commitretry.MaxAttempts {
+		t.Fatalf("commit attempts=%d want %d", got, commitretry.MaxAttempts)
 	}
 	for _, id := range fault.savedCodeIDs() {
 		if _, err := h.store.AuthorizationCodes().Find(context.Background(), id); !errors.Is(err, store.ErrNotFound) {

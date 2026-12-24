@@ -1,0 +1,266 @@
+//go:build testcontainers
+
+package oidcsql_test
+
+import (
+	"context"
+	databasesql "database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/libraz/go-oidc-provider/op"
+	"github.com/libraz/go-oidc-provider/op/store"
+	oidcsql "github.com/libraz/go-oidc-provider/op/storeadapter/sql"
+	"github.com/libraz/go-oidc-provider/op/testkit"
+)
+
+const (
+	loginsRedirect = "https://rp.testkit.invalid/callback"
+
+	// lostWrites is how often the grant of a login loses to another
+	// transaction in a row before it is left alone.
+	lostWrites = 5
+)
+
+// loginProvider serves the client "rp" from st, with the users of s.
+func loginProvider(t *testing.T, st store.Store, s *oidcsql.Store) *testkit.Provider {
+	t.Helper()
+	return testkit.NewProvider(t, testkit.WithOptions(
+		op.WithStore(st), op.WithUserStore(s.Users()),
+		op.WithLoginFlow(op.LoginFlow{Primary: op.ExternalStep{
+			Authenticator: testkit.SubjectAuthenticator{}, KindLabel: "testkit.subject",
+		}}),
+		op.WithStaticClients(op.PublicClient{
+			ID: "rp", RedirectURIs: []string{loginsRedirect}, Scopes: []string{"openid"},
+			GrantTypes: []string{"authorization_code"},
+		}),
+	))
+}
+
+// rivalStore has a rival transaction get in the way of the first lostWrites
+// grant writes, each time just before the write.
+type rivalStore struct {
+	*oidcsql.Store
+	rival     func(ctx context.Context, n int32) (settle func())
+	writes    atomic.Int32
+	conflicts atomic.Int32
+}
+
+func (s *rivalStore) BeginTx(ctx context.Context) (store.Tx, error) {
+	tx, err := s.Store.BeginTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return rivalTx{tx, s}, nil
+}
+
+type rivalTx struct {
+	store.Tx
+	s *rivalStore
+}
+
+func (t rivalTx) Grants() store.GrantStore { return rivalGrants{t.Tx.Grants(), t.s} }
+
+type rivalGrants struct {
+	store.GrantStore
+	s *rivalStore
+}
+
+func (g rivalGrants) Save(ctx context.Context, rec *store.Grant) error {
+	if n := g.s.writes.Add(1); n <= lostWrites {
+		settle := g.s.rival(ctx, n)
+		defer settle()
+	}
+	err := g.GrantStore.Save(ctx, rec)
+	if errors.Is(err, store.ErrConflict) {
+		g.s.conflicts.Add(1)
+	}
+	return err
+}
+
+// lockRival looks for a grant that is not there and then writes it, as the
+// login it meets does. Where such a look locks the gap, each of the two then
+// waits for the other, and the engine ends the one that has written less.
+func lockRival(t *testing.T, s *oidcsql.Store) func(context.Context, int32) func() {
+	return func(ctx context.Context, n int32) func() {
+		tx, err := s.BeginTx(ctx)
+		if err != nil {
+			t.Errorf("rival: %v", err)
+			return func() {}
+		}
+		id := fmt.Sprintf("rival-%d", n)
+		for i := range 10 {
+			if err := tx.AuthorizationCodes().Save(ctx, &store.AuthorizationCode{
+				ID: fmt.Sprintf("%s-%d", id, i), ClientID: "rp", Subject: id, ExpiresAt: time.Now().Add(time.Hour),
+			}); err != nil {
+				t.Errorf("rival: %v", err)
+			}
+		}
+		if _, err := tx.Grants().FindBySubjectClient(ctx, id, "rp"); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("rival: FindBySubjectClient = %v, want ErrNotFound", err)
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			_ = tx.Grants().Save(ctx, &store.Grant{ID: id, Subject: id, ClientID: "rp", Scope: []string{"openid"}})
+		})
+		return func() {
+			wg.Wait()
+			_ = tx.Rollback()
+		}
+	}
+}
+
+// writeRival commits a write on a connection of its own, so the transaction it
+// meets holds an outdated snapshot. It does not wait long for the write lock,
+// which that transaction may hold already.
+func writeRival(t *testing.T, db *databasesql.DB) func(context.Context, int32) func() {
+	t.Helper()
+	var file string
+	if err := db.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil {
+		t.Fatalf("database file: %v", err)
+	}
+	other, err := databasesql.Open("sqlite", "file:"+file+"?_pragma=busy_timeout(50)")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	if _, err := other.ExecContext(t.Context(), "CREATE TABLE rival (n INTEGER)"); err != nil {
+		t.Fatalf("rival: %v", err)
+	}
+	return func(ctx context.Context, n int32) func() {
+		_, _ = other.ExecContext(ctx, "INSERT INTO rival (n) VALUES (?)", n)
+		return func() {}
+	}
+}
+
+// runCollidingLogin signs a user in whose grant write keeps losing to other
+// transactions. The user gets a code nevertheless.
+func runCollidingLogin(t *testing.T, s *oidcsql.Store, rival func(context.Context, int32) func()) {
+	t.Helper()
+	st := &rivalStore{Store: s, rival: rival}
+	prov := loginProvider(t, st, s)
+	seedContractUser(s)(t, &store.User{Subject: "alice", Claims: map[string]any{}}, "alice", []byte("x"))
+	if got := firstLogin(t, prov, "alice", func() {}); got != "code" {
+		t.Errorf("the login ended with %s, want a code", got)
+	}
+	t.Logf("%d of %d grant writes ended in a conflict", st.conflicts.Load(), st.writes.Load())
+}
+
+func TestSQLite_CollidingLogin(t *testing.T) {
+	t.Parallel()
+	db := openSQLite(t)
+	s := migratedStore(t, db, oidcsql.SQLite())
+	runCollidingLogin(t, s, writeRival(t, db))
+}
+
+func TestPostgres_CollidingLogin(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, newPostgresDBFactory(t)(t), oidcsql.Postgres())
+	runCollidingLogin(t, s, lockRival(t, s))
+}
+
+func TestMySQL_CollidingLogin(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, newMySQLDBFactory(t, false)(t), oidcsql.MySQL())
+	runCollidingLogin(t, s, lockRival(t, s))
+}
+
+// firstLogin runs the code flow for subject and returns "code", or what came in
+// its place. meet is called before the answer that completes the login.
+func firstLogin(t *testing.T, prov *testkit.Provider, subject string, meet func()) string {
+	t.Helper()
+	var once sync.Once
+	defer once.Do(meet) // a login that failed early must not hold up the others
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return err.Error()
+	}
+	browser := prov.HTTPClient(jar)
+	do := func(method, target, body string, header map[string]string) (loginAnswer, error) {
+		req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+		if err != nil {
+			return loginAnswer{}, err
+		}
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		resp, err := browser.Do(req)
+		if err != nil {
+			return loginAnswer{}, err
+		}
+		defer resp.Body.Close()
+		a := loginAnswer{status: resp.StatusCode}
+		a.location, _ = resp.Location()
+		_ = json.NewDecoder(resp.Body).Decode(&a.step)
+		return a, nil
+	}
+
+	got, err := do(http.MethodGet, prov.Server.URL+"/oidc/auth?"+url.Values{
+		"client_id": {"rp"}, "response_type": {"code"}, "redirect_uri": {loginsRedirect}, "scope": {"openid"},
+		"state": {"s"}, "code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}, "code_challenge_method": {"S256"},
+	}.Encode(), "", nil)
+	if err != nil {
+		return err.Error()
+	}
+	if got.location == nil || !strings.HasPrefix(got.location.Path, "/oidc/interaction/") {
+		return fmt.Sprintf("authorize: %d to %v", got.status, got.location)
+	}
+	page := prov.Server.URL + got.location.Path
+	got, err = do(http.MethodGet, page, "", nil)
+	for range 4 {
+		if err != nil {
+			return err.Error()
+		}
+		if got.status >= http.StatusBadRequest {
+			break
+		}
+		if got.location != nil {
+			if got.location.Query().Get("code") == "" {
+				return "redirect to " + got.location.String()
+			}
+			return "code"
+		}
+		values := map[string]any{testkit.SubjectFieldName: subject}
+		if got.step["type"] == "consent.scope" {
+			values = map[string]any{"approved_scopes": "openid"}
+			once.Do(meet)
+		}
+		body, err2 := json.Marshal(map[string]any{"state_ref": got.step["state_ref"], "values": values})
+		if err2 != nil {
+			return err2.Error()
+		}
+		got, err = do(http.MethodPost, page, string(body), map[string]string{
+			"Content-Type": "application/json", "Origin": prov.Issuer, "X-CSRF-Token": csrfCookie(jar, page),
+		})
+	}
+	return fmt.Sprintf("%d %v", got.status, got.step)
+}
+
+// loginAnswer is what the OP answered to one step of a login.
+type loginAnswer struct {
+	status   int
+	location *url.URL
+	step     map[string]any
+}
+
+func csrfCookie(jar http.CookieJar, page string) string {
+	u, err := url.Parse(page)
+	if err != nil {
+		return ""
+	}
+	for _, c := range jar.Cookies(u) {
+		if c.Name == "__Host-oidc_csrf" {
+			return c.Value
+		}
+	}
+	return ""
+}

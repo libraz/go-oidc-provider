@@ -2,14 +2,17 @@ package tokenendpoint
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
+	"github.com/libraz/go-oidc-provider/internal/commitretry"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // TestRefreshAttempts_AreBounded scripts what each run of the transaction
-// meets. Each reason to run again counts once.
+// meets. It is reread once, and runs again after a conflict a bounded number of
+// times.
 func TestRefreshAttempts_AreBounded(t *testing.T) {
 	t.Parallel()
 	const (
@@ -24,7 +27,8 @@ func TestRefreshAttempts_AreBounded(t *testing.T) {
 	}{
 		"settled":                   {[]int{settled}, 1, nil},
 		"conflict":                  {[]int{conflict, settled}, 2, nil},
-		"two conflicts":             {[]int{conflict, conflict}, 2, store.ErrConflict},
+		"three conflicts":           {[]int{conflict, conflict, conflict, settled}, 4, nil},
+		"only conflicts":            {slices.Repeat([]int{conflict}, commitretry.MaxAttempts), commitretry.MaxAttempts, store.ErrConflict},
 		"unread chain":              {[]int{moved, settled}, 2, nil},
 		"unread chain, then others": {[]int{moved, moved, settled}, 2, errChainMoved},
 		"conflict, then unread":     {[]int{conflict, moved, settled}, 3, nil},
@@ -33,7 +37,7 @@ func TestRefreshAttempts_AreBounded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			runs, reread, last := 0, false, settled
-			staged, err := runRefreshAttempts(func() (*httpx.BufferedWriter, error) {
+			staged, err := runRefreshAttempts(t.Context(), func() (*httpx.BufferedWriter, error) {
 				last = tc.meets[runs]
 				runs++
 				if last == conflict {

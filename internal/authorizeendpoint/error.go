@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/op/interaction"
+	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // errBadQValue signals a malformed q-value in an Accept header. The
@@ -79,11 +80,15 @@ func emitServerError(w http.ResponseWriter, r *http.Request, deps resolved, req 
 }
 
 // renderServerError reports err like [reportServerError] and answers 500
-// server_error with desc.
+// server_error with desc, or 503 when only other requests were in the way.
 func renderServerError(w http.ResponseWriter, r *http.Request, deps resolved, desc string, err error) {
 	desc = httpx.StripControls(desc)
 	reportServerError(r, deps, err)
-	renderBrowserError(w, r, deps.Driver, http.StatusInternalServerError, errServerError, desc, "")
+	status := http.StatusInternalServerError
+	if errors.Is(err, store.ErrConflict) {
+		status = http.StatusServiceUnavailable
+	}
+	renderBrowserError(w, r, deps.Driver, status, errServerError, desc, "")
 }
 
 // renderJSONError writes an RFC 6749 §5.2-shaped envelope. It is the
