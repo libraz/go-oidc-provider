@@ -86,9 +86,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
+
+	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 )
 
 const (
@@ -141,5 +145,6 @@ func run(logger *slog.Logger) error {
 		slog.Int("salt_bytes", len(salt)),
 		slog.String("internal_user_id", internalUserID))
 
-	return runProbe(logger, provider, st)
+	// The probe calls the provider in process, so there is no server to stop.
+	return errors.Join(runProbe(logger, provider, st), serve.Shutdown(new(http.Server), provider))
 }

@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/examples/internal/devkeys"
+	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 )
 
 // selfVerify runs an in-process round-trip of the custom-grant exchange
@@ -33,7 +35,7 @@ import (
 // op.WithCustomGrant wiring, the BoundAccessToken contract, the
 // dispatcher's audience / scope gates, the access-token verifier)
 // fails the probe before the public listener starts.
-func selfVerify() error {
+func selfVerify() (err error) {
 	log.Print("[probe] starting in-process round-trip")
 
 	keys := devkeys.MustEphemeral("custom-grant-probe")
@@ -48,7 +50,10 @@ func selfVerify() error {
 	}
 
 	srv := httptest.NewServer(provider)
-	defer srv.Close()
+	defer func() {
+		srv.Close()
+		err = errors.Join(err, serve.Shutdown(srv.Config, provider))
+	}()
 
 	serviceToken, err := signServiceToken(servicePriv, time.Now()) //nolint:forbidigo // demo only: production embedders sign service tokens through their own KMS / clock seam, the OP itself never reaches for time.Now()
 	if err != nil {

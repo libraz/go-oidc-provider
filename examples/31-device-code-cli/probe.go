@@ -20,19 +20,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/examples/internal/serve"
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/devicecodekit"
 )
 
 // selfVerify requests a code, checks that the page refuses every approval
 // that misses one of its obligations, then approves and redeems the code.
-func selfVerify(logger *slog.Logger) error {
-	handler, _, st, err := buildServer(logger)
+func selfVerify(logger *slog.Logger) (err error) {
+	handler, provider, st, err := buildServer(logger)
 	if err != nil {
 		return err
 	}
 	srv := httptest.NewServer(handler)
-	defer srv.Close()
+	defer func() {
+		srv.Close()
+		err = errors.Join(err, serve.Shutdown(srv.Config, provider))
+	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
