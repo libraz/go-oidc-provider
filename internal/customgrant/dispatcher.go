@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"runtime/debug"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
+	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
@@ -379,6 +381,7 @@ type failure struct {
 	reason string
 	extras map[string]any
 	cause  error
+	fault  bool // the client is answered with a server error
 }
 
 // lookup returns the handler registered for grantType, or nil when
@@ -412,15 +415,33 @@ func (d *Dispatcher) invokeHandler(ctx context.Context, h Handler, req Request) 
 				reason: "panic",
 				extras: map[string]any{"stack": string(debug.Stack())},
 				cause:  fmt.Errorf("%w: %w", ErrPanic, panicsafe.Recovered(rec)),
+				fault:  true,
 			}
 			err = ErrPanic
 		}
 	}()
 	resp, err = h.Handle(ctx, req)
 	if err != nil {
-		return resp, failure{reason: "handler_error", cause: unansweredCause(ctx, err)}, err
+		return resp, failure{
+			reason: "handler_error",
+			cause:  unansweredCause(ctx, err),
+			fault:  AnswersServerError(err) && !endpointsupport.CallerLeft(ctx, err),
+		}, err
 	}
 	return resp, failure{}, nil
+}
+
+// AnswersServerError reports whether err writes its own answer and that is a
+// server error, or a refusal that hides one.
+func AnswersServerError(err error) bool {
+	var answer interface{ WriteOAuthError(w http.ResponseWriter) }
+	if !errors.As(err, &answer) {
+		return false
+	}
+	staged := httpx.NewBufferedWriter(http.StatusOK)
+	answer.WriteOAuthError(staged)
+	var faulty interface{ InternalFault() error }
+	return staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil
 }
 
 // unansweredCause returns err unless the answer to the client says all of it:
@@ -679,9 +700,10 @@ func (d *Dispatcher) ReportFailure(ctx context.Context, in DispatchInput, reason
 	_ = d.emitFailed(ctx, in, failure{reason: reason}, nil)
 }
 
-// emitFailed records a dispatch rejection on the audit sink. A panic is
-// reported at Error level; every other rejection is an ordinary
-// protocol outcome and stays at Info. It returns err for the answer, marked
+// emitFailed records a dispatch rejection on the audit sink. A panic, or a
+// handler's error that answers with a server error, is reported at Error
+// level; every other rejection is an ordinary protocol outcome and stays at
+// Info. It returns err for the answer, marked
 // when the event carries its cause.
 func (d *Dispatcher) emitFailed(ctx context.Context, in DispatchInput, fail failure, err error) error {
 	extras := map[string]any{
@@ -693,8 +715,10 @@ func (d *Dispatcher) emitFailed(ctx context.Context, in DispatchInput, fail fail
 	}
 	level := audit.LevelInfo
 	message := "custom grant rejected"
-	if fail.reason == "panic" {
+	if fail.fault {
 		level = audit.LevelError
+	}
+	if fail.reason == "panic" {
 		message = "custom grant handler panicked"
 	}
 	d.auditEmit.Emit(ctx, audit.Event{

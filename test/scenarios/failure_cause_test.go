@@ -79,18 +79,19 @@ func TestFailureCause_OfACustomGrantHandler(t *testing.T) {
 		body    string
 		reason  string
 		logged  string // what the one log line names; empty for no line
+		level   string // of that line
 	}{
-		"plain error":       {&faultGrant{err: fault}, http.StatusBadRequest, refused, "handler_error", storeFaultText},
-		"panic, an error":   {&panicGrant{value: fault}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", "of type *errors.errorString in "},
-		"panic, a text":     {&panicGrant{value: storeFaultText}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", "of type string in "},
-		"outage with cause": {&faultGrant{err: &op.Error{Code: "server_error", Cause: fault}}, http.StatusInternalServerError, `{"error":"server_error"}`, "handler_error", storeFaultText},
+		"plain error":       {&faultGrant{err: fault}, http.StatusBadRequest, refused, "handler_error", storeFaultText, "INFO"},
+		"panic, an error":   {&panicGrant{value: fault}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", "of type *errors.errorString in ", "ERROR"},
+		"panic, a text":     {&panicGrant{value: storeFaultText}, http.StatusInternalServerError, `{"error":"server_error"}`, "panic", "of type string in ", "ERROR"},
+		"outage with cause": {&faultGrant{err: &op.Error{Code: "server_error", Cause: fault}}, http.StatusInternalServerError, `{"error":"server_error"}`, "handler_error", storeFaultText, "ERROR"},
 		"refusal with cause": {
 			&faultGrant{err: &op.Error{Code: "invalid_grant", Cause: fault}},
-			http.StatusBadRequest, `{"error":"invalid_grant"}`, "handler_error", storeFaultText,
+			http.StatusBadRequest, `{"error":"invalid_grant"}`, "handler_error", storeFaultText, "INFO",
 		},
 		"refusal": {
 			&faultGrant{err: &op.Error{Code: "invalid_grant", Description: "expired"}},
-			http.StatusBadRequest, `{"error":"invalid_grant","error_description":"expired"}`, "handler_error", "",
+			http.StatusBadRequest, `{"error":"invalid_grant","error_description":"expired"}`, "handler_error", "", "",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -110,6 +111,9 @@ func TestFailureCause_OfACustomGrantHandler(t *testing.T) {
 			}
 			if got := linesWith(log, "event=custom_grant.failed"); got != want {
 				t.Errorf("%d log lines of custom_grant.failed, want %d: %s", got, want, log)
+			}
+			if tc.logged != "" && !strings.Contains(log, "level="+tc.level) {
+				t.Errorf("no line at %s: %s", tc.level, log)
 			}
 			if tc.logged != storeFaultText && strings.Contains(log, storeFaultText) {
 				t.Errorf("the log quotes the handler's error: %s", log)

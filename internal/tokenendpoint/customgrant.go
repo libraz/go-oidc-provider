@@ -562,8 +562,7 @@ func writeHandlerError(w http.ResponseWriter, r *http.Request, deps Deps, err er
 	}
 	staged := httpx.NewBufferedWriter(http.StatusOK)
 	hookErr.WriteOAuthError(staged)
-	var faulty interface{ InternalFault() error }
-	if staged.Status() >= http.StatusInternalServerError || errors.As(err, &faulty) && faulty.InternalFault() != nil {
+	if customgrant.AnswersServerError(err) {
 		reportTokenFault(r.Context(), deps, auditevent.StageCustomGrant, err)
 	}
 	_ = staged.Commit(w)
