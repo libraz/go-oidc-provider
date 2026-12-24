@@ -96,6 +96,9 @@
 //     diagnostics go to [slog.Default] and request-time logs and audit records
 //     are discarded, which New warns about ([WithAuditLogger] keeps the audit
 //     stream on its own, which does not name the cause of an internal fault).
+//   - Expired records: New schedules no sweep of the store. Run the one your
+//     store offers, such as Store.RunGC of the SQL adapter, or its tables keep
+//     growing.
 //   - [WithMountPrefix], [WithTrustedProxies]: where the OP mounts and which
 //     reverse proxies it trusts.
 //   - [WithUI]: your own login and consent pages in place of the built-in

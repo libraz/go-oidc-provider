@@ -2,6 +2,9 @@
 // through the logger given to op.WithAuditLogger (or op.WithLogger), and the
 // catalogue rows that map each event onto its Prometheus counter.
 //
+// An event names a failure by code and stage. The text of the error behind it
+// is in no event; it goes to the logger given to op.WithLogger.
+//
 // Stable since v1.5.
 package audit
 
