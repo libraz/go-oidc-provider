@@ -34,6 +34,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
@@ -216,8 +217,22 @@ func (f Failure) Stage() auditevent.FailureStage {
 	return auditevent.StageTokenRevoke
 }
 
-// Outcome reports what a teardown could not do. The zero value means
-// every rung in scope completed.
+// RecordFate tells what [Revoker.RevokeGrant] did with the grant record.
+type RecordFate uint8
+
+const (
+	// RecordUntouched means that no deletion was attempted.
+	RecordUntouched RecordFate = iota
+	// RecordDeleted means that the store held the record and deleted it.
+	RecordDeleted
+	// RecordAbsent means that the record was already gone.
+	RecordAbsent
+	// RecordDeleteFailed means that the store failed; the record may be gone or not.
+	RecordDeleteFailed
+)
+
+// Outcome reports what a teardown did and could not do. The zero value means
+// every rung in scope completed and found nothing it can count.
 type Outcome struct {
 	// Failures holds one entry per rung that reported a transport
 	// fault.
@@ -234,11 +249,25 @@ type Outcome struct {
 	// substore backs the active strategy, where the token keeps
 	// verifying until its own "exp".
 	JTIPersisted bool
+
+	// RegistryRevoked and OpaqueRevoked count the rows a grant-wide teardown
+	// revoked in the JWT registry and the opaque access-token store. The
+	// refresh-token and tombstone stores report no number.
+	RegistryRevoked int
+	OpaqueRevoked   int
+
+	// Record is set by [Revoker.RevokeGrant] only.
+	Record RecordFate
 }
 
 // Complete reports whether every rung in scope ran.
 func (o Outcome) Complete() bool {
 	return len(o.Failures) == 0 && !o.UnresolvedGrant
+}
+
+// Failed reports whether the rung named by surface failed.
+func (o Outcome) Failed(surface string) bool {
+	return slices.ContainsFunc(o.Failures, func(f Failure) bool { return f.Surface == surface })
 }
 
 // Err folds an incomplete Outcome into one error naming every rung that
@@ -356,27 +385,35 @@ func (r Revoker) Run(ctx context.Context, s Scope) Outcome {
 // The record is deleted only when the first teardown completed, so a partial
 // one leaves the grant live for a retry; a record that is already gone counts
 // as deleted. A fault of the second teardown is returned too, but a retry no
-// longer finds the record.
-func (r Revoker) RevokeGrant(ctx context.Context, grants store.GrantStore, grantID string, clock timex.Clock) error {
-	if err := r.Run(ctx, WholeGrant(grantID)).Err(); err != nil {
-		return err
+// longer finds the record. The Outcome covers both teardowns; the error also
+// covers the deletion.
+func (r Revoker) RevokeGrant(ctx context.Context, grants store.GrantStore, grantID string, clock timex.Clock) (Outcome, error) {
+	out := r.Run(ctx, WholeGrant(grantID))
+	if err := out.Err(); err != nil {
+		return out, err
 	}
 	// A caller that leaves now must not part the deletion from what follows it.
 	ctx, cancel := timex.Detach(ctx, timex.DetachTimeout)
 	defer cancel()
 	err := grants.Delete(ctx, grantID)
-	if errors.Is(err, store.ErrNotFound) {
-		err = nil
-	}
-	if err != nil {
-		err = fmt.Errorf("delete grant: %w", err)
+	switch {
+	case err == nil:
+		out.Record = RecordDeleted
+	case errors.Is(err, store.ErrNotFound):
+		out.Record, err = RecordAbsent, nil
+	default:
+		out.Record, err = RecordDeleteFailed, fmt.Errorf("delete grant: %w", err)
 	}
 	// A failed deletion may have taken effect, so it does not end the work.
 	r.Now = timex.OrSystem(clock).Now().UTC()
-	if again := r.Run(ctx, WholeGrant(grantID)).Err(); again != nil {
+	second := r.Run(ctx, WholeGrant(grantID))
+	if again := second.Err(); again != nil {
 		err = errors.Join(err, fmt.Errorf("teardown after the grant was deleted: %w", again))
 	}
-	return err
+	out.Failures = second.Failures // the first teardown had none
+	out.RegistryRevoked += second.RegistryRevoked
+	out.OpaqueRevoked += second.OpaqueRevoked
+	return out, err
 }
 
 // runGrant retires every credential of the classes in scope under
@@ -409,15 +446,19 @@ func (r Revoker) runGrant(ctx context.Context, s Scope) Outcome {
 // revokeGrantAccessTokens runs the JWT and opaque access-token rungs of a
 // grant teardown, recording each failure on out.
 func (r Revoker) revokeGrantAccessTokens(ctx context.Context, s Scope, out *Outcome) {
-	if err := RevokeJWTAccessTokensByGrant(ctx, JWTGrantCascadeOpts{
+	n, err := RevokeJWTAccessTokensByGrant(ctx, JWTGrantCascadeOpts{
 		AccessTokens:       r.AccessTokens,
 		GrantRevocations:   r.GrantRevocations,
 		RevocationStrategy: r.Strategy,
-	}, s.grantID, r.Now, r.TombstoneRetention, r.Reason, s.classes&classIssuance == 0); err != nil {
+	}, s.grantID, r.Now, r.TombstoneRetention, r.Reason, s.classes&classIssuance == 0)
+	out.RegistryRevoked = n
+	if err != nil {
 		out.add(SurfaceJWTAccessTokens, err)
 	}
 	if r.OpaqueAccessTokens != nil {
-		if _, err := r.OpaqueAccessTokens.RevokeByGrant(ctx, s.grantID); err != nil {
+		n, err := r.OpaqueAccessTokens.RevokeByGrant(ctx, s.grantID)
+		out.OpaqueRevoked = n
+		if err != nil {
 			out.add(SurfaceOpaqueAccessTokens, err)
 		}
 	}

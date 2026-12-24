@@ -86,7 +86,7 @@ func TestRevokeGrant_ClosesTheGrantForWhatWasIssuedBeforeTheDeletion(t *testing.
 						cancel()
 					}
 				}, c.deleteErr}
-				err := revocation.NewRevoker(
+				_, err := revocation.NewRevoker(
 					refreshSweepFault{s.RefreshTokens(), &down}, s.OpaqueAccessTokens(), s.AccessTokens(),
 					s.GrantRevocations(), strategy, time.Hour, start, "test",
 				).RevokeGrant(ctx, grants, "grant-1", timex.ClockFunc(func() time.Time { return now }))
@@ -106,5 +106,57 @@ func TestRevokeGrant_ClosesTheGrantForWhatWasIssuedBeforeTheDeletion(t *testing.
 				}
 			})
 		}
+	}
+}
+
+// The outcome counts what either teardown revoked, and tells a record that was
+// there from one that was not.
+func TestRevokeGrant_ReportsBothTeardownsAndTheRecord(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		deleteErr error
+		want      revocation.RecordFate
+	}{
+		"held":   {nil, revocation.RecordDeleted},
+		"gone":   {store.ErrNotFound, revocation.RecordAbsent},
+		"failed": {errGrantStoreDown, revocation.RecordDeleteFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			clock := timex.ClockFunc(func() time.Time { return now })
+			s := inmem.New(inmem.WithClock(clock))
+			issue := func(id string) {
+				if err := errors.Join(
+					s.OpaqueAccessTokens().Save(ctx, &store.OpaqueAccessToken{
+						ID: id, GrantID: "grant-1", ClientID: "client", IssuedAt: now, ExpiresAt: now.Add(time.Hour),
+					}),
+					s.AccessTokens().Register(ctx, store.AccessTokenRecord{
+						JTI: id, GrantID: "grant-1", ClientID: "client", IssuedAt: now, ExpiresAt: now.Add(time.Hour),
+					}),
+				); err != nil {
+					t.Errorf("issue %s: %v", id, err)
+				}
+			}
+			issue("before-1")
+			issue("before-2")
+			if err := s.Grants().Save(ctx, &store.Grant{ID: "grant-1", Subject: "sub", ClientID: "client"}); err != nil {
+				t.Fatalf("Grants.Save: %v", err)
+			}
+			grants := grantDeleteHook{s.Grants(), func() { issue("meanwhile") }, c.deleteErr}
+			out, err := revocation.NewRevoker(
+				s.RefreshTokens(), s.OpaqueAccessTokens(), s.AccessTokens(), s.GrantRevocations(),
+				store.RevocationStrategyJTIRegistry, time.Hour, now, "test",
+			).RevokeGrant(ctx, grants, "grant-1", clock)
+			if failed := c.want == revocation.RecordDeleteFailed; failed != (err != nil) {
+				t.Errorf("RevokeGrant: %v", err)
+			}
+			if out.RegistryRevoked != 3 || out.OpaqueRevoked != 3 || out.Record != c.want {
+				t.Errorf("outcome = %+v, want 3 rows in each store and record fate %d", out, c.want)
+			}
+		})
 	}
 }

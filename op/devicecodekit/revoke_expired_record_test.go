@@ -3,6 +3,7 @@ package devicecodekit_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -170,5 +171,39 @@ func TestRevoke_UnknownCodeWithoutATombstoneStore(t *testing.T) {
 	err := devicecodekit.Revoke(t.Context(), deps, "dev-never-issued", devicecodekit.DenyReasonUserRevokedDevice)
 	if !errors.Is(err, devicecodekit.ErrMissingRevocationBackend) {
 		t.Errorf("Revoke = %v, want ErrMissingRevocationBackend", err)
+	}
+}
+
+// The event tells what became of the grant tombstone under every strategy,
+// and which of its writes failed.
+func TestRevoke_ReportsTheGrantTombstone(t *testing.T) {
+	t.Parallel()
+	for _, strategy := range []store.AccessTokenRevocationStrategy{
+		store.RevocationStrategyGrantTombstone, store.RevocationStrategyJTIRegistry, store.RevocationStrategyNone,
+	} {
+		for _, down := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/down=%t", strategy, down), func(t *testing.T) {
+				t.Parallel()
+				s, clock, deps, emitter := redeemedDevice(t)
+				deps.RevocationStrategy = strategy
+				deps.AccessTokens = s.AccessTokens()
+				if down {
+					deps.GrantRevocations = &failingOnce{GrantRevocationStore: s.GrantRevocations()}
+				}
+				if err := revokeRedeemed(t, deps); errors.Is(err, errTombstone) != down {
+					t.Fatalf("Revoke: %v", err)
+				}
+				extras := emitter.snapshot()[0].Extras
+				if extras["grant_tombstone_written"] != !down || extras["cascade_complete"] != !down {
+					t.Errorf("extras = %v, want grant_tombstone_written and cascade_complete %t", extras, !down)
+				}
+				if _, attempted := extras["grant_record_deleted"]; attempted == down {
+					t.Errorf("extras = %v, want the record deleted only after a complete cascade", extras)
+				}
+				if !down {
+					assertNothingLive(t, s, clock.now)
+				}
+			})
+		}
 	}
 }

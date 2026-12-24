@@ -226,16 +226,19 @@ type Deps struct {
 
 	// Grants stores the consent record the token endpoint writes when it
 	// redeems the device authorization. When set, Revoke deletes it once
-	// the credential cascade has completed, so the consent no longer
+	// the credential cascade has completed and runs the cascade again, for
+	// what was issued under the consent meanwhile. The consent then no longer
 	// shows in [store.GrantStore.ListBySubject] or satisfies a later
 	// authorization request. Optional; without it the record stays until
 	// the embedder removes it.
 	Grants store.GrantStore
 
-	// GrantRevocations stores JWT grant tombstones. Revoke writes a
-	// tombstone here under the default
-	// [store.RevocationStrategyGrantTombstone] strategy. Optional only
-	// when AccessTokens provides the documented migration fallback.
+	// GrantRevocations stores grant tombstones. When set, Revoke writes one
+	// under every strategy, which closes the grant for codes and refresh
+	// tokens that are still out. Under the default
+	// [store.RevocationStrategyGrantTombstone] it also revokes the JWT
+	// access tokens, and is optional only when AccessTokens provides the
+	// documented migration fallback.
 	GrantRevocations store.GrantRevocationStore
 
 	// RevocationStrategy selects the JWT access-token cascade shape.
@@ -996,8 +999,9 @@ func recordStrikeWith(ctx context.Context, deps *Deps, clientID string, incremen
 // device grant issues carries a GrantID derived one-way from
 // [store.DeviceCode.ID], so the device_code itself is never republished.
 // Revoke recomputes that GrantID and retires every configured credential
-// surface under it, then deletes the grant record when [Deps.Grants] is
-// set:
+// surface under it. When [Deps.Grants] is set, it then deletes the grant
+// record and retires the credentials once more, because /authorize issues
+// codes under the grant until its record is gone:
 //
 //   - Pending and Approved records atomically transition to Denied, so a
 //     later /token poll cannot issue credentials.
@@ -1021,8 +1025,8 @@ func recordStrikeWith(ctx context.Context, deps *Deps, clientID string, incremen
 //     [Deps.Grants]: refresh tokens and JWT access tokens under the grant
 //     tombstone strategy are revoked, but their stores do not report it.
 //
-// Under the grant tombstone strategy a call with an unknown code writes one
-// tombstone, which is kept until the access-token lifetime ends.
+// With [Deps.GrantRevocations] set, a call with an unknown code writes a
+// tombstone too, which is kept until the access-token lifetime ends.
 //
 // Errors:
 //   - [ErrInvalidArgument] when deps or deps.DeviceCodes is nil, or
@@ -1038,7 +1042,8 @@ func recordStrikeWith(ctx context.Context, deps *Deps, clientID string, incremen
 //     The device authorization is already non-issuable (or was already
 //     Consumed, or its record is gone), the audit event records
 //     cascade_complete=false, and the caller can retry Revoke at any time
-//     to finish the cascade.
+//     to finish the cascade. A retry that then finds nothing left to
+//     count answers ErrUnknownDeviceCode; the cascade is complete.
 //
 // The reason argument is stamped onto the record's DenyReason field
 // and the audit event's "reason" extra. Embedders SHOULD use one of
@@ -1105,46 +1110,45 @@ func denyDeviceCode(ctx context.Context, deps *Deps, deviceCodeID, reason string
 	return rec, nil
 }
 
+// revokeResult is what one cascade did. The flags name the credential
+// surfaces it covered.
 type revokeResult struct {
-	complete                bool
-	jwtRegistryAttempted    bool
-	jwtRegistryCount        int
-	grantTombstoneAttempted bool
-	grantTombstoneWritten   bool
-	opaqueAttempted         bool
-	opaqueCount             int
-	refreshAttempted        bool
-	refreshComplete         bool
-	grantRecordAttempted    bool
-	grantRecordDeleted      bool
-	grantRecordHeld         bool
+	revocation.Outcome
+
+	complete  bool
+	registry  bool
+	tombstone bool
+	opaque    bool
+	refresh   bool
 }
 
 // foundAny reports whether the cascade retired something that was still
 // there. A refresh token or a tombstone does not count: neither store says
 // whether it changed anything.
 func (r revokeResult) foundAny() bool {
-	return r.jwtRegistryCount > 0 || r.opaqueCount > 0 || r.grantRecordHeld
+	return r.RegistryRevoked > 0 || r.OpaqueRevoked > 0 || r.Record == revocation.RecordDeleted
 }
 
 // auditExtras renders the cascade outcome onto the device_code.revoked
 // event: one key per surface the cascade attempted.
 func (r revokeResult) auditExtras() map[string]any {
 	extras := map[string]any{"cascade_complete": r.complete}
-	if r.jwtRegistryAttempted {
-		extras["revoked_access_tokens"] = r.jwtRegistryCount
+	if r.registry {
+		extras["revoked_access_tokens"] = r.RegistryRevoked
 	}
-	if r.grantTombstoneAttempted {
-		extras["grant_tombstone_written"] = r.grantTombstoneWritten
+	if r.tombstone {
+		// Without a registry the JWT rung is the one that writes it.
+		extras["grant_tombstone_written"] = !r.Failed(revocation.SurfaceGrantIssuance) &&
+			(r.registry || !r.Failed(revocation.SurfaceJWTAccessTokens))
 	}
-	if r.opaqueAttempted {
-		extras["revoked_opaque_access_tokens"] = r.opaqueCount
+	if r.opaque {
+		extras["revoked_opaque_access_tokens"] = r.OpaqueRevoked
 	}
-	if r.refreshAttempted {
-		extras["refresh_token_cascade_complete"] = r.refreshComplete
+	if r.refresh {
+		extras["refresh_token_cascade_complete"] = !r.Failed(revocation.SurfaceRefreshTokens)
 	}
-	if r.grantRecordAttempted {
-		extras["grant_record_deleted"] = r.grantRecordDeleted
+	if r.Record != revocation.RecordUntouched {
+		extras["grant_record_deleted"] = r.Record != revocation.RecordDeleteFailed
 	}
 	return extras
 }
@@ -1154,141 +1158,67 @@ func revokeGrantCredentials(
 	deps *Deps,
 	grantID, reason string,
 ) (revokeResult, error) {
-	result := revokeResult{complete: true}
-	err := errors.Join(
-		revokeJWTGrantCredentials(ctx, deps, grantID, reason, &result),
-		revokeOpaqueGrantCredentials(ctx, deps, grantID, &result),
-		revokeRefreshGrantCredentials(ctx, deps, grantID, &result),
+	ttl := deps.AccessTokenTTL
+	if ttl <= 0 {
+		ttl = timex.AccessTokenTTLDefault
+	}
+	revoker := revocation.NewRevoker(
+		orNil(deps.RefreshTokens), orNil(deps.OpaqueAccessTokens), orNil(deps.AccessTokens), orNil(deps.GrantRevocations),
+		deps.RevocationStrategy, ttl, deps.now(), reason,
 	)
-	// The record goes last, so a partial cascade is retried against it.
-	if err == nil {
-		err = deleteGrantRecord(ctx, deps, grantID, &result)
+	result := revokeResult{
+		tombstone: revoker.GrantRevocations != nil,
+		opaque:    revoker.OpaqueAccessTokens != nil,
+		refresh:   revoker.RefreshTokens != nil,
+	}
+	result.registry = revoker.AccessTokens != nil &&
+		(deps.RevocationStrategy == store.RevocationStrategyJTIRegistry ||
+			deps.RevocationStrategy == store.RevocationStrategyGrantTombstone && !result.tombstone)
+
+	err := checkRevocationBackend(revoker)
+	if err != nil || nilcheck.IsNil(deps.Grants) {
+		// The record outlives a cascade that cannot reach the JWT access
+		// tokens, so a retry with the backend configured finds it.
+		result.Outcome = revoker.Run(ctx, revocation.WholeGrant(grantID))
+		err = errors.Join(err, result.Err())
+	} else {
+		result.Outcome, err = revoker.RevokeGrant(ctx, deps.Grants, grantID, timex.ClockFunc(deps.now))
 	}
 	result.complete = err == nil
 	return result, err
 }
 
-func deleteGrantRecord(ctx context.Context, deps *Deps, grantID string, result *revokeResult) error {
-	if nilcheck.IsNil(deps.Grants) {
-		return nil
-	}
-	result.grantRecordAttempted = true
-	err := deps.Grants.Delete(ctx, grantID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("delete grant record: %w", err)
-	}
-	result.grantRecordDeleted = true
-	result.grantRecordHeld = err == nil
-	return nil
-}
-
-func revokeJWTGrantCredentials(
-	ctx context.Context,
-	deps *Deps,
-	grantID, reason string,
-	result *revokeResult,
-) error {
-	switch deps.RevocationStrategy {
+// checkRevocationBackend refuses a strategy whose store is not configured,
+// which the [revocation.Revoker] itself would skip.
+func checkRevocationBackend(r revocation.Revoker) error {
+	switch r.Strategy {
 	case store.RevocationStrategyNone:
 		return nil
 	case store.RevocationStrategyJTIRegistry:
-		if nilcheck.IsNil(deps.AccessTokens) {
+		if r.AccessTokens == nil {
 			return fmt.Errorf("%w: JTIRegistry requires AccessTokens", ErrMissingRevocationBackend)
 		}
-		return revokeJWTRegistryCredentials(ctx, deps.AccessTokens, grantID, result)
-	case store.RevocationStrategyGrantTombstone:
-		return revokeJWTTombstoneCredentials(ctx, deps, grantID, reason, result)
-	default:
-		return fmt.Errorf("%w: invalid revocation strategy %s", ErrInvalidArgument, deps.RevocationStrategy)
-	}
-}
-
-func revokeJWTRegistryCredentials(
-	ctx context.Context,
-	reg store.AccessTokenRegistry,
-	grantID string,
-	result *revokeResult,
-) error {
-	if reg == nil {
 		return nil
-	}
-	result.jwtRegistryAttempted = true
-	n, err := reg.RevokeByGrant(ctx, grantID)
-	result.jwtRegistryCount = n
-	if err != nil {
-		return fmt.Errorf("revoke JWT access tokens: %w", err)
-	}
-	return nil
-}
-
-func revokeJWTTombstoneCredentials(
-	ctx context.Context,
-	deps *Deps,
-	grantID, reason string,
-	result *revokeResult,
-) error {
-	if nilcheck.IsNil(deps.GrantRevocations) {
-		if nilcheck.IsNil(deps.AccessTokens) {
+	case store.RevocationStrategyGrantTombstone:
+		if r.GrantRevocations == nil && r.AccessTokens == nil {
 			return fmt.Errorf(
 				"%w: GrantTombstone requires GrantRevocations or the AccessTokens migration fallback",
 				ErrMissingRevocationBackend,
 			)
 		}
-		return revokeJWTRegistryCredentials(ctx, deps.AccessTokens, grantID, result)
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid revocation strategy %s", ErrInvalidArgument, r.Strategy)
 	}
-	result.grantTombstoneAttempted = true
-	now := deps.now()
-	ttl := deps.AccessTokenTTL
-	if ttl <= 0 {
-		ttl = timex.AccessTokenTTLDefault
-	}
-	err := deps.GrantRevocations.RevokeGrant(ctx, store.GrantTombstone{
-		GrantID:   grantID,
-		RevokedAt: now,
-		ExpiresAt: now.Add(ttl + revocation.ClockSkewAllowance),
-		Reason:    reason,
-	})
-	result.grantTombstoneWritten = err == nil
-	if err != nil {
-		return fmt.Errorf("revoke JWT grant: %w", err)
-	}
-	return nil
 }
 
-func revokeOpaqueGrantCredentials(
-	ctx context.Context,
-	deps *Deps,
-	grantID string,
-	result *revokeResult,
-) error {
-	if nilcheck.IsNil(deps.OpaqueAccessTokens) {
-		return nil
+// orNil turns an interface that holds a nil pointer into a nil interface.
+func orNil[T any](v T) T {
+	if nilcheck.IsNil(v) {
+		var none T
+		return none
 	}
-	result.opaqueAttempted = true
-	n, err := deps.OpaqueAccessTokens.RevokeByGrant(ctx, grantID)
-	result.opaqueCount = n
-	if err != nil {
-		return fmt.Errorf("revoke opaque access tokens: %w", err)
-	}
-	return nil
-}
-
-func revokeRefreshGrantCredentials(
-	ctx context.Context,
-	deps *Deps,
-	grantID string,
-	result *revokeResult,
-) error {
-	if nilcheck.IsNil(deps.RefreshTokens) {
-		return nil
-	}
-	result.refreshAttempted = true
-	err := deps.RefreshTokens.RevokeByGrant(ctx, grantID)
-	result.refreshComplete = err == nil
-	if err != nil {
-		return fmt.Errorf("revoke refresh tokens: %w", err)
-	}
-	return nil
+	return v
 }
 
 func fingerprintDeviceCode(deviceCodeID string) string {

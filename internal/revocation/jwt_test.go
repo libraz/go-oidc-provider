@@ -74,7 +74,7 @@ func TestRevokeJWTAccessTokensByGrant_GrantTombstoneWritesTombstone(t *testing.T
 
 	now := time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC)
 	revs := &fakeGrantRevocations{}
-	err := revocation.RevokeJWTAccessTokensByGrant(context.Background(), revocation.JWTGrantCascadeOpts{
+	_, err := revocation.RevokeJWTAccessTokensByGrant(context.Background(), revocation.JWTGrantCascadeOpts{
 		GrantRevocations:   revs,
 		RevocationStrategy: store.RevocationStrategyGrantTombstone,
 	}, "grant-1", now, 15*time.Minute, "logout", false)
@@ -95,7 +95,7 @@ func TestRevokeJWTAccessTokensByGrant_FallsBackToRegistry(t *testing.T) {
 	t.Parallel()
 
 	reg := &fakeATRegistry{}
-	err := revocation.RevokeJWTAccessTokensByGrant(context.Background(), revocation.JWTGrantCascadeOpts{
+	_, err := revocation.RevokeJWTAccessTokensByGrant(context.Background(), revocation.JWTGrantCascadeOpts{
 		AccessTokens:       reg,
 		RevocationStrategy: store.RevocationStrategyGrantTombstone,
 	}, "grant-2", time.Now(), time.Minute, "code_replay", false)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokenendpoint"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
@@ -34,7 +35,7 @@ func revokeSubjectGrants(tb testing.TB, s *inmem.Store, strategy store.AccessTok
 		Reason:             "subject_revoked",
 	}
 	for _, g := range list {
-		if err := revoker.RevokeGrant(ctx, s.Grants(), g.ID); err != nil {
+		if _, err := revoker.RevokeGrant(ctx, s.Grants(), g.ID, timex.ClockFunc(func() time.Time { return now })); err != nil {
 			tb.Fatalf("RevokeGrant %s: %v", g.ID, err)
 		}
 	}

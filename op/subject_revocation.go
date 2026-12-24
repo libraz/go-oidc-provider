@@ -94,7 +94,7 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 		if g.ID == "" {
 			continue
 		}
-		if err := revoker.RevokeGrant(ctx, grants, g.ID, p.cfg.clock); err != nil {
+		if _, err := revoker.RevokeGrant(ctx, grants, g.ID, p.cfg.clock); err != nil {
 			// A retry finds only the grants whose record is still there.
 			p.cfg.logger.ErrorContext(ctx, "op: RevokeSubject did not revoke a grant completely", "grant_id", g.ID, "error", err)
 			errs = append(errs, fmt.Errorf("grant %s: %w", g.ID, err))

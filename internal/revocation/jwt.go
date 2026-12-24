@@ -231,7 +231,8 @@ type JWTGrantCascadeOpts struct {
 //     back to the JTI registry so partially migrated deployments keep the
 //     cascade semantics they already had.
 //
-// Store errors are returned to the caller. Each endpoint decides whether its
+// revoked counts the registry rows the call changed; a tombstone reports no
+// number. Store errors are returned to the caller. Each endpoint decides whether its
 // user-visible contract is fail-closed (for example Grant Management revoke)
 // or best-effort (for example browser logout), while sharing the same cascade
 // implementation.
@@ -243,19 +244,18 @@ func RevokeJWTAccessTokensByGrant(
 	retention time.Duration,
 	reason string,
 	accessTokensOnly bool,
-) error {
+) (revoked int, err error) {
 	switch opts.RevocationStrategy {
 	case store.RevocationStrategyNone:
-		return nil
+		return 0, nil
 	case store.RevocationStrategyJTIRegistry:
 		if opts.AccessTokens != nil {
-			_, err := opts.AccessTokens.RevokeByGrant(ctx, grantID)
-			return err
+			return opts.AccessTokens.RevokeByGrant(ctx, grantID)
 		}
-		return nil
+		return 0, nil
 	default:
 		if opts.GrantRevocations != nil && grantID != "" {
-			return opts.GrantRevocations.RevokeGrant(ctx, store.GrantTombstone{
+			return 0, opts.GrantRevocations.RevokeGrant(ctx, store.GrantTombstone{
 				GrantID:          grantID,
 				RevokedAt:        now,
 				ExpiresAt:        now.Add(retention),
@@ -264,10 +264,9 @@ func RevokeJWTAccessTokensByGrant(
 			})
 		}
 		if opts.AccessTokens != nil {
-			_, err := opts.AccessTokens.RevokeByGrant(ctx, grantID)
-			return err
+			return opts.AccessTokens.RevokeByGrant(ctx, grantID)
 		}
-		return nil
+		return 0, nil
 	}
 }
 

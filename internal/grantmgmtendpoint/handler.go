@@ -295,7 +295,7 @@ func serveRevoke(w http.ResponseWriter, r *http.Request, deps Deps) {
 // duplicate from a grant the client created deliberately, and only the
 // addressed grant_id was authenticated against the client.
 func revokeGrantCascade(ctx context.Context, deps Deps, grantID string) error {
-	err := revocation.NewRevoker(
+	_, err := revocation.NewRevoker(
 		deps.RefreshTokens, deps.OpaqueAccessTokens, deps.AccessTokens, deps.GrantRevocations,
 		deps.RevocationStrategy, deps.AccessTokenTTL, deps.now(), "grant_management_revoke",
 	).RevokeGrant(ctx, deps.Grants, grantID, deps.Clock)
