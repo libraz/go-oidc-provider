@@ -446,10 +446,9 @@ func acceptOpaqueBearer(r *http.Request, raw string, deps BearerDeps) (*BearerAc
 		return nil, invalidBearer(bearerDescRevoked)
 	case errors.Is(err, tokens.ErrOpaqueAccessTokenExpired):
 		return nil, invalidBearer(bearerDescExpiredOpaque)
-	case errors.Is(err, tokens.ErrOpaqueAccessTokenLookup):
+	case tokens.OpaqueAccessTokenFault(err):
 		return nil, bearerStoreFault(err)
 	default:
-		// Unknown and projection failure are not told apart.
 		return nil, invalidBearer(bearerDescInvalid)
 	}
 	claims := projectOpaqueBearer(view)
