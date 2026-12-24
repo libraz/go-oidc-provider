@@ -198,3 +198,49 @@ func TestFailureCause_OfARefusedKeyFetch(t *testing.T) {
 		t.Errorf("%d log lines name the refused fetch, want 1: %s", n, f.operational.String())
 	}
 }
+
+// TestFailureCause_OfARefusedAuthorizeFetch points what /authorize fetches at
+// an address the deny-list refuses, twice: the second answer comes from the
+// cache. The log names the refusal once, at the fetch.
+func TestFailureCause_OfARefusedAuthorizeFetch(t *testing.T) {
+	t.Parallel()
+
+	const denied = "https://127.0.0.1/denied"
+	for name, tc := range map[string]struct {
+		opt   op.Option
+		query func(f *serverErrorFixture) url.Values
+	}{
+		"request_uri": {op.WithFeature(feature.JAR), func(f *serverErrorFixture) url.Values {
+			client := f.client.Clone()
+			client.RequestURIs = []string{denied}
+			if err := f.tk.Store.UpdateClient(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+			return url.Values{"client_id": {client.ID}, "request_uri": {denied}}
+		}},
+		"client ID metadata document": {
+			op.WithClientIDMetadataDocuments(op.ClientIDMetadataDocuments{}),
+			func(*serverErrorFixture) url.Values { return url.Values{"client_id": {denied}} },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newServerErrorFixture(t, tc.opt)
+			query := tc.query(f)
+			query.Set("response_type", "code")
+			query.Set("scope", "openid")
+			query.Set("redirect_uri", f.client.RedirectURIs[0])
+			for range 2 {
+				resp := f.visit(t, f.browser(t), "/oidc/auth?"+query.Encode())
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusBadRequest {
+					t.Fatalf("status = %d, want 400", resp.StatusCode)
+				}
+			}
+			if n := linesWith(f.operational.String(), "127.0.0.1"); n != 1 {
+				t.Errorf("%d log lines name the refused fetch, want 1: %s", n, f.operational.String())
+			}
+		})
+	}
+}

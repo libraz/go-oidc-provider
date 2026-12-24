@@ -2,6 +2,7 @@ package scenarios_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -18,6 +19,8 @@ import (
 
 	josev4 "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/libraz/go-oidc-provider/op"
 	"github.com/libraz/go-oidc-provider/op/feature"
@@ -185,6 +188,165 @@ func TestKeyFetchFailure_NamesTheCauseInTheLog(t *testing.T) {
 				requireCauseLines(t, f, path, cause, requests)
 			})
 		}
+	}
+}
+
+// signedRequest is a request that names a key at the end of a URL.
+type signedRequest struct {
+	path, endpoint, stage string
+	refused               int
+	// form is the request beside the client's secret; nil authenticates the
+	// client by private_key_jwt instead.
+	form func(t *testing.T, f *serverErrorFixture) url.Values
+}
+
+func signedRequests() map[string]signedRequest {
+	return map[string]signedRequest{
+		"token":         {"/token", "token", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"par":           {"/par", "par", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"introspection": {"/introspect", "introspection", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"revocation":    {"/revoke", "revocation", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"device":        {"/device_authorization", "device_authorization", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"backchannel":   {"/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusUnauthorized, nil},
+		"par request object": {
+			"/par", "par", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
+		},
+		"backchannel request object": {
+			"/bc-authorize", "backchannel_authentication", "client_keys_fetch", http.StatusBadRequest, signedRequestObject,
+		},
+		"assertion issuer": {
+			"/token", "token", "issuer_keys_fetch", http.StatusBadRequest,
+			func(t *testing.T, f *serverErrorFixture) url.Values {
+				claims := keyFetchClaims(f, rand.Text())
+				claims["iss"] = keyFetchIssuer
+				return url.Values{"grant_type": {jbgGrantType}, "assertion": {signUnderUnknownKey(t, "JWT", claims)}}
+			},
+		},
+	}
+}
+
+func signedRequestObject(t *testing.T, f *serverErrorFixture) url.Values {
+	return url.Values{"request": {signUnderUnknownKey(t, "oauth-authz-req+jwt", keyFetchClaims(f, rand.Text()))}}
+}
+
+// serve answers the request in process under ctx, on a provider that reaches
+// key hosts through transport.
+func (s signedRequest) serve(ctx context.Context, t *testing.T, transport http.RoundTripper) (*serverErrorFixture, *httptest.ResponseRecorder) {
+	t.Helper()
+	f := newServerErrorFixture(t, append(keyFetchEverywhere(), op.WithJWKSHTTPTransport(transport))...)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := f.tk.OP.Shutdown(ctx); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+	})
+	client := f.client.Clone()
+	client.JWKsURI = keyFetchURL
+	client.GrantTypes = append(client.GrantTypes, jbgGrantType)
+	if s.form == nil {
+		client.TokenEndpointAuthMethod, client.SecretHash = "private_key_jwt", ""
+	}
+	if err := f.tk.Store.UpdateClient(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	var form url.Values
+	if s.form != nil {
+		form = s.form(t, f)
+	} else {
+		form = url.Values{
+			"grant_type":            {"authorization_code"},
+			"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
+			"client_assertion":      {signUnderUnknownKey(t, "JWT", keyFetchClaims(f, rand.Text()))},
+		}
+	}
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, f.tk.Server.URL+"/oidc"+s.path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if s.form != nil {
+		req.SetBasicAuth(client.ID, serverErrorSecret)
+	}
+	rec := httptest.NewRecorder()
+	f.tk.Server.Config.Handler.ServeHTTP(rec, req)
+	return f, rec
+}
+
+// TestKeyFetchFailure_IsLoggedAtEveryEndpoint sends a request whose keys
+// cannot be fetched to every endpoint that asks for them, on a provider where
+// metrics and shared signals wrap the audit stream as well. An endpoint handed
+// an emitter that cannot write a log-only line loses the line here.
+func TestKeyFetchFailure_IsLoggedAtEveryEndpoint(t *testing.T) {
+	t.Parallel()
+
+	for name, request := range signedRequests() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, rec := request.serve(t.Context(), t, failingTransport{})
+			if rec.Code != request.refused {
+				t.Errorf("status = %d, want %d: %.200s", rec.Code, request.refused, rec.Body)
+			}
+			requireCauseLines(t, f, keyFetchPath{endpoint: request.endpoint, stage: request.stage}, keyFetchFaultText, 1)
+		})
+	}
+}
+
+// departedTransport ends the caller's request once the fetch is under way and
+// answers only after the test is over.
+type departedTransport struct {
+	leave context.CancelFunc
+	over  <-chan struct{}
+}
+
+func (d departedTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	d.leave()
+	<-d.over
+	return nil, errors.New(keyFetchFaultText)
+}
+
+// TestKeyFetchFailure_OfACallerThatLeftIsSilent ends each request while its
+// keys are being fetched. Nothing failed that an operator could act on.
+func TestKeyFetchFailure_OfACallerThatLeftIsSilent(t *testing.T) {
+	t.Parallel()
+
+	for name, request := range signedRequests() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, leave := context.WithCancel(t.Context())
+			over := make(chan struct{})
+			defer close(over)
+			defer leave()
+			f, _ := request.serve(ctx, t, departedTransport{leave, over})
+			if ctx.Err() == nil {
+				t.Fatal("no key was fetched")
+			}
+			if log := f.operational.String(); strings.Contains(log, "level=ERROR") {
+				t.Errorf("a line is logged for a caller that left: %s", log)
+			}
+			if n := len(f.events.EventsByName("endpoint.server_error")); n != 0 {
+				t.Errorf("%d endpoint.server_error events for a caller that left", n)
+			}
+		})
+	}
+}
+
+const keyFetchIssuer = "https://assertions.example"
+
+// keyFetchEverywhere mounts every endpoint that verifies a signature under
+// fetched keys, with everything that wraps the audit stream configured.
+func keyFetchEverywhere() []op.Option {
+	return []op.Option{
+		op.WithFeature(feature.JAR), op.WithFeature(feature.PAR),
+		op.WithFeature(feature.Introspect), op.WithFeature(feature.Revoke),
+		op.WithDeviceCodeGrant(op.DeviceCodeGrant{}),
+		op.WithCIBAGrant(op.CIBAGrant{HintResolver: cibaHintResolver{}}),
+		op.WithJWTBearerGrant(op.JWTBearerGrant{
+			Issuers: []op.AssertionIssuer{{Issuer: keyFetchIssuer, JWKSURI: keyFetchURL, AllowedClients: []string{"server-error-rp"}}},
+			ResolveSubject: func(context.Context, op.AssertionSubject) (string, error) {
+				return scenariokit.DefaultSubject, nil
+			},
+		}),
+		op.WithPrometheus(prometheus.NewRegistry()), op.WithSharedSignals(),
 	}
 }
 
