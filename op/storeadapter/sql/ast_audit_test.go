@@ -15,7 +15,7 @@ import (
 // TestQueriesIsSoleSQLBuilder is Layer 5 of the SQL-injection
 // defence: it walks every .go source file in the package and asserts
 // that no file other than queries.go uses string concatenation against
-// a [nameMap] field.
+// a [nameMap] field, or against a field that holds one table's name.
 //
 // The check is structural — it parses the AST rather than grepping —
 // so renaming a substore or reordering operands cannot bypass it. A
@@ -27,6 +27,9 @@ import (
 //   - identifier.go : reads fields to drive schema-string rewriting via
 //     [strings.ReplaceAll]; not a SQL build site, but the AST shape
 //     happens to mirror buildQueries so the file is allow-listed.
+//   - migrate.go, for the version table only: [Store.Migrate] is its one
+//     user and creates it, so no substore holds its statements. Its name
+//     passed the same validation as every other when the store was built.
 func TestQueriesIsSoleSQLBuilder(t *testing.T) {
 	t.Parallel()
 
@@ -35,6 +38,7 @@ func TestQueriesIsSoleSQLBuilder(t *testing.T) {
 		"identifier.go": true,
 	}
 
+	nameFields := tableNameFields(t)
 	nameMapFields := nameMapFieldSet(t)
 
 	entries, err := os.ReadDir(".")
@@ -61,25 +65,40 @@ func TestQueriesIsSoleSQLBuilder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", path, err)
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			bin, ok := n.(*ast.BinaryExpr)
-			if !ok {
-				return true
-			}
-			if bin.Op != token.ADD {
-				return true
-			}
-			if forbiddenSelector(bin.X, nameMapFields) {
-				pos := fset.Position(bin.Pos())
-				t.Errorf("%s:%d: SQL string concatenation against nameMap field — move to queries.go", pos.Filename, pos.Line)
-			}
-			if forbiddenSelector(bin.Y, nameMapFields) {
-				pos := fset.Position(bin.Pos())
-				t.Errorf("%s:%d: SQL string concatenation against nameMap field — move to queries.go", pos.Filename, pos.Line)
-			}
-			return true
-		})
+		fields := nameFields
+		if name == "migrate.go" {
+			fields = nameMapFields
+		}
+		for _, pos := range concatenatedNames(file, fields) {
+			at := fset.Position(pos)
+			t.Errorf("%s:%d: SQL string concatenation against a table name — move to queries.go", at.Filename, at.Line)
+		}
 	}
+}
+
+// tableNameField is the field in which a struct of this package holds the
+// name of one table.
+const tableNameField = "table"
+
+// tableNameFields returns the fields a table name is read from.
+func tableNameFields(t *testing.T) map[string]bool {
+	t.Helper()
+	fields := nameMapFieldSet(t)
+	fields[tableNameField] = true
+	return fields
+}
+
+// concatenatedNames returns where file concatenates one of fields.
+func concatenatedNames(file *ast.File, fields map[string]bool) []token.Pos {
+	var found []token.Pos
+	ast.Inspect(file, func(n ast.Node) bool {
+		bin, ok := n.(*ast.BinaryExpr)
+		if ok && bin.Op == token.ADD && (forbiddenSelector(bin.X, fields) || forbiddenSelector(bin.Y, fields)) {
+			found = append(found, bin.Pos())
+		}
+		return true
+	})
+	return found
 }
 
 // TestTransactionGateHasNoBypass asserts that tx.go is the only file
@@ -94,14 +113,27 @@ func TestQueriesIsSoleSQLBuilder(t *testing.T) {
 // up as an intermittent driver error under concurrency, on one engine,
 // in a deployment shape CI does not run. The structural check is what
 // makes that unwritable rather than merely discouraged.
+//
+// A transaction opened by its SQL text escapes the gate in the same way, so
+// a BEGIN statement is refused outside [beginStatementSites].
 func TestTransactionGateHasNoBypass(t *testing.T) {
 	t.Parallel()
 
 	fset := token.NewFileSet()
+	begun := map[string]bool{}
 	for _, name := range packageSources(t) {
 		file, err := parser.ParseFile(fset, filepath.Join(".", name), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
+		}
+		for fn, pos := range beginStatements(file) {
+			site := name + " " + fn
+			begun[site] = true
+			if beginStatementSites[site] == "" {
+				at := fset.Position(pos)
+				t.Errorf("%s:%d: %s opens a transaction by its SQL text, which the transaction gate never counts",
+					at.Filename, at.Line, fn)
+			}
 		}
 		if name != "tx.go" {
 			ast.Inspect(file, func(n ast.Node) bool {
@@ -133,6 +165,66 @@ func TestTransactionGateHasNoBypass(t *testing.T) {
 				t.Errorf("%s:%d: %s opens a transaction without acquiring the transaction gate",
 					pos.Filename, pos.Line, fn.Name.Name)
 			}
+		}
+	}
+	for site := range beginStatementSites {
+		if !begun[site] {
+			t.Errorf("%s is listed but opens no transaction by its SQL text", site)
+		}
+	}
+}
+
+// beginStatementSites lists the functions that open a transaction by its SQL
+// text, with the reason the gate still counts it.
+var beginStatementSites = map[string]string{
+	"migrate.go applySQLite": "takes the write lock before it reads the version, which BeginTx cannot do, " +
+		"on the migration's own connection, for which the gate was taken",
+}
+
+// beginStatements returns the functions of file that hold a statement opening
+// a transaction, with its position.
+func beginStatements(file *ast.File) map[string]token.Pos {
+	found := map[string]token.Pos{}
+	for _, decl := range file.Decls {
+		name := "a declaration"
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			name = fn.Name.Name
+		}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			words := strings.Fields(strings.ToUpper(strings.Trim(lit.Value, "`\"")))
+			if len(words) > 0 && (strings.TrimRight(words[0], ";") == "BEGIN" || len(words) > 1 && words[0] == "START" && strings.HasPrefix(words[1], "TRANSACTION")) {
+				found[name] = lit.Pos()
+			}
+			return true
+		})
+	}
+	return found
+}
+
+// TestBeginStatements_SeesTheSQLText feeds the scan the statements that open a
+// transaction and texts that only mention one.
+func TestBeginStatements_SeesTheSQLText(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]bool{
+		`"BEGIN"`:                          true,
+		`"BEGIN IMMEDIATE"`:                true,
+		"`\n\tbegin;`":                     true,
+		`"START TRANSACTION"`:              true,
+		`"oidcsql: begin transaction: %w"`: false,
+		`"SELECT version FROM t"`:          false,
+		`"beginning"`:                      false,
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "synth.go", "package x\nfunc f() { exec("+text+") }", parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parse %s: %v", text, err)
+		}
+		if _, got := beginStatements(file)["f"]; got != want {
+			t.Errorf("%s: reported = %v, want %v", text, got, want)
 		}
 	}
 }
@@ -190,7 +282,7 @@ func nameMapFieldSet(t *testing.T) map[string]bool {
 // regression independent of the package's actual sources.
 func TestForbiddenSelector_DetectsConcatenation(t *testing.T) {
 	t.Parallel()
-	fields := map[string]bool{"refreshes": true, "clients": true}
+	fields := tableNameFields(t)
 	cases := []struct {
 		name      string
 		src       string
@@ -209,6 +301,14 @@ func f(s S) string {
 			src: `package x
 func f(n NameMap) string {
     return "DELETE FROM " + n.clients + " WHERE id = ?"
+}`,
+			mustCatch: true,
+		},
+		{
+			name: "name of one table held in a field",
+			src: `package x
+func f(m M) string {
+    return "DELETE FROM " + m.table
 }`,
 			mustCatch: true,
 		},
@@ -244,17 +344,7 @@ func f(s S) string {
 			if err != nil {
 				t.Fatalf("parse: %v", err)
 			}
-			caught := false
-			ast.Inspect(file, func(n ast.Node) bool {
-				bin, ok := n.(*ast.BinaryExpr)
-				if !ok || bin.Op != token.ADD {
-					return true
-				}
-				if forbiddenSelector(bin.X, fields) || forbiddenSelector(bin.Y, fields) {
-					caught = true
-				}
-				return true
-			})
+			caught := len(concatenatedNames(file, fields)) > 0
 			if caught != c.mustCatch {
 				t.Errorf("caught=%v, want %v\nsrc:%s", caught, c.mustCatch, c.src)
 			}
