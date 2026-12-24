@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/libraz/go-oidc-provider/internal/audit"
@@ -42,5 +43,43 @@ func TestDepsAuditEmitter_RedactsBeforeTheEmbedderHandler(t *testing.T) {
 	}
 	if !bytes.Contains(buf.Bytes(), []byte(redact.Sentinel)) {
 		t.Errorf("record carries no redaction sentinel:\n%s", buf.String())
+	}
+}
+
+// firstRecordPanics is a handler that fails on the first record it gets.
+type firstRecordPanics struct {
+	slog.Handler
+
+	failed *bool
+}
+
+func (h firstRecordPanics) Handle(ctx context.Context, record slog.Record) error {
+	if !*h.failed {
+		*h.failed = true
+		panic("phone +81-90-1234")
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+func (h firstRecordPanics) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return firstRecordPanics{h.Handler.WithAttrs(attrs), h.failed}
+}
+
+// TestDepsAuditEmitter_ReportsALostRecord: the only logger this package has is
+// the one that failed, so the report of the lost record goes there.
+func TestDepsAuditEmitter_ReportsALostRecord(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	deps := &Deps{AuditLogger: slog.New(firstRecordPanics{slog.NewTextHandler(&buf, nil), new(bool)})}
+	deps.auditEmitter().Emit(context.Background(), audit.Event{Name: devicecode.AuditRevoked, Level: audit.LevelInfo})
+
+	for _, want := range []string{"event=" + devicecode.AuditRevoked, "panic_type=string"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("log = %q, want %q in it", buf.String(), want)
+		}
+	}
+	if strings.Contains(buf.String(), "+81-90-1234") {
+		t.Errorf("log = %q, want nothing of the panic value", buf.String())
 	}
 }

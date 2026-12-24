@@ -756,6 +756,9 @@ func TestBridge_ReportsAPanicOfTheCounters(t *testing.T) {
 			t.Errorf("operational log = %q, want %q in it", line, want)
 		}
 	}
+	if strings.Contains(line, "nil pointer") {
+		t.Errorf("operational log = %q, want nothing of the panic value", line)
+	}
 	if len(rec.snapshot()) != 1 {
 		t.Errorf("%d events forwarded, want 1", len(rec.snapshot()))
 	}
