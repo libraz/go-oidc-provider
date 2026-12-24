@@ -47,9 +47,13 @@ const (
 // quarter of the lease.
 const workerStoreTimeout = 5 * time.Second
 
-// workerSweepTimeout bounds the hourly delete, which goes on an hour later
-// from where it was cut short.
-const workerSweepTimeout = 30 * time.Second
+// workerSweepTimeout bounds the hourly delete. One that is cut short goes on in
+// the next rounds, for workerResumeTimeout each: as long as a tick, so a push
+// waits for one tick more at most.
+const (
+	workerSweepTimeout  = 30 * time.Second
+	workerResumeTimeout = workerInterval
+)
 
 // workerMaxErrCodeLen bounds the RFC 8935 err code copied into audit; a longer
 // one is left out.
@@ -131,8 +135,8 @@ type Worker struct {
 	logger     *slog.Logger
 	interval   time.Duration
 
-	storeTimeout, sweepTimeout time.Duration
-	beginWithin                time.Duration // no SET is begun later than this in a round
+	storeTimeout, sweepTimeout, resumeTimeout time.Duration
+	beginWithin                               time.Duration // no SET is begun later than this in a round
 
 	mu      sync.Mutex
 	started bool
@@ -162,9 +166,10 @@ func NewWorker(d WorkerDeps) (*Worker, error) {
 		logger:     panicsafe.Logger(d.Logger),
 		interval:   workerInterval,
 
-		storeTimeout: workerStoreTimeout,
-		sweepTimeout: workerSweepTimeout,
-		beginWithin:  workerLease - workerSETTime,
+		storeTimeout:  workerStoreTimeout,
+		sweepTimeout:  workerSweepTimeout,
+		resumeTimeout: workerResumeTimeout,
+		beginWithin:   workerLease - workerSETTime,
 	}, nil
 }
 
@@ -183,8 +188,10 @@ func workerFetchClient(allowPrivate bool, optIn string, insecureDev bool, timeou
 
 // Start runs the delivery loop on a background goroutine: every interval
 // it claims rounds of due SETs until the backlog is drained, and it runs
-// DeleteExpired once an hour, whether or not the last one succeeded. Calls
-// after the first are no-ops. ctx bounds the loop as [Worker.Stop] does.
+// DeleteExpired once an hour, whether or not the last one succeeded. A
+// DeleteExpired that ran out of time after deleting some goes on once every
+// interval, after the claims, until nothing expired is left. Calls after the
+// first are no-ops. ctx bounds the loop as [Worker.Stop] does.
 func (w *Worker) Start(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -231,42 +238,62 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 	var lastSweep time.Time
+	unfinished := false
+	sweep := func(resumed bool) {
+		_ = panicsafe.Do(ctx, w.logger, "ssf: delete expired SETs", func() error {
+			unfinished = false
+			now := w.clock.Now()
+			// A failed sweep waits for the next hour as well, so that a broken store
+			// is not asked on every tick.
+			if resumed || lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
+				lastSweep = now
+				unfinished = w.deleteExpired(ctx, now, resumed)
+			}
+			return nil
+		})
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		// A failed sweep waits for the next hour as well: it runs ahead of the
-		// claims, which a slow one would hold up on every tick.
-		_ = panicsafe.Do(ctx, w.logger, "ssf: delete expired SETs", func() error {
-			now := w.clock.Now()
-			if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
-				lastSweep = now
-				w.deleteExpired(ctx, now)
-			}
-			return nil
-		})
+		resume := unfinished
+		if !resume {
+			sweep(false)
+		}
 		_ = panicsafe.Do(ctx, w.logger, "ssf: claim round", func() error {
 			w.runRounds(ctx)
 			return nil
 		})
+		if resume {
+			sweep(true)
+		}
 	}
 }
 
-// deleteExpired drops the SETs expired at now, for sweepTimeout at most. Running
-// out of time is an error only when nothing was deleted.
-func (w *Worker) deleteExpired(ctx context.Context, now time.Time) {
-	sweep, cancel := context.WithTimeout(ctx, w.sweepTimeout)
+// deleteExpired drops the SETs expired at now and reports whether it ran out of
+// time after deleting some. That gets one line, not another when the sweep is
+// resumed; running out of time with nothing deleted is an error.
+func (w *Worker) deleteExpired(ctx context.Context, now time.Time, resumed bool) bool {
+	limit := w.sweepTimeout
+	if resumed {
+		limit = w.resumeTimeout
+	}
+	sweep, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	deleted, err := w.events.DeleteExpired(sweep, now)
 	switch {
 	case err == nil || ctx.Err() != nil:
 	case deleted > 0 && sweep.Err() != nil:
-		w.logger.WarnContext(ctx, "ssf: deleting expired SETs ran out of time and goes on at the next hourly run", "deleted", deleted)
+		if !resumed {
+			w.logger.WarnContext(ctx, "ssf: deleting expired SETs ran out of time and goes on in the next rounds", "deleted", deleted)
+		}
+		return true
 	default:
 		w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "deleted", deleted, "error", err)
 	}
+	return false
 }
 
 // runRounds runs claim rounds back to back while each one reports that
