@@ -11,12 +11,11 @@ import (
 // validateRedirectURIs enforces the RFC 6749 §3.1.2 baseline plus the
 // RFC 8252 §7.3 native-app loopback carve-out and OIDC Registration §2
 // rules: every URL MUST be absolute, parseable, fragment-free, and
-// match the scheme/host shape allowed for its application_type. Web
-// clients require https (with a loopback-http carve-out gated by
-// allowLocalhostLoopback for backward compatibility); native clients
-// additionally accept loopback http unconditionally and custom URI
-// schemes per RFC 8252 §7.1. The default IP-only loopback posture
-// reflects the §8.3 DNS-rebinding concern. The caller's
+// match the scheme/host shape allowed for its application_type. Every
+// client may use https, and http on a loopback IP literal; native clients
+// additionally accept custom URI schemes per RFC 8252 §7.1. The textual
+// "localhost" needs allowLocalhostLoopback because of the §8.3
+// DNS-rebinding concern. The caller's
 // [ValidateMetadata] hook may tighten further.
 func validateRedirectURIs(uris []string, applicationType string, hasImplicit, allowLocalhostLoopback, publicClient bool) error {
 	if len(uris) == 0 {
@@ -93,10 +92,9 @@ func validateNativeCustomScheme(scheme string) error {
 }
 
 // validateWebRedirectURIScheme implements OIDC Registration §2 for web
-// clients: https only, with the historical AllowLocalhostLoopback gate
-// still admitting loopback-http for embedders that opted in before the
-// native-app split. Implicit grant additionally forbids localhost host
-// shapes per OIDC Reg §2.
+// clients: https, or http on a loopback host as for native clients.
+// Implicit grant additionally forbids loopback hosts on https per OIDC
+// Reg §2. The https-only rule of a FAPI profile is a separate check.
 func validateWebRedirectURIScheme(u *url.URL, hasImplicit, allowLocalhostLoopback bool) error {
 	switch u.Scheme {
 	case "https":
@@ -120,8 +118,8 @@ func validateWebRedirectURIScheme(u *url.URL, hasImplicit, allowLocalhostLoopbac
 // OP can later compare byte-for-byte against /end_session input. The
 // scheme matrix mirrors the redirect_uris policy: native clients may
 // use https, loopback http (RFC 8252 §7.3), or a reverse-DNS custom
-// scheme; web clients may use https with the existing AllowLocalhostLoopback
-// gate widening the loopback http carve-out to the textual "localhost".
+// scheme; web clients may use the first two. The textual "localhost" needs
+// AllowLocalhostLoopback for either.
 // On any failure the error code is invalid_client_metadata (the field
 // is post-logout-specific; the redirect_uris-shaped invalid_redirect_uri
 // code would mis-categorise it) and the description names both
@@ -139,6 +137,9 @@ func validatePostLogoutRedirectURIs(uris []string, applicationType string, allow
 	return nil
 }
 
+// postLogoutLoopbackHint closes the post_logout_redirect_uris diagnostics.
+const postLogoutLoopbackHint = "loopback http is accepted on 127.0.0.1 and [::1], and on localhost only with op.WithAllowLocalhostRedirectURIs()"
+
 // validatePostLogoutRedirectURI runs the per-URI checks from
 // [validatePostLogoutRedirectURIs]. Split out so the per-row diagnostic
 // names the offending entry rather than collapsing the loop into a
@@ -146,11 +147,11 @@ func validatePostLogoutRedirectURIs(uris []string, applicationType string, allow
 // helper stays well below the project caps.
 func validatePostLogoutRedirectURI(raw, applicationType string, allowLocalhostLoopback, publicClient bool) error {
 	if raw == "" {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry must not be empty (loopback http requires 127.0.0.1, [::1], or localhost when AllowLocalhostLoopback is set)")
+		return errInvalidClientMetadata("post_logout_redirect_uris entry must not be empty (" + postLogoutLoopbackHint + ")")
 	}
 	u, problem := parseMetadataURI(raw, redirectURIRules(applicationType, publicClient))
 	if problem != "" {
-		return errInvalidClientMetadata("post_logout_redirect_uris entry " + httpx.EchoValue(raw) + " " + problem + " (loopback http hosts must be 127.0.0.1, [::1], or localhost)")
+		return errInvalidClientMetadata("post_logout_redirect_uris entry " + httpx.EchoValue(raw) + " " + problem + " (" + postLogoutLoopbackHint + ")")
 	}
 	if authorize.IsNative(applicationType) {
 		return validateNativePostLogoutScheme(u, allowLocalhostLoopback)
@@ -171,15 +172,14 @@ func validateNativePostLogoutScheme(u *url.URL, allowLocalhostLoopback bool) err
 		return requireLoopbackHTTP(u, allowLocalhostLoopback, nativePostLogoutLoopback)
 	default:
 		if err := validateNativeCustomScheme(u.Scheme); err != nil {
-			return errInvalidClientMetadata("post_logout_redirect_uris " + httpx.EchoValue(u.String()) + ": " + err.Error() + " (loopback http hosts: 127.0.0.1, [::1], localhost)")
+			return errInvalidClientMetadata("post_logout_redirect_uris " + httpx.EchoValue(u.String()) + ": " + err.Error() + " (" + postLogoutLoopbackHint + ")")
 		}
 		return nil
 	}
 }
 
 // validateWebPostLogoutScheme implements the web-client policy:
-// https only, with the AllowLocalhostLoopback gate admitting loopback
-// http for embedders that opted in. Mirrors
+// https, or http on a loopback host as for native clients. Mirrors
 // [validateWebRedirectURIScheme] without the implicit-flow carve-out
 // (post_logout never participates in the implicit response).
 func validateWebPostLogoutScheme(u *url.URL, allowLocalhostLoopback bool) error {
@@ -189,7 +189,7 @@ func validateWebPostLogoutScheme(u *url.URL, allowLocalhostLoopback bool) error 
 	case "http":
 		return requireLoopbackHTTP(u, allowLocalhostLoopback, webPostLogoutLoopback)
 	default:
-		return errInvalidClientMetadata("post_logout_redirect_uris scheme must be https for web clients; loopback http (127.0.0.1, [::1], localhost) and custom URI schemes require application_type=native")
+		return errInvalidClientMetadata("post_logout_redirect_uris scheme must be https for web clients; custom URI schemes require application_type=native (" + postLogoutLoopbackHint + ")")
 	}
 }
 

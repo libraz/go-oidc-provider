@@ -609,12 +609,34 @@ func TestValidatePolicy_RejectsHybridResponseTypeWithoutImplicitGrant(t *testing
 	}
 }
 
+// TestPostLogoutDiagnostics_NameTheLocalhostOption keeps the refusals from
+// offering "localhost", or loopback http in general, on terms the validator
+// does not apply.
+func TestPostLogoutDiagnostics_NameTheLocalhostOption(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ uri, applicationType string }{
+		{"", "web"},
+		{"/logout", "web"},
+		{"myapp:/logout", "native"},
+		{"com.example.app:/logout", "web"},
+	} {
+		err := validatePostLogoutRedirectURIs([]string{tc.uri}, tc.applicationType, false, false)
+		if err == nil {
+			t.Errorf("%q (%s) accepted", tc.uri, tc.applicationType)
+			continue
+		}
+		if !strings.Contains(err.Error(), "accepted on 127.0.0.1 and [::1], and on localhost only with op.WithAllowLocalhostRedirectURIs()") {
+			t.Errorf("%q (%s): %v, want the terms of loopback http", tc.uri, tc.applicationType, err)
+		}
+	}
+}
+
 // TestValidatePostLogoutRedirectURIs walks the OIDC RP-Initiated Logout
 // 1.0 §3 + RFC 8252 §7.3 matrix the helper enforces: native clients may
 // use https, loopback http (textual "localhost" only under the
 // AllowLocalhostLoopback gate), or a reverse-DNS custom scheme. Web
-// clients require https, with the AllowLocalhostLoopback gate widening
-// the loopback http carve-out to "localhost". Every failure MUST
+// clients may use https and loopback http on the same terms. Every failure MUST
 // return invalid_client_metadata (not invalid_redirect_uri) and the
 // description MUST contain both "post_logout_redirect_uris" and
 // "loopback" so embedders can self-correct.
