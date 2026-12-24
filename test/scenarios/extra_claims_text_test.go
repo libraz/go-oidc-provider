@@ -1,7 +1,10 @@
 package scenarios_test
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,17 +17,44 @@ import (
 )
 
 // claimByPointer writes its own JSON through a method of the pointer.
-type claimByPointer struct{ raw string }
+type claimByPointer struct {
+	raw string
+	err error
+}
 
 func (c *claimByPointer) MarshalJSON() ([]byte, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	if c.raw == "" {
-		panic("claimByPointer: nothing to write")
+		panic("claimByPointer: nothing to write for " + unloggedValue)
 	}
 	return []byte(c.raw), nil
 }
 
 // unloggedValue is a claim value an error of the encoder would quote.
 const unloggedValue = "090-1234-5678"
+
+// requireSignedAsEncoded requires a token of body to carry the bytes
+// [json.Marshal] gives for claims.
+func requireSignedAsEncoded(t *testing.T, body, claims map[string]any) {
+	t.Helper()
+	encoded, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("encode the claims: %v", err)
+	}
+	member := bytes.Trim(encoded, "{}")
+	for _, name := range []string{"access_token", "id_token"} {
+		token, _ := body[name].(string)
+		if parts := strings.Split(token, "."); len(parts) == 3 {
+			payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+			if err == nil && bytes.Contains(payload, member) {
+				return
+			}
+		}
+	}
+	t.Errorf("no token carries %s", member)
+}
 
 // TestExtraClaims_UnusableJSONIsServerError hands the OP claims whose JSON it
 // cannot sign: not Unicode text, with a NUL character, or none at all. The
@@ -65,8 +95,9 @@ func TestExtraClaims_UnusableJSONIsServerError(t *testing.T) {
 			"text":          {nested("日本 \uFFFD"), http.StatusOK},
 			"replaced byte": {nested("日本 \xff"), http.StatusOK},
 			"NUL":           {nested("a\x00"), http.StatusInternalServerError},
-			"own JSON":      {map[string]any{"tenant": &claimByPointer{"\"a\xff\""}}, http.StatusInternalServerError},
+			"own JSON":      {map[string]any{"tenant": &claimByPointer{raw: "\"a\xff\""}}, http.StatusInternalServerError},
 			"no JSON":       {map[string]any{"tenant": make(chan int)}, http.StatusInternalServerError},
+			"own error":     {map[string]any{"tenant": &claimByPointer{err: errors.New("no record of " + unloggedValue)}}, http.StatusInternalServerError},
 			"number":        {map[string]any{"tenant": json.Number(unloggedValue)}, http.StatusInternalServerError},
 			"panic":         {map[string]any{"tenant": &claimByPointer{}}, http.StatusInternalServerError},
 		} {
@@ -85,13 +116,15 @@ func TestExtraClaims_UnusableJSONIsServerError(t *testing.T) {
 					t.Fatalf("status = %d, want %d: %s", resp.StatusCode, tc.want, body)
 				}
 				if tc.want == http.StatusOK {
-					token, _ := scenariokit.DecodeJSON(t, resp)["access_token"].(string)
+					body := scenariokit.DecodeJSON(t, resp)
+					requireSignedAsEncoded(t, body, tc.claims)
+					token, _ := body["access_token"].(string)
 					if grant != "custom grant, ID token" && fmtJSON(scenariokit.DecodeJWSClaims(t, token)["tenant"]) != fmtJSON(nested("日本 \uFFFD")["tenant"]) {
 						t.Error("the token does not carry the claim")
 					}
 					return
 				}
-				if log := f.operational.String(); !strings.Contains(log, "jsontext: ") || strings.Contains(log, unloggedValue) {
+				if log := f.operational.String(); !strings.Contains(log, `claim \"tenant\": jsontext: `) || strings.Contains(log, unloggedValue) {
 					t.Errorf("the log does not give the reason, or repeats the claim: %s", log)
 				}
 				requireServerErrorEvent(t, f.events, "token", "custom_grant", f.client.ID, grant == "exchange policy")

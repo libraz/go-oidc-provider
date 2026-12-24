@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -158,8 +159,8 @@ func TestClaimTypeGuard_DropsUnusableJSON(t *testing.T) {
 }
 
 // TestClaimTypeGuard_WarningDoesNotQuoteTheValue pins that the log names a claim
-// left out and the reason but not what the user's record holds. The text of
-// the embedder's own MarshalJSON is kept.
+// left out and the type that failed, but nothing the value or its MarshalJSON
+// says.
 func TestClaimTypeGuard_WarningDoesNotQuoteTheValue(t *testing.T) {
 	t.Parallel()
 
@@ -167,9 +168,10 @@ func TestClaimTypeGuard_WarningDoesNotQuoteTheValue(t *testing.T) {
 		v    any
 		want string
 	}{
-		"number":            {json.Number("090-1234-5678"), "cannot be encoded"},
-		"raw JSON":          {json.RawMessage(`090-1234-5678`), "invalid JSON"},
-		"marshaler's error": {failingClaim{err: errors.New("directory offline")}, "directory offline"},
+		"number":            {json.Number("090-1234-5678"), "json.Number"},
+		"raw JSON":          {json.RawMessage(`090-1234-5678`), "cannot be encoded"},
+		"marshaler's error": {failingClaim{err: errors.New("no record of 090-1234-5678")}, "op.failingClaim"},
+		"net.IP":            {net.IP("090-1234-5678"), "net.IP"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -180,8 +182,9 @@ func TestClaimTypeGuard_WarningDoesNotQuoteTheValue(t *testing.T) {
 			if _, err := g.FindBySubject(t.Context(), "u1"); err != nil {
 				t.Fatalf("FindBySubject: %v", err)
 			}
-			if out := buf.String(); !strings.Contains(out, tc.want) || strings.Contains(out, "1234") {
-				t.Errorf("warning = %s, want %q without the value", out, tc.want)
+			if out := buf.String(); !strings.Contains(out, "claim=address") || !strings.Contains(out, tc.want) ||
+				strings.Contains(out, "1234") || strings.Contains(out, "3039302d") {
+				t.Errorf("warning = %s, want the claim and %q without the value", out, tc.want)
 			}
 		})
 	}

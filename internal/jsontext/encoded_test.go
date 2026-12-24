@@ -3,7 +3,9 @@ package jsontext_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +74,7 @@ func TestCheckEncoded(t *testing.T) {
 		"no JSON form":                      {math.NaN(), false},
 		"a marshaler that panics":           {map[string]any{"a": panicking{}}, false},
 	} {
-		if err := jsontext.CheckEncoded(tc.in); (err == nil) != tc.ok {
+		if err := jsontext.CheckEncoded(map[string]any{"v": tc.in}); (err == nil) != tc.ok {
 			t.Errorf("%s: CheckEncoded = %v, want ok = %v", name, err, tc.ok)
 		}
 	}
@@ -80,38 +82,84 @@ func TestCheckEncoded(t *testing.T) {
 
 // marshaler answers with its own fields.
 type marshaler struct {
-	raw string
-	err error
+	raw   string
+	err   error
+	fault any
 }
 
-func (m marshaler) MarshalJSON() ([]byte, error) { return []byte(m.raw), m.err }
+func (m marshaler) MarshalJSON() ([]byte, error) {
+	if m.fault != nil {
+		panic(m.fault)
+	}
+	return []byte(m.raw), m.err
+}
 
-// TestEncode_ErrorDoesNotQuoteTheValue pins that no error the encoder raises on
-// a value repeats it, since the caller logs the error. What a type's own
-// MarshalJSON says is kept.
-func TestEncode_ErrorDoesNotQuoteTheValue(t *testing.T) {
+type opaqueError struct{ inner error }
+
+func (e opaqueError) Error() string { return "own: " + e.inner.Error() }
+
+// TestEncode_ErrorNamesOnlyTheType pins that the error repeats nothing that
+// came out of a value or of the code encoding it, since the caller logs it.
+func TestEncode_ErrorNamesOnlyTheType(t *testing.T) {
 	t.Parallel()
 
 	const value = "090-1234-5678"
-	nested := func(v any) (any, error) { return json.Marshal(v) }
-	_, numberErr := nested(json.Number(value))
+	_, number := json.Marshal(json.Number(value))
+	var small int8
+	overflow := json.Unmarshal([]byte("9012345678"), &small)
 	for name, tc := range map[string]struct {
 		in   any
 		want string
 	}{
-		"invalid number":              {map[string]any{"a": json.Number(value)}, "cannot be encoded"},
-		"raw JSON, broken":            {json.RawMessage(value), "invalid JSON"},
-		"raw JSON, not UTF-8":         {json.RawMessage("\"" + value + "\xff\""), "not Unicode text"},
-		"number outside JSON":         {[]any{value, math.Inf(1)}, "cannot be encoded"},
-		"type without JSON":           {[]any{value, make(chan int)}, "cannot be encoded"},
-		"marshaler of broken JSON":    {marshaler{raw: value}, "invalid JSON"},
-		"marshaler passing one on":    {marshaler{err: numberErr}, "cannot be encoded"},
-		"marshaler with its own text": {marshaler{err: errors.New("directory offline")}, "directory offline"},
-		"marshaler that panics":       {panicking{}, "boom"},
+		"invalid number":            {map[string]any{"a": json.Number(value)}, "type"},
+		"raw JSON, broken":          {json.RawMessage(value), "type"},
+		"raw JSON, not UTF-8":       {json.RawMessage("\"" + value + "\xff\""), "not Unicode text"},
+		"NaN":                       {[]any{value, math.NaN()}, "type"},
+		"type without JSON":         {[]any{value, make(chan int)}, "chan int"},
+		"own broken JSON":           {[]any{marshaler{raw: value}}, "jsontext_test.marshaler"},
+		"own error":                 {[]any{marshaler{err: errors.New(value)}}, "jsontext_test.marshaler"},
+		"encoder's error":           {marshaler{err: number}, "jsontext_test.marshaler"},
+		"encoder's error, %w":       {marshaler{err: fmt.Errorf("phone: %w", number)}, "jsontext_test.marshaler"},
+		"encoder's error, %v":       {marshaler{err: fmt.Errorf("phone: %s", number.Error())}, "jsontext_test.marshaler"},
+		"encoder's error, no chain": {marshaler{err: opaqueError{number}}, "jsontext_test.marshaler"},
+		"encoder's error, joined":   {marshaler{err: errors.Join(errors.New("directory"), number)}, "jsontext_test.marshaler"},
+		"decoder's error, two %w":   {marshaler{err: fmt.Errorf("%w: %w", errors.New("directory"), overflow)}, "jsontext_test.marshaler"},
+		"panic, a text":             {marshaler{fault: value}, "type string"},
+		"panic, an error":           {marshaler{fault: number}, "panicked"},
+		"panic, a wrapped error":    {marshaler{fault: fmt.Errorf("phone: %w", number)}, "panicked"},
+		"address of a wrong length": {net.IP(value), "net.IP"},
 	} {
 		_, err := jsontext.Encode(tc.in)
-		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "1234") {
-			t.Errorf("%s: Encode = %v, want %q without the value", name, err, tc.want)
+		if err == nil {
+			t.Errorf("%s: Encode returned no error", name)
+			continue
 		}
+		text := err.Error()
+		if !strings.Contains(text, tc.want) || errors.Unwrap(err) != nil {
+			t.Errorf("%s: Encode = %v, want %q and no error wrapped", name, err, tc.want)
+		}
+		for _, leaked := range []string{"1234", "9012345678", "phone", "directory", fmt.Sprintf("%x", value)} {
+			if strings.Contains(text, leaked) {
+				t.Errorf("%s: Encode = %v, which repeats %q", name, err, leaked)
+			}
+		}
+	}
+}
+
+func TestCheckEncoded_NamesTheClaim(t *testing.T) {
+	t.Parallel()
+
+	if err := jsontext.CheckEncoded(nil); err != nil {
+		t.Errorf("no claims: %v", err)
+	}
+	if err := jsontext.CheckEncoded(map[string]any{"a": "text", "b": []int{1}}); err != nil {
+		t.Errorf("usable claims: %v", err)
+	}
+	err := jsontext.CheckEncoded(map[string]any{"a": "text", "phone": json.Number("090-1234-5678"), "z": 1})
+	if err == nil || !strings.Contains(err.Error(), `"phone"`) || strings.Contains(err.Error(), "1234") {
+		t.Errorf("CheckEncoded = %v, want one that names the claim and not its value", err)
+	}
+	if err := jsontext.CheckEncoded(map[string]any{"a\x00": "text"}); err == nil {
+		t.Error("a name with a NUL character passes")
 	}
 }

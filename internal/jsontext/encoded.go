@@ -5,36 +5,38 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
-	"strings"
+	"maps"
+	"slices"
 )
 
-// CheckEncoded returns an error unless v passes [Encode] with a JSON that has
-// no NUL character in a string.
-func CheckEncoded(v any) error {
-	text, err := Encode(v)
-	if err != nil {
-		return err
-	}
-	if holdsNUL(text) {
-		return errors.New("jsontext: a string holds a NUL character")
+// CheckEncoded returns an error unless each of claims passes [Encode] with a
+// JSON that has no NUL character in a string. The error names the claim.
+func CheckEncoded(claims map[string]any) error {
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
+		text, err := Encode(map[string]any{name: claims[name]})
+		if err == nil && holdsNUL(text) {
+			err = errors.New("jsontext: a string holds a NUL character")
+		}
+		if err != nil {
+			return fmt.Errorf("claim %q: %w", name, err)
+		}
 	}
 	return nil
 }
 
 // Encode returns the JSON of v, or an error unless [json.Marshal] gives one
 // that passes [IsUnicode]. It judges the JSON, so types that write their own
-// are covered. A panic of one is an error too. The error does not quote v; it
-// keeps only what a type outside encoding/json says of itself.
+// are covered. A panic of one is an error too. The error gives a fixed reason and
+// the Go type that failed: any text raised while encoding v can quote v.
 func Encode(v any) (text []byte, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			text, err = nil, fmt.Errorf("jsontext: encoding panicked: %v", rec)
+			text, err = nil, fmt.Errorf("jsontext: encoding panicked with a value of type %T", rec)
 		}
 	}()
 	text, err = json.Marshal(v)
 	if err != nil {
-		return nil, encodeError(err)
+		return nil, fmt.Errorf("jsontext: a value of type %s cannot be encoded as JSON", failedType(err, v))
 	}
 	if !IsUnicode(text) {
 		return nil, errors.New("jsontext: a string is not Unicode text")
@@ -42,36 +44,22 @@ func Encode(v any) (text []byte, err error) {
 	return text, nil
 }
 
-// encodeError returns err when its text is that of a type's own MarshalJSON,
-// and a fixed reason when [encoding/json] wrote it: its messages quote the
-// value, which can be personal data.
-func encodeError(err error) error {
-	own, inner := false, err
-	var m *json.MarshalerError
-	for errors.As(inner, &m) {
-		own, inner = !fromEncodingJSON(m.Type), m.Err
+// failedType names the type that [json.Marshal] blames in err, or that of v.
+func failedType(err error, v any) string {
+	var (
+		marshaler *json.MarshalerError
+		badType   *json.UnsupportedTypeError
+		badValue  *json.UnsupportedValueError
+	)
+	switch {
+	case errors.As(err, &marshaler) && marshaler.Type != nil:
+		return marshaler.Type.String()
+	case errors.As(err, &badType) && badType.Type != nil:
+		return badType.Type.String()
+	case errors.As(err, &badValue) && badValue.Value.IsValid():
+		return badValue.Value.Type().String()
 	}
-	var syntax *json.SyntaxError
-	if errors.As(inner, &syntax) {
-		return errors.New("jsontext: a type wrote invalid JSON")
-	}
-	for e := inner; e != nil; e = errors.Unwrap(e) {
-		// Go 1.26 raises some of its errors without a type of their own.
-		own = own && !fromEncodingJSON(reflect.TypeOf(e)) && !strings.HasPrefix(e.Error(), "json: ")
-	}
-	if !own {
-		return errors.New("jsontext: a value cannot be encoded as JSON")
-	}
-	return fmt.Errorf("jsontext: encode: %w", err)
-}
-
-// fromEncodingJSON reports whether t belongs to [encoding/json] or a package
-// below it.
-func fromEncodingJSON(t reflect.Type) bool {
-	for t != nil && t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return t != nil && strings.HasPrefix(t.PkgPath(), "encoding/json")
+	return fmt.Sprintf("%T", v)
 }
 
 // holdsNUL reports whether valid JSON holds a NUL character, which it can only
