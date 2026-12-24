@@ -636,7 +636,7 @@ func selectTOTPKeys(s StepTOTP, fallbackCurrent []byte, fallbackPrev [][]byte) (
 // of the [emailotp.Message] payload type.
 //
 //nolint:ireturn // authn.Authenticator is the orchestrator's contract; concrete factor types are constructor-specific.
-func buildStepEmailOTP(s StepEmailOTP, clock timex.Clock) (authn.Authenticator, error) {
+func buildStepEmailOTP(s StepEmailOTP, cfg *config) (authn.Authenticator, error) {
 	mailer := emailotp.MailerFunc(func(ctx context.Context, msg emailotp.Message) error {
 		return s.Sender.Send(ctx, msg.To, msg.Code)
 	})
@@ -649,7 +649,8 @@ func buildStepEmailOTP(s StepEmailOTP, clock timex.Clock) (authn.Authenticator, 
 		// Share the embedder-supplied clock so the code TTL, resend
 		// window, and per-record lockout stamp read the same instant as
 		// the rest of the flow (WithClock contract). Nil -> SystemClock.
-		Clock: clock,
+		Clock:  cfg.clock,
+		Logger: cfg.logger,
 	})
 }
 

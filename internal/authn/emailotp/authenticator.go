@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -217,6 +219,7 @@ type Authenticator struct {
 	codeTTL    time.Duration
 	sendPadDur time.Duration
 	lockout    *lockout.Counter
+	logger     *slog.Logger
 }
 
 // Config bundles the dependencies [NewAuthenticator] requires.
@@ -251,6 +254,9 @@ type Config struct {
 	// negative value disables the pad entirely (use only in tests
 	// — production deployments MUST keep the pad on).
 	SendLatencyPad time.Duration
+
+	// Logger receives a store fault that no error returns; nil discards.
+	Logger *slog.Logger
 }
 
 // DefaultSendLatencyPad is the production default for
@@ -293,6 +299,7 @@ func NewAuthenticator(cfg Config) (*Authenticator, error) {
 		clock:      clock,
 		codeTTL:    ttl,
 		sendPadDur: pad,
+		logger:     panicsafe.Logger(cfg.Logger),
 	}, nil
 }
 
@@ -722,11 +729,15 @@ func cloneRecord(r *store.EmailOTPRecord) *store.EmailOTPRecord {
 // identical to the first render. A store failure or an unbound address
 // degrades to a bare [interaction.Step]: the orchestrator then falls
 // back to restarting the factor rather than turning a wrong guess into a
-// chain-fatal error. The returned Step carries [scratchVerify] so the
+// chain-fatal error, and the log names the failure. The returned Step carries [scratchVerify] so the
 // orchestrator preserves the verify sub-step across the retry.
 func (a *Authenticator) retryVerifyStep(ctx context.Context, subject string, expiresAt time.Time) interaction.Step {
 	user, err := a.findUser(ctx, subject)
 	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			a.logger.WarnContext(ctx, "email OTP factor: user could not be read after a wrong code; the factor starts over",
+				slog.String("subject", subject), slog.Any("error", err))
+		}
 		return interaction.Step{}
 	}
 	bound := claimEmail(user)

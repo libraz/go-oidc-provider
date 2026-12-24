@@ -220,7 +220,7 @@ func projectBuiltinStep(where string, s Step, cfg *config) (authn.LoginFlowStep,
 		auth = attachLockoutCounter(auth, cfg)
 		return authn.LoginFlowStep{Kind: string(StepKindTOTP), Authenticator: auth}, nil
 	case StepEmailOTP:
-		auth, err := buildStepEmailOTP(v, cfg.clock)
+		auth, err := buildStepEmailOTP(v, cfg)
 		if err != nil {
 			return authn.LoginFlowStep{}, projectStepError(where, err)
 		}
