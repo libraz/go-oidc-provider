@@ -445,8 +445,11 @@ const (
 	//
 	// The event names the place and not the cause: the error text of a
 	// store or signer may hold identifiers or credentials, so it is never
-	// recorded here. It goes to the logger of op.WithLogger, on a line with
-	// this event's name, endpoint and failure_stage.
+	// recorded here. It goes to the logger of op.WithLogger, on one line
+	// with this event's name, endpoint and failure_stage. When another event
+	// of the request carried the cause first (session.destroy_failed,
+	// introspection.error, custom_grant.failed), or a login step logged it,
+	// that line is the only one.
 	//
 	// Extras:
 	//
@@ -460,10 +463,10 @@ const (
 	//     authorization_response, ciba_request_lookup, ciba_request_redeem,
 	//     ciba_request_save, claims_build, client_authentication,
 	//     client_certificate_read, client_delete, client_keys_fetch,
-	//     client_lookup, client_save, code_lookup, code_redeem,
-	//     configuration, cookie_build, custom_grant, device_code_lookup,
-	//     device_code_redeem, device_code_save, dpop_proof_check,
-	//     grant_closure_check, grant_lookup, grant_revoke, id_token_encrypt,
+	//     client_lookup, client_save, code_redeem, configuration,
+	//     cookie_build, custom_grant, device_code_lookup, device_code_redeem,
+	//     device_code_save, dpop_proof_check, grant_closure_check,
+	//     grant_lookup, grant_revoke, id_token_encrypt,
 	//     id_token_issue, initial_token_lookup, initial_token_redeem,
 	//     interaction_decode, interaction_lookup, interaction_save,
 	//     issuer_keys_fetch, page_render, poll_evaluate,
@@ -477,7 +480,8 @@ const (
 	//     session_destroy, session_lookup, session_save, ssf_event_lookup,
 	//     ssf_event_save, ssf_stream_delete, ssf_stream_lookup,
 	//     ssf_stream_save, subject_project, subject_resolve, token_issue,
-	//     token_revoke, user_lookup.
+	//     token_revoke, user_lookup. code_lookup is on [TokenRevokeFailed]
+	//     only.
 	//   - "retryable": false when a one-time credential of the request (an
 	//     authorization code, a refresh token, a device code, an
 	//     auth_req_id, a request_uri, an initial or registration access
@@ -497,12 +501,9 @@ const (
 const (
 	// InteractionRenderFailed fires when the Driver returns an
 	// error from Render without having written anything to the response.
-	// The OP answers the request with a server_error page of its own, so
-	// the wire response is honest, but only the audit stream carries the
-	// cause: the endpoint sees a failed Render and nothing about which
-	// template, field or data binding produced it.
+	// The OP answers the request with a server_error page of its own.
 	//
-	// The event is warn-level and names the prompt type that could not be
+	// The event is error-level and names the prompt type that could not be
 	// rendered, which is what makes a broken template attributable. It is
 	// a deployment fault rather than an attack signal — a prompt no user
 	// can be shown blocks every login that reaches it — so a non-zero
@@ -538,18 +539,20 @@ const (
 	InteractionCallbackRejected = Event(auditevent.AuditInteractionCallbackRejected)
 )
 
-// Introspection events. Fire from the /introspect endpoint. Only the
-// pre-authentication failure is surfaced today: a client that presents
-// invalid credentials at /introspect MUST be visible to SOC tooling so
-// the embedder can spot probing for a known client_id even though RFC
-// 7662 §2.3 mandates the wire response stays at the generic
-// "invalid_client" code.
+// Introspection events. Fire from the /introspect endpoint.
+// IntrospectionError has two causes. A client that presents invalid
+// credentials raises it at warn, so the embedder can spot probing for a
+// known client_id even though RFC 7662 §2.3 mandates the wire response
+// stays at the generic "invalid_client" code. A token lookup that a store
+// could not answer raises it at error with "reason" store_unavailable: the
+// response says inactive, but the token was not judged.
 const (
 	IntrospectionError = Event(auditevent.AuditIntrospectionError)
 )
 
-// Client authentication events. Fire from every pre-issuance surface
-// that runs the client-authentication chain (/token, /par). The wire
+// Client authentication events. Fire from /token, /par,
+// /device_authorization, /bc-authorize and the grant management endpoint;
+// /revoke raises none, and /introspect has [IntrospectionError]. The wire
 // response is collapsed onto the canonical RFC 6749 §5.2 "invalid_client"
 // shape — it deliberately hides whether the client_id was unknown, the
 // secret was wrong, or the signed assertion failed verification — so SOC
@@ -660,7 +663,7 @@ const (
 	// fail-open, because the stamp is best-effort observability
 	// rather than a single-use gate — but SOC tooling needs the
 	// signal so a transient store outage that quietly defeats the
-	// slow_down ladder is visible. Warn-level: a healthy deployment
+	// slow_down ladder is visible. Error-level: a healthy deployment
 	// should never emit this event. Extras carry "failure_stage"
 	// (device_code_save) and "retryable". Mirrors
 	// [CIBAPollObservationFailed] for the device-flow surface.
@@ -706,7 +709,7 @@ const (
 	// stamp is best-effort observability rather than a single-use
 	// gate — but SOC tooling needs the signal so a transient store
 	// outage that quietly defeats the slow_down ladder is visible.
-	// Warn-level: a healthy deployment should never emit this event.
+	// Error-level: a healthy deployment should never emit this event.
 	// Extras carry "failure_stage" (ciba_request_save) and "retryable".
 	CIBAPollObservationFailed = Event(auditevent.AuditCIBAPollObservationFailed)
 )
