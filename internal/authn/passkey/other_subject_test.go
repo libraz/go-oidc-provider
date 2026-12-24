@@ -18,10 +18,11 @@ const discVariant = discSubject + " "
 // paddedStore lists the passkeys of discVariant with those of discSubject, as
 // a database that ignores trailing spaces does. With swap set it answers a
 // lookup by credential ID with the record of that credential, and with subject
-// set under that subject.
+// set under that subject. updated is swap for UpdateAssertion alone.
 type paddedStore struct {
 	store.PasskeyStore
 	swap    []byte
+	updated []byte
 	subject string
 }
 
@@ -44,6 +45,9 @@ func (s *paddedStore) Get(ctx context.Context, id []byte) (*store.PasskeyRecord,
 func (s *paddedStore) UpdateAssertion(ctx context.Context, id []byte, update store.PasskeyAssertionUpdate) (*store.PasskeyRecord, error) {
 	if s.swap != nil {
 		id = s.swap
+	}
+	if s.updated != nil {
+		id = s.updated
 	}
 	rec, err := s.PasskeyStore.UpdateAssertion(ctx, id, update)
 	if err == nil && s.subject != "" {
@@ -194,4 +198,30 @@ func TestFinishRegistration_RecordOfAnotherCredentialIsAFault(t *testing.T) {
 
 	_, err = registerAs(t, v, st, key, roundTripSubject, nil)
 	requireFault(t, "FinishRegistration", err)
+}
+
+// TestAuthenticator_UpdatedRecordOfASiblingCredentialIsAFault has the store
+// answer the write with another credential of the same subject, whose counter
+// moved instead of that of the one used.
+func TestAuthenticator_UpdatedRecordOfASiblingCredentialIsAFault(t *testing.T) {
+	t.Parallel()
+
+	for _, subject := range []string{"", discSubject} {
+		t.Run("subject "+subject, func(t *testing.T) {
+			t.Parallel()
+			st := &paddedStore{PasskeyStore: inmem.New().Passkeys()}
+			f := newDiscFixtureOn(t, true, st)
+			key, sibling := passkeytest.New(t, discRPID), passkeytest.New(t, discRPID).Record(discSubject)
+			f.seed(t, key.Record(discSubject))
+			f.seed(t, sibling)
+			st.updated = sibling.CredentialID
+
+			data, scratch := f.begin(t, subject)
+			step, err := f.submit(t, subject, scratch, key.Assert(t, data.Challenge, discOrigin, []byte(discSubject), true))
+			requireFault(t, "Continue", err)
+			if step.Result != nil {
+				t.Errorf("signed in as %q", step.Result.Subject)
+			}
+		})
+	}
 }
