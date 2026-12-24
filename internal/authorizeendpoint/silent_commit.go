@@ -135,6 +135,10 @@ func commitSilentAuthorization(
 // took effect, as when the answer of the database was lost.
 var errCommitUnsettled = errors.New("authorizeendpoint: commit silent transaction")
 
+// probeError is the failed read after such a commit. It matches no sentinel
+// the read wrapped: the commit alone decides on a retry and on the answer.
+type probeError struct{ error }
+
 func attemptSilentAuthorization(
 	ctx context.Context,
 	deps resolved,
@@ -208,8 +212,7 @@ func attemptSilentAuthorization(
 		_ = tx.Rollback()
 		committedCode, findErr := deps.Codes.Find(ctx, codeID)
 		if findErr != nil && !errors.Is(findErr, store.ErrNotFound) {
-			// The probe's error is text only: the commit alone decides on a retry and the answer.
-			return nil, fmt.Errorf("%w: %w (reading the code back: %s)", errCommitUnsettled, err, findErr.Error())
+			return nil, fmt.Errorf("%w: %w (reading the code back: %w)", errCommitUnsettled, err, probeError{findErr})
 		}
 		if findErr != nil || !authorizationCodeMatches(committedCode, req, binding, true) {
 			return nil, fmt.Errorf("%w: %w", errCommitUnsettled, err)
