@@ -20,7 +20,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/keys"
-	internallog "github.com/libraz/go-oidc-provider/internal/log"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/securefetch"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -138,10 +138,6 @@ func NewWorker(d WorkerDeps) (*Worker, error) {
 		return nil, errors.New("ssf: WorkerDeps.SigningKey is required")
 	}
 	emitter := audit.OrDiscard(d.Audit)
-	logger := d.Logger
-	if logger == nil {
-		logger = slog.New(internallog.DiscardHandler{})
-	}
 	return &Worker{
 		events:     d.Events,
 		streams:    d.Streams,
@@ -150,7 +146,7 @@ func NewWorker(d WorkerDeps) (*Worker, error) {
 		fetch:      workerFetchClient(d.AllowPrivateNetwork, d.OptIn, d.AllowInsecureForDev, workerPushTimeout),
 		audit:      emitter,
 		clock:      timex.OrSystem(d.Clock),
-		logger:     logger,
+		logger:     panicsafe.Logger(d.Logger),
 		interval:   workerInterval,
 	}, nil
 }
@@ -224,14 +220,21 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 			return
 		case <-ticker.C:
 		}
-		now := w.clock.Now()
-		if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
-			lastSweep = now
-			if _, err := w.events.DeleteExpired(ctx, now); err != nil && ctx.Err() == nil {
-				w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "error", err)
+		// Do has logged a panic; the next tick tries again.
+		_ = panicsafe.Do(ctx, w.logger, "ssf: delete expired SETs", func() error {
+			now := w.clock.Now()
+			if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
+				lastSweep = now
+				if _, err := w.events.DeleteExpired(ctx, now); err != nil && ctx.Err() == nil {
+					w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "error", err)
+				}
 			}
-		}
-		w.runRounds(ctx)
+			return nil
+		})
+		_ = panicsafe.Do(ctx, w.logger, "ssf: claim round", func() error {
+			w.runRounds(ctx)
+			return nil
+		})
 	}
 }
 
@@ -280,6 +283,9 @@ func perStreamShares(due []*store.SSFEvent) [][]*store.SSFEvent {
 	index := make(map[string]int)
 	var out [][]*store.SSFEvent
 	for _, ev := range due {
+		if ev == nil {
+			continue
+		}
 		i, ok := index[ev.StreamID]
 		if !ok {
 			i = len(out)
@@ -294,33 +300,61 @@ func perStreamShares(due []*store.SSFEvent) [][]*store.SSFEvent {
 // deliverShare pushes one stream's SETs one at a time and stops at the
 // first the receiver did not take: the rest keep their lease and come back
 // once it ends, without spending the receiver's retry budget. It reports
-// whether every SET was settled.
+// whether every SET was settled. A panic of the store, the signer or the
+// transport counts as such a failure.
 func (w *Worker) deliverShare(ctx context.Context, share []*store.SSFEvent, now time.Time) bool {
 	// Settling must survive Stop: a receiver that already accepted the
 	// SET must not get it again.
 	settle := context.WithoutCancel(ctx)
 	settled := true
 	for _, ev := range share {
-		// Read per SET, not per share: each push may take seconds, and the
-		// receiver may pause, move or delete the stream meanwhile.
-		stream, err := w.streams.Get(ctx, ev.StreamID)
-		if errors.Is(err, store.ErrNotFound) {
-			w.ack(settle, ev)
-			continue
-		}
+		var pushed bool
+		err := panicsafe.Do(ctx, w.logger, "ssf: push of a SET", func() (err error) {
+			pushed, err = w.pushOne(ctx, settle, ev, now)
+			return err
+		})
 		if err != nil {
-			w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", ev.StreamID, "error", err)
 			return false
 		}
-		if !pushable(stream, ev) {
-			settled = false
-			continue
-		}
-		if !w.deliver(ctx, settle, stream, ev, now) {
-			return false
-		}
+		settled = settled && pushed
 	}
 	return settled
+}
+
+// errNotSettled stops a stream's share: its receiver did not take the SET, or
+// the OP could not send it.
+var errNotSettled = errors.New("ssf: SET not settled")
+
+// pushOne pushes ev to its stream as the stream stands now. It reports whether
+// ev was settled; an error ends the stream's share.
+func (w *Worker) pushOne(ctx, settle context.Context, ev *store.SSFEvent, now time.Time) (bool, error) {
+	// Read per SET, not per share: each push may take seconds, and the
+	// receiver may pause, move or delete the stream meanwhile.
+	stream, err := loadStream(ctx, w.streams, ev.StreamID)
+	if errors.Is(err, store.ErrNotFound) {
+		w.ack(settle, ev)
+		return true, nil
+	}
+	if err != nil {
+		w.logger.ErrorContext(ctx, "ssf: load stream for push", "stream_id", ev.StreamID, "error", err)
+		return false, errNotSettled
+	}
+	if !pushable(stream, ev) {
+		return false, nil
+	}
+	settled := false
+	err = panicsafe.Do(ctx, w.logger, "ssf: delivery of a SET", func() error {
+		settled = w.deliver(ctx, settle, stream, ev, now)
+		return nil
+	})
+	if err != nil {
+		// Spends an attempt, so a SET that panics every time is abandoned.
+		w.retry(settle, stream, ev, now, workerOutcome{cause: err})
+	}
+	if !settled {
+		return false, errNotSettled
+	}
+	return true, nil
 }
 
 // pushable reports whether ev may still be pushed to stream as it stands
@@ -432,7 +466,8 @@ func workerErrCode(body []byte) string {
 // retry reschedules ev on the backoff schedule, or abandons it once the
 // retry budget is spent.
 func (w *Worker) retry(ctx context.Context, stream *store.SSFStream, ev *store.SSFEvent, now time.Time, out workerOutcome) {
-	if ev.Attempts >= workerMaxRetries {
+	// A negative count is a store fault. Counting on from it could retry forever.
+	if ev.Attempts < 0 || ev.Attempts >= workerMaxRetries {
 		w.abandon(ctx, stream, ev, workerReasonAttempts, out)
 		return
 	}

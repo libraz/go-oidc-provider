@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/backchannel"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -191,6 +192,9 @@ func (t *Transmitter) targets(ctx context.Context, et EventType, subject string)
 	}
 	byClient := make(map[string]*store.SSFStream, len(active))
 	for _, s := range active {
+		if s == nil {
+			continue
+		}
 		live := s.Status == store.SSFStreamEnabled || s.Status == store.SSFStreamPaused
 		if live && slices.Contains(s.EventsDelivered, string(et)) {
 			byClient[s.ClientID] = s
@@ -284,11 +288,30 @@ func (t *Transmitter) UpdateStream(ctx context.Context, current *store.SSFStream
 		if !errors.Is(err, store.ErrConflict) || attempt == updateAttempts {
 			return nil, err
 		}
-		if current, err = t.streams.Get(ctx, current.ID); err != nil {
+		if current, err = loadStream(ctx, t.streams, current.ID); err != nil {
 			return nil, err
 		}
 	}
 }
+
+// loadStream reads stream id for a caller that drops a SET when the stream is
+// gone. The stream of another id is therefore a fault, not
+// [store.ErrNotFound]: the SET stays queued.
+func loadStream(ctx context.Context, streams store.SSFStreamStore, id string) (*store.SSFStream, error) {
+	s, err := streams.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, store.ErrNotFound
+	}
+	if err := lookup.Verify(s, id, streamID); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func streamID(s *store.SSFStream) string { return s.ID }
 
 // nextVersion returns the UpdatedAt for a write derived from read. The value
 // is the stream's version, so it is later than the one read even when the
@@ -354,7 +377,7 @@ func (t *Transmitter) enqueue(
 		if !errors.Is(err, store.ErrConflict) || attempt == enqueueAttempts {
 			break
 		}
-		fresh, gerr := t.streams.Get(ctx, s.ID)
+		fresh, gerr := loadStream(ctx, t.streams, s.ID)
 		if errors.Is(gerr, store.ErrNotFound) {
 			return "", nil
 		}

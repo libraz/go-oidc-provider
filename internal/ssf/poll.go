@@ -13,6 +13,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -100,7 +101,7 @@ func (h *Handlers) poll(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.MoreAvailable = more
 	} else {
-		evs, _, err := h.events.Pending(ctx, s.ID, 1)
+		evs, _, err := h.pending(ctx, s.ID, 1)
 		if err != nil {
 			h.serverError(ctx, w, auditevent.StageSSFEventLookup, clientID, err)
 			return
@@ -194,10 +195,29 @@ func (h *Handlers) pollAcknowledge(ctx context.Context, s *store.SSFStream, req 
 	return nil
 }
 
+// errForeignPage reports a page of pending SETs that names none of the stream.
+var errForeignPage = errors.New("ssf: the store returned only events of another stream")
+
+// pending is [store.SSFEventStore.Pending] without the events of another
+// stream: signing one would disclose it to this receiver. The stream's own
+// go out. A page that holds none is a fault, for there may be more of the
+// stream's behind it, and an empty answer would hide them.
+func (h *Handlers) pending(ctx context.Context, streamID string, n int) ([]*store.SSFEvent, bool, error) {
+	page, more, err := h.events.Pending(ctx, streamID, n)
+	if err != nil {
+		return nil, false, err
+	}
+	own := lookup.Filter(page, streamID, func(ev *store.SSFEvent) string { return ev.StreamID })
+	if len(own) == 0 && len(page) > 0 {
+		return nil, false, errForeignPage
+	}
+	return own, more, nil
+}
+
 // pollPending returns the stream's pending SETs, waiting for one to
 // arrive when the request allows it.
 func (h *Handlers) pollPending(ctx context.Context, streamID string, req pollRequest) ([]*store.SSFEvent, bool, error) {
-	evs, more, err := h.events.Pending(ctx, streamID, req.maxEvents)
+	evs, more, err := h.pending(ctx, streamID, req.maxEvents)
 	if err != nil || len(evs) > 0 || req.immediately {
 		return evs, more, err
 	}
@@ -212,7 +232,7 @@ func (h *Handlers) pollPending(ctx context.Context, streamID string, req pollReq
 		case <-deadline.C:
 			return nil, false, nil
 		case <-tick.C:
-			evs, more, err = h.events.Pending(ctx, streamID, req.maxEvents)
+			evs, more, err = h.pending(ctx, streamID, req.maxEvents)
 			if err != nil || len(evs) > 0 {
 				return evs, more, err
 			}

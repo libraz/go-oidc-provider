@@ -505,7 +505,7 @@ func (h *Handlers) streamOf(ctx context.Context, clientID string) (*store.SSFStr
 // ownedStream loads stream id and checks that clientID owns it. Another
 // receiver's stream is reported as missing so its existence never leaks.
 func (h *Handlers) ownedStream(ctx context.Context, w http.ResponseWriter, clientID, id string) (*store.SSFStream, bool) {
-	s, err := lookup.Exact(ctx, id, h.streams.Get, func(s *store.SSFStream) string { return s.ID })
+	s, err := lookup.Exact(ctx, id, h.streams.Get, streamID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		mgmtNotFound(w)
