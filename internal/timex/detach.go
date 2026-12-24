@@ -88,10 +88,19 @@ type sectionEnd struct{}
 // waits for it.
 func Detach(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
 	end := SystemClock.Now().Add(limit)
-	if outer, ok := ctx.Value(sectionEnd{}).(time.Time); ok && outer.Before(end) {
-		end = outer
+	if outer, ok := ctx.Value(sectionEnd{}).(time.Time); ok {
+		end = nestedEnd(outer, end)
 	}
 	return section(ctx, end)
+}
+
+// nestedEnd is the end of a section inside one that ends at outer: outer, unless
+// own comes first. Two that compare equal can still differ in wall time.
+func nestedEnd(outer, own time.Time) time.Time {
+	if own.Before(outer) {
+		return own
+	}
+	return outer
 }
 
 // DetachRecord is [Detach] for writing down what happened, with
