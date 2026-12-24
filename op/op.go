@@ -99,18 +99,19 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 // error otherwise, so a caller can distinguish the two with [errors.Is] against
 // [context.DeadlineExceeded] / [context.Canceled].
 //
-// Call [net/http.Server.Shutdown] first and Shutdown second, and close the
-// store only after both returned nil. The server alone is not enough: once an
-// HTTP/2 client has left or [net/http.TimeoutHandler] has fired, it returns
-// while the handler still runs. Give each call a context of its own, because
-// the server can spend seconds on an idle connection. Allow Shutdown at least
-// 90 seconds, the longest a single request can need with the default
-// [BackchannelLogout.FanOutBudget] (the deletion of a dynamically registered
-// client), and add what a longer budget adds. The figure leaves out your own
-// audit handler: Shutdown waits for it too, a request can raise several
-// records, and each may take up to 30 seconds. A handler that ignores its
-// context is not bounded at all. With less time a slow store or relying party
-// can end the drain early; it says so with ctx's error.
+// Call [net/http.Server.Shutdown] first and Shutdown second, each with a
+// context of its own, because the server can spend seconds on an idle
+// connection. Close the store only after both returned nil. The server alone
+// is not enough: once an HTTP/2 client has left or [net/http.TimeoutHandler]
+// has fired, it returns while the handler still runs.
+//
+// Allow at least 90 seconds, the longest a single request can need with the
+// default [BackchannelLogout.FanOutBudget] (the deletion of a dynamically
+// registered client), and add what a longer budget adds. The figure leaves out
+// your own audit handler: Shutdown waits for it too, a request can raise
+// several records, and each may take up to 30 seconds. A handler that ignores
+// its context is not bounded at all. With less time a slow store or relying
+// party can end the drain early; it says so with ctx's error.
 //
 // The seam exists because /end_session answers the browser as soon as
 // the OP-side session is gone and notifies the relying parties on a
