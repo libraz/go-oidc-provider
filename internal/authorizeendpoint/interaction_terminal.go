@@ -51,7 +51,7 @@ func terminateInteraction(
 		Projected:              projected,
 		Scope:                  decision.grantScope(req.Scope),
 		ConsentAnswered:        decision.answered,
-		ConsentFromCachedGrant: authnState.InteractionsRun[consent.Name] && !authnState.ConsentAutoGranted,
+		ConsentFromCachedGrant: consentFromCachedGrant(authnState),
 	})
 	if err != nil {
 		failTerminalAuthorization(w, r, deps, rec, req, auditevent.StageAuthContextRead, err)
@@ -95,6 +95,12 @@ func terminateInteraction(
 		return
 	}
 	resumeInteractionCompletion(w, r, deps, rec, state)
+}
+
+// consentFromCachedGrant reports whether the consent step of st was passed over
+// because a stored grant covered the request.
+func consentFromCachedGrant(st authn.State) bool {
+	return st.InteractionsRun[consent.Name] && !st.ConsentAutoGranted
 }
 
 // failTerminalAuthorization ends a completed interaction whose result

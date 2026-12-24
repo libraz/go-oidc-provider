@@ -79,8 +79,9 @@ func prepareCompletionIntent(
 		// decided on. Recomputing it downstream is not possible: the
 		// orchestrator state is gone by the time the completion is
 		// replayed.
-		DeclinedScope:   decision.declined(),
-		ConsentAnswered: decision.answered,
+		DeclinedScope:    decision.declined(),
+		ConsentAnswered:  decision.answered,
+		ConsentFromGrant: consentFromCachedGrant(authnState),
 		// The page lists these names and is approved as a whole; without a
 		// page, what stood in for it covers them as it covers the scopes.
 		ApprovedClaims: deps.claimsRule().Named(req.Claims, req.Scope),
@@ -387,6 +388,15 @@ func attemptDurableCompletion(
 	txDeps := transactionalDeps(deps, tx)
 	txDeps.Transactions = nil
 	issuedAt := codeIssuedAt(deps)
+	// The consent may have ended since the terminal gate read it, and the
+	// upsert below would record it anew without having asked the user.
+	if err := validateTerminalConsent(ctx, txDeps, req, terminalAuthorization{
+		Subject:                intent.Subject,
+		ConsentAnswered:        intent.ConsentAnswered,
+		ConsentFromCachedGrant: intent.ConsentFromGrant,
+	}); err != nil {
+		return recoverCompletionAfterTxError(ctx, tx, deps, req, intent, err)
+	}
 	grant, drops, err := upsertGrant(ctx, txDeps, grantUpsert{
 		Subject:       intent.Subject,
 		ClientID:      req.ClientID,

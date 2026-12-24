@@ -170,6 +170,9 @@ func commitRefusal(err error) (code, description string, ok bool) {
 		return errInvalidRequest, "the grant would hold too many claims", true
 	case errors.Is(err, errRequestURISpent):
 		return errAccessDenied, "request_uri is no longer valid", true
+	case errors.Is(err, errTerminalConsentUncovered):
+		code, description, _ := terminalRefusal(err)
+		return code, description, true
 	default:
 		return "", "", false
 	}

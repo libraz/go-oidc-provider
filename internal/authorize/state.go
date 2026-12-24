@@ -319,6 +319,10 @@ type CompletionIntent struct {
 	// grant rests on an approval given in this interaction.
 	ConsentAnswered bool `json:"consent_answered,omitempty"`
 
+	// ConsentFromGrant reports that no consent page ran because the stored
+	// grant covered the request. The completion must still find such a grant.
+	ConsentFromGrant bool `json:"consent_from_grant,omitempty"`
+
 	// ApprovedClaims is the claims the completed ceremony approves by name.
 	ApprovedClaims []string `json:"approved_claims,omitempty"`
 }
