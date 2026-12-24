@@ -17,11 +17,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 `
 
+// leastScripts is nine tenths of the shell scripts under scripts/. A check that
+// sees fewer has missed a part of them.
+const leastScripts = 27
+
 var shellShebang = regexp.MustCompile(`^#!.*\b(ba|da|k|z)?sh\b`)
 
 // eachScript calls visit with every file under dir, by path, and tells whether
-// it is a shell script by name or by shebang. It fails when there is none.
-func eachScript(tb testing.TB, dir string, visit func(rel, body string, mode os.FileMode, shell bool)) {
+// it is a shell script by name or by shebang. It fails when there are fewer
+// than least.
+func eachScript(tb testing.TB, dir string, least int, visit func(rel, body string, mode os.FileMode, shell bool)) {
 	tb.Helper()
 
 	seen := 0
@@ -51,8 +56,8 @@ func eachScript(tb testing.TB, dir string, visit func(rel, body string, mode os.
 	if err != nil {
 		tb.Fatalf("walk %s: %v", dir, err)
 	}
-	if seen == 0 {
-		tb.Fatalf("no shell script under %s: the walk is broken, not the tree", dir)
+	if seen < least {
+		tb.Fatalf("%d shell scripts under %s, want at least %d: the walk is broken, not the tree", seen, dir, least)
 	}
 }
 
@@ -70,11 +75,11 @@ func commandLines(body string) string {
 
 // scriptsWithoutLibrary returns the shell scripts under dir that do not start
 // with scriptPrologue, and the executable files that are no shell script.
-func scriptsWithoutLibrary(tb testing.TB, dir string) []string {
+func scriptsWithoutLibrary(tb testing.TB, dir string, least int) []string {
 	tb.Helper()
 
 	var found []string
-	eachScript(tb, dir, func(rel, body string, mode os.FileMode, shell bool) {
+	eachScript(tb, dir, least, func(rel, body string, mode os.FileMode, shell bool) {
 		switch {
 		case rel == "lib.sh":
 		case !shell && mode&0o111 != 0,
@@ -91,7 +96,7 @@ func scriptsWithoutLibrary(tb testing.TB, dir string) []string {
 func TestScriptsSourceTheLibraryFirst(t *testing.T) {
 	t.Parallel()
 
-	if found := scriptsWithoutLibrary(t, filepath.Join(repoRoot(t), "scripts")); len(found) > 0 {
+	if found := scriptsWithoutLibrary(t, filepath.Join(repoRoot(t), "scripts"), leastScripts); len(found) > 0 {
 		t.Errorf("under scripts/, not a shell script or not starting with the lines below: %v\n%s", found, scriptPrologue)
 	}
 }
@@ -125,7 +130,7 @@ func TestScriptPrologueCheckSeesEveryScript(t *testing.T) {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
-	if got := scriptsWithoutLibrary(t, dir); !slices.Equal(got, want) {
+	if got := scriptsWithoutLibrary(t, dir, 6); !slices.Equal(got, want) {
 		t.Errorf("reported %v, want %v", got, want)
 	}
 }

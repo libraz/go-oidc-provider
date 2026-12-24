@@ -14,11 +14,11 @@ var localeOrder = regexp.MustCompile(`(?m)(?:^|[|(;&])[ \t]*(?:sort|comm)(?:[ \t
 
 // scriptsInLocaleOrder returns the shell scripts under dir that sort or compare
 // lines without setting LC_ALL for the command.
-func scriptsInLocaleOrder(tb testing.TB, dir string) []string {
+func scriptsInLocaleOrder(tb testing.TB, dir string, least int) []string {
 	tb.Helper()
 
 	var found []string
-	eachScript(tb, dir, func(rel, body string, _ os.FileMode, shell bool) {
+	eachScript(tb, dir, least, func(rel, body string, _ os.FileMode, shell bool) {
 		if shell && localeOrder.MatchString(commandLines(body)) {
 			found = append(found, rel)
 		}
@@ -31,7 +31,7 @@ func scriptsInLocaleOrder(tb testing.TB, dir string) []string {
 func TestScriptsSortInOneOrder(t *testing.T) {
 	t.Parallel()
 
-	if found := scriptsInLocaleOrder(t, filepath.Join(repoRoot(t), "scripts")); len(found) > 0 {
+	if found := scriptsInLocaleOrder(t, filepath.Join(repoRoot(t), "scripts"), leastScripts); len(found) > 0 {
 		t.Errorf("sort or comm without LC_ALL=C: %v", found)
 	}
 }
@@ -54,7 +54,7 @@ func TestLocaleOrderCheckSeesEveryForm(t *testing.T) {
 		}
 	}
 	want := []string{"continued.sh", "end.sh", "pipe.sh", "substitute.sh"}
-	if got := scriptsInLocaleOrder(t, dir); !slices.Equal(got, want) {
+	if got := scriptsInLocaleOrder(t, dir, 6); !slices.Equal(got, want) {
 		t.Errorf("reported %v, want %v", got, want)
 	}
 }

@@ -21,11 +21,11 @@ var (
 // scriptsSharingScratch returns the shell scripts under dir that name a path in
 // the shared temporary directory, or create a temporary file in another way
 // than scratchDir.
-func scriptsSharingScratch(tb testing.TB, dir string) []string {
+func scriptsSharingScratch(tb testing.TB, dir string, least int) []string {
 	tb.Helper()
 
 	var found []string
-	eachScript(tb, dir, func(rel, body string, _ os.FileMode, shell bool) {
+	eachScript(tb, dir, least, func(rel, body string, _ os.FileMode, shell bool) {
 		if !shell {
 			return
 		}
@@ -49,7 +49,7 @@ func scriptsSharingScratch(tb testing.TB, dir string) []string {
 func TestScriptsKeepTheirScratchFilesApart(t *testing.T) {
 	t.Parallel()
 
-	if found := scriptsSharingScratch(t, filepath.Join(repoRoot(t), "scripts")); len(found) > 0 {
+	if found := scriptsSharingScratch(t, filepath.Join(repoRoot(t), "scripts"), leastScripts); len(found) > 0 {
 		t.Errorf("scratch files outside one `mktemp -d` directory that a trap removes on exit: %v", found)
 	}
 }
@@ -84,7 +84,7 @@ func TestScratchCheckSeesEveryForm(t *testing.T) {
 		"fallback.sh", "file.sh", "fixed.sh", "kept.sh", "nested/fixed.sh",
 		"other-trap.sh", "second-file.sh", "second-trap.sh",
 	}
-	if got := scriptsSharingScratch(t, dir); !slices.Equal(got, want) {
+	if got := scriptsSharingScratch(t, dir, 10); !slices.Equal(got, want) {
 		t.Errorf("reported %v, want %v", got, want)
 	}
 }
