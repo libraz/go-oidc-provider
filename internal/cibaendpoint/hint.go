@@ -139,7 +139,13 @@ func verifyIDTokenHint(
 			"id_token_hint is not an id_token this OP issued to this client")
 		return "", false
 	}
-	if !subjectIsInternal(ctx, deps, subject, client) {
+	internal, err := subjectIsInternal(ctx, deps, subject, client)
+	if err != nil {
+		endpointsupport.FailServerError(ctx, w, deps.auditEmitter(),
+			serverFault(auditevent.StageSubjectProject, client.ID, err, "the subject of the id_token_hint could not be checked"))
+		return "", false
+	}
+	if !internal {
 		emitRejected(ctx, deps, client.ID, "id_token_hint not accepted", "id_token_hint_projected_subject")
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidRequest,
 			"id_token_hint is not accepted from a client whose subject identifiers are projected; "+
@@ -151,14 +157,24 @@ func verifyIDTokenHint(
 
 // subjectIsInternal reports whether the id_token sub is the OP-internal
 // subject: a nil [Deps.SubjectProjector] or one that leaves the value
-// unchanged. A projection error counts as "not provable".
-func subjectIsInternal(ctx context.Context, deps Deps, subject string, client *store.Client) bool {
+// unchanged. A projection that fails or yields no subject says nothing about
+// the client, so it is an error.
+func subjectIsInternal(ctx context.Context, deps Deps, subject string, client *store.Client) (bool, error) {
 	if deps.SubjectProjector == nil {
-		return true
+		return true, nil
 	}
 	projected, err := deps.SubjectProjector(ctx, subject, client)
-	return err == nil && projected == subject
+	if err != nil {
+		return false, err
+	}
+	if projected == "" {
+		return false, errEmptyProjection
+	}
+	return projected == subject, nil
 }
+
+// errEmptyProjection marks a [Deps.SubjectProjector] that returned no subject.
+var errEmptyProjection = errors.New("cibaendpoint: SubjectProjector returned empty subject")
 
 // resolveHint runs the OP-side id_token_hint verification and then
 // invokes the embedder's [HintResolver], mapping the outcome onto the

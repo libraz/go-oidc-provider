@@ -1,7 +1,10 @@
 package cibaendpoint_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/audit"
+	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/ciba"
 	"github.com/libraz/go-oidc-provider/internal/cibaendpoint"
 	"github.com/libraz/go-oidc-provider/internal/keys"
@@ -30,20 +35,32 @@ func (r *observingResolver) Resolve(_ context.Context, _ ciba.HintKind, value st
 // TestServe_IDTokenHint_SubjectProjection pins that the resolver only
 // ever sees an OP-internal subject: a projection that rewrites the
 // client's "sub" makes the verified value unusable as one, so the
-// request is refused instead of handing the resolver a projected value.
+// request is refused instead of handing the resolver a projected value. A
+// projection that fails says nothing about the client: it is a server error
+// with its cause in the log, unless the caller gave up.
 func TestServe_IDTokenHint_SubjectProjection(t *testing.T) {
 	t.Parallel()
 	const subject = "user-123"
 	clock := fixedClock{now: time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC)}
 
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	answers := func(sub string, err error) func(context.Context, string, *store.Client) (string, error) {
+		return func(context.Context, string, *store.Client) (string, error) { return sub, err }
+	}
 	cases := []struct {
 		name      string
 		projector func(context.Context, string, *store.Client) (string, error)
 		want      int
+		ctx       context.Context //nolint:containedctx // the context of the request under test.
+		cause     string          // of the one log line
 	}{
-		{"no projector", nil, http.StatusOK},
-		{"identity projector", func(_ context.Context, raw string, _ *store.Client) (string, error) { return raw, nil }, http.StatusOK},
-		{"rewriting projector", func(_ context.Context, raw string, _ *store.Client) (string, error) { return "gen-" + raw, nil }, http.StatusBadRequest},
+		{name: "no projector", want: http.StatusOK},
+		{name: "identity projector", projector: answers(subject, nil), want: http.StatusOK},
+		{name: "rewriting projector", projector: answers("gen-"+subject, nil), want: http.StatusBadRequest},
+		{name: "failing projector", projector: answers("", errors.New("sector registry unavailable")), want: http.StatusInternalServerError, cause: "sector registry unavailable"},
+		{name: "empty projection", projector: answers("", nil), want: http.StatusInternalServerError, cause: "empty subject"},
+		{name: "caller left", projector: answers("", context.Canceled), want: http.StatusInternalServerError, ctx: ctx},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,12 +89,19 @@ func TestServe_IDTokenHint_SubjectProjection(t *testing.T) {
 			deps.Keys = set
 			deps.HintResolver = resolver
 			deps.SubjectProjector = tc.projector
+			var log bytes.Buffer
+			events := &captureEmitter{}
+			deps.Audit = audit.LogCause(slog.New(slog.NewTextHandler(&log, nil)), events)
 
-			rec := httptest.NewRecorder()
-			cibaendpoint.Handler(deps).ServeHTTP(rec, newRequest(url.Values{
+			req := newRequest(url.Values{
 				"scope":         {"openid"},
 				"id_token_hint": {hint},
-			}))
+			})
+			if tc.ctx != nil {
+				req = req.WithContext(tc.ctx)
+			}
+			rec := httptest.NewRecorder()
+			cibaendpoint.Handler(deps).ServeHTTP(rec, req)
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.want, rec.Body.String())
 			}
@@ -87,15 +111,41 @@ func TestServe_IDTokenHint_SubjectProjection(t *testing.T) {
 				}
 				return
 			}
+			if resolver.calls != 0 {
+				t.Errorf("resolver ran %d times for a refused hint", resolver.calls)
+			}
+			if tc.want == http.StatusInternalServerError {
+				assertProjectionFault(t, rec, events.events, log.String(), tc.cause)
+				return
+			}
 			if got := decodeError(t, rec.Body.Bytes()); got != wireInvalidRequest {
 				t.Errorf("error = %q, want %q", got, wireInvalidRequest)
 			}
 			if !strings.Contains(rec.Body.String(), "login_hint") {
 				t.Errorf("body %s must name the supported alternative", rec.Body.String())
 			}
-			if resolver.calls != 0 {
-				t.Errorf("resolver ran %d times for a refused hint", resolver.calls)
-			}
 		})
+	}
+}
+
+// assertProjectionFault checks a server error whose cause, if any, one event
+// and one log line report. No event may blame the client's registration.
+func assertProjectionFault(t *testing.T, rec *httptest.ResponseRecorder, events []audit.Event, log, cause string) {
+	t.Helper()
+	if got := decodeError(t, rec.Body.Bytes()); got != "server_error" {
+		t.Errorf("error = %q, want server_error", got)
+	}
+	if cause == "" {
+		if len(events) != 0 || log != "" {
+			t.Errorf("events = %+v, log = %q; want nothing for a caller that left", events, log)
+		}
+		return
+	}
+	if len(events) != 1 || events[0].Name != string(auditevent.AuditEndpointServerError) ||
+		events[0].Extras["failure_stage"] != "subject_project" {
+		t.Errorf("events = %+v, want one server error of the projection", events)
+	}
+	if strings.Count(log, "\n") != 1 || !strings.Contains(log, cause) {
+		t.Errorf("log = %q, want one line naming %q", log, cause)
 	}
 }
