@@ -187,12 +187,12 @@
 //
 // # Unexpected errors
 //
-// An error a method does not name is a fault of the backend. The request
-// ends with a server error, and the OP raises the audit event
-// endpoint.server_error, which names the endpoint and the step that failed
-// but not the cause, so the backend logs its own errors. Keep credentials
-// out of the error text: some audit events of best-effort work, such as a
-// revocation after a logout, repeat it.
+// An error a method does not name is a fault of the backend. As a rule the
+// request ends with a server error, and the OP raises the audit event
+// endpoint.server_error, which names the endpoint and the step that failed.
+// The text of the error goes to the logger set with op.WithLogger, and to no
+// audit event. Without that logger the backend has to log its own errors.
+// Keep credentials out of the text.
 //
 // # Find-style methods never return (nil, nil)
 //
