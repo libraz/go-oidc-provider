@@ -219,7 +219,11 @@ jobs:
         working-directory: cmd/op-demo
         run: go test -race -count=1 -timeout=5m ./...
 
+      # The limit is per suite. The SQL suite creates and migrates a MySQL
+      # database for each of 986 subtests, and that time varies with the runner.
       - name: Test real SQL and Redis contract backends
+        env:
+          CONTRACT_TEST_TIMEOUT: 90m
         run: scripts/test_contracts.sh
 
       # The step above runs the default image of the tests, PostgreSQL 16.
