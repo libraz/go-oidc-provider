@@ -70,6 +70,7 @@
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: composite (SQLite durable + inmem volatile); production points op/storeadapter/sql at MySQL or Postgres and swaps the volatile half for op/storeadapter/redis (see 09-redis-volatile).
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo username / password are hard-coded; production embedders enrol users through their own management plane.
 package main

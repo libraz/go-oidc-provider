@@ -124,7 +124,7 @@ it boots with
 | notify RPs when a session ends (Back-Channel Logout) | [`42-back-channel-logout`](42-back-channel-logout/main.go) |
 | run the RFC 9449 §8 DPoP nonce flow | [`51-dpop-nonce`](51-dpop-nonce/main.go) |
 | expose Prometheus metrics | [`52-prometheus-metrics`](52-prometheus-metrics/main.go) |
-| wire a production OP on SQL (SQLite, MySQL or PostgreSQL): key files, reload, GC, schema check, static-client sync, bcrypt users | [`53-production-sql`](53-production-sql/main.go) |
+| wire a production OP on SQL (SQLite, MySQL or PostgreSQL): key files, reload, GC, shutdown order, schema check, static-client sync, bcrypt users | [`53-production-sql`](53-production-sql/main.go) |
 
 ## The shared SPA bundle
 

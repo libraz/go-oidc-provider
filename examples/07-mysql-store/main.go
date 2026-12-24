@@ -67,6 +67,7 @@
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: MySQL via op/storeadapter/sql; DSN is env-var driven, production loads it from a secret manager and applies migrations through dedicated tooling. Startup diagnostics use a parsed endpoint label and never print DSN credentials.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo username / password are hard-coded; production embedders enrol users through their own management plane.
 //   - Connection pool: the values below are conservative production defaults; tune them against your engine's max_connections and the OP's expected concurrency.

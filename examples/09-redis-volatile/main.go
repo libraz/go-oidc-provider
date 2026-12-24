@@ -31,7 +31,8 @@
 // for this one substore.
 //
 // The transactional cluster substores (AuthorizationCodes,
-// RefreshTokens, Grants, PushedAuthRequests, AccessTokens) are
+// RefreshTokens, Grants, PushedAuthRequests, AccessTokens,
+// OpaqueAccessTokens, GrantRevocations) are
 // deliberately routed to the SQL backend: the composite adapter
 // rejects splitting them across backends because doing so would
 // shatter the rotation-chain atomicity guarantee. Validation happens
@@ -101,6 +102,7 @@
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: composite (MySQL durable + Redis volatile); MYSQL_DSN / REDIS_DSN are env-var driven, production loads credentials from a secret manager and applies SQL migrations through dedicated tooling. Startup diagnostics structurally redact both DSNs and fail closed for malformed input.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo username / password are hard-coded; production embedders enrol users through their own management plane.
 //   - rpkit: the RP code in examples/internal/rpkit is a demo wrapper, not a library.

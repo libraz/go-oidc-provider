@@ -87,6 +87,11 @@
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: SQLite + a hand-rolled schema; production embedders point
 //     this pattern at their real database and migration tooling.
+//   - Retention: the demo never deletes expired rows. A deployment sweeps
+//     every table that holds them on a schedule, in small batches, so a
+//     sweep that is cut short keeps what it deleted.
+//   - Contract: store_test.go runs op/store/contract. Run it against your
+//     own store too, and again after each upgrade of the library.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo user is hard-coded; production embedders
 //     enrol users through their own management plane.

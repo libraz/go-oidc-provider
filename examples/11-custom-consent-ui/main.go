@@ -4,9 +4,11 @@
 // HTML template the library renders at consent time instead of the
 // built-in screen.
 // The library passes a canonical [interaction.ConsentTemplateData]
-// context (Client, Scopes, Locale, StateRef, CSRFToken,
-// ApprovedScopesField, SubmitMethod, SubmitAction) to the template; the
-// embedder controls branding, layout and copy.
+// context (Client, Scopes, AuthorizationDetails, Claims, Locale, StateRef,
+// CSRFToken, ApprovedScopesField, SubmitMethod, SubmitAction) to the
+// template; the embedder controls branding, layout and copy. A template
+// has to show Claims and AuthorizationDetails, which approving grants as a
+// whole.
 //
 // Locale is the language the OP resolved for the prompt, and the page
 // declares it on <html lang>. No message bundle comes with it: the copy

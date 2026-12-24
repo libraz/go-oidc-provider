@@ -87,6 +87,7 @@
 //     Postgres / MySQL via op/storeadapter/sql, or DynamoDB via
 //     op/storeadapter/dynamodb, which exposes the same factor
 //     accessors.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - Demo seed: the enrolment is pre-confirmed at seed time, skipping
 //     the round-trip "user types code back" step a production

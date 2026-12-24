@@ -2,10 +2,9 @@
 
 // Example 42 demonstrates OpenID Connect Back-Channel Logout 1.0.
 // When the OP terminates a session — RP-Initiated Logout via
-// /end_session — it walks
-// every client whose store.Client.BackchannelLogoutURI is non-empty
-// and POSTs a signed Logout Token to that URL. Delivery is
-// best-effort and parallel across RPs.
+// /end_session — it POSTs a signed Logout Token to the
+// store.Client.BackchannelLogoutURI of every client the user holds a
+// grant for. Delivery is best-effort and parallel across RPs.
 //
 // Run with the example build tag:
 //

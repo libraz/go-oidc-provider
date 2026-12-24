@@ -99,6 +99,7 @@
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: composite (MySQL durable + Redis volatile); credentials come from env vars here and from a secret manager in production, and SQL migrations run through dedicated tooling rather than at boot.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress. The SPA seam makes this more pressing than usual — the interaction state endpoints carry the CSRF token the ceremony depends on.
 //   - Redis: the compose stack speaks plaintext redis:// and sets REDIS_DEV_MODE=1 to make the adapter accept it. Production terminates TLS (rediss://).
 //   - User seed: the demo credentials are hard-coded; production embedders enrol users through their own management plane.

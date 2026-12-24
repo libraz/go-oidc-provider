@@ -46,6 +46,7 @@
 //   - Keys: key derivation uses a hardcoded ephemeral value for the demo; production must derive the signing key from a vault / KMS.
 //   - Store: the sqlite DSN here uses a local file; production uses Postgres / MySQL via op/storeadapter/sql, runs the rewritten schema through the embedder's migration tooling, and persists the database where it belongs.
 //   - Naming: the prefix and the override are hard-coded here for clarity; production sources them from the embedder's schema convention.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo username / password are hard-coded; production embedders enrol users through their own management plane.
 package main

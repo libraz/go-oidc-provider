@@ -73,6 +73,7 @@
 // PRODUCTION CAVEATS:
 //   - Keys: ephemeral; load from a vault / KMS in production.
 //   - Store: SQLite for OIDC records + a hand-rolled members table; production uses MySQL / Postgres and the embedder's migration tooling.
+//   - Retention: the demo never deletes expired rows. A deployment runs Store.RunGC; see 53-production-sql.
 //   - Listener: plain HTTP; front behind TLS-terminating ingress.
 //   - User seed: the demo member is hard-coded; production embedders enrol members through their own management plane.
 package main
