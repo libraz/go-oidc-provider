@@ -59,6 +59,7 @@ func (p *Provider) RevokeSubject(ctx context.Context, subject string) error {
 	if err := checkSubjectLookup("RevokeSubject: subject", subject); err != nil {
 		return err
 	}
+	ctx = p.cfg.detached.Track(ctx)
 	grants := p.cfg.substores().Grants()
 	if nilcheck.IsNil(grants) {
 		return newConfigurationError("RevokeSubject: the store has no GrantStore", nil)

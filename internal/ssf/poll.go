@@ -143,7 +143,7 @@ func (h *Handlers) pollAbandon(ctx context.Context, s *store.SSFStream, ev *stor
 	if err := h.events.Ack(ctx, s.ID, []string{ev.JTI}); err != nil {
 		return err
 	}
-	h.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, h.audit, audit.Event{
 		Name:     workerEventAbandoned,
 		Level:    audit.LevelError,
 		Message:  "security event token abandoned",
@@ -178,7 +178,7 @@ func (h *Handlers) pollAcknowledge(ctx context.Context, s *store.SSFStream, req 
 		return err
 	}
 	for jti, e := range req.setErrs {
-		h.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+		audit.EmitDetached(ctx, h.audit, audit.Event{
 			Name:     string(auditevent.AuditSSFPollSETError),
 			Level:    audit.LevelWarn,
 			Message:  "receiver reported a security event token error",

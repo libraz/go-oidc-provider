@@ -251,9 +251,10 @@ func (e *workerEnv) withPanickingLog(t *testing.T, queue store.SSFEventStore) *W
 	return w
 }
 
-// TestWorkerLogPanicChangesNoOutcome: the receiver took both SETs. That the
-// first could not be acknowledged is logged, and the log's panic neither turns
-// that delivery into a failed one nor keeps the next SET back.
+// TestWorkerLogPanicChangesNoOutcome: the receiver took the first SET. That it
+// could not be acknowledged is logged and ends the stream's share, and the
+// log's panic does not turn the delivery into a failed one. Both SETs come back
+// with their lease.
 func TestWorkerLogPanicChangesNoOutcome(t *testing.T) {
 	t.Parallel()
 	e := newWorkerEnv(t)
@@ -264,11 +265,15 @@ func TestWorkerLogPanicChangesNoOutcome(t *testing.T) {
 	e.w = e.withPanickingLog(t, &faultyQueue{SSFEventStore: e.st.SSFEvents(), ackErr: errors.New("ack refused")})
 
 	e.runOnce(t, testNow.Add(time.Second))
-	if n := taken.Load(); n != 2 {
-		t.Errorf("%d SETs delivered, want 2", n)
+	if n := taken.Load(); n != 1 {
+		t.Errorf("%d SETs delivered, want 1", n)
 	}
-	if got := e.rec.named(workerEventDelivered); len(got) != 2 {
-		t.Errorf("push_delivered = %+v, want two", got)
+	e.runOnce(t, testNow.Add(time.Second+workerLease))
+	if n := taken.Load(); n != 3 {
+		t.Errorf("%d SETs delivered after the lease, want 3: the first one again, then the second", n)
+	}
+	if got := e.rec.named(workerEventDelivered); len(got) != 3 {
+		t.Errorf("push_delivered = %+v, want three", got)
 	}
 	if got := e.rec.named(workerEventRetried); len(got) != 0 {
 		t.Errorf("push_retried = %+v, want none", got)

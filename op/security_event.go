@@ -296,6 +296,7 @@ func (p *Provider) EmitSecurityEvent(ctx context.Context, ev SecurityEvent) erro
 	if p == nil || p.cfg == nil || p.cfg.ssfTransmitter == nil {
 		return nil
 	}
+	ctx = p.cfg.detached.Track(ctx)
 	if _, err := p.cfg.ssfTransmitter.Publish(ctx, et, subject, fields); err != nil {
 		if errors.Is(err, ssf.ErrInvalidEvent) {
 			return newConfigurationError("EmitSecurityEvent: event rejected", err)

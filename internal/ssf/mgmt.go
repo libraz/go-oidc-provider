@@ -285,8 +285,8 @@ func (h *Handlers) createStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A failed enqueue is audited as ssf.enqueue_failed by the
 	// transmitter; the stream exists, so the creation still succeeds.
-	detached, cancel := Detach(ctx)
-	defer cancel()
+	detached, end := timex.Detach(ctx, enqueueTimeout)
+	defer end()
 	_, _ = h.tx.EnqueueControl(detached, s, EventVerification, ControlFields{})
 	h.emitStream(ctx, auditevent.AuditSSFStreamCreated, "shared signals stream created", s, nil)
 	_ = httpx.WriteJSON(w, http.StatusCreated, h.streamConfig(s))
@@ -549,7 +549,7 @@ func (h *Handlers) emitStream(ctx context.Context, name auditevent.Name, msg str
 		"delivery":  string(s.Delivery.Method),
 	}
 	maps.Copy(extras, extra)
-	h.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, h.audit, audit.Event{
 		Name:     string(name),
 		Level:    audit.LevelInfo,
 		Message:  msg,

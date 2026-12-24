@@ -92,9 +92,11 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 // Shutdown blocks until the work the Provider does on its own account has
 // finished, or until ctx expires. That is every back-channel logout fan-out
 // in flight, every clean-up a request owes after its client has left, such as
-// the revocation of a replayed code's tokens, and, under [WithSharedSignals],
-// the SSF push worker. It returns nil on a complete drain and ctx's error
-// otherwise, so a caller can distinguish the two with [errors.Is] against
+// the revocation of a replayed code's tokens, the audit records of that work
+// and of queued security events, and, under [WithSharedSignals], the SSF push
+// worker. Of a call the embedder makes, such as [Provider.RevokeSubject], it
+// waits for those records only. It returns nil on a complete drain and ctx's
+// error otherwise, so a caller can distinguish the two with [errors.Is] against
 // [context.DeadlineExceeded] / [context.Canceled].
 //
 // Call [net/http.Server.Shutdown] first and Shutdown second, and close the

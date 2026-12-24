@@ -197,9 +197,7 @@ func (d ssfAuditDecorator) Emit(ctx context.Context, ev audit.Event) {
 	if ev.Name != string(auditevent.AuditSessionDestroyed) || ev.ActorID == "" {
 		return
 	}
-	detached, cancel := ssf.Detach(ctx)
-	defer cancel()
-	_, _ = d.tx.Publish(detached, ssf.EventSessionRevoked, ev.ActorID, ssf.Fields{
+	d.tx.PublishDetached(ctx, ssf.EventSessionRevoked, ev.ActorID, ssf.Fields{
 		InitiatingEntity: ssf.InitiatingEntityUser,
 	})
 }
@@ -210,7 +208,7 @@ func startSharedSignals(cfg *config) {
 	if cfg.ssfWorker == nil {
 		return
 	}
-	cfg.ssfWorker.Start(context.Background())
+	cfg.ssfWorker.Start(cfg.detached.Track(context.Background()))
 }
 
 // compile-time check that the decorator stays an [audit.Emitter].

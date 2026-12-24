@@ -29,18 +29,27 @@ import (
 
 // Push delivery shape. A claim takes at most workerStreamShare SETs of one
 // stream, pushed one after another, and streams share workerConcurrency
-// goroutines, so a round lasts at most (ceil(workerBatchSize/
-// workerConcurrency) + workerStreamShare) × workerPushTimeout. That must
-// stay under workerLease or another replica re-claims a SET mid-push.
+// goroutines. No SET is begun once workerSETTime no longer fits in the lease,
+// or another replica could claim it again mid-push.
 const (
 	workerBatchSize      = 32
 	workerStreamShare    = 4
 	workerConcurrency    = 8
 	workerPushTimeout    = 5 * time.Second
 	workerLease          = 60 * time.Second
+	workerSETTime        = 2*workerStoreTimeout + workerPushTimeout // stream read, push, settling
 	workerInterval       = 5 * time.Second
 	workerExpiryInterval = time.Hour
 )
+
+// workerStoreTimeout bounds one store call of a round, so that a stalled store
+// costs a round and not the worker. As long as a push, it lets a SET use a
+// quarter of the lease.
+const workerStoreTimeout = 5 * time.Second
+
+// workerSweepTimeout bounds the hourly delete, one statement over every
+// expired SET.
+const workerSweepTimeout = 30 * time.Second
 
 // workerMaxErrCodeLen bounds the RFC 8935 err code copied into audit; a longer
 // one is left out.
@@ -122,6 +131,9 @@ type Worker struct {
 	logger     *slog.Logger
 	interval   time.Duration
 
+	storeTimeout, sweepTimeout time.Duration
+	beginWithin                time.Duration // no SET is begun later than this in a round
+
 	mu      sync.Mutex
 	started bool
 	cancel  context.CancelFunc
@@ -149,6 +161,10 @@ func NewWorker(d WorkerDeps) (*Worker, error) {
 		clock:      timex.OrSystem(d.Clock),
 		logger:     panicsafe.Logger(d.Logger),
 		interval:   workerInterval,
+
+		storeTimeout: workerStoreTimeout,
+		sweepTimeout: workerSweepTimeout,
+		beginWithin:  workerLease - workerSETTime,
 	}, nil
 }
 
@@ -227,7 +243,9 @@ func (w *Worker) loop(ctx context.Context, done chan<- struct{}) {
 			now := w.clock.Now()
 			if lastSweep.IsZero() || now.Sub(lastSweep) >= workerExpiryInterval {
 				lastSweep = now
-				if _, err := w.events.DeleteExpired(ctx, now); err != nil && ctx.Err() == nil {
+				sweep, cancel := context.WithTimeout(ctx, w.sweepTimeout)
+				defer cancel()
+				if _, err := w.events.DeleteExpired(sweep, now); err != nil && ctx.Err() == nil {
 					w.logger.ErrorContext(ctx, "ssf: delete expired SETs", "error", err)
 				}
 			}
@@ -264,9 +282,12 @@ func (w *Worker) runRounds(ctx context.Context) {
 // a stalled receiver holds a single slot. It returns once every stream's
 // share is done and reports how many SETs it claimed, and whether more
 // may be due: the claim was full, or a stream took its whole share
-// without a failure.
+// without a failure. A SET it had no time to begin comes back with its lease.
 func (w *Worker) RunOnce(ctx context.Context, now time.Time) (int, bool, error) {
-	due, err := w.events.ClaimDue(ctx, now, workerBatchSize, workerStreamShare, workerLease)
+	// The lease runs from now, so the claim counts towards it.
+	begin, cancel := context.WithTimeout(ctx, w.beginWithin)
+	defer cancel()
+	due, err := w.claimDue(ctx, now)
 	if err != nil {
 		return 0, false, fmt.Errorf("ssf: claim due SETs: %w", err)
 	}
@@ -275,11 +296,20 @@ func (w *Worker) RunOnce(ctx context.Context, now time.Time) (int, bool, error) 
 	due = slices.DeleteFunc(due, func(ev *store.SSFEvent) bool { return ev == nil })
 	var drained atomic.Bool
 	backchannel.EachBounded(workerConcurrency, perStreamShares(due), func(share []*store.SSFEvent) {
-		if w.deliverShare(ctx, share, now) && len(share) == workerStreamShare {
+		if w.deliverShare(ctx, begin, share, now) && len(share) == workerStreamShare {
 			drained.Store(true)
 		}
 	})
+	if begin.Err() != nil && ctx.Err() == nil {
+		w.logger.WarnContext(ctx, "ssf: a push round ran too long; a SET it did not begin waits for its lease to end")
+	}
 	return len(due), len(due) == workerBatchSize || drained.Load(), nil
+}
+
+func (w *Worker) claimDue(ctx context.Context, now time.Time) ([]*store.SSFEvent, error) {
+	ctx, cancel := context.WithTimeout(ctx, w.storeTimeout)
+	defer cancel()
+	return w.events.ClaimDue(ctx, now, workerBatchSize, workerStreamShare, workerLease)
 }
 
 // perStreamShares splits a claimed batch into each stream's SETs, keeping
@@ -301,18 +331,18 @@ func perStreamShares(due []*store.SSFEvent) [][]*store.SSFEvent {
 
 // deliverShare pushes one stream's SETs one at a time and stops at the
 // first the receiver did not take: the rest keep their lease and come back
-// once it ends, without spending the receiver's retry budget. It reports
-// whether every SET was settled. A panic of the store, the signer or the
-// transport counts as such a failure.
-func (w *Worker) deliverShare(ctx context.Context, share []*store.SSFEvent, now time.Time) bool {
-	// Settling must survive Stop: a receiver that already accepted the
-	// SET must not get it again.
-	settle := context.WithoutCancel(ctx)
+// once it ends, without spending the receiver's retry budget. So do those
+// left when begin has ended. It reports whether every SET was settled. A
+// panic of the store, the signer or the transport counts as such a failure.
+func (w *Worker) deliverShare(ctx, begin context.Context, share []*store.SSFEvent, now time.Time) bool {
 	settled := true
 	for _, ev := range share {
+		if begin.Err() != nil {
+			return false
+		}
 		var pushed bool
 		err := panicsafe.Do(ctx, w.logger, "ssf: push of a SET", func() (err error) {
-			pushed, err = w.pushOne(ctx, settle, ev, now)
+			pushed, err = w.pushOne(ctx, ev, now)
 			return err
 		})
 		if err != nil {
@@ -324,17 +354,19 @@ func (w *Worker) deliverShare(ctx context.Context, share []*store.SSFEvent, now 
 }
 
 // errNotSettled stops a stream's share: its receiver did not take the SET, or
-// the OP could not send it.
+// the OP could not send or settle it.
 var errNotSettled = errors.New("ssf: SET not settled")
 
 // pushOne pushes ev to its stream as the stream stands now. It reports whether
 // ev was settled; an error ends the stream's share.
-func (w *Worker) pushOne(ctx, settle context.Context, ev *store.SSFEvent, now time.Time) (bool, error) {
+func (w *Worker) pushOne(ctx context.Context, ev *store.SSFEvent, now time.Time) (bool, error) {
 	// Read per SET, not per share: each push may take seconds, and the
 	// receiver may pause, move or delete the stream meanwhile.
-	stream, err := loadStream(ctx, w.streams, ev.StreamID)
+	stream, err := w.stream(ctx, ev.StreamID)
 	if errors.Is(err, store.ErrNotFound) {
-		w.ack(settle, ev)
+		if !w.ack(ctx, ev) {
+			return false, errNotSettled
+		}
 		return true, nil
 	}
 	if err != nil {
@@ -346,17 +378,23 @@ func (w *Worker) pushOne(ctx, settle context.Context, ev *store.SSFEvent, now ti
 	}
 	settled := false
 	err = panicsafe.Do(ctx, w.logger, "ssf: delivery of a SET", func() error {
-		settled = w.deliver(ctx, settle, stream, ev, now)
+		settled = w.deliver(ctx, stream, ev, now)
 		return nil
 	})
 	if err != nil {
 		// Spends an attempt, so a SET that panics every time is abandoned.
-		w.retry(settle, stream, ev, now, workerOutcome{cause: err})
+		w.retry(ctx, stream, ev, now, workerOutcome{cause: err})
 	}
 	if !settled {
 		return false, errNotSettled
 	}
 	return true, nil
+}
+
+func (w *Worker) stream(ctx context.Context, id string) (*store.SSFStream, error) {
+	ctx, cancel := context.WithTimeout(ctx, w.storeTimeout)
+	defer cancel()
+	return loadStream(ctx, w.streams, id)
 }
 
 // pushable reports whether ev may still be pushed to stream as it stands
@@ -379,16 +417,15 @@ type workerOutcome struct {
 
 // deliver pushes one claimed SET and settles it in the queue, reporting
 // whether it was settled: delivered, rejected or abandoned. A fault on the
-// OP side (signing key) leaves the SET leased, so it is retried after the
-// lease without spending the receiver's budget.
-func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, ev *store.SSFEvent, now time.Time) bool {
+// OP side (signing key, store) leaves the SET leased, so it is retried after
+// the lease without spending the receiver's budget.
+func (w *Worker) deliver(ctx context.Context, stream *store.SSFStream, ev *store.SSFEvent, now time.Time) bool {
 	var authz string
 	if len(stream.Delivery.SealedAuthorizationHeader) > 0 {
 		var err error
 		authz, err = w.sealer.Unseal(stream.ID, stream.Delivery.SealedAuthorizationHeader)
 		if err != nil {
-			w.abandon(settle, stream, ev, workerReasonSeal, workerOutcome{cause: err})
-			return true
+			return w.abandon(ctx, stream, ev, workerReasonSeal, workerOutcome{cause: err})
 		}
 	}
 	key, err := w.signingKey()
@@ -398,8 +435,7 @@ func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, e
 	}
 	set, err := Sign(ev.Claims, key)
 	if errors.Is(err, ErrInvalidClaims) {
-		w.abandon(settle, stream, ev, workerReasonClaims, workerOutcome{cause: err})
-		return true
+		return w.abandon(ctx, stream, ev, workerReasonClaims, workerOutcome{cause: err})
 	}
 	if err != nil {
 		w.logger.ErrorContext(ctx, "ssf: sign SET for push", "stream_id", stream.ID, "jti", ev.JTI, "error", err)
@@ -410,18 +446,18 @@ func (w *Worker) deliver(ctx, settle context.Context, stream *store.SSFStream, e
 		// Cut short by Stop; the lease brings it back.
 		return false
 	}
+	settled := false
 	switch out.status {
 	case http.StatusAccepted:
-		w.ack(settle, ev)
-		w.emit(settle, workerEventDelivered, audit.LevelInfo, "security event token delivered", stream, ev, out, "", nil)
+		settled = w.ack(ctx, ev)
+		w.emit(ctx, workerEventDelivered, audit.LevelInfo, "security event token delivered", stream, ev, out, "", nil)
 	case http.StatusBadRequest:
-		w.ack(settle, ev)
-		w.emit(settle, workerEventRejected, audit.LevelWarn, "security event token rejected by receiver", stream, ev, out, "", nil)
+		settled = w.ack(ctx, ev)
+		w.emit(ctx, workerEventRejected, audit.LevelWarn, "security event token rejected by receiver", stream, ev, out, "", nil)
 	default:
-		w.retry(settle, stream, ev, now, out)
-		return false
+		w.retry(ctx, stream, ev, now, out)
 	}
-	return true
+	return settled
 }
 
 // post sends set to endpoint and classifies the response. The client's
@@ -474,7 +510,9 @@ func (w *Worker) retry(ctx context.Context, stream *store.SSFStream, ev *store.S
 		return
 	}
 	next := now.Add(workerJitter(workerBackoff[ev.Attempts]))
-	err := w.events.Reschedule(ctx, ev.JTI, next, ev.Attempts+1)
+	err := w.settle(ctx, func(ctx context.Context) error {
+		return w.events.Reschedule(ctx, ev.JTI, next, ev.Attempts+1)
+	})
 	if errors.Is(err, store.ErrNotFound) {
 		// Acked or purged meanwhile; nothing left to retry.
 		return
@@ -487,15 +525,31 @@ func (w *Worker) retry(ctx context.Context, stream *store.SSFStream, ev *store.S
 		map[string]any{"attempts": ev.Attempts + 1, "next_attempt_at": next.UTC().Format(time.RFC3339)})
 }
 
-func (w *Worker) abandon(ctx context.Context, stream *store.SSFStream, ev *store.SSFEvent, reason string, out workerOutcome) {
-	w.ack(ctx, ev)
+// abandon gives up on ev and reports whether that was settled.
+func (w *Worker) abandon(ctx context.Context, stream *store.SSFStream, ev *store.SSFEvent, reason string, out workerOutcome) bool {
+	settled := w.ack(ctx, ev)
 	w.emit(ctx, workerEventAbandoned, audit.LevelError, "security event token abandoned", stream, ev, out, reason, nil)
+	return settled
 }
 
-func (w *Worker) ack(ctx context.Context, ev *store.SSFEvent) {
-	if err := w.events.Ack(ctx, ev.StreamID, []string{ev.JTI}); err != nil {
+// settle runs one write about a SET whose push is over. It survives Stop: a
+// receiver that took the SET gets it again only when the store fails here.
+func (w *Worker) settle(ctx context.Context, write func(context.Context) error) error {
+	ctx, end := timex.Detach(ctx, w.storeTimeout)
+	defer end()
+	return write(ctx)
+}
+
+// ack drops ev from the queue and reports whether it did.
+func (w *Worker) ack(ctx context.Context, ev *store.SSFEvent) bool {
+	err := w.settle(ctx, func(ctx context.Context) error {
+		return w.events.Ack(ctx, ev.StreamID, []string{ev.JTI})
+	})
+	if err != nil {
 		w.logger.ErrorContext(ctx, "ssf: ack SET", "stream_id", ev.StreamID, "jti", ev.JTI, "error", err)
+		return false
 	}
+	return true
 }
 
 // emit records one ssf.push_* event; more adds extras.
@@ -529,7 +583,7 @@ func (w *Worker) emit(
 		extras["reason"] = reason
 	}
 	maps.Copy(extras, more)
-	w.audit.Emit(ctx, audit.Event{
+	audit.EmitDetached(ctx, w.audit, audit.Event{
 		Name:     name,
 		Level:    level,
 		Message:  msg,

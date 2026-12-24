@@ -160,15 +160,18 @@ func (t *Transmitter) Publish(ctx context.Context, et EventType, subject string,
 	return n, errors.Join(faults...)
 }
 
-// detachedTimeout bounds store work that outlives its request.
-const detachedTimeout = 10 * time.Second
+// enqueueTimeout is the [timex.Detach] limit for the SET that records something
+// already done: the request that did it may be gone, and nothing would enqueue
+// the SET again.
+const enqueueTimeout = 10 * time.Second
 
-// Detach returns a context that keeps ctx's values but not its
-// cancellation, bounded by a timeout of its own. A SET recording something
-// already done is enqueued under it: the request that did it may be gone,
-// and nothing would enqueue the SET again.
-func Detach(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), detachedTimeout)
+// PublishDetached is [Transmitter.Publish] for something already done, whether
+// or not ctx has ended. It returns nothing, since the caller cannot undo what
+// was done; a failure at a store is audited as in Publish.
+func (t *Transmitter) PublishDetached(ctx context.Context, et EventType, subject string, f Fields) {
+	ctx, end := timex.Detach(ctx, enqueueTimeout)
+	defer end()
+	_, _ = t.Publish(ctx, et, subject, f)
 }
 
 // targets returns the enabled or paused streams, in grant-page order,
@@ -452,7 +455,7 @@ func (t *Transmitter) build(
 
 // emitEnqueued records an ssf.set.enqueued event for ev.
 func (t *Transmitter) emitEnqueued(ctx context.Context, clientID string, ev *store.SSFEvent, et EventType) {
-	t.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, t.audit, audit.Event{
 		Name:     eventEnqueued,
 		Level:    audit.LevelInfo,
 		Message:  "security event token enqueued",
@@ -478,7 +481,7 @@ func (t *Transmitter) emitFailed(ctx context.Context, et EventType, clientID, st
 	if streamID != "" {
 		extras["stream_id"] = streamID
 	}
-	t.audit.Emit(context.WithoutCancel(ctx), audit.Event{
+	audit.EmitDetached(ctx, t.audit, audit.Event{
 		Name:     eventEnqueueFailed,
 		Level:    audit.LevelError,
 		Message:  "security event token not enqueued",

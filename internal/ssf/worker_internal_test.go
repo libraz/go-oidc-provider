@@ -222,8 +222,8 @@ func (r *workerReceiver) got() []workerPush {
 func TestWorker_BatchFitsInsideLease(t *testing.T) {
 	t.Parallel()
 	rounds := (workerBatchSize+workerConcurrency-1)/workerConcurrency + workerStreamShare
-	if batch := time.Duration(rounds) * workerPushTimeout; batch >= workerLease {
-		t.Fatalf("worst-case batch %v >= lease %v: another replica could re-claim a SET mid-push", batch, workerLease)
+	if pushes := time.Duration(rounds) * workerPushTimeout; pushes > workerLease-workerSETTime {
+		t.Fatalf("pushes alone take up to %v, and no SET is begun after %v: slow receivers would starve a round", pushes, workerLease-workerSETTime)
 	}
 }
 
