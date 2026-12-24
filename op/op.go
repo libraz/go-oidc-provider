@@ -105,8 +105,11 @@ func (p *Provider) LocaleResolver() *LocaleResolver {
 // while the handler still runs. Allow at least 90 seconds, the longest a
 // single request can need with the default [BackchannelLogout.FanOutBudget]
 // (the deletion of a dynamically registered client), and add what a longer
-// budget adds. With less time a slow store or relying party can end the drain
-// early; it says so with ctx's error.
+// budget adds. The figure leaves out your own audit handler: Shutdown waits
+// for it too, a request can raise several records, and each may take up to 30
+// seconds. A handler that ignores its context is not bounded at all. With less
+// time a slow store or relying party can end the drain early; it says so with
+// ctx's error.
 //
 // The seam exists because /end_session answers the browser as soon as
 // the OP-side session is gone and notifies the relying parties on a
