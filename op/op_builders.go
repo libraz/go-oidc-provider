@@ -1050,7 +1050,7 @@ func buildBuiltInInteractions(cfg *config, catalog []interaction.ConsentScope, s
 	out := make([]Interaction, 0, len(cfg.interactions)+2)
 	out = append(out, consent.New(catalog))
 	if sessMgr != nil {
-		out = append(out, chooser.New(sessMgr, cfg.effectiveUserStore()))
+		out = append(out, chooser.New(sessMgr, cfg.effectiveUserStore(), cfg.logger))
 	}
 	out = append(out, cfg.interactions...)
 	return out

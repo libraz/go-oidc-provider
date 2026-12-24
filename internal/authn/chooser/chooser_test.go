@@ -20,7 +20,7 @@ func TestInteractionMetadataAndSelfSkip(t *testing.T) {
 	t.Parallel()
 
 	mgr := newChooserManager(t, time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
-	ix := chooser.New(mgr, nil)
+	ix := chooser.New(mgr, nil, nil)
 	if got := ix.Name(); got != authn.BuiltinChooserName {
 		t.Fatalf("Name() = %q, want %q", got, authn.BuiltinChooserName)
 	}
@@ -47,7 +47,7 @@ func TestInteractionBeginListsLiveAccountsForChooserPrompt(t *testing.T) {
 	ctx := context.Background()
 	mgr := newChooserManager(t, t0)
 	first, second := issueTwoAccounts(t, ctx, mgr, t0)
-	ix := chooser.New(mgr, nil)
+	ix := chooser.New(mgr, nil, nil)
 
 	step, err := ix.Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
 	if err != nil {
@@ -121,7 +121,7 @@ func TestInteractionBeginLabelsRowsItCanAndStillListsRowsItCannot(t *testing.T) 
 		Subject: "user-a",
 		Claims:  map[string]any{"name": "Alice Example"},
 	})
-	ix := chooser.New(mgr, users.Users())
+	ix := chooser.New(mgr, users.Users(), nil)
 
 	step, err := ix.Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
 	if err != nil {
@@ -177,7 +177,7 @@ func TestInteractionBeginKeepsAnotherUsersNameOffTheRow(t *testing.T) {
 	users := inmem.New()
 	users.PutUser(ctx, &store.User{Subject: "user-a", Claims: map[string]any{"name": "Alice Example"}})
 
-	step, err := chooser.New(mgr, foreignUsers{users.Users()}).Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
+	step, err := chooser.New(mgr, foreignUsers{users.Users()}, nil).Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestInteractionContinueBindsOnlySessionsInActiveChooserGroup(t *testing.T) 
 	ctx := context.Background()
 	mgr := newChooserManager(t, t0)
 	first, second := issueTwoAccounts(t, ctx, mgr, t0)
-	ix := chooser.New(mgr, nil)
+	ix := chooser.New(mgr, nil, nil)
 
 	step, err := ix.Continue(ctx, authn.ContinueInput{
 		ChooserGroupID: first.ChooserGroupID,
@@ -246,7 +246,7 @@ func TestInteractionContinueRejectsInvalidSubmissions(t *testing.T) {
 	ctx := context.Background()
 	mgr := newChooserManager(t, t0)
 	first, _ := issueTwoAccounts(t, ctx, mgr, t0)
-	ix := chooser.New(mgr, nil)
+	ix := chooser.New(mgr, nil, nil)
 
 	cases := []struct {
 		name string

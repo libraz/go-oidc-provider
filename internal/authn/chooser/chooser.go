@@ -30,9 +30,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
+	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
 	"github.com/libraz/go-oidc-provider/op/interaction"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -69,6 +71,7 @@ var (
 type Interaction struct {
 	sessions *sessions.Manager
 	users    store.UserStore
+	logger   *slog.Logger
 }
 
 // New builds a [*Interaction] bound to the supplied sessions manager
@@ -78,9 +81,10 @@ type Interaction struct {
 //
 // A nil users store is supported and leaves every row's
 // [interaction.ChooserAccount.DisplayName] empty, which the shipped
-// drivers render as the raw subject.
-func New(mgr *sessions.Manager, users store.UserStore) *Interaction {
-	return &Interaction{sessions: mgr, users: users}
+// drivers render as the raw subject. logger names a fault of the user store,
+// which costs a row its label; nil discards it.
+func New(mgr *sessions.Manager, users store.UserStore, logger *slog.Logger) *Interaction {
+	return &Interaction{sessions: mgr, users: users, logger: panicsafe.Logger(logger)}
 }
 
 // Name implements [authn.Interaction]. Always returns
@@ -111,10 +115,14 @@ func (i *Interaction) Begin(ctx context.Context, in authn.BeginInput) (interacti
 	}
 	rows := make([]interaction.ChooserAccount, 0, len(accounts))
 	names := make(map[string]string, len(accounts))
+	var fault error
 	for _, a := range accounts {
 		name, resolved := names[a.Subject]
 		if !resolved {
-			name = i.displayNameFor(ctx, a.Subject)
+			var err error
+			if name, err = i.displayNameFor(ctx, a.Subject); err != nil {
+				fault = err
+			}
 			names[a.Subject] = name
 		}
 		rows = append(rows, interaction.ChooserAccount{
@@ -123,6 +131,9 @@ func (i *Interaction) Begin(ctx context.Context, in authn.BeginInput) (interacti
 			DisplayName: name,
 			AuthTime:    a.AuthTime,
 		})
+	}
+	if fault != nil {
+		i.logger.WarnContext(ctx, "chooser: user could not be read; the account is shown by its subject", slog.Any("error", fault))
 	}
 	return interaction.Step{
 		Prompt: &interaction.Prompt{
@@ -205,17 +216,21 @@ const displayNameClaim = "name"
 // user record that was deleted while its session is still live, a
 // backend fault, or a record with no "name" claim. The drivers fall
 // back to the subject in that case, so a chooser that cannot label a
-// row still lists it — losing the label must never lose the account.
-func (i *Interaction) displayNameFor(ctx context.Context, subject string) string {
+// row still lists it — losing the label must never lose the account. Only
+// the backend fault comes with an error, for the log.
+func (i *Interaction) displayNameFor(ctx context.Context, subject string) (string, error) {
 	if i.users == nil || subject == "" {
-		return ""
+		return "", nil
 	}
 	user, err := lookup.Exact(ctx, subject, i.users.FindBySubject, func(u *store.User) string { return u.Subject })
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", err
 	}
 	name, _ := user.Claims[displayNameClaim].(string)
-	return name
+	return name, nil
 }
 
 // sessionIDMaxLen caps the submission's session_id field byte length.
