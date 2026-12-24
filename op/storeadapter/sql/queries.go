@@ -406,7 +406,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 	q := queries{
 		// clients
 		clientGet: d.rebind(
-			"SELECT " + clientCols + " FROM " + n.clients + " WHERE id = ?",
+			"SELECT " + clientCols + " FROM " + n.clients + " WHERE " + d.exactly("id"),
 		),
 		// clientExists decides row presence without decoding the record,
 		// which is what an UPDATE reporting zero affected rows needs: on
@@ -641,12 +641,12 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		grantFindBySubjectClient: d.rebind(
 			"SELECT " + grantCols +
 				" FROM " + n.grants +
-				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 1",
+				" WHERE " + d.exactly("subject") + " AND " + d.exactly("client_id") + " ORDER BY updated_at DESC LIMIT 1",
 		),
 		grantFindBySubjectClientForUpdate: d.rebind(
 			"SELECT " + grantCols +
 				" FROM " + n.grants +
-				" WHERE subject = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 1" + d.forUpdate(),
+				" WHERE " + d.exactly("subject") + " AND " + d.exactly("client_id") + " ORDER BY updated_at DESC LIMIT 1" + d.forUpdate(),
 		),
 		grantListBySubject: d.rebind(
 			"SELECT " + grantCols +
@@ -844,7 +844,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 			"SELECT " + deviceCodeCols + " FROM " + n.deviceCodes + " WHERE id = ?",
 		),
 		deviceCodeFindByUserCode: d.rebind(
-			"SELECT " + deviceCodeCols + " FROM " + n.deviceCodes + " WHERE user_code = ?",
+			"SELECT " + deviceCodeCols + " FROM " + n.deviceCodes + " WHERE " + d.exactly("user_code"),
 		),
 		deviceCodeApprove: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, acr = ?, amr = ?, auth_time = ?" +
@@ -852,7 +852,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		),
 		deviceCodeApproveByUser: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET status = ?, subject = ?, acr = ?, amr = ?, auth_time = ?" +
-				" WHERE user_code = ? AND status = ?" + notExpiredGuard,
+				" WHERE " + d.exactly("user_code") + " AND status = ?" + notExpiredGuard,
 		),
 		deviceCodeDeny: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET status = ?, deny_reason = ?" +
@@ -860,7 +860,7 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		),
 		deviceCodeDenyByUser: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET status = ?, deny_reason = ?" +
-				" WHERE user_code = ? AND status = ?" + notExpiredGuard,
+				" WHERE " + d.exactly("user_code") + " AND status = ?" + notExpiredGuard,
 		),
 		deviceCodeRevoke: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET status = ?, deny_reason = ?" +
@@ -880,13 +880,13 @@ func buildQueries(d Dialect, n nameMap) (queries, error) {
 		),
 		deviceCodeStrikeIncrUser: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET user_code_strikes = user_code_strikes + 1" +
-				" WHERE user_code = ? AND user_code_strikes < " + counterCeiling + notExpiredGuard,
+				" WHERE " + d.exactly("user_code") + " AND user_code_strikes < " + counterCeiling + notExpiredGuard,
 		),
 		deviceCodeStrikeRead: d.rebind(
 			"SELECT user_code_strikes FROM " + n.deviceCodes + " WHERE id = ?" + notExpiredGuard,
 		),
 		deviceCodeStrikeReadUser: d.rebind(
-			"SELECT user_code_strikes FROM " + n.deviceCodes + " WHERE user_code = ?" + notExpiredGuard,
+			"SELECT user_code_strikes FROM " + n.deviceCodes + " WHERE " + d.exactly("user_code") + notExpiredGuard,
 		),
 		deviceCodeViolationIncr: d.rebind(
 			"UPDATE " + n.deviceCodes + " SET poll_violations = poll_violations + 1" +
@@ -1128,7 +1128,7 @@ func addSSFQueries(q *queries, d Dialect, n nameMap) {
 		insertInto(n.ssfStreams, streamCols),
 	)
 	q.ssfStreamGet = d.rebind("SELECT " + streamCols + " FROM " + n.ssfStreams + " WHERE id = ?")
-	q.ssfStreamGetByClient = d.rebind("SELECT " + streamCols + " FROM " + n.ssfStreams + " WHERE client_id = ?")
+	q.ssfStreamGetByClient = d.rebind("SELECT " + streamCols + " FROM " + n.ssfStreams + " WHERE " + d.exactly("client_id"))
 	q.ssfStreamListActive = d.rebind("SELECT " + streamCols + " FROM " + n.ssfStreams + " WHERE status IN (?, ?)")
 	q.ssfStreamUpdate = d.rebind(
 		"UPDATE " + n.ssfStreams + " SET " + updateSetList(ssfStreamColumns, "id", "client_id") + " WHERE id = ?",

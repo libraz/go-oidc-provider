@@ -362,6 +362,10 @@ On MySQL the file also changes existing columns. No row changes value:
   SSF events. A `grant_id` in another case found the grant before, and the
   request then failed with `server_error`.
 
+`grant_id` on the refresh tokens keeps the database's collation. A query of your
+own that joins the grants to the refresh tokens by grant id therefore no longer
+finds the refresh tokens through their index. The adapter has no such query.
+
 These collation changes make more values distinct, never fewer, so no existing
 rows can collide.
 

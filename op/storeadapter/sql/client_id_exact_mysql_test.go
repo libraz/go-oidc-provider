@@ -34,11 +34,11 @@ func TestMySQL_ClientOfAnotherIDIsNoClient(t *testing.T) {
 		answer map[string]string // the asked ID to the ID of the record returned, "" for none
 	}{
 		"shipped schema": {
-			answer: map[string]string{"rp": "rp", padded: "rp", "RP": ""},
+			answer: map[string]string{"rp": "rp", padded: "", "RP": ""},
 		},
 		"collation changed while the OP runs": {
 			alter:  "ALTER TABLE oidc_clients MODIFY id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL",
-			answer: map[string]string{"rp": "rp", padded: "rp", "RP": "rp"},
+			answer: map[string]string{"rp": "rp", padded: "", "RP": "rp"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

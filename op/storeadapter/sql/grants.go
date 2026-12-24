@@ -72,7 +72,8 @@ func (s *grantStore) FindBySubjectClient(ctx context.Context, subject, clientID 
 	if s.tx != nil {
 		query = s.parent.queries.grantFindBySubjectClientForUpdate
 	}
-	rec, err := s.scan(s.runner().QueryRowContext(ctx, query, subject, clientID))
+	key := append(s.parent.dialect.exactKey(subject), s.parent.dialect.exactKey(clientID)...)
+	rec, err := s.scan(s.runner().QueryRowContext(ctx, query, key...))
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}

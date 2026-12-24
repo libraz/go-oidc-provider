@@ -85,7 +85,7 @@ func (s *deviceCodeStore) FindByDeviceCode(ctx context.Context, deviceCode strin
 }
 
 func (s *deviceCodeStore) FindByUserCode(ctx context.Context, userCode string) (*store.DeviceCode, error) {
-	rec, _, err := s.scanOne(ctx, s.parent.queries.deviceCodeFindByUserCode, userCode)
+	rec, _, err := s.scanOne(ctx, s.parent.queries.deviceCodeFindByUserCode, s.parent.dialect.exactKey(userCode)...)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (s *deviceCodeStore) ApproveWithAuthContext(
 	if err != nil {
 		return wrapErr("deviceCodes.Approve", err)
 	}
-	return s.afterTransition(ctx, s.parent.queries.deviceCodeFind, idDigest, res)
+	return s.afterTransition(ctx, s.parent.queries.deviceCodeFind, res, idDigest)
 }
 
 // ApproveByUserCodeWithAuthContext implements
@@ -126,13 +126,14 @@ func (s *deviceCodeStore) ApproveWithAuthContext(
 func (s *deviceCodeStore) ApproveByUserCodeWithAuthContext(
 	ctx context.Context, userCode, subject, acr string, amr []string, authTime time.Time,
 ) error {
+	key := s.parent.dialect.exactKey(userCode)
+	args := append([]any{int64(store.DeviceCodeStatusApproved), subject, acr, encodeStrings(amr), timeToInt64(authTime)}, key...)
 	res, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeApproveByUser,
-		int64(store.DeviceCodeStatusApproved), subject, acr, encodeStrings(amr), timeToInt64(authTime),
-		userCode, int64(store.DeviceCodeStatusPending), s.now())
+		append(args, int64(store.DeviceCodeStatusPending), s.now())...)
 	if err != nil {
 		return wrapErr("deviceCodes.ApproveByUserCode", err)
 	}
-	return s.afterTransition(ctx, s.parent.queries.deviceCodeFindByUserCode, userCode, res)
+	return s.afterTransition(ctx, s.parent.queries.deviceCodeFindByUserCode, res, key...)
 }
 
 func (s *deviceCodeStore) Deny(ctx context.Context, deviceCode, reason string) error {
@@ -143,17 +144,18 @@ func (s *deviceCodeStore) Deny(ctx context.Context, deviceCode, reason string) e
 	if err != nil {
 		return wrapErr("deviceCodes.Deny", err)
 	}
-	return s.afterTransition(ctx, s.parent.queries.deviceCodeFind, idDigest, res)
+	return s.afterTransition(ctx, s.parent.queries.deviceCodeFind, res, idDigest)
 }
 
 func (s *deviceCodeStore) DenyByUserCode(ctx context.Context, userCode, reason string) error {
+	key := s.parent.dialect.exactKey(userCode)
+	args := append([]any{int64(store.DeviceCodeStatusDenied), reason}, key...)
 	res, err := s.runner().ExecContext(ctx, s.parent.queries.deviceCodeDenyByUser,
-		int64(store.DeviceCodeStatusDenied), reason,
-		userCode, int64(store.DeviceCodeStatusPending), s.now())
+		append(args, int64(store.DeviceCodeStatusPending), s.now())...)
 	if err != nil {
 		return wrapErr("deviceCodes.DenyByUserCode", err)
 	}
-	return s.afterTransition(ctx, s.parent.queries.deviceCodeFindByUserCode, userCode, res)
+	return s.afterTransition(ctx, s.parent.queries.deviceCodeFindByUserCode, res, key...)
 }
 
 func (s *deviceCodeStore) Revoke(ctx context.Context, deviceCode, reason string) error {
@@ -192,17 +194,17 @@ func (s *deviceCodeStore) RecordPoll(ctx context.Context, deviceCode string, whe
 }
 
 func (s *deviceCodeStore) IncrementUserCodeStrike(ctx context.Context, deviceCode string) (uint8, error) {
-	return s.increment(ctx, patterns.Digest(deviceCode),
+	return s.increment(ctx, []any{patterns.Digest(deviceCode)},
 		s.parent.queries.deviceCodeStrikeIncrement, s.parent.queries.deviceCodeStrikeRead)
 }
 
 func (s *deviceCodeStore) IncrementUserCodeStrikeByUserCode(ctx context.Context, userCode string) (uint8, error) {
-	return s.increment(ctx, userCode,
+	return s.increment(ctx, s.parent.dialect.exactKey(userCode),
 		s.parent.queries.deviceCodeStrikeIncrUser, s.parent.queries.deviceCodeStrikeReadUser)
 }
 
 func (s *deviceCodeStore) IncrementPollViolation(ctx context.Context, deviceCode string) (uint8, error) {
-	return s.increment(ctx, patterns.Digest(deviceCode),
+	return s.increment(ctx, []any{patterns.Digest(deviceCode)},
 		s.parent.queries.deviceCodeViolationIncr, s.parent.queries.deviceCodeViolationRead)
 }
 
@@ -234,9 +236,9 @@ func (s *deviceCodeStore) Consume(ctx context.Context, deviceCode string) (*stor
 // afterTransition resolves the outcome of an Approve/Deny CAS (see
 // [transitionMiss]); findQ and key select the record the miss is
 // diagnosed against.
-func (s *deviceCodeStore) afterTransition(ctx context.Context, findQ, key string, res databasesql.Result) error {
+func (s *deviceCodeStore) afterTransition(ctx context.Context, findQ string, res databasesql.Result, key ...any) error {
 	return transitionMiss(res, "deviceCodes.transition", s.parent.clock, func() (time.Time, error) {
-		rec, _, err := s.scanOne(ctx, findQ, key)
+		rec, _, err := s.scanOne(ctx, findQ, key...)
 		if err != nil {
 			return time.Time{}, err
 		}
@@ -247,7 +249,7 @@ func (s *deviceCodeStore) afterTransition(ctx context.Context, findQ, key string
 // increment bumps a saturating counter on the record selected by key,
 // which is either the device-code digest or the user_code depending on
 // which update/read pair the caller supplies.
-func (s *deviceCodeStore) increment(ctx context.Context, key, updateQ, readQ string) (uint8, error) {
+func (s *deviceCodeStore) increment(ctx context.Context, key []any, updateQ, readQ string) (uint8, error) {
 	return bumpSaturatingCounter(ctx, s.runner(), updateQ, readQ, "deviceCodes.increment", key, s.now())
 }
 

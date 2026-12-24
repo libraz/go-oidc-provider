@@ -4,6 +4,7 @@ import (
 	"context"
 	databasesql "database/sql"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -198,12 +199,13 @@ func consumeUpdate(
 // query's WHERE guard) keyed on key and reads the resulting value back.
 // A missing or expired record surfaces as ErrNotFound; a saturated
 // counter reports 255.
-func bumpSaturatingCounter(ctx context.Context, r runner, updateQ, readQ, op, key string, now int64) (uint8, error) {
-	if _, err := r.ExecContext(ctx, updateQ, key, now); err != nil {
+func bumpSaturatingCounter(ctx context.Context, r runner, updateQ, readQ, op string, key []any, now int64) (uint8, error) {
+	args := append(slices.Clone(key), now)
+	if _, err := r.ExecContext(ctx, updateQ, args...); err != nil {
 		return 0, wrapErr(op, err)
 	}
 	var v int64
-	err := r.QueryRowContext(ctx, readQ, key, now).Scan(&v)
+	err := r.QueryRowContext(ctx, readQ, args...).Scan(&v)
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return 0, store.ErrNotFound
 	}

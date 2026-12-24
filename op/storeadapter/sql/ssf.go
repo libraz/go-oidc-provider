@@ -53,7 +53,8 @@ func (s *ssfStreamStore) Get(ctx context.Context, id string) (*store.SSFStream, 
 }
 
 func (s *ssfStreamStore) GetByClient(ctx context.Context, clientID string) (*store.SSFStream, error) {
-	return scanSSFStream(s.parent.db.QueryRowContext(ctx, s.parent.queries.ssfStreamGetByClient, clientID))
+	return scanSSFStream(s.parent.db.QueryRowContext(ctx, s.parent.queries.ssfStreamGetByClient,
+		s.parent.dialect.exactKey(clientID)...))
 }
 
 func (s *ssfStreamStore) ListActive(ctx context.Context) ([]*store.SSFStream, error) {
