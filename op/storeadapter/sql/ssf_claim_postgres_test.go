@@ -27,7 +27,7 @@ func TestPostgres_SSFClaimDueReadsNoBacklogPastAStreamsShare(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := newPostgresDBFactory(t)(t)
-	// One backend, so its statistics can be flushed and read back.
+	// One backend, so it reports its statistics in the order of its statements.
 	db.SetMaxOpenConns(1)
 	s, err := oidcsql.New(db, oidcsql.Postgres(), oidcsql.WithClock(&fixedClock{now: contract.Reference}))
 	if err != nil {
@@ -52,8 +52,10 @@ func TestPostgres_SSFClaimDueReadsNoBacklogPastAStreamsShare(t *testing.T) {
 			t.Fatalf("Enqueue %s: %v", ev.JTI, err)
 		}
 	}
-	if _, err := db.ExecContext(ctx, "ANALYZE oidc_ssf_events"); err != nil {
-		t.Fatalf("ANALYZE: %v", err)
+	for _, stmt := range []string{"ANALYZE oidc_ssf_events", "CREATE TABLE stats_marker (n integer)"} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
 	}
 
 	before := ssfTuplesRead(t, db)
@@ -79,17 +81,30 @@ func TestPostgres_SSFClaimDueReadsNoBacklogPastAStreamsShare(t *testing.T) {
 	}
 }
 
-// ssfTuplesRead flushes this backend's statistics and returns the tuples
-// read so far from the queue table, through any index or a sequential
-// scan.
+// ssfStatsWait bounds the wait for the server's statistics, in real time. A
+// backend reports them about once a second.
+const ssfStatsWait = 30 * time.Second
+
+// ssfTuplesRead returns the tuples read so far from the queue table, through
+// any index or a sequential scan. It first inserts into stats_marker and waits
+// until the statistics count that insert, and with it every earlier statement
+// of this backend; pg_stat_force_next_flush needs PostgreSQL 15.
 func ssfTuplesRead(t *testing.T, db *databasesql.DB) int64 {
 	t.Helper()
-	ctx := context.Background()
-	if _, err := db.ExecContext(ctx, "SELECT pg_stat_force_next_flush()"); err != nil {
-		t.Fatalf("pg_stat_force_next_flush: %v", err)
+	ctx, cancel := context.WithTimeout(t.Context(), ssfStatsWait)
+	defer cancel()
+	if _, err := db.ExecContext(ctx, "INSERT INTO stats_marker VALUES (1)"); err != nil {
+		t.Fatalf("insert the marker: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, "SELECT pg_stat_clear_snapshot()"); err != nil {
-		t.Fatalf("pg_stat_clear_snapshot: %v", err)
+	for counted := false; !counted; {
+		err := db.QueryRowContext(ctx, "SELECT n_tup_ins = (SELECT count(*) FROM stats_marker)"+
+			" FROM pg_stat_user_tables WHERE relname = 'stats_marker'").Scan(&counted)
+		if err != nil {
+			t.Fatalf("wait for the statistics: %v", err)
+		}
+		if !counted {
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 	var n int64
 	err := db.QueryRowContext(ctx,
