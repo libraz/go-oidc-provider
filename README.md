@@ -83,7 +83,7 @@ handler, err := op.New(
     op.WithStore(st),
     op.WithKeyset(keys),
     op.WithCookieKeys(cookieKeys...),
-    op.WithLogger(slog.Default()), // without it, request-time warnings are discarded
+    op.WithLogger(slog.Default()), // without it, request-time logs and the cause of a 500 are discarded
     op.WithLoginFlow(op.LoginFlow{
         Primary: op.PrimaryPassword{
             Store: users{db}, // your type with the three methods below
@@ -141,6 +141,15 @@ writes the migrations as golang-migrate, goose or Flyway files. For an
 application that already has a users table and a migration tool, see
 [Integrate with an existing database](https://go-oidc-provider.libraz.net/getting-started/existing-db).
 
+The Quickstart leaves out two things a deployment needs. Expired codes, tokens
+and sessions stay in the tables until `Store.GC` deletes them, so run
+`Store.RunGC` on one replica. And a process that stops calls
+`http.Server.Shutdown` first and `Provider.Shutdown` second, each with a
+context of its own, and closes the database only after both returned nil: the
+OP may still be sending Logout Tokens or revoking tokens for a client that has
+left. [`examples/53-production-sql`](examples/53-production-sql/main.go) shows
+both.
+
 Startup inserts a static client that the store lacks and refuses one whose
 stored record differs, so an edited client (a new redirect URI, a rotated
 secret) is written by `op.SyncStaticClients` from a deploy job before the new
@@ -194,8 +203,6 @@ Next steps: [Quick Start](https://go-oidc-provider.libraz.net/getting-started/in
 · [Security profiles](https://go-oidc-provider.libraz.net/use-cases/security-profile).
 [`examples/01-minimal`](examples/01-minimal/main.go) shows the same setup end to
 end, including key generation and store wiring.
-[`examples/53-production-sql`](examples/53-production-sql/main.go) shows
-graceful shutdown.
 
 Not sure which page to open? [Start here](https://go-oidc-provider.libraz.net/getting-started/start-here)
 picks the pages and examples that match your goal.

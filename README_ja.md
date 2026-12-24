@@ -62,7 +62,7 @@ handler, err := op.New(
     op.WithStore(st),
     op.WithKeyset(keys),
     op.WithCookieKeys(cookieKeys...),
-    op.WithLogger(slog.Default()), // 指定しないとリクエスト処理中の警告は破棄される
+    op.WithLogger(slog.Default()), // 指定しないとリクエスト処理中のログも 500 の原因も残らない
     op.WithLoginFlow(op.LoginFlow{
         Primary: op.PrimaryPassword{
             Store: users{db}, // 下の 3 メソッドを持つあなたの型
@@ -101,6 +101,8 @@ func (u users) ReadPasswordHash(ctx context.Context, sub string) ([]byte, error)
 
 `st` は OP 自身のレコード（クライアント、コード、トークン、セッション）を、利用者のテーブルと並ぶ `oidc_*` テーブルに保存します。`op.New` は構成が使うテーブルを構築時に検査し、足りないものを 1 つのエラーですべて挙げます。対象のテーブルは [`TABLES.md`](op/storeadapter/sql/schema/TABLES.md) にまとめてあります。アダプタが `db` を閉じることはなく、閉じるのは利用者側です。`go run github.com/libraz/go-oidc-provider/op/storeadapter/sql/cmd/op-schema export` を使うと、migration を golang-migrate、goose、Flyway のファイルとして書き出せます。users テーブルと migration ツールをすでに持つアプリケーションは [既存のデータベースに組み込む](https://go-oidc-provider.libraz.net/ja/getting-started/existing-db) を参照してください。
 
+上の例は、運用に必要な処理を 2 つ省いています。1 つは期限切れレコードの削除です。コード、トークン、セッションは期限が切れても `Store.GC` が消すまでテーブルに残るので、レプリカの 1 つで `Store.RunGC` を動かします。もう 1 つは停止の手順です。先に `http.Server.Shutdown`、次に `Provider.Shutdown` を、それぞれ別の context で呼び、両方が nil を返したときだけデータベースを閉じます。OP がログアウトトークンの送信や、すでに切断したクライアントのトークン失効をまだ続けている場合があるためです。どちらも [`examples/53-production-sql`](examples/53-production-sql/main.go) に実装があります。
+
 起動時、ストアにない静的クライアントは追加されますが、保存済みの内容と異なるクライアントがあると起動を拒否します。そのため、クライアントを変更したとき（redirect URI の追加、シークレットのローテーションなど）は、新しいバージョンを起動する前にデプロイジョブから `op.SyncStaticClients` で書き込みます。本番では平文の `Secret` ではなく、`go run github.com/libraz/go-oidc-provider/cmd/op-client-secret` が出力するハッシュを `SecretHash` に設定します。詳しくは [クライアントの登録パターン](https://go-oidc-provider.libraz.net/ja/use-cases/client-onboarding) を参照してください。
 
 ログインと同意は、差し替えるまでは OP 組み込みの HTML ページで表示されます。`op.WithUI` には 3 つのモードのうち 1 つを渡します。`op.SPAUI` なら両方を自前の SPA に、`op.DriverUI` ならサーバ側で描画する自前の `interaction.Driver` に任せられます。ログイン・同意・アカウント選択のうち特定の画面のテンプレートだけを差し替えるなら `op.HTMLUI` です。どの値がどの用途に合うかは [UI の方式を選ぶ](https://go-oidc-provider.libraz.net/ja/use-cases/spa-custom-interaction#choosing-a-ui-path) の表にまとめています。OP を専用のリスナではなく既存のルータから配信する方法は [ハンドラのマウント](https://go-oidc-provider.libraz.net/ja/getting-started/mount) にあります。
@@ -120,7 +122,7 @@ op.WithProfile(profile.OIDCCore)      // confidential client の PKCE を任意�
 
 `profile.OAuth21` は OAuth 2.1 の構えであり、FAPI 2.0 Baseline ではありません。FAPI のプロファイルは `profile.FAPI2Baseline` と `profile.FAPI2MessageSigning` です。
 
-次に読むもの: [クイックスタート](https://go-oidc-provider.libraz.net/ja/getting-started/install)・[必須オプション](https://go-oidc-provider.libraz.net/ja/getting-started/required-options)・[ハンドラのマウント](https://go-oidc-provider.libraz.net/ja/getting-started/mount)・[セキュリティプロファイル](https://go-oidc-provider.libraz.net/ja/use-cases/security-profile)。[`examples/01-minimal`](examples/01-minimal/main.go) は同じ構成を、鍵生成・ストア接続まで含めた形で示しています。グレースフルシャットダウンは [`examples/53-production-sql`](examples/53-production-sql/main.go) にあります。
+次に読むもの: [クイックスタート](https://go-oidc-provider.libraz.net/ja/getting-started/install)・[必須オプション](https://go-oidc-provider.libraz.net/ja/getting-started/required-options)・[ハンドラのマウント](https://go-oidc-provider.libraz.net/ja/getting-started/mount)・[セキュリティプロファイル](https://go-oidc-provider.libraz.net/ja/use-cases/security-profile)。[`examples/01-minimal`](examples/01-minimal/main.go) は同じ構成を、鍵生成・ストア接続まで含めた形で示しています。
 
 どのページから読むか迷う場合は、[Start here](https://go-oidc-provider.libraz.net/ja/getting-started/start-here) が目的に合うページと example を案内します。
 
