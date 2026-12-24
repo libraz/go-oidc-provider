@@ -400,11 +400,15 @@ cmd_op_down() {
   pid="$(cat "${PIDFILE}")"
   if kill -0 "${pid}" 2>/dev/null; then
     kill "${pid}"
-    for _ in 1 2 3 4 5; do
-      if ! kill -0 "${pid}" 2>/dev/null; then break; fi
+    # op-demo bounds its own shutdown, and a kill would cut its drain short.
+    waited=0
+    while kill -0 "${pid}" 2>/dev/null; do
+      if [[ "${waited}" -eq 10 ]]; then
+        echo "[op-down] waiting for pid ${pid} to finish its shutdown (kill ${pid} again to end it now)"
+      fi
+      waited=$((waited + 1))
       sleep 0.5
     done
-    kill -9 "${pid}" 2>/dev/null || true
     echo "[op-down] stopped pid ${pid}"
   else
     echo "[op-down] pid ${pid} not running"
