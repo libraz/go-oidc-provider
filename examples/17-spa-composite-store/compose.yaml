@@ -63,6 +63,8 @@ services:
     build:
       context: ../..
       dockerfile: examples/17-spa-composite-store/Dockerfile
+    # Covers two shutdown calls of 90 s each, the server and then the OP.
+    stop_grace_period: 3m10s
     environment:
       MYSQL_HOST: mysql:3306
       MYSQL_USER: oidc
