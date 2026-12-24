@@ -157,6 +157,43 @@ func TestInteractionBeginLabelsRowsItCanAndStillListsRowsItCannot(t *testing.T) 
 	}
 }
 
+// foreignUsers answers every subject with the record of user-a.
+type foreignUsers struct{ store.UserStore }
+
+func (s foreignUsers) FindBySubject(ctx context.Context, _ string) (*store.User, error) {
+	return s.UserStore.FindBySubject(ctx, "user-a")
+}
+
+// TestInteractionBeginKeepsAnotherUsersNameOffTheRow pins that a row is never
+// labelled from the record of another subject: a person would pick the wrong
+// account by it.
+func TestInteractionBeginKeepsAnotherUsersNameOffTheRow(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	mgr := newChooserManager(t, t0)
+	first, _ := issueTwoAccounts(t, ctx, mgr, t0)
+	users := inmem.New()
+	users.PutUser(ctx, &store.User{Subject: "user-a", Claims: map[string]any{"name": "Alice Example"}})
+
+	step, err := chooser.New(mgr, foreignUsers{users.Users()}).Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	data, ok := step.Prompt.Data.(interaction.ChooserPromptData)
+	if !ok {
+		t.Fatalf("Prompt.Data = %T, want interaction.ChooserPromptData", step.Prompt.Data)
+	}
+	names := make(map[string]string, len(data.Accounts))
+	for _, account := range data.Accounts {
+		names[account.Subject] = account.DisplayName
+	}
+	if name, ok := names["user-b"]; len(names) != 2 || !ok || name != "" || names["user-a"] != "Alice Example" {
+		t.Errorf("names by subject = %v, want user-a named and user-b without a name", names)
+	}
+}
+
 func TestInteractionContinueBindsOnlySessionsInActiveChooserGroup(t *testing.T) {
 	t.Parallel()
 
