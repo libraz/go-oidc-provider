@@ -365,3 +365,88 @@ func stripCascadeLinks(t *testing.T, client *awsdynamodb.Client, table string, i
 		}
 	}
 }
+
+// TestRefreshCascades_ReachARotationBeforeTheFirstWrite: every cascade has
+// listed its tokens when one of them rotates twice. The successors have to be
+// retired all the same, also when DynamoDB has reclaimed the chain's root.
+func TestRefreshCascades_ReachARotationBeforeTheFirstWrite(t *testing.T) {
+	t.Parallel()
+	client := newEmulatorClient(t)
+
+	i := 0
+	for name, revoke := range map[string]func(ctx context.Context, s *oidcdynamo.Store, oldest string) error{
+		"RevokeChain": func(ctx context.Context, s *oidcdynamo.Store, oldest string) error {
+			return s.RefreshTokens().RevokeChain(ctx, oldest)
+		},
+		"RevokeByGrant": func(ctx context.Context, s *oidcdynamo.Store, _ string) error {
+			return s.RefreshTokens().RevokeByGrant(ctx, "grant-rotation")
+		},
+		"RevokeByClient": func(ctx context.Context, s *oidcdynamo.Store, _ string) error {
+			return s.RefreshTokens().(store.RevokeByClient).RevokeByClient(ctx, "client-rotation")
+		},
+	} {
+		for _, reclaimed := range []bool{false, true} {
+			i++
+			prefix := fmt.Sprintf("first%d_", i)
+			t.Run(fmt.Sprintf("%s/root reclaimed %t", name, reclaimed), func(t *testing.T) {
+				t.Parallel()
+				s, api := newHookedStore(t, client, prefix)
+				chain := saveChain(t, s, "first")
+				saveBystander(t, s, "first-bystander")
+				if reclaimed {
+					for _, pk := range []string{patterns.Digest(chain[0]), "grant-roots#grant-rotation"} {
+						if _, err := client.DeleteItem(t.Context(), &awsdynamodb.DeleteItemInput{
+							TableName: aws.String(prefix + "refresh_tokens"),
+							Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: pk}},
+						}); err != nil {
+							t.Fatalf("reclaim %s: %v", pk, err)
+						}
+					}
+					chain = chain[1:]
+				}
+				rotated := false
+				api.mu.Lock()
+				api.beforeUpdate = func(ctx context.Context) {
+					rotated = true
+					staged := newRotationToken("first-staged", &chain[len(chain)-1])
+					retryable := newRotationToken("first-retryable", &staged.ID)
+					if err := errors.Join(
+						saveInTx(ctx, s, staged),
+						requireRetryStore(t, s.RefreshTokens()).SaveRotationWithRetry(ctx, retryable, []byte("sealed")),
+					); err != nil {
+						t.Errorf("rotate: %v", err)
+					}
+					chain = append(chain, staged.ID, retryable.ID)
+				}
+				api.mu.Unlock()
+
+				if err := revoke(t.Context(), s, chain[0]); err != nil {
+					t.Fatalf("revoke: %v", err)
+				}
+				if !rotated {
+					t.Fatal("the cascade wrote nothing, so nothing rotated ahead of it")
+				}
+				for _, id := range chain {
+					requireRevoked(t, s, id)
+				}
+				requireLive(t, s, "first-bystander")
+			})
+		}
+	}
+}
+
+// saveInTx consumes the parent of rt and saves rt in one transaction.
+func saveInTx(ctx context.Context, s *oidcdynamo.Store, rt *store.RefreshToken) error {
+	tx, err := s.BeginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.RefreshTokens().Consume(ctx, *rt.ParentID); err != nil {
+		return err
+	}
+	if err := tx.RefreshTokens().Save(ctx, rt); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

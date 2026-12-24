@@ -87,12 +87,12 @@
 // starts a chain joins its grant's root list, an item stored in the
 // refresh table under "grant-roots#<grant id>". RevokeChain and
 // RevokeByGrant walk those links with strongly consistent reads, and
-// RevokeByClient scans the table with ConsistentRead. Each cascade also
-// takes the union with its index query, which is how records written
-// before the links existed are reached; those keep the index's gap — one
-// committed a moment before the cascade's query ran can be missed
-// permanently — until they expire. See "Transactions" for how the links
-// interact with a caller-owned transaction.
+// RevokeByClient scans the table with ConsistentRead and follows the
+// children sets from what it found. Each cascade also takes the union with
+// its index query, which is how records written before the links existed are
+// reached; those keep the index's gap — one committed a moment before the
+// cascade's query ran can be missed permanently — until they expire. See
+// "Transactions" for how the links interact with a caller-owned transaction.
 //
 // The other cascades — access-token and opaque-token RevokeByGrant,
 // RevokeByChain and RevokeByClient, and every grant enumeration, from the

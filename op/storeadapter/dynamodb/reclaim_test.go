@@ -19,9 +19,9 @@ import (
 	oidcdynamo "github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb"
 )
 
-// hookAPI runs a one-shot hook before the next transaction or DeleteItem,
-// which is how a test places a competing writer — or DynamoDB's own TTL
-// reclaim — between the adapter's read and its conditional write. It
+// hookAPI runs a one-shot hook before the next transaction, UpdateItem or
+// DeleteItem, which is how a test places a competing writer — or DynamoDB's
+// own TTL reclaim — between the adapter's read and its conditional write. It
 // also records the call sequence and the items every Scan returned, and
 // can cap every Scan page.
 type hookAPI struct {
@@ -30,6 +30,7 @@ type hookAPI struct {
 	mu             sync.Mutex
 	beforeTransact func(context.Context)
 	beforeDelete   func(context.Context)
+	beforeUpdate   func(context.Context)
 	scanLimit      int32
 	scans          []*awsdynamodb.ScanInput
 	scanned        []map[string]types.AttributeValue
@@ -54,6 +55,17 @@ func (a *hookAPI) TransactWriteItems(
 		h(ctx)
 	}
 	return a.API.TransactWriteItems(ctx, in, opts...)
+}
+
+func (a *hookAPI) UpdateItem(
+	ctx context.Context,
+	in *awsdynamodb.UpdateItemInput,
+	opts ...func(*awsdynamodb.Options),
+) (*awsdynamodb.UpdateItemOutput, error) {
+	if h := a.take(&a.beforeUpdate, "UpdateItem"); h != nil {
+		h(ctx)
+	}
+	return a.API.UpdateItem(ctx, in, opts...)
 }
 
 func (a *hookAPI) DeleteItem(

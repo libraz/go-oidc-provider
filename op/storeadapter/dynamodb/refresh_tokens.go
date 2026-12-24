@@ -815,7 +815,9 @@ func (s *refreshStore) RevokeByGrant(ctx context.Context, grantID string) error 
 // them, so the consistent half of the enumeration is a strongly
 // consistent scan of the table, affordable for a call that runs once per
 // client deletion. It is united with the by_client index the same way
-// the other two cascades unite their links with an index.
+// the other two cascades unite their links with an index. The walk then
+// descends through the children sets, which reaches a successor written
+// after the scan had passed.
 func (s *refreshStore) RevokeByClient(ctx context.Context, clientID string) error {
 	if err := s.tx.assertOpen(); err != nil {
 		return err
@@ -831,18 +833,7 @@ func (s *refreshStore) RevokeByClient(ctx context.Context, clientID string) erro
 	if err != nil {
 		return wrapErr("refreshes.RevokeByClient", err)
 	}
-	now := s.parent.now()
-	seen := make(map[string]struct{}, len(scanned))
-	for _, pk := range append(itemKeys(scanned), itemKeys(indexed)...) {
-		if _, dup := seen[pk]; dup || pk == "" {
-			continue
-		}
-		seen[pk] = struct{}{}
-		if _, err := s.revokeOne(ctx, pk, "", now); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.revokeTree(ctx, append(itemKeys(scanned), itemKeys(indexed)...), "", false)
 }
 
 func refreshItem(t *store.RefreshToken) (item, error) {
