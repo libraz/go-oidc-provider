@@ -138,16 +138,12 @@ func (s *ssfStreamStore) writeRow(ctx context.Context, tx *internalTx, previous,
 		query = q.ssfStreamSwap
 		args = append(args, timeToInt64(previous.UpdatedAt))
 	}
-	res, err := tx.ExecContext(ctx, query, args...)
+	n, err := execCount(ctx, tx, "ssf_streams.Update", query, args...)
 	if err != nil {
-		return wrapErr("ssf_streams.Update", err)
+		return err
 	}
 	if previous == nil {
-		return requireRow(ctx, tx, res, "ssf_streams.Update", q.ssfStreamExists, st.ID)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return wrapErr("ssf_streams.CompareAndSwap.RowsAffected", err)
+		return requireRow(ctx, tx, n, "ssf_streams.Update", q.ssfStreamExists, st.ID)
 	}
 	if n > 0 {
 		return nil
@@ -278,14 +274,10 @@ func (s *ssfEventStore) ClaimDue(ctx context.Context, now time.Time, n, perStrea
 	until := int64ToTime(timeToInt64(now.Add(lease)))
 	claimed := make([]*store.SSFEvent, 0, n)
 	for _, ev := range candidates[:min(n, len(candidates))] {
-		res, err := db.ExecContext(ctx, s.parent.queries.ssfEventLease,
+		won, err := execRerun(ctx, s.parent.db, "ssf_events.ClaimDue.lease", s.parent.queries.ssfEventLease,
 			timeToInt64(until), ev.JTI, timeToInt64(ev.NextAttemptAt), push)
 		if err != nil {
-			return nil, wrapErr("ssf_events.ClaimDue.lease", err)
-		}
-		won, err := res.RowsAffected()
-		if err != nil {
-			return nil, wrapErr("ssf_events.ClaimDue.RowsAffected", err)
+			return nil, err
 		}
 		// Zero rows: another claimer leased it first, or it was acked,
 		// retagged or held since the scan.
@@ -385,12 +377,12 @@ func (s *ssfEventStore) dueCandidates(ctx context.Context, r runner, streams []s
 }
 
 func (s *ssfEventStore) Reschedule(ctx context.Context, jti string, next time.Time, attempts int) error {
-	res, err := s.parent.db.ExecContext(ctx, s.parent.queries.ssfEventReschedule,
+	n, err := execRerun(ctx, s.parent.db, "ssf_events.Reschedule", s.parent.queries.ssfEventReschedule,
 		timeToInt64(next), int64(attempts), jti)
 	if err != nil {
-		return wrapErr("ssf_events.Reschedule", err)
+		return err
 	}
-	return requireRow(ctx, dbRunner{db: s.parent.db}, res, "ssf_events.Reschedule", s.parent.queries.ssfEventExists, jti)
+	return requireRow(ctx, dbRunner{db: s.parent.db}, n, "ssf_events.Reschedule", s.parent.queries.ssfEventExists, jti)
 }
 
 func (s *ssfEventStore) Ack(ctx context.Context, streamID string, jtis []string) error {
@@ -401,8 +393,8 @@ func (s *ssfEventStore) Ack(ctx context.Context, streamID string, jtis []string)
 			args = append(args, jti)
 		}
 		query := s.parent.dialect.rebind(s.parent.queries.ssfEventAckPrefix + placeholders(len(chunk)) + ")")
-		if _, err := s.parent.db.ExecContext(ctx, query, args...); err != nil {
-			return wrapErr("ssf_events.Ack", err)
+		if _, err := execRerun(ctx, s.parent.db, "ssf_events.Ack", query, args...); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -433,16 +425,12 @@ func (s *ssfEventStore) DeleteExpired(ctx context.Context, now time.Time) (int, 
 // row and whose key does not exist. The existence probe is needed because
 // MySQL counts changed rather than matched rows, so rewriting a row with
 // its own values also reports zero.
-func requireRow(ctx context.Context, r runner, res databasesql.Result, op, existsQuery, key string) error {
-	n, err := res.RowsAffected()
-	if err != nil {
-		return wrapErr(op+".RowsAffected", err)
-	}
-	if n > 0 {
+func requireRow(ctx context.Context, r runner, affected int64, op, existsQuery, key string) error {
+	if affected > 0 {
 		return nil
 	}
 	var one int
-	err = r.QueryRowContext(ctx, existsQuery, key).Scan(&one)
+	err := r.QueryRowContext(ctx, existsQuery, key).Scan(&one)
 	if errors.Is(err, databasesql.ErrNoRows) {
 		return store.ErrNotFound
 	}
