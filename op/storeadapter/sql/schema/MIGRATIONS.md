@@ -371,9 +371,13 @@ On MySQL the file also changes existing columns. No row changes value:
 These collation changes make more values distinct, never fewer, so no existing
 rows can collide.
 
-On MySQL most statements copy their table: reads continue, and writes to that
-table wait until its copy ends. The time grows with the size of the table and
-its indexes. Plan by these tables:
+On MySQL 20 of the 25 statements copy their table: reads continue, and writes to
+that table wait until its copy ends. MySQL 8.0.20 and 8.4 run every statement
+the same way. The time grows with the size of the table and its indexes. One
+million access tokens, 919 MiB with their indexes, took 94 seconds on MySQL
+8.0.20 with the default 128 MiB buffer pool, on a machine busy with other work.
+Take that as an order of magnitude, and time the file on a copy of your own
+database. Plan by these tables:
 
 | Table | Size follows | Expired rows | What waits during the copy |
 |---|---|---|---|
@@ -383,9 +387,9 @@ its indexes. Plan by these tables:
 | `oidc_opaque_access_tokens` | opaque access tokens issued in the last token lifetime | can be deleted first | every response that issues an opaque access token, and its revocation |
 | `oidc_refresh_tokens` | refresh rotations, until their chains expire | can be deleted first | refreshes, code redemptions that issue a refresh token, and revocation |
 | `oidc_users` | users the adapter stores | none | your own writes to it, and the rehash of a legacy password at login |
-| `oidc_grant_revocations`, `oidc_revoked_jtis` | grants and tokens revoked in the last token lifetime | can be deleted first | revocation of a grant or of its access tokens |
+| `oidc_grant_revocations` | revoked grants of the last token lifetime | can be deleted first | revocation of a grant or of its access tokens |
 | `oidc_authorization_codes` | codes issued since the last sweep | can be deleted first | the end of every authorization, and code redemption |
-| `oidc_interactions`, `oidc_par_records` | logins and pushed requests of the last minutes | can be deleted first | every step of a login; pushing and redeeming a request |
+| `oidc_interactions` | logins of the last minutes | can be deleted first | every step of a login |
 | `oidc_clients`, `oidc_registration_access_tokens` | registered clients | none | registering, changing and deleting a client |
 | `oidc_passkeys`, `oidc_totp_secrets`, `oidc_recovery_codes`, `oidc_email_otps`, `oidc_authn_lockouts` | enrolled users | none | enrolment, and logins that use the factor or count a failed attempt |
 | `oidc_device_codes`, `oidc_ciba_requests` | requests in flight | deleted by the next request | starting, approving and polling such a request |
@@ -413,8 +417,9 @@ ORDER BY mib DESC;
   not delete grants to save time: a deleted grant takes the user's consent with
   it.
 
-The new columns on the clients, refresh tokens and opaque access tokens are
-added instantly. Run the file in a quiet period, and make sure no
+The statements for `oidc_par_records` and `oidc_revoked_jtis` run in place and
+let writes through, and the new columns on the clients, refresh tokens and
+opaque access tokens are added instantly. Run the file in a quiet period, and make sure no
 long transaction is open. SQLite and PostgreSQL only add columns.
 
 Without the file, `op.New`, `Store.Migrate` and `Store.ValidateSchema` refuse
