@@ -208,6 +208,10 @@ func TestFuzzReportsAModuleWithoutPackages(t *testing.T) {
 	}
 }
 
+// stubNeedsWorkspaceEnv names the variable that, when set, makes the stand-in
+// go command of [runGoScript] refuse to run anything without a GOWORK.
+const stubNeedsWorkspaceEnv = "HYGIENE_STUB_NEEDS_WORKSPACE"
+
 // runGoScript runs a script of the tree at root against a stand-in go command
 // that names one package, one fuzz target and one license, and none of them in
 // the directories whose base name is in empty. It returns the arguments the command got, by
@@ -219,6 +223,9 @@ func runGoScript(tb testing.TB, root, script string, empty ...string) (runs map[
 	record := filepath.Join(bin, "runs")
 	goStub := `#!/bin/sh
 printf '%s\t%s\n' "$(pwd -P)" "$*" >> '` + record + `'
+case "$1" in
+run | test) [ -z "$` + stubNeedsWorkspaceEnv + `" ] || [ -n "$GOWORK" ] || { echo "no workspace for $PWD" >&2; exit 1; } ;;
+esac
 case "$1" in
 list | run) case " ` + strings.Join(empty, " ") + ` " in *" $(basename "$PWD") "*) exit 0 ;; esac ;;
 esac

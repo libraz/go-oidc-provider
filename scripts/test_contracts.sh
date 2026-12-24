@@ -9,25 +9,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 
-# The storage adapters are independently published modules. On a release commit
-# their manifests already require the root tag that commit will create, so no
-# proxy can resolve it and a standalone `GOWORK=off` run fails with "unknown
-# revision". Every suite below therefore runs inside a workspace that supplies
-# the root module from the checkout, exactly as the other verify scripts do.
-# Standalone resolvability is not what this gate proves anyway — the release
-# script's external-consumer smoke does that, against the real published tag.
-#
-# The workspace is built in a temporary directory rather than at the repository
-# root so running this gate never leaves a go.work behind that would silently
-# change how a later command resolves modules.
 workspace_dir="$(mktemp -d)"
 trap 'rm -rf "$workspace_dir"' EXIT
-mapfile -t members < <("$SCRIPT_DIR/workspace.sh" --members)
-(
-  cd "$workspace_dir"
-  go work init "${members[@]/#/$REPO_ROOT/}"
-)
-export GOWORK="$workspace_dir/go.work"
+use_checkout_workspace "$workspace_dir"
 
 test_parallel="$(go_test_parallelism)"
 go_max_procs="${GOMAXPROCS:-$test_parallel}"

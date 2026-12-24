@@ -149,6 +149,24 @@ example_modules() {
   done
 }
 
+# use_checkout_workspace writes a go.work into the directory $1 and exports
+# GOWORK to it, so the storage adapters resolve the root module from the
+# checkout. Their manifests name a published root tag, which lacks a package
+# they already import, or the tag the release commit is about to get, which no
+# proxy has yet. That a published adapter resolves on its own is what the
+# external-consumer smoke of the release script checks.
+#
+# The directory is the caller's scratch: a go.work left at the repository root
+# would silently change how a later command resolves modules.
+use_checkout_workspace() {
+  local dir="$1" listed
+  local -a members
+  listed="$("$REPO_ROOT/scripts/workspace.sh" --members)"
+  mapfile -t members <<< "$listed"
+  ( cd "$dir" && go work init "${members[@]/#/$REPO_ROOT/}" )
+  export GOWORK="$dir/go.work"
+}
+
 # The example verification harnesses. Both modules consist entirely of
 # build-tagged test files: apiverify boots each non-browser example over plain
 # HTTP, browserverify drives the browser examples through a headless Chrome.

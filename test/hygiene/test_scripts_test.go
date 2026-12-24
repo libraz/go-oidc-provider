@@ -80,6 +80,26 @@ func TestTestScriptsReportEveryFailingModule(t *testing.T) {
 	}
 }
 
+// TestAdapterScriptsResolveTheRootModuleFromTheCheckout pins that a script
+// which works on the storage adapters without a go.work brings its own.
+func TestAdapterScriptsResolveTheRootModuleFromTheCheckout(t *testing.T) {
+	for _, script := range []string{"licenses.sh", "test_contracts.sh"} {
+		t.Run(script, func(t *testing.T) {
+			t.Setenv("GOWORK", "")
+			t.Setenv(stubNeedsWorkspaceEnv, "1")
+			dir := t.TempDir()
+			scriptTree(t, dir, false, nil)
+			runs, out, ok := runGoScript(t, dir, script)
+			if !ok || len(runs["op/storeadapter/sql"]) == 0 {
+				t.Errorf("passed = %t, want the SQL adapter handled in a workspace:\n%s", ok, out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "go.work")); !os.IsNotExist(err) {
+				t.Errorf("the script left a go.work in the repository: %v", err)
+			}
+		})
+	}
+}
+
 // TestContractScriptTakesATimeLimit pins the time limit of each contract suite
 // and the variable that replaces it.
 func TestContractScriptTakesATimeLimit(t *testing.T) {

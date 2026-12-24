@@ -120,8 +120,10 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 MERGED="$WORK/go-licenses.csv"
 SCAN="$WORK/go-licenses-scan.csv"
+SCAN_LOG="$WORK/go-licenses-scan.log"
 DRAFT="$WORK/go-licenses-index.md"
 : > "$MERGED"
+use_checkout_workspace "$WORK"
 
 run_module() {
   local mod="$1"
@@ -132,8 +134,10 @@ run_module() {
     for arch in "${SCANNED_ARCH[@]}"; do
       log "go-licenses csv ./... ($mod, $os/$arch${tags:+, tags=$tags})"
       # -exec hands the platform to the scanner only; go run builds it for the host.
-      ( cd "$mod" && go run -exec "env GOOS=$os GOARCH=$arch GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>/dev/null ) > "$SCAN" ||
+      ( cd "$mod" && go run -exec "env GOOS=$os GOARCH=$arch GOFLAGS=${tags:+-tags=$tags}" "$GO_LICENSES_PKG" csv ./... 2>"$SCAN_LOG" ) > "$SCAN" || {
+        tail -n 20 "$SCAN_LOG" >&2
         die "go-licenses failed ($mod, $os/$arch)"
+      }
       require_rows "$SCAN" "$mod ($os/$arch)"
       cat "$SCAN" >> "$MERGED"
     done
