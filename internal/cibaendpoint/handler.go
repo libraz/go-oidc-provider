@@ -368,12 +368,23 @@ var cibaSingleValuedParams = []string{
 // string; the wire response carries less detail on purpose, so the
 // audit event is where an operator learns which gate closed.
 func emitRejected(ctx context.Context, deps Deps, clientID, detail, reason string) {
+	emitRejectedCause(ctx, deps, clientID, detail, reason, nil)
+}
+
+// emitRejectedCause is [emitRejected] for a refusal that an error of the
+// embedder or a store led to. The operational log names cause, unless the
+// caller gave up on the request.
+func emitRejectedCause(ctx context.Context, deps Deps, clientID, detail, reason string, cause error) {
+	if endpointsupport.CallerLeft(ctx, cause) {
+		cause = nil
+	}
 	deps.auditEmitter().Emit(ctx, audit.Event{
 		Name:     ciba.AuditAuthorizationRejected,
 		Level:    audit.LevelWarn,
 		Message:  "backchannel-authentication rejected: " + detail,
 		ClientID: clientID,
 		Extras:   map[string]any{"reason": reason},
+		Cause:    cause,
 	})
 }
 

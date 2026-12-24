@@ -197,7 +197,7 @@ func resolveHint(
 				"the hint did not resolve to a known end-user")
 			return "", false
 		}
-		emitRejected(ctx, deps, clientID, "hint resolution failed", "hint_resolution_failed")
+		emitRejectedCause(ctx, deps, clientID, "hint resolution failed", "hint_resolution_failed", err)
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errLoginRequired,
 			"end-user authentication is required to resolve the hint")
 		return "", false
