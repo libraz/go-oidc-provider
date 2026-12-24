@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/identifier"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -175,6 +176,9 @@ func opaqueSubjectIsInternal(ctx context.Context, grants store.GrantStore, grant
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}
+		return false, fmt.Errorf("%w: grant: %w", ErrOpaqueAccessTokenLookup, err)
+	}
+	if err := lookup.Verify(g, grantID, GrantID); err != nil {
 		return false, fmt.Errorf("%w: grant: %w", ErrOpaqueAccessTokenLookup, err)
 	}
 	return g != nil, nil

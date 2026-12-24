@@ -18,6 +18,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/jsontext"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -273,7 +274,8 @@ func (h *Handler) Handle(ctx context.Context, req customgrant.Request) (customgr
 // its subject's liveness check. A token that names no grant record — a
 // client_credentials token, or one minted by an embedder custom grant —
 // has no end user behind it and yields nil. A grant store that cannot
-// answer refuses the exchange rather than issue outside the lineage.
+// answer, or answers with another grant, refuses the exchange rather than
+// issue outside the lineage.
 func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjectView TokenView) (*store.Grant, error) {
 	if subjectView.GrantID == "" || h.grants == nil {
 		return nil, nil //nolint:nilnil // no lineage to join
@@ -281,6 +283,9 @@ func (h *Handler) grantLineage(ctx context.Context, client *store.Client, subjec
 	grant, err := h.grants.Find(ctx, subjectView.GrantID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && grant == nil) {
 		return nil, nil //nolint:nilnil // no lineage to join
+	}
+	if err == nil {
+		err = lookup.Verify(grant, subjectView.GrantID, tokens.GrantID)
 	}
 	if err != nil {
 		h.emit(ctx, auditSubjectTokenRegistryError, audit.LevelWarn,

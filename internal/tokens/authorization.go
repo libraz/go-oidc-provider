@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/libraz/go-oidc-provider/internal/authorizationdetails"
+	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -104,13 +105,17 @@ func narrowAuthorizationDetails(own, granted []map[string]any) []map[string]any 
 	return out
 }
 
+// GrantID returns the identifier of g.
+func GrantID(g *store.Grant) string { return g.ID }
+
 // errGrantStoreContract reports a GrantStore.Find that returned neither a
 // grant nor an error.
 var errGrantStoreContract = errors.New("tokens: grant store returned no grant and no error")
 
 // FindGrant returns the grant grantID names, or nil when grantID is empty,
 // grants is nil, or the store holds no such grant. Any other lookup failure
-// is returned, so a fault never reads as an absent grant.
+// is returned, the grant of another ID included, so a fault never reads as
+// an absent grant.
 func FindGrant(ctx context.Context, grants store.GrantStore, grantID string) (*store.Grant, error) {
 	if grantID == "" || grants == nil {
 		return nil, nil //nolint:nilnil // no grant to consult
@@ -123,6 +128,9 @@ func FindGrant(ctx context.Context, grants store.GrantStore, grantID string) (*s
 		return nil, err
 	case g == nil:
 		return nil, errGrantStoreContract
+	}
+	if err := lookup.Verify(g, grantID, GrantID); err != nil {
+		return nil, err
 	}
 	return g, nil
 }
