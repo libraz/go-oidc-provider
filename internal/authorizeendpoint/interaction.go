@@ -339,6 +339,12 @@ func tickInteraction(
 	}
 	// An unreadable grant shows the screen, which grants nothing by itself.
 	grant, grantErr := findGrantOf(ctx, deps.Grants, next.Subject, state.Library.ClientID)
+	if grantErr != nil && !errors.Is(grantErr, store.ErrNotFound) {
+		endpointsupport.LogFault(ctx, deps.auditEmitter(), "the recorded grant could not be read; the user is asked for consent",
+			endpointsupport.ServerFault{
+				Endpoint: deps.endpoint, Stage: auditevent.StageGrantLookup, ClientID: state.Library.ClientID, Err: grantErr,
+			})
+	}
 	covered := grantErr == nil && consentAlreadyCovered(deps, state.Library.ToRequest(), grant)
 	if !covered {
 		return next, step, nil
