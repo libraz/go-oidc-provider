@@ -17,6 +17,9 @@
 //	db, _ := sql.Open("sqlite", "file:oidc.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 //	store, err := oidcsql.New(db, oidcsql.SQLite())
 //
+// On SQLite busy_timeout is how many milliseconds a write waits for another
+// writer before it fails with SQLITE_BUSY.
+//
 // The adapter does not import any specific driver itself; the embedder
 // chooses which driver registers with database/sql. The default test
 // suite uses modernc.org/sqlite (CGO-free); the testcontainers-gated

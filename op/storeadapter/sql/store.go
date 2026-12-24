@@ -283,8 +283,11 @@ func (s *Store) Schema() string {
 // It never needs multiStatements=true in a MySQL DSN.
 //
 // Concurrent calls wait for each other: on MySQL and PostgreSQL through the
-// advisory lock golang-migrate takes for the same version table, on SQLite
-// through BEGIN IMMEDIATE. On PostgreSQL the version table and the lock follow
+// advisory lock golang-migrate takes for the same version table, until ctx
+// ends. On SQLite a call waits only as long as the busy_timeout of its
+// connection, which modernc.org/sqlite leaves at none unless the DSN sets it,
+// and then returns SQLITE_BUSY; calling Migrate again once the other call has
+// finished is safe. On PostgreSQL the version table and the lock follow
 // current_schema(), so keep the adapter's tables in the first schema of the
 // search_path, and connect directly or through session pooling, since a
 // transaction pooler does not hold a session lock.

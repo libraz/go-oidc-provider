@@ -77,9 +77,13 @@ v1.3.0 file rewrites the collation of every table that holds identifiers.
 - **Locks.** On MySQL and PostgreSQL `Migrate` holds an advisory lock whose key
   is derived as golang-migrate derives it, so two `Migrate` calls, or `Migrate`
   and golang-migrate, never run together; the second waits until its context
-  ends. SQLite serializes writers with `BEGIN IMMEDIATE`; set `busy_timeout` on
-  the DSN. Behind pgbouncer, use session pooling or a direct connection:
-  transaction pooling does not hold an advisory lock.
+  ends. On SQLite a call waits for another only as long as the connection's
+  `busy_timeout`, whatever its context allows. With `modernc.org/sqlite` there is
+  no wait unless the DSN sets one. When the wait ends, `Migrate` returns
+  `SQLITE_BUSY`; the files applied so far stay recorded, and calling it again
+  once the other call has finished completes the schema. Behind pgbouncer, use
+  session pooling or a direct connection: transaction pooling does not hold an
+  advisory lock.
 - **Empty prefix.** `WithTablePrefix("")` makes `Migrate` refuse, because the
   version table would be `schema_migrations`, golang-migrate's default table
   and the application's own history. Name the table through
