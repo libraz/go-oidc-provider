@@ -47,8 +47,11 @@ type SigningKey struct {
 	// audit event endpoint.server_error names the endpoint and the step
 	// but not the cause, so the signer logs its own errors.
 	//
-	// Sign must not panic: back-channel logout and the shared signals push
-	// call it outside a request, where a panic ends the process.
+	// Sign must not panic. While a request is served the OP does not recover
+	// it, and the HTTP server ends the request. Back-channel logout and the
+	// shared signals push sign outside a request: there the OP recovers the
+	// panic, logs it through [WithLogger], and that delivery fails as it
+	// does when Sign returns an error.
 	Signer crypto.Signer
 
 	// NotAfter is the optional retirement deadline for the entry.

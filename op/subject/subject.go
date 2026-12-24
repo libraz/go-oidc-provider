@@ -55,6 +55,10 @@ type Generator interface {
 	// default value. So is a Subject longer than 255 characters, with
 	// leading or trailing white space, with a NUL byte, or that is not
 	// valid UTF-8.
+	//
+	// A panic for a back-channel logout is recovered and logged, and that
+	// client is not notified. Elsewhere the OP does not recover it: it
+	// reaches the HTTP server, or the caller of the op.Provider method.
 	Generate(ctx context.Context, in GeneratorInput) (Subject, error)
 }
 
