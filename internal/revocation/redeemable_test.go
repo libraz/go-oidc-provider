@@ -1,10 +1,11 @@
-package tokenendpoint
+package revocation_test
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
@@ -28,10 +29,10 @@ func TestGrantClosedToIssuance_FallsBackToEveryTombstone(t *testing.T) {
 	}
 	issuedAt := now.Add(-time.Minute)
 
-	if closed, err := grantClosedToIssuance(ctx, revs, "grant-1", issuedAt); err != nil || closed {
+	if closed, err := revocation.GrantClosedToIssuance(ctx, revs, "grant-1", issuedAt); err != nil || closed {
 		t.Errorf("checker-capable store: closed=%v err=%v, want open", closed, err)
 	}
-	if closed, err := grantClosedToIssuance(ctx, grantRevocationsOnly{revs}, "grant-1", issuedAt); err != nil || !closed {
+	if closed, err := revocation.GrantClosedToIssuance(ctx, grantRevocationsOnly{revs}, "grant-1", issuedAt); err != nil || !closed {
 		t.Errorf("store without the checker: closed=%v err=%v, want closed", closed, err)
 	}
 }

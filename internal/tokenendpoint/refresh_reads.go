@@ -9,6 +9,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/clientencjwks"
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -74,25 +75,19 @@ func (r *refreshReads) covers(exchanged *refresh.Exchanged) bool {
 	return false
 }
 
-// readRefreshUser resolves the user a refresh of chain issues for. A chain a
-// custom grant rooted records a public subject, so its user-store subject
-// comes from the grant it descends from (a token exchange's subject_token
-// grant); with no such grant the handler, not the user store, vouched for the
-// subject and it is not looked up.
+// readRefreshUser resolves the user a refresh of chain issues for, if the
+// chain has one; see [revocation.ChainSubject].
 func readRefreshUser(ctx context.Context, deps Deps, chain refreshChain) *refreshReads {
-	out := &refreshReads{chain: chain, subject: chain.Subject}
-	if !grantIsOwnConsent(chain.Origin) {
-		lineage, err := findGrant(ctx, deps, chain.GrantID)
-		if err != nil {
-			out.userStage, out.userErr = auditevent.StageGrantLookup, err
-			return out
-		}
-		if lineage == nil {
-			out.subject = ""
-			return out
-		}
-		out.subject = lineage.Subject
+	out := &refreshReads{chain: chain}
+	subject, known, err := revocation.ChainSubject(ctx, deps.Grants, chain.Origin, chain.Subject, chain.GrantID)
+	if err != nil {
+		out.userStage, out.userErr = auditevent.StageGrantLookup, err
+		return out
 	}
+	if !known {
+		return out
+	}
+	out.subject = subject
 	out.userStage = auditevent.StageUserLookup
 	out.user, out.userErr = lookupLiveSubject(ctx, deps, out.subject)
 	return out

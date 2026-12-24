@@ -232,7 +232,7 @@ func buildRouter(cfg *config, keySet *keys.Set, encSet *keys.EncryptionSet, scop
 		return nil, err
 	}
 	mountPAREndpoint(mux, cfg, auditEmitter, scopes, keySet, jarVerifiers.Authorize, assertionVerifiers.PAR, certificateVerifier, dpopVerifier, strictCORS)
-	mountIntrospectionEndpoint(mux, cfg, auditEmitter, scopes, keySet, encResolver, assertionVerifiers.Introspect, certificateVerifier, subjectProjector, strictCORS)
+	mountIntrospectionEndpoint(mux, cfg, auditEmitter, scopes, keySet, encResolver, assertionVerifiers.Introspect, certificateVerifier, claimUsers, subjectProjector, strictCORS)
 	mountRevocationEndpoint(mux, cfg, auditEmitter, keySet, assertionVerifiers.Revoke, certificateVerifier, strictCORS)
 	mountGrantManagementEndpoint(mux, cfg, auditEmitter, assertionVerifiers.Revoke, certificateVerifier, strictCORS)
 	if err := mountSharedSignals(mux, cfg, keySet, dpopVerifier, mtlsVerifier, subjectProjector, publicCORS, strictCORS); err != nil {
@@ -516,6 +516,7 @@ func mountIntrospectionEndpoint(
 	encResolver *clientencjwks.Resolver,
 	assertionVerifier clientauth.AssertionVerifier,
 	certificateVerifier clientauth.CertificateVerifier,
+	users store.UserStore,
 	subjectProjector func(ctx context.Context, raw string, client *store.Client) (string, error),
 	strictCORS *cors.Strict,
 ) {
@@ -530,6 +531,7 @@ func mountIntrospectionEndpoint(
 			IntrospectionDelegates:     cfg.introspectionDelegates(),
 			RefreshTokens:              cfg.substores().RefreshTokens(),
 			Grants:                     cfg.substores().Grants(),
+			UserStore:                  users,
 			Keys:                       keySet,
 			Scopes:                     scopes,
 			Clock:                      cfg.clock,

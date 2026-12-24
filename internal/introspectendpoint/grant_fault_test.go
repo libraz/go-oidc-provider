@@ -93,6 +93,7 @@ func TestHandler_GrantLookupFault_EmitsEventAndStaysInactive(t *testing.T) {
 					op.WithFeature(feature.Introspect),
 					op.WithAuditLogger(capture.logger()),
 					op.WithStore(&grantFaultStore{Store: base, grants: faultingGrants{GrantClientLister: lister}}),
+					op.WithUserStore(base.Users()),
 				),
 			)
 			prov.Store = base

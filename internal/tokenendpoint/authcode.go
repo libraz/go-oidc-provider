@@ -69,7 +69,7 @@ func handleAuthorizationCode(w http.ResponseWriter, r *http.Request, deps Deps) 
 	}
 	user, err := lookupLiveSubject(ctx, deps, exchanged.Subject)
 	if err != nil {
-		if errors.Is(err, errSubjectDeprovisioned) {
+		if errors.Is(err, revocation.ErrSubjectDeprovisioned) {
 			retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{
 				ClientID:  client.ID,
 				Subject:   exchanged.Subject,

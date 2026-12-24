@@ -1891,3 +1891,53 @@ func TestScenario_INT_027_ClientCredentialsSuccessRegistersEntities(t *testing.T
 	t.Parallel()
 	t.Skip("out-of-scope: INT-027 (see catalog out_of_scope_reason)")
 }
+
+// TestScenario_INT_028_RefreshTokenActiveMeansRedeemable issues a refresh token
+// through the code flow, ends its grant or its user, and checks that
+// introspection and the token endpoint give the same answer about it.
+//
+// Spec: RFC 7662 §2.2.
+func TestScenario_INT_028_RefreshTokenActiveMeansRedeemable(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		end        func(t *testing.T, env *sdCodeEnv, rec *store.RefreshToken)
+		redeemable bool
+	}{
+		{name: "nothing ended", end: func(*testing.T, *sdCodeEnv, *store.RefreshToken) {}, redeemable: true},
+		{name: "user deleted", end: func(_ *testing.T, env *sdCodeEnv, _ *store.RefreshToken) { env.users.gone.Store(true) }},
+		{name: "grant revoked", end: func(t *testing.T, env *sdCodeEnv, rec *store.RefreshToken) {
+			t.Helper()
+			if err := env.tk.Store.GrantRevocations().RevokeGrant(t.Context(), store.GrantTombstone{
+				GrantID: rec.GrantID, RevokedAt: rec.CreatedAt, ExpiresAt: rec.ExpiresAt,
+			}); err != nil {
+				t.Fatalf("RevokeGrant: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := newSDCodeEnv(t)
+			tok := env.issue(t)
+			rec, err := env.tk.Store.RefreshTokens().Find(t.Context(), tok.RefreshToken)
+			if err != nil {
+				t.Fatalf("RefreshTokens.Find: %v", err)
+			}
+			tc.end(t, env, rec)
+
+			status, body := postIntrospect(t, env.tk, tok.RefreshToken, sdClientID, sdSecret)
+			if status != http.StatusOK || body["active"] != tc.redeemable || (!tc.redeemable && len(body) != 1) {
+				t.Errorf("/introspect status=%d body=%v, want active=%t", status, body, tc.redeemable)
+			}
+			status, body = sdRefresh(t, env.tk, tok.RefreshToken, sdClientID, sdSecret)
+			if tc.redeemable {
+				if status != http.StatusOK {
+					t.Errorf("refresh status=%d body=%v, want 200", status, body)
+				}
+				return
+			}
+			sdExpectInvalidGrant(t, "refresh", status, body)
+		})
+	}
+}

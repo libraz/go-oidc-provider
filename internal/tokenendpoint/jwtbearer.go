@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/identifier"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/resourceindicator"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -281,7 +282,7 @@ func resolveJWTBearerSubject(
 		return "", false
 	}
 	if _, err := lookupLiveSubject(ctx, deps, subject); err != nil {
-		if errors.Is(err, errSubjectDeprovisioned) {
+		if errors.Is(err, revocation.ErrSubjectDeprovisioned) {
 			emitJWTBearerRejected(ctx, deps, clientID, req.issuer, jwtBearerReasonSubjectNotLive)
 			endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errAccessDenied,
 				"assertion subject has no account")

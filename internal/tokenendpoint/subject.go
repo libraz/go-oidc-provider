@@ -8,7 +8,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/audit"
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
-	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -18,44 +17,19 @@ import (
 // whose subject the user store no longer knows.
 const teardownReasonSubjectDeprovisioned = "subject_deprovisioned"
 
-// errSubjectDeprovisioned reports that the user store answered
-// [store.ErrNotFound] for the subject a redemption would mint for.
-var errSubjectDeprovisioned = errors.New("tokenendpoint: subject no longer exists")
-
 // lookupLiveSubject resolves the end-user subject a redemption is about
-// to mint for. It returns [errSubjectDeprovisioned] when the user store
-// no longer holds the subject and the store's own error on any other
-// fault. A nil [Deps.UserStore] means the handler was built without a
-// user directory, and the redemption proceeds with a nil user.
+// to mint for; see [revocation.LiveSubject]. A nil [Deps.UserStore] means the
+// handler was built without a user directory, and the redemption proceeds with
+// a nil user.
 func lookupLiveSubject(ctx context.Context, deps Deps, subject string) (*store.User, error) {
-	if deps.UserStore == nil {
-		return nil, nil //nolint:nilnil // documented contract: no user directory wired
-	}
-	user, err := deps.UserStore.FindBySubject(ctx, subject)
-	if err == nil && user == nil {
-		// A nil record alongside a nil error violates the store contract;
-		// a subject the backend cannot produce is treated as absent.
-		err = store.ErrNotFound
-	}
-	if err == nil {
-		// An absent subject ends its grant, which the record of another
-		// one must not do.
-		err = lookup.Verify(user, subject, func(u *store.User) string { return u.Subject })
-	}
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, errSubjectDeprovisioned
-	}
-	if err != nil {
-		return nil, err
-	}
-	return user, nil
+	return revocation.LiveSubject(ctx, deps.UserStore, subject)
 }
 
 // writeSubjectLookupError answers a failed [lookupLiveSubject]: a
 // deprovisioned subject is invalid_grant, any other fault is
 // server_error so no token is minted on a directory the OP cannot read.
 func writeSubjectLookupError(ctx context.Context, w http.ResponseWriter, deps Deps, err error) {
-	if errors.Is(err, errSubjectDeprovisioned) {
+	if errors.Is(err, revocation.ErrSubjectDeprovisioned) {
 		endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, "grant subject no longer exists")
 		return
 	}

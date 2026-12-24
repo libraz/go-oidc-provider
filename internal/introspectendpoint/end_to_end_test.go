@@ -158,6 +158,7 @@ func TestEndToEnd_HappyPath_RefreshToken(t *testing.T) {
 		ExpiresAt: clock.now.Add(24 * time.Hour),
 		CreatedAt: clock.now,
 	}
+	tk.Store.PutUser(context.Background(), &store.User{Subject: rec.Subject})
 	if err := tk.Store.RefreshTokens().Save(context.Background(), rec); err != nil {
 		t.Fatalf("RefreshTokens.Save: %v", err)
 	}

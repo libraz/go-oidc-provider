@@ -14,6 +14,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -149,7 +150,7 @@ func refuseCustomGrantSubject(
 	}
 	if _, err := lookupLiveSubject(ctx, deps, resp.GrantSubject); err != nil {
 		reason := "subject_lookup_failed"
-		if errors.Is(err, errSubjectDeprovisioned) {
+		if errors.Is(err, revocation.ErrSubjectDeprovisioned) {
 			reason = "subject_unavailable"
 			retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{
 				ClientID:  clientID,

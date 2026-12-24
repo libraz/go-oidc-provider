@@ -67,6 +67,11 @@ type Deps struct {
 	// simply omits authorization_details from the response.
 	Grants store.GrantStore
 
+	// UserStore tells whether the end user of a refresh token still
+	// exists; the token endpoint refuses the token of one who does not.
+	// It is the store the token endpoint reads. A nil value skips the check.
+	UserStore store.UserStore
+
 	// Keys is the active OP keyset. Required so the JWT branch can
 	// verify access-token signatures; the active key plus all retiring
 	// keys MUST be present so tokens minted before a rotation continue
@@ -155,7 +160,8 @@ type Deps struct {
 	// token onto the RFC 7662 §2.2 {"active": false} wire shape; the
 	// lookup is keyed by the AT's "gid" private claim. A nil value
 	// disables the lookup and the handler falls back to whichever legacy
-	// behaviour [RevocationStrategy] selects.
+	// behaviour [RevocationStrategy] selects. A refresh token whose grant
+	// is closed to issuance is inactive too, under every strategy.
 	GrantRevocations store.GrantRevocationStore
 
 	// RevocationStrategy selects the JWT access-token revocation shape.

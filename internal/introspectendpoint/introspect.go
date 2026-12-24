@@ -285,6 +285,9 @@ func resolveOpaque(ctx context.Context, deps Deps, authenticatedClientID, token 
 		// is inactive from this client's point of view.
 		return response{}, false
 	}
+	if !refreshTokenRedeemable(ctx, deps, rec) {
+		return response{}, false
+	}
 	publicSubject, ok := refreshTokenSubject(ctx, deps, authenticatedClientID, rec)
 	if !ok {
 		return response{}, false
@@ -367,6 +370,34 @@ func resolveOpaqueAccessToken(ctx context.Context, deps Deps, authenticatedClien
 // the echo is never projected from a grant that could not be read.
 func findGrant(ctx context.Context, deps Deps, grantID string) (*store.Grant, error) {
 	return tokens.FindGrant(ctx, deps.Grants, grantID)
+}
+
+// refreshTokenRedeemable reports whether the token endpoint would still issue
+// for the chain of rec: its grant is open to issuance and the user store holds
+// its subject. It asks through the token endpoint's own helpers. A store that
+// cannot answer is a reported fault, and the token is not called active.
+func refreshTokenRedeemable(ctx context.Context, deps Deps, rec *store.RefreshToken) bool {
+	closed, err := revocation.GrantClosedToIssuance(ctx, deps.GrantRevocations, rec.GrantID, rec.CreatedAt)
+	if err != nil {
+		emitLookupFault(ctx, deps, "grant revocation", auditevent.StageGrantClosureCheck, rec.ClientID, err)
+		return false
+	}
+	if closed {
+		return false
+	}
+	subject, known, err := revocation.ChainSubject(ctx, deps.Grants, rec.Origin, rec.Subject, rec.GrantID)
+	if err != nil {
+		emitLookupFault(ctx, deps, "grant", auditevent.StageGrantLookup, rec.ClientID, err)
+		return false
+	}
+	if !known {
+		return true
+	}
+	_, err = revocation.LiveSubject(ctx, deps.UserStore, subject)
+	if err != nil && !errors.Is(err, revocation.ErrSubjectDeprovisioned) {
+		emitLookupFault(ctx, deps, "user", auditevent.StageUserLookup, rec.ClientID, err)
+	}
+	return err == nil
 }
 
 // refreshTokenSubject returns the wire "sub" for a refresh-token record.

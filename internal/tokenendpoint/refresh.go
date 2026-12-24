@@ -12,6 +12,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/grants/refresh"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -268,7 +269,7 @@ func requireLiveRefreshSubject(
 		failToken(ctx, w, deps, reads.userStage, reads.userErr)
 		return false
 	}
-	if errors.Is(reads.userErr, errSubjectDeprovisioned) {
+	if errors.Is(reads.userErr, revocation.ErrSubjectDeprovisioned) {
 		cascade.armDeprovisioned(deprovisionedRedemption{
 			ClientID:  clientID,
 			Subject:   reads.subject,

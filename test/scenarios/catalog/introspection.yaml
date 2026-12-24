@@ -254,3 +254,13 @@ rows:
       and ClientCredentials entities on the observability context.
     status: out-of-scope
     out_of_scope_reason: "The OP registers no request entities for an observer. Its audit events carry the actor, client, session and request ids and typed extras. A successful introspection emits no event; only introspection.error exists."
+
+  - id: INT-028
+    severity: P1
+    spec: RFC 7662 §2.2
+    behaviour: |
+      Introspecting an unused refresh token returns {"active": false}
+      whenever the token endpoint would refuse it because the grant was
+      revoked or the end user no longer exists, and active: true
+      otherwise.
+    status: active

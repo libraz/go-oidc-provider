@@ -14,6 +14,7 @@ import (
 	cgrant "github.com/libraz/go-oidc-provider/internal/grants/ciba"
 	"github.com/libraz/go-oidc-provider/internal/grants/pollgrant"
 	"github.com/libraz/go-oidc-provider/internal/pollinterval"
+	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
@@ -70,7 +71,7 @@ func handleCIBA(w http.ResponseWriter, r *http.Request, deps Deps) {
 	}
 	user, err := lookupLiveSubject(ctx, deps, authorized.Subject)
 	if err != nil {
-		if errors.Is(err, errSubjectDeprovisioned) {
+		if errors.Is(err, revocation.ErrSubjectDeprovisioned) {
 			retireDeprovisionedCIBARequest(ctx, deps, client.ID, authorized.Subject, in.AuthReqID)
 		}
 		writeSubjectLookupError(ctx, w, deps, err)

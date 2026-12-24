@@ -9,7 +9,6 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
 	"github.com/libraz/go-oidc-provider/internal/timex"
-	"github.com/libraz/go-oidc-provider/op/store"
 )
 
 // issuedUnderGrant names what one /token exit issues under a grant: the
@@ -73,10 +72,7 @@ func checkIssuanceClosure(
 	issued issuedUnderGrant,
 	description string,
 ) issuanceClosure {
-	if deps.GrantRevocations == nil || issued.GrantID == "" {
-		return issuanceOpen
-	}
-	closed, err := grantClosedToIssuance(ctx, deps.GrantRevocations, issued.GrantID, issued.IssuedAt)
+	closed, err := revocation.GrantClosedToIssuance(ctx, deps.GrantRevocations, issued.GrantID, issued.IssuedAt)
 	if err == nil && !closed {
 		return issuanceOpen
 	}
@@ -98,17 +94,4 @@ func retireRefusedIssuance(ctx context.Context, deps Deps, issued issuedUnderGra
 	out := grantTeardown(deps, teardownReasonGrantTombstoned).
 		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))
 	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, teardownOwner{GrantID: issued.GrantID})
-}
-
-// grantClosedToIssuance reports whether a credential issued under grantID
-// at issuedAt may no longer mint. A store that keeps access-token-only
-// tombstones apart answers through [store.IssuanceRevocationChecker], so
-// revoking one refresh token leaves the grant's other chains and codes
-// redeemable; any other store answers through IsRevoked, which counts
-// every tombstone and so refuses more, never less.
-func grantClosedToIssuance(ctx context.Context, revs store.GrantRevocationStore, grantID string, issuedAt time.Time) (bool, error) {
-	if checker, ok := revs.(store.IssuanceRevocationChecker); ok {
-		return checker.IsIssuanceRevoked(ctx, grantID, issuedAt)
-	}
-	return revs.IsRevoked(ctx, grantID, "", issuedAt)
 }

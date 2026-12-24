@@ -105,10 +105,12 @@ func (f *fixture) signAccessToken(tb testing.TB, build func(*tokens.AccessTokenC
 }
 
 // saveRefreshToken seeds the testkit's refresh-token substore with a
-// live record. The returned ID is the opaque token string the test
+// live record, and the user store with its subject: the token of an unknown
+// user is inactive. The returned ID is the opaque token string the test
 // posts at /introspect.
 func (f *fixture) saveRefreshToken(tb testing.TB, rec *store.RefreshToken) {
 	tb.Helper()
+	f.prov.Store.PutUser(context.Background(), &store.User{Subject: rec.Subject})
 	if err := f.prov.Store.RefreshTokens().Save(context.Background(), rec); err != nil {
 		tb.Fatalf("RefreshTokens.Save: %v", err)
 	}
