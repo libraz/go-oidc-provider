@@ -2,6 +2,7 @@ package authorizeendpoint
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
@@ -25,10 +26,12 @@ func TestChooserPick_LogsASessionStoreFault(t *testing.T) {
 	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {
 		err   error
+		left  bool // the caller gave up on the request
 		lines int
 	}{
-		"store fault":   {errors.New("connection refused"), 1},
-		"session ended": {store.ErrNotFound, 0},
+		"store fault":   {err: errors.New("connection refused"), lines: 1},
+		"session ended": {err: store.ErrNotFound},
+		"caller left":   {err: context.Canceled, left: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -54,7 +57,12 @@ func TestChooserPick_LogsASessionStoreFault(t *testing.T) {
 				Sessions: manager,
 				Audit:    audit.LogCause(slog.New(slog.NewTextHandler(&log, nil)), nil),
 			}}
-			pick := chooserPick(deps, authorize.RequestState{}, now)(t.Context(), authn.State{
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.left {
+				cancel()
+			}
+			pick := chooserPick(deps, authorize.RequestState{}, now)(ctx, authn.State{
 				Subject:                  "user-1",
 				ClientID:                 "client-1",
 				ChooserBoundSubject:      true,

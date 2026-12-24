@@ -29,17 +29,19 @@ func (s *failingLockouts) Get(ctx context.Context, subject string) (*store.Authn
 
 // TestAttempt_CancelLogsAStoreFault cancels an attempt that reached no
 // verdict. When the count cannot be written back the attempt stays counted,
-// and the log is the only sign of it.
+// and the log is the only sign of it, also when the caller has left.
 func TestAttempt_CancelLogsAStoreFault(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
 		err          error
+		left         bool // the caller gave up on the request
 		lines, count int
 	}{
-		"store fault":    {errors.New("connection refused"), 1, 1},
-		"record is gone": {store.ErrNotFound, 0, 1},
-		"returned":       {nil, 0, 0},
+		"store fault":              {err: errors.New("connection refused"), lines: 1, count: 1},
+		"store fault, caller left": {err: errors.New("connection refused"), left: true, lines: 1, count: 1},
+		"record is gone":           {err: store.ErrNotFound, count: 1},
+		"returned":                 {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -53,8 +55,13 @@ func TestAttempt_CancelLogsAStoreFault(t *testing.T) {
 			var log bytes.Buffer
 			attempt := mustReserve(t, counter.WithLogger(slog.New(slog.NewTextHandler(&log, nil))))
 			locks.err = tc.err
-			attempt.Cancel(context.Background())
-			attempt.Cancel(context.Background())
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.left {
+				cancel()
+			}
+			attempt.Cancel(ctx)
+			attempt.Cancel(ctx)
 
 			rec, err := locks.AuthnLockoutStore.Get(context.Background(), "alice")
 			if err != nil {

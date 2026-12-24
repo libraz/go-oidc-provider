@@ -10,6 +10,7 @@ import (
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
 	"github.com/libraz/go-oidc-provider/internal/authn/lockout"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/timex"
@@ -729,12 +730,13 @@ func cloneRecord(r *store.EmailOTPRecord) *store.EmailOTPRecord {
 // identical to the first render. A store failure or an unbound address
 // degrades to a bare [interaction.Step]: the orchestrator then falls
 // back to restarting the factor rather than turning a wrong guess into a
-// chain-fatal error, and the log names the failure. The returned Step carries [scratchVerify] so the
-// orchestrator preserves the verify sub-step across the retry.
+// chain-fatal error, and the log names the failure. The returned Step carries
+// [scratchVerify] so the orchestrator preserves the verify sub-step across the
+// retry.
 func (a *Authenticator) retryVerifyStep(ctx context.Context, subject string, expiresAt time.Time) interaction.Step {
 	user, err := a.findUser(ctx, subject)
 	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
+		if !errors.Is(err, store.ErrNotFound) && !endpointsupport.CallerLeft(ctx, err) {
 			a.logger.WarnContext(ctx, "email OTP factor: user could not be read after a wrong code; the factor starts over",
 				slog.String("subject", subject), slog.Any("error", err))
 		}

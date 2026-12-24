@@ -217,11 +217,13 @@ func TestLoginFlowRequiresStep_SkipUnenrolled(t *testing.T) {
 		policy   authn.UnenrolledPolicy
 		enrolled bool
 		probeErr error
+		left     bool // the caller gave up on the request
 		want     bool
 	}{
 		{name: "skip unenrolled", policy: authn.UnenrolledSkip, want: false},
 		{name: "skip enrolled", policy: authn.UnenrolledSkip, enrolled: true, want: true},
 		{name: "skip probe error", policy: authn.UnenrolledSkip, probeErr: errors.New("store unavailable"), want: true},
+		{name: "skip probe cancelled", policy: authn.UnenrolledSkip, probeErr: context.Canceled, left: true, want: true},
 		{name: "deny unenrolled", policy: authn.UnenrolledDeny, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,13 +248,18 @@ func TestLoginFlowRequiresStep_SkipUnenrolled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			if got := o.LoginFlowRequiresStep(context.Background(), reusedState(op.AAL1, "pwd")); got != tc.want {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.left {
+				cancel()
+			}
+			if got := o.LoginFlowRequiresStep(ctx, reusedState(op.AAL1, "pwd")); got != tc.want {
 				t.Errorf("LoginFlowRequiresStep = %v, want %v", got, tc.want)
 			}
 			if got := stepBeginFailedEvents(emitter.snapshot()); len(got) != 0 {
 				t.Errorf("audit events = %+v, want none from the pre-mint check", got)
 			}
-			if tc.probeErr == nil {
+			if tc.probeErr == nil || tc.left {
 				if log.Len() != 0 {
 					t.Errorf("log = %q, want nothing", log.String())
 				}

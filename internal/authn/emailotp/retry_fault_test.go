@@ -16,14 +16,17 @@ import (
 	"github.com/libraz/go-oidc-provider/op/storeadapter/inmem"
 )
 
-// swappedUsers answers from users until err is set.
+// swappedUsers answers from users until err is set, then with err after
+// calling leave.
 type swappedUsers struct {
 	*fakeUsers
-	err error
+	err   error
+	leave func()
 }
 
 func (s *swappedUsers) FindBySubject(ctx context.Context, sub string) (*store.User, error) {
 	if s.err != nil {
+		s.leave()
 		return nil, s.err
 	}
 	return s.fakeUsers.FindBySubject(ctx, sub)
@@ -37,10 +40,12 @@ func TestWrongCode_LogsAUserStoreFault(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		err   error
+		left  bool // the caller gave up on the request
 		lines int
 	}{
-		"store fault":  {errors.New("connection refused"), 1},
-		"user deleted": {store.ErrNotFound, 0},
+		"store fault":  {err: errors.New("connection refused"), lines: 1},
+		"user deleted": {err: store.ErrNotFound},
+		"caller left":  {err: context.Canceled, left: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -63,9 +68,14 @@ func TestWrongCode_LogsAUserStoreFault(t *testing.T) {
 				t.Fatalf("NewAuthenticator: %v", err)
 			}
 			code := driveSendStep(t, a, mailer, "sub-1")
-			users.err = tc.err
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			users.err, users.leave = tc.err, func() {}
+			if tc.left {
+				users.leave = cancel
+			}
 
-			step, err := a.Continue(t.Context(), authn.ContinueInput{
+			step, err := a.Continue(ctx, authn.ContinueInput{
 				Subject:    "sub-1",
 				Scratch:    emailotp.ScratchVerify,
 				Submission: interaction.FormSubmission{Values: map[string]string{emailotp.CodeFieldName: "wrong"}},

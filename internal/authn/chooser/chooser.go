@@ -33,6 +33,7 @@ import (
 	"log/slog"
 
 	"github.com/libraz/go-oidc-provider/internal/authn"
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	"github.com/libraz/go-oidc-provider/internal/sessions"
@@ -132,7 +133,7 @@ func (i *Interaction) Begin(ctx context.Context, in authn.BeginInput) (interacti
 			AuthTime:    a.AuthTime,
 		})
 	}
-	if fault != nil {
+	if fault != nil && !endpointsupport.CallerLeft(ctx, fault) {
 		i.logger.WarnContext(ctx, "chooser: user could not be read; the account is shown by its subject", slog.Any("error", fault))
 	}
 	return interaction.Step{

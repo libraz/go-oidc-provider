@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/panicsafe"
 	opauthn "github.com/libraz/go-oidc-provider/op/authn"
 	"github.com/libraz/go-oidc-provider/op/interaction"
@@ -878,6 +879,9 @@ func (o *Orchestrator) skipsUnenrolled(ctx context.Context, st State, step compi
 	}
 	enrolled, err := enrolledSteps(ctx, st.Subject, step.oneOf)
 	if err != nil {
+		if endpointsupport.CallerLeft(ctx, err) {
+			return false
+		}
 		o.logger.Warn("authn: enrollment could not be read; the step stays demanded",
 			slog.String("subject", st.Subject), slog.String("client_id", st.ClientID), slog.Any("error", err))
 		return false

@@ -15,13 +15,15 @@ import (
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
-// failingUsers answers every lookup with err.
+// failingUsers answers every lookup with err, after calling leave.
 type failingUsers struct {
 	store.UserStore
-	err error
+	err   error
+	leave func()
 }
 
 func (s failingUsers) FindBySubject(context.Context, string) (*store.User, error) {
+	s.leave()
 	return nil, s.err
 }
 
@@ -33,20 +35,27 @@ func TestInteractionBegin_LogsAUserStoreFault(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		err   error
+		left  bool // the caller gave up on the request
 		lines int
 	}{
-		"store fault": {errors.New("connection refused"), 1},
-		"no user":     {store.ErrNotFound, 0},
+		"store fault": {err: errors.New("connection refused"), lines: 1},
+		"no user":     {err: store.ErrNotFound},
+		"caller left": {err: context.Canceled, left: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			t0 := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-			ctx := context.Background()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			leave := func() {}
+			if tc.left {
+				leave = cancel
+			}
 			mgr := newChooserManager(t, t0)
 			first, _ := issueTwoAccounts(t, ctx, mgr, t0)
 			var log bytes.Buffer
-			ix := chooser.New(mgr, failingUsers{err: tc.err}, slog.New(slog.NewTextHandler(&log, nil)))
+			ix := chooser.New(mgr, failingUsers{err: tc.err, leave: leave}, slog.New(slog.NewTextHandler(&log, nil)))
 
 			step, err := ix.Begin(ctx, authn.BeginInput{ChooserGroupID: first.ChooserGroupID})
 			if err != nil {
