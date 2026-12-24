@@ -105,5 +105,6 @@ func (c *replayCascade) run(ctx context.Context, deps Deps) {
 		scope = revocation.OpaqueAccessTokensOfChain(replayed.GrantID, replayed.ChainID)
 	}
 	out := grantTeardown(deps, teardownReasonRefreshReplay).Run(ctx, scope)
-	reportTeardown(ctx, deps, out, auditRefreshGrantRevokeFailed, teardownReasonRefreshReplay, replayed.GrantID)
+	reportTeardown(ctx, deps, out, auditRefreshGrantRevokeFailed, teardownReasonRefreshReplay,
+		teardownOwner{ClientID: replayed.ClientID, Subject: replayed.Subject, GrantID: replayed.GrantID})
 }

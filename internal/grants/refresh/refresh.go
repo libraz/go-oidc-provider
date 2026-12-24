@@ -760,6 +760,10 @@ type ReplayedChain struct {
 	// ChainID is the rotation chain of the replayed token.
 	ChainID string
 
+	// ClientID and Subject are whom the replayed token was issued to.
+	ClientID string
+	Subject  string
+
 	// JoinedGrant reports that GrantID belongs to another client's consent,
 	// which a token-exchange chain joins for revocation only. The cascade
 	// retired the chain alone, and the caller MUST NOT tear the grant down.
@@ -869,15 +873,12 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 	// The record is read before anything is revoked: either rung rewrites
 	// the records it would otherwise have to be read back from.
 	rec, err := e.store.Find(ctx, presentedID)
-	if err != nil {
-		rec = nil
-	}
 	r := revocation.Retire(ctx, e.store, presentedID, rec)
 	var out ReplayedChain
-	var clientID string
 	if r.Start != nil {
-		clientID = r.Start.ClientID
 		out = ReplayedChain{
+			ClientID:    r.Start.ClientID,
+			Subject:     r.Start.Subject,
 			GrantID:     r.Start.GrantID,
 			ChainID:     r.Start.ChainID,
 			JoinedGrant: revocation.JoinsForeignGrant(r.Start),
@@ -891,13 +892,13 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 			endpointsupport.LogFault(ctx, e.audit, "a replayed refresh token could be read only at the second attempt",
 				endpointsupport.ServerFault{
 					Endpoint: auditevent.EndpointToken, Stage: auditevent.StageRefreshTokenLookup,
-					ClientID: clientID, Err: err,
+					ClientID: out.ClientID, Err: err,
 				})
 		case r.RootErr == nil:
 			r.RootErr = err
 		}
 	}
-	e.reportRetirement(ctx, clientID, r)
+	e.reportRetirement(ctx, out, r)
 	return out
 }
 
@@ -905,12 +906,12 @@ func (e *Exchanger) revokeChainBestEffort(ctx context.Context, presentedID strin
 // did not run. An unresolved grant is reported rather than ignored: it is the
 // only state in which the OP has confirmed a replay and retired nothing. An
 // unreadable ancestor is a log line, because the chain was retired below it.
-func (e *Exchanger) reportRetirement(ctx context.Context, clientID string, r revocation.Retirement) {
+func (e *Exchanger) reportRetirement(ctx context.Context, replayed ReplayedChain, r revocation.Retirement) {
 	if r.AncestorErr != nil {
 		endpointsupport.LogFault(ctx, e.audit, "a replayed refresh chain was revoked below an ancestor that could not be read",
 			endpointsupport.ServerFault{
 				Endpoint: auditevent.EndpointToken, Stage: auditevent.StageRefreshTokenLookup,
-				ClientID: clientID, Err: r.AncestorErr,
+				ClientID: replayed.ClientID, Err: r.AncestorErr,
 			})
 	}
 	switch {
@@ -920,18 +921,18 @@ func (e *Exchanger) reportRetirement(ctx context.Context, clientID string, r rev
 		if r.RootErr != nil {
 			stage = auditevent.StageRefreshTokenLookup
 		}
-		e.emitChainRevokeFailed(ctx,
+		e.emitChainRevokeFailed(ctx, replayed,
 			"refresh chain root lookup failed after replay detection", "chain_root_lookup_failed", stage, r.RootErr)
 	case r.ChainErr != nil:
-		e.emitChainRevokeFailed(ctx,
+		e.emitChainRevokeFailed(ctx, replayed,
 			"refresh chain revoke failed after replay detection", "chain_revoke_failed", auditevent.StageTokenRevoke, r.ChainErr)
 	}
 	switch {
 	case r.GrantUnresolved:
-		e.emitChainRevokeFailed(ctx,
+		e.emitChainRevokeFailed(ctx, replayed,
 			"refresh grant lookup failed after replay detection", "grant_lookup_failed", "", nil)
 	case r.GrantErr != nil:
-		e.emitChainRevokeFailed(ctx,
+		e.emitChainRevokeFailed(ctx, replayed,
 			"refresh grant revoke failed after replay detection", "grant_revoke_failed", auditevent.StageGrantRevoke, r.GrantErr)
 	}
 }
@@ -941,7 +942,7 @@ func (e *Exchanger) reportRetirement(ctx context.Context, clientID string, r rev
 // set only when the store failed it, so an operator can tell an unreachable backend from
 // an unresolvable chain.
 func (e *Exchanger) emitChainRevokeFailed(
-	ctx context.Context, message, reason string, stage auditevent.FailureStage, cause error,
+	ctx context.Context, replayed ReplayedChain, message, reason string, stage auditevent.FailureStage, cause error,
 ) {
 	extras := map[string]any{}
 	if stage != "" {
@@ -953,11 +954,13 @@ func (e *Exchanger) emitChainRevokeFailed(
 		level = audit.LevelError
 	}
 	audit.EmitDetached(ctx, e.audit, audit.Event{
-		Name:    auditRefreshChainRevokeFailed,
-		Level:   level,
-		Message: message,
-		Extras:  extras,
-		Cause:   cause,
+		Name:     auditRefreshChainRevokeFailed,
+		Level:    level,
+		Message:  message,
+		ActorID:  replayed.Subject,
+		ClientID: replayed.ClientID,
+		Extras:   extras,
+		Cause:    cause,
 	})
 }
 

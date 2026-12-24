@@ -1139,6 +1139,9 @@ func TestExchange_ChainRevokeFailure_EmitsAuditEvent(t *testing.T) {
 	var found bool
 	for _, ev := range events {
 		if ev.Name == "refresh.chain_revoke_failed" && ev.Level == audit.LevelError {
+			if want := goodIssue(); ev.ClientID != want.ClientID || ev.ActorID != want.Subject {
+				t.Errorf("client, user = %q, %q; want %q, %q", ev.ClientID, ev.ActorID, want.ClientID, want.Subject)
+			}
 			found = true
 			break
 		}

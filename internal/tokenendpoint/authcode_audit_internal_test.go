@@ -55,7 +55,7 @@ func TestRevokeChainForCode_JWTStoreFault_EmitsAudit(t *testing.T) {
 		AccessTokenTTL:     5 * time.Minute,
 	}
 
-	revokeChainForCode(context.Background(), deps, authCodeInputs{Code: "code-1"}, grantID)
+	revokeChainForCode(context.Background(), deps, authCodeInputs{Code: "code-1", ClientID: "client-1"}, grantID)
 
 	if len(capture.events) != 1 {
 		t.Fatalf("events=%d want 1", len(capture.events))
@@ -66,6 +66,9 @@ func TestRevokeChainForCode_JWTStoreFault_EmitsAudit(t *testing.T) {
 	}
 	if ev.Level != audit.LevelError {
 		t.Fatalf("level=%v want %v", ev.Level, audit.LevelError)
+	}
+	if ev.ClientID != "client-1" {
+		t.Errorf("client = %q, want client-1", ev.ClientID)
 	}
 	if got := ev.Extras["surface"]; got != "code_replay_jwt_access_tokens" {
 		t.Fatalf("extras.surface=%v want code_replay_jwt_access_tokens", got)

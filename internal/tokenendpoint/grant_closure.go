@@ -97,7 +97,7 @@ func retireRefusedIssuance(ctx context.Context, deps Deps, issued issuedUnderGra
 	defer cancel()
 	out := grantTeardown(deps, teardownReasonGrantTombstoned).
 		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))
-	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, issued.GrantID)
+	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, teardownOwner{GrantID: issued.GrantID})
 }
 
 // grantClosedToIssuance reports whether a credential issued under grantID

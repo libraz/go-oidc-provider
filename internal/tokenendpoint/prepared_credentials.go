@@ -25,5 +25,5 @@ func cleanupPreparedCredentials(ctx context.Context, deps Deps, accessToken, ref
 	}
 	out := grantTeardown(deps, teardownReasonPreparedPoll).
 		Run(ctx, revocation.IssuedCredentials(accessToken, refreshToken))
-	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonPreparedPoll, "")
+	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonPreparedPoll, teardownOwner{})
 }

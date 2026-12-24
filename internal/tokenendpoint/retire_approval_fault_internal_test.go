@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ func TestRetireDeprovisioned_ReportsWhatHappened(t *testing.T) {
 	for name, tc := range map[string]struct {
 		retire func(context.Context, Deps)
 		stage  auditevent.FailureStage
+		extras map[string]any // beside the stage
 		secret string
 		// quiet lists the answers of a store that has nothing left to retire.
 		quiet []error
@@ -29,19 +31,27 @@ func TestRetireDeprovisioned_ReportsWhatHappened(t *testing.T) {
 		"ciba": {
 			func(ctx context.Context, d Deps) {
 				retireDeprovisionedCIBARequest(ctx, d, "client-1", "user-1", "request-1")
-			}, auditevent.StageCIBARequestRedeem, "request-1",
+			}, auditevent.StageCIBARequestRedeem,
+			map[string]any{"surface": "subject_deprovisioned_approval", "grant_type": grantTypeCIBA},
+			"request-1",
 			[]error{store.ErrNotFound, store.ErrAlreadyConsumed, store.ErrConflict},
 		},
 		"device": {
 			func(ctx context.Context, d Deps) {
 				retireDeprovisionedDeviceCode(ctx, d, "client-1", "user-1", "device-1")
-			}, auditevent.StageDeviceCodeRedeem, "device-1",
+			}, auditevent.StageDeviceCodeRedeem,
+			map[string]any{"surface": "subject_deprovisioned_approval", "grant_type": grantTypeDeviceCode},
+			"device-1",
 			[]error{store.ErrNotFound, store.ErrAlreadyConsumed, store.ErrConflict},
 		},
-		"grant": {func(ctx context.Context, d Deps) {
-			d.OpaqueAccessTokens = nil
-			retireDeprovisionedGrant(ctx, d, deprovisionedRedemption{ClientID: "client-1", Subject: "user-1", GrantID: "grant-1"})
-		}, auditevent.StageTokenRevoke, "", nil},
+		"grant": {
+			func(ctx context.Context, d Deps) {
+				d.OpaqueAccessTokens = nil
+				retireDeprovisionedGrant(ctx, d, deprovisionedRedemption{ClientID: "client-1", Subject: "user-1", GrantID: "grant-1"})
+			}, auditevent.StageTokenRevoke,
+			map[string]any{"surface": "subject_deprovisioned_refresh_tokens", "grant_id": "grant-1"},
+			"", nil,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -63,8 +73,10 @@ func TestRetireDeprovisioned_ReportsWhatHappened(t *testing.T) {
 				if revoked != nil || failed == nil {
 					t.Fatalf("store fails: events %+v, want %s alone", capture.events, auditTokenRevokeFailed)
 				}
-				if failed.Extras["failure_stage"] != string(tc.stage) {
-					t.Errorf("extras = %v, want stage %s", failed.Extras, tc.stage)
+				want := auditevent.FailureExtras(tc.stage, false)
+				maps.Copy(want, tc.extras)
+				if failed.ActorID != "user-1" || failed.ClientID != "client-1" || !maps.Equal(failed.Extras, want) {
+					t.Errorf("event = %+v, want user-1, client-1 and %v", failed, want)
 				}
 				line := log.String()
 				if strings.Count(line, "\n") != 1 || !strings.Contains(line, "level=ERROR") || !strings.Contains(line, cause) {

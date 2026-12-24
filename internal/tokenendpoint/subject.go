@@ -106,7 +106,8 @@ func retireDeprovisionedGrant(ctx context.Context, deps Deps, in deprovisionedRe
 	defer cancel()
 	if in.GrantID != "" {
 		out := grantTeardown(deps, teardownReasonSubjectDeprovisioned).Run(ctx, revocation.WholeGrant(in.GrantID))
-		reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonSubjectDeprovisioned, in.GrantID)
+		reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonSubjectDeprovisioned,
+			teardownOwner{ClientID: in.ClientID, Subject: in.Subject, GrantID: in.GrantID})
 		if !out.Complete() {
 			return
 		}

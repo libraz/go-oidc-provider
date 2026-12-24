@@ -354,7 +354,8 @@ func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, repla
 	// teardown could not see refuses and retires it at its post-persist
 	// grant-closure check.
 	out := grantTeardown(deps, teardownReasonCodeReplay).Run(ctx, revocation.WholeGrant(grantID))
-	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonCodeReplay, grantID)
+	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonCodeReplay,
+		teardownOwner{ClientID: in.ClientID, GrantID: grantID})
 }
 
 // issueAuthCodeResponse mints the access token, optionally a refresh
@@ -503,7 +504,7 @@ func revokeOrphanedOpaqueAccessToken(ctx context.Context, deps Deps, grantID, ac
 	defer cancel()
 	out := grantTeardown(deps, teardownReasonOrphanedMint).
 		Run(ctx, revocation.IssuedCredentials(accessToken, ""))
-	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonOrphanedMint, grantID)
+	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonOrphanedMint, teardownOwner{GrantID: grantID})
 }
 
 // grantIDForResponse returns grantID for the token response only when the

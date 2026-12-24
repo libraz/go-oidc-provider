@@ -21,7 +21,7 @@ type grantBoundRefreshStore struct {
 func (s grantBoundRefreshStore) Save(context.Context, *store.RefreshToken) error { return nil }
 
 func (s grantBoundRefreshStore) Find(_ context.Context, id string) (*store.RefreshToken, error) {
-	return &store.RefreshToken{ID: id, GrantID: s.grantID}, nil
+	return &store.RefreshToken{ID: id, ClientID: "client-1", Subject: "user-1", GrantID: s.grantID}, nil
 }
 
 func (s grantBoundRefreshStore) Consume(context.Context, string) (*store.RefreshToken, error) {
@@ -128,6 +128,9 @@ func TestReplayCascade_SubstoreFaultIsReported(t *testing.T) {
 	}
 	if got := ev.Extras["surface"]; got != teardownReasonRefreshReplay+"_opaque_access_tokens" {
 		t.Errorf("extras.surface=%v want %q", got, teardownReasonRefreshReplay+"_opaque_access_tokens")
+	}
+	if ev.ClientID != "client-1" || ev.ActorID != "user-1" {
+		t.Errorf("client, user = %q, %q; want those the token was issued to", ev.ClientID, ev.ActorID)
 	}
 	if got := ev.Extras["grant_id"]; got != "grant-1" {
 		t.Errorf("extras.grant_id=%v want grant-1", got)

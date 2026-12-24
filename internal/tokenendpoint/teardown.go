@@ -32,24 +32,35 @@ func grantTeardown(deps Deps, reason string) revocation.Revoker {
 	)
 }
 
+// teardownOwner says whose credentials a teardown retires, as far as its caller
+// knows it.
+type teardownOwner struct {
+	ClientID string
+	Subject  string
+	GrantID  string
+}
+
 // reportTeardown raises the audit signal for a teardown that did not fully
-// run, at error level for a store that failed. event is the catalogued name the cascade reports
-// under and surface names the cascade itself, so an operator can tell a
-// code replay from a refresh replay without correlating timestamps.
+// run, at error level for a store that failed. event is the catalogued name
+// the cascade reports under and surface names the cascade itself, so an
+// operator can tell a code replay from a refresh replay without correlating
+// timestamps; owner tells whose tokens may still be valid.
 //
 // An unresolved grant is reported as its own record rather than staying
 // silent: a cascade that retired nothing because it never learned which
 // grant to clear is indistinguishable, from the wire, from one that had
 // nothing to clear — and only the first is a fail-open.
-func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, event, surface, grantID string) {
+func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, event, surface string, owner teardownOwner) {
 	if out.Complete() {
 		return
 	}
 	if out.UnresolvedGrant {
 		audit.EmitDetached(ctx, deps.audit(), audit.Event{
-			Name:    event,
-			Level:   audit.LevelWarn,
-			Message: "credential teardown resolved no grant to revoke",
+			Name:     event,
+			Level:    audit.LevelWarn,
+			Message:  "credential teardown resolved no grant to revoke",
+			ActorID:  owner.Subject,
+			ClientID: owner.ClientID,
 			Extras: map[string]any{
 				"surface": surface,
 				"err":     "grant_unresolved",
@@ -61,13 +72,15 @@ func reportTeardown(ctx context.Context, deps Deps, out revocation.Outcome, even
 		// The code, refresh token or poll the request came with is used up.
 		extras := auditevent.FailureExtras(f.Stage(), false)
 		extras["surface"] = surface + "_" + f.Surface
-		extras["grant_id"] = grantID
+		extras["grant_id"] = owner.GrantID
 		audit.EmitDetached(ctx, deps.audit(), audit.Event{
-			Name:    event,
-			Level:   audit.LevelError,
-			Message: "credential teardown failed",
-			Extras:  extras,
-			Cause:   f.Err,
+			Name:     event,
+			Level:    audit.LevelError,
+			Message:  "credential teardown failed",
+			ActorID:  owner.Subject,
+			ClientID: owner.ClientID,
+			Extras:   extras,
+			Cause:    f.Err,
 		})
 	}
 }
