@@ -8,6 +8,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/auditevent"
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -79,9 +80,7 @@ func checkIssuanceClosure(
 	if err == nil && !closed {
 		return issuanceOpen
 	}
-	out := grantTeardown(deps, teardownReasonGrantTombstoned).
-		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))
-	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, issued.GrantID)
+	retireRefusedIssuance(ctx, deps, issued)
 	if err != nil {
 		// A substore outage is not a revocation; keep it distinguishable for monitoring.
 		failToken(ctx, w, deps, auditevent.StageGrantClosureCheck, err)
@@ -89,6 +88,16 @@ func checkIssuanceClosure(
 	}
 	endpointsupport.WriteOAuthError(w, http.StatusBadRequest, errInvalidGrant, description)
 	return issuanceClosed
+}
+
+// retireRefusedIssuance revokes the credentials an exchange persisted before
+// its grant turned out to be closed.
+func retireRefusedIssuance(ctx context.Context, deps Deps, issued issuedUnderGrant) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
+	out := grantTeardown(deps, teardownReasonGrantTombstoned).
+		Run(ctx, revocation.IssuedCredentials(issued.AccessToken, issued.RefreshToken))
+	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonGrantTombstoned, issued.GrantID)
 }
 
 // grantClosedToIssuance reports whether a credential issued under grantID

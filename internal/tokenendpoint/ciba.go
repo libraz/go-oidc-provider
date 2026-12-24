@@ -14,6 +14,7 @@ import (
 	cgrant "github.com/libraz/go-oidc-provider/internal/grants/ciba"
 	"github.com/libraz/go-oidc-provider/internal/grants/pollgrant"
 	"github.com/libraz/go-oidc-provider/internal/pollinterval"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -307,6 +308,8 @@ func cibaAuthError(err error) (code string, status int, description string) {
 // is dropped: the approval then lapses on its TTL, and every poll until
 // then meets the same subject lookup.
 func retireDeprovisionedCIBARequest(ctx context.Context, deps Deps, clientID, subject, authReqID string) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	_, _ = deps.CIBARequests.Consume(ctx, authReqID)
 	emitCIBAReject(ctx, deps, clientID, errInvalidGrant)
 	retireDeprovisionedGrant(ctx, deps, deprovisionedRedemption{

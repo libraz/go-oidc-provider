@@ -19,6 +19,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/pkce"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/internal/tokens"
 	"github.com/libraz/go-oidc-provider/internal/userclaims"
 	"github.com/libraz/go-oidc-provider/op/store"
@@ -308,6 +309,8 @@ func emitCodeReplayDetected(ctx context.Context, deps Deps, in authCodeInputs, g
 // Find, the function falls back to looking the code up before returning. When
 // that lookup fails the tokens stay valid, and the log says so.
 func revokeChainForCode(ctx context.Context, deps Deps, in authCodeInputs, replayGrantID string) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	grantID := replayGrantID
 	if grantID == "" {
 		rec, err := deps.Codes.Find(ctx, in.Code)
@@ -475,6 +478,8 @@ func issueAuthCodeResponse(
 // then has nothing to retire. The substore is nil for JWT-only embedders and
 // RevokeByID is idempotent when no row matches, so both collapse to a no-op.
 func revokeOrphanedOpaqueAccessToken(ctx context.Context, deps Deps, grantID, accessToken string) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	out := grantTeardown(deps, teardownReasonOrphanedMint).
 		Run(ctx, revocation.IssuedCredentials(accessToken, ""))
 	reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonOrphanedMint, grantID)

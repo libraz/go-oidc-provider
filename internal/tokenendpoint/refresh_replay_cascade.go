@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 )
 
 // replayCascade carries a detected refresh-token replay out of the
@@ -77,6 +78,8 @@ func (c *replayCascade) run(ctx context.Context, deps Deps) {
 	if !c.armed() {
 		return
 	}
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	if c.deprovisioned.Subject != "" {
 		retireDeprovisionedGrant(ctx, deps, c.deprovisioned)
 	}

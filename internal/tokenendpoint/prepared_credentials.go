@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 )
 
 // cleanupPreparedCredentials retires persisted credentials created by a
@@ -14,6 +15,8 @@ import (
 // the same grant. Errors are best-effort because no credential bytes were
 // ever sent to the client and normal expiry/GC remains the backstop.
 func cleanupPreparedCredentials(ctx context.Context, deps Deps, accessToken, refreshToken string, opaque bool) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	if !opaque {
 		// A JWT access token has no row to retire; passing it as a
 		// credential id would ask the opaque substore to hash a value it

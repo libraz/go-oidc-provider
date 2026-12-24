@@ -10,6 +10,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/lookup"
 	"github.com/libraz/go-oidc-provider/internal/revocation"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -78,6 +79,8 @@ type deprovisionedRedemption struct {
 // and a rung that did not run raises the same warn-level event every
 // other teardown on this endpoint does.
 func retireDeprovisionedGrant(ctx context.Context, deps Deps, in deprovisionedRedemption) {
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	if in.GrantID != "" {
 		out := grantTeardown(deps, teardownReasonSubjectDeprovisioned).Run(ctx, revocation.WholeGrant(in.GrantID))
 		reportTeardown(ctx, deps, out, auditTokenRevokeFailed, teardownReasonSubjectDeprovisioned, in.GrantID)

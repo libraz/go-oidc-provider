@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 )
 
@@ -101,5 +102,7 @@ func discardGrant(ctx context.Context, deps Deps, grantID string) {
 	if grantID == "" || deps.Grants == nil {
 		return
 	}
+	ctx, cancel := timex.Detach(ctx)
+	defer cancel()
 	_ = deps.Grants.Delete(ctx, grantID)
 }

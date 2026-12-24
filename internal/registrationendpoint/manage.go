@@ -18,6 +18,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/endpointsupport"
 	"github.com/libraz/go-oidc-provider/internal/httpx"
 	"github.com/libraz/go-oidc-provider/internal/keys"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -228,7 +229,7 @@ func persistUpdate(
 		return updateNotStored(err)
 	}
 	if err := deps.RegistrationAccessTokens.Put(ctx, next); err != nil {
-		cleanup, cancel := detachCleanup(ctx)
+		cleanup, cancel := timex.Detach(ctx)
 		defer cancel()
 		if rollbackErr := deps.Clients.UpdateClient(cleanup, existing); rollbackErr != nil {
 			deps.logger().Error("dcr.client.update_rollback_failed",
@@ -445,7 +446,7 @@ func handleDelete(w http.ResponseWriter, r *http.Request, deps Deps, clientID st
 		return
 	}
 	// From here the deletion is done and cannot be retried.
-	cleanup, cancel := detachCleanup(ctx)
+	cleanup, cancel := timex.Detach(ctx)
 	defer cancel()
 	if err := deps.RegistrationAccessTokens.Delete(cleanup, clientID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		// Client is already gone; logging the orphan RAT lets the
@@ -492,7 +493,7 @@ func notifyClientDeleted(ctx context.Context, deps Deps, clientID string, snapsh
 			deps.logger().Error("dcr.client.backchannel_delete_failed", "err", err, "client_id", clientID)
 		}
 	}
-	hooks, cancel := detachCleanup(ctx)
+	hooks, cancel := timex.Detach(ctx)
 	defer cancel()
 	if snapshot.Client != nil && deps.OnClientDeletedSnapshot != nil {
 		if err := deps.OnClientDeletedSnapshot(hooks, snapshot.Client, slices.Clone(snapshot.Subjects)); err != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/libraz/go-oidc-provider/internal/keys"
 	"github.com/libraz/go-oidc-provider/internal/oidcscope"
 	"github.com/libraz/go-oidc-provider/internal/remotecache"
+	"github.com/libraz/go-oidc-provider/internal/timex"
 	"github.com/libraz/go-oidc-provider/op/store"
 	"github.com/libraz/go-oidc-provider/op/storeadapter/patterns"
 )
@@ -210,7 +211,7 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 		// state does not leak into the registry. Errors here are
 		// logged but not surfaced to the caller; the original 500
 		// is the source of truth.
-		cleanup, cancel := detachCleanup(ctx)
+		cleanup, cancel := timex.Detach(ctx)
 		defer cancel()
 		if delErr := deps.Clients.DeleteClient(cleanup, clientID); delErr != nil {
 			deps.logger().Error("dcr.client.rollback_failed", "err", delErr, "client_id", clientID)
@@ -226,7 +227,7 @@ func persistRegistration(ctx context.Context, w http.ResponseWriter, deps Deps, 
 	// IncrementUses; we roll back both the client and the RAT so
 	// the wire 500 matches a no-op store state.
 	if !consumeIAT(ctx, w, deps, ver) {
-		cleanup, cancel := detachCleanup(ctx)
+		cleanup, cancel := timex.Detach(ctx)
 		defer cancel()
 		if delErr := deps.RegistrationAccessTokens.Delete(cleanup, clientID); delErr != nil {
 			deps.logger().Error("dcr.rat.iat_rollback_failed", "err", delErr, "client_id", clientID)
