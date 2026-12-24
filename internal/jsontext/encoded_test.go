@@ -175,6 +175,7 @@ func TestFixEncoded_KeepsTheBytes(t *testing.T) {
 		"raw": json.RawMessage(`{ "z":1, "a" : [ 1.0, "<" ] }`), "own": marshaler{raw: `{ "b" : 1.0, "a":"<&>é" }`},
 		"map": map[int]string{10: "a", 9: "b"}, "bytes": []byte("abc"), "holder": &holder{Text: textByPointer{"<"}},
 		"mixed": map[string]any{"b": marshaler{raw: "1"}, "a": "<"}, "null": (*holder)(nil),
+		"list": []any{"<", marshaler{raw: "1"}},
 	}
 	fixed, err := jsontext.FixEncoded(claims)
 	if err != nil {
