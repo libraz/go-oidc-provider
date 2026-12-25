@@ -40,7 +40,7 @@ behaviour and not in Go symbols. An embedder on `op.New` compiles unchanged,
 but `op.New` refuses configurations it used to accept, registrations and
 requests are checked more strictly, the SQL adapter needs its migration
 applied before the new binary starts, and a bring-your-own store has to pass
-new cases of `op/store/contract`. Its 78 entries marked **BREAKING**, in the
+new cases of `op/store/contract`. Its 79 entries marked **BREAKING**, in the
 `Security` and `Changed` sections, name each one, and the upgrade list at the
 top of the release leads to them in the order to act.
 
@@ -67,7 +67,7 @@ login system.
 This minor release breaks the stable surface again, in behaviour and not in Go
 symbols: no exported symbol is removed or changes type, so an embedder
 compiles unchanged, but configurations, requests, stored records and custom
-stores that v1.5.0 accepted can now be refused. The 78 entries marked
+stores that v1.5.0 accepted can now be refused. The 79 entries marked
 **BREAKING** name each case and what to do.
 
 ### Upgrading from v1.5.0
@@ -86,6 +86,8 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
 - MySQL 8.0.20 or later, strict `sql_mode`; no MariaDB. (notes 3, 4)
 - DynamoDB: stop every v1.5.0 instance, plan more write capacity. (note 5)
 - Go: build with 1.26.12, 1.27.5 or later. (note 1)
+- PostgreSQL through `pgx` with `sslmode=verify-ca`: set the root certificate.
+  (`sslmode=verify-ca` in `pgx`)
 - Look for subjects and client IDs now refused. (notes 10, 11)
 
 **2. Custom stores, login steps and grants**
@@ -883,6 +885,21 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
 - On MySQL, writing a user with a username that another subject holds is
   refused with `store.ErrAlreadyExists`. It overwrote the other subject's row,
   so a caller able to choose a username could replace that account's password.
+
+- The SQL adapter requires `pgx` v5.14.0, where v1.5.0 required v5.11.0, so a
+  build that uses this driver gets the upstream fixes. With
+  `sslmode=verify-ca` and no root certificate, the driver accepted any
+  publicly trusted certificate for any host name, so someone on the network
+  path could pose as the database and capture the password
+  (GHSA-w722-7wvf-5whx). In the simple-protocol mode, which is not the
+  default, a string argument could run SQL when `$$` or `$tag$` stood inside
+  an unquoted identifier before a dollar-quoted literal
+  (GHSA-xj8m-whmx-jxhc). `CopyFrom` could insert rows of an attacker's choice
+  from one value of about 4 GiB (GHSA-6h54-xp68-7vc5). The adapter does not
+  import the driver and does not use `CopyFrom` or such identifiers; your own
+  queries and connection string may be affected. The fixes of v5.12.0 and
+  v5.13.0 come with it (GHSA-j38q-h3ph-jjpq, GHSA-95fj-3fxw-g62g,
+  GHSA-w9rp-vfrh-q8vv).
 
 ### Changed
 
@@ -1871,6 +1888,15 @@ In the order to act. In parentheses: an upgrade note, or how an entry begins.
 
 - The SQL and DynamoDB adapters keep a pushed authorization request for one
   day past its expiry, so a login already in progress can finish.
+
+- **BREAKING:** `sslmode=verify-ca` in `pgx` checks the host name too when no
+  root certificate is set, because the SQL adapter now requires v5.14.0 of the
+  driver. A connection whose host does not match the server certificate fails.
+  Set the root certificate of the server (`sslrootcert`, `PGSSLROOTCERT`,
+  `~/.postgresql/root.crt` or `TLSConfig.RootCAs`) to keep the check as it
+  was. The driver no longer supports PostgreSQL 14; the adapter still does and
+  is tested on it. If your own code calls the driver, read its changelog from
+  v5.12.0 on: `LoadTypes`, for example, resolves type names differently.
 
 - Every module moves to the `go1.27.5` toolchain line and current releases of
   its cryptography, passkey and storage-driver dependencies.

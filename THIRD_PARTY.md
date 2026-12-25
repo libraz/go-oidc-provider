@@ -36,7 +36,7 @@ The project itself is licensed under Apache-2.0 (see `LICENSE` and `NOTICE` at t
 | `github.com/google/uuid` | BSD-3-Clause | <https://github.com/google/uuid/blob/v1.6.0/LICENSE> |
 | `github.com/jackc/pgpassfile` | MIT | <https://github.com/jackc/pgpassfile/blob/v1.0.0/LICENSE> |
 | `github.com/jackc/pgservicefile` | MIT | <https://github.com/jackc/pgservicefile/blob/5a60cdf6a761/LICENSE> |
-| `github.com/jackc/pgx/v5` | MIT | <https://github.com/jackc/pgx/blob/v5.13.0/LICENSE> |
+| `github.com/jackc/pgx/v5` | MIT | <https://github.com/jackc/pgx/blob/v5.14.0/LICENSE> |
 | `github.com/jackc/puddle/v2` | MIT | <https://github.com/jackc/puddle/blob/v2.2.4/LICENSE> |
 | `github.com/mattn/go-isatty` | MIT | <https://github.com/mattn/go-isatty/blob/v0.0.24/LICENSE> |
 | `github.com/munnerz/goautoneg` | BSD-3-Clause | <https://github.com/munnerz/goautoneg/blob/a7dc8b61c822/LICENSE> |
