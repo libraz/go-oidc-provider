@@ -20,7 +20,7 @@ posture and the conformance scoreboard. This README covers installation, the
 shape of the repository, and the decisions to know about before adopting the
 library.
 
-> **Status: `v1.5.0`.** Versions are numbered as in
+> **Status: `v1.6.0`.** Versions are numbered as in
 > [Semantic Versioning](https://semver.org/spec/v2.0.0.html), with one
 > difference: a minor release may contain breaking changes to the stable API.
 > [`CHANGELOG.md`](CHANGELOG.md) marks each of them **BREAKING** and says what
@@ -41,16 +41,16 @@ library.
 ## Install
 
 ```sh
-go get github.com/libraz/go-oidc-provider@v1.5.0
+go get github.com/libraz/go-oidc-provider@v1.6.0
 ```
 
 Go 1.26+. Storage adapters are published as sub-modules on the same tag, so
 their drivers stay out of your `go.sum` until you opt in:
 
 ```sh
-go get github.com/libraz/go-oidc-provider/op/storeadapter/sql@v1.5.0
-go get github.com/libraz/go-oidc-provider/op/storeadapter/redis@v1.5.0
-go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.5.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/sql@v1.6.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/redis@v1.6.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.6.0
 ```
 
 ## Quickstart

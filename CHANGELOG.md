@@ -50,13 +50,13 @@ The main module and the storage-adapter sub-modules
 each sub-module independently:
 
 ```
-go get github.com/libraz/go-oidc-provider@v1.5.0
-go get github.com/libraz/go-oidc-provider/op/storeadapter/sql@v1.5.0
-go get github.com/libraz/go-oidc-provider/op/storeadapter/redis@v1.5.0
-go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.5.0
+go get github.com/libraz/go-oidc-provider@v1.6.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/sql@v1.6.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/redis@v1.6.0
+go get github.com/libraz/go-oidc-provider/op/storeadapter/dynamodb@v1.6.0
 ```
 
-## [Unreleased]
+## [v1.6.0] — 2026-12-25
 
 A hardening release. The OP now checks expiry, key purpose, claim names and
 account identity itself where it used to rely on the store, the type of the
@@ -9062,7 +9062,8 @@ from the access-token TTL (see Changed).
 
 ## [v0.9.0] — initial public release
 
-[Unreleased]: https://github.com/libraz/go-oidc-provider/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/libraz/go-oidc-provider/compare/v1.6.0...HEAD
+[v1.6.0]: https://github.com/libraz/go-oidc-provider/compare/v1.5.0...v1.6.0
 [v1.5.0]: https://github.com/libraz/go-oidc-provider/compare/v1.4.0...v1.5.0
 [v1.4.0]: https://github.com/libraz/go-oidc-provider/compare/v1.3.0...v1.4.0
 [v1.3.0]: https://github.com/libraz/go-oidc-provider/compare/v1.2.0...v1.3.0

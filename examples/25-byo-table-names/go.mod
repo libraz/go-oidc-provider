@@ -10,8 +10,8 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/libraz/go-oidc-provider v1.5.0
-	github.com/libraz/go-oidc-provider/op/storeadapter/sql v1.5.0
+	github.com/libraz/go-oidc-provider v1.6.0
+	github.com/libraz/go-oidc-provider/op/storeadapter/sql v1.6.0
 	modernc.org/sqlite v1.64.0
 )
 

@@ -12,8 +12,8 @@ toolchain go1.27.5
 require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/libraz/go-oidc-provider v1.5.0
-	github.com/libraz/go-oidc-provider/op/storeadapter/sql v1.5.0
+	github.com/libraz/go-oidc-provider v1.6.0
+	github.com/libraz/go-oidc-provider/op/storeadapter/sql v1.6.0
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
 )

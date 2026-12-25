@@ -10,7 +10,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/libraz/go-oidc-provider v1.5.0
+	github.com/libraz/go-oidc-provider v1.6.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/redis v0.45.0
